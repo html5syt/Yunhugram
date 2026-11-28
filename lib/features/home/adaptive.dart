@@ -49,14 +49,14 @@ class _HomeAdaptiveState extends State<HomeAdaptive> {
             if (!popped) widget.onBack();
           },
           child: wide
-              ? _split(width, list, pane)
+              ? _split(width, list, pane, TgTheme.of(context).divider)
               : _SingleColumn(list: list, detail: pane),
         );
       },
     ),
   );
 
-  Widget _split(double width, Widget list, Widget? pane) {
+  Widget _split(double width, Widget list, Widget? pane, Color divider) {
     final left = math
         .max(HomeAdaptive._leftMinimum, width * _ratio)
         .clamp(HomeAdaptive._leftMinimum, width - HomeAdaptive._mainMinimum)
@@ -89,12 +89,12 @@ class _HomeAdaptiveState extends State<HomeAdaptive> {
                     ) /
                     width,
               ),
-              child: const Align(
+              child: Align(
                 alignment: Alignment.center,
                 child: SizedBox(
                   width: 1,
                   height: double.infinity,
-                  child: ColoredBox(color: Tg.divider),
+                  child: ColoredBox(color: divider),
                 ),
               ),
             ),

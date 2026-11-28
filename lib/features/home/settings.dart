@@ -24,8 +24,11 @@ Future<void> openSettings(BuildContext context, AppController app) async {
   try {
     await pushTgPage<void>(
       context,
-      (context) => SafeArea(
-        child: SettingsView(app: app, onBack: () => Navigator.pop(context)),
+      (context) => ColoredBox(
+        color: TgTheme.of(context).surface,
+        child: SafeArea(
+          child: SettingsView(app: app, onBack: () => Navigator.pop(context)),
+        ),
       ),
     );
   } finally {

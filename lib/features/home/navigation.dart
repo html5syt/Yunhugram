@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../l10n/strings.dart';
 import '../../ui/glass_surface.dart';
+import '../../ui/theme.dart';
 import 'tab_icon.dart';
 import 'tab_item.dart';
 
@@ -43,6 +44,7 @@ class _HomeNavigationState extends State<HomeNavigation> {
     final reduced =
         MediaQuery.disableAnimationsOf(context) ||
         MediaQuery.accessibleNavigationOf(context);
+    final palette = TgTheme.of(context);
     final scale = MediaQuery.textScalerOf(context);
     final direction = Directionality.of(context);
     final locale = widget.strings.locale;
@@ -70,6 +72,7 @@ class _HomeNavigationState extends State<HomeNavigation> {
             child: TgGlassSurface(
               radius: HomeNavigation.height / 2,
               solid: reduced,
+              colors: palette.mainGlass,
               child: Padding(
                 padding: const EdgeInsets.all(inset),
                 child: Row(

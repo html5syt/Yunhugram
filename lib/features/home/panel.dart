@@ -52,11 +52,18 @@ class HomePanel extends StatelessWidget {
   final ValueChanged<Peer> onOpen;
   final ValueChanged<Conversation> onDelete;
   final String? selected;
-  Widget _placeholder() => Center(
-    child: Text(strings('notReady'), style: Tg.text(16, color: Tg.muted)),
+  Widget _placeholder(TgPalette palette) => ColoredBox(
+    color: palette.groupedSurface,
+    child: Center(
+      child: Text(
+        strings('notReady'),
+        style: Tg.text(16, color: palette.sectionText),
+      ),
+    ),
   );
   @override
   Widget build(BuildContext context) {
+    final palette = TgTheme.of(context);
     final user = app.user!;
     final inset = MediaQuery.paddingOf(context).bottom;
     final bottomPadding = HomeNavigation.clearance + inset;
@@ -135,10 +142,10 @@ class HomePanel extends StatelessWidget {
                               }
                             },
                           ),
-                          _placeholder(),
-                          _placeholder(),
+                          _placeholder(palette),
+                          _placeholder(palette),
                           // 资料页设计尚未确定，先保留入口和顶栏操作。
-                          _placeholder(),
+                          _placeholder(palette),
                         ],
                       ),
                     ),

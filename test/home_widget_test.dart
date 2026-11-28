@@ -185,6 +185,9 @@ void main() {
   testWidgets('底栏避开系统导航区，渐隐延伸到窗口底边', (tester) async {
     tester.view.physicalSize = const Size(360, 720);
     tester.view.devicePixelRatio = 1;
+    final platform = tester.binding.platformDispatcher;
+    platform.platformBrightnessTestValue = Brightness.light;
+    addTearDown(platform.clearPlatformBrightnessTestValue);
     tester.view.padding = const FakeViewPadding(bottom: 48);
     tester.view.viewPadding = const FakeViewPadding(bottom: 48);
     addTearDown(tester.view.reset);
@@ -207,6 +210,13 @@ void main() {
     final profile = find.byKey(const ValueKey('nav_profile'));
     expect(tester.getRect(list).bottom, 720);
     expect(tester.getRect(fade), const Rect.fromLTRB(0, 600, 360, 720));
+    expect(tester.getRect(profile).bottom, 660);
+    platform.platformBrightnessTestValue = Brightness.dark;
+    await tester.pumpAndSettle();
+    final overlay = tester.binding.renderViews.single.debugLayer!
+        .find<SystemUiOverlayStyle>(const Offset(180, 12));
+    expect(overlay?.statusBarColor, const Color(0xff181819));
+    expect(overlay?.statusBarIconBrightness, Brightness.light);
     expect(tester.getRect(profile).bottom, 660);
 
     await tester.tap(profile);

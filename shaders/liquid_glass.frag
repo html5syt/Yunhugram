@@ -8,6 +8,8 @@ uniform vec2 uCenter;
 uniform vec2 uHalfSize;
 uniform float uRadius;
 uniform float uThickness;
+uniform vec3 uFrostTint;
+uniform vec3 uLiquidTint;
 
 out vec4 fragColor;
 
@@ -28,7 +30,7 @@ void main() {
   vec2 pixel = FlutterFragCoord().xy;
   if (any(greaterThan(abs(uInputSize - uViewportSize), vec2(0.5)))) {
     // 独立合成层的纹理不以窗口为原点，只保留着色。
-    fragColor = mix(sampleInput(pixel), vec4(1.0), 0.76);
+    fragColor = mix(sampleInput(pixel), vec4(uFrostTint, 1.0), 0.76);
     return;
   }
 
@@ -36,7 +38,7 @@ void main() {
   vec2 p = pixel - uCenter;
   float raw = roundedDistance(p);
   if (raw <= -uThickness) {
-    fragColor = mix(sampleInput(pixel), vec4(1.0), 0.85);
+    fragColor = mix(sampleInput(pixel), vec4(uLiquidTint, 1.0), 0.85);
     return;
   }
   float sd = min(raw, 0.0);
@@ -49,5 +51,5 @@ void main() {
   vec2 shift = ray.xy * (h + 8.0 * uThickness) * 0.75 / -ray.z;
   vec2 uvPixel = clamp(pixel + shift, uCenter - uHalfSize + 0.5,
                       uCenter + uHalfSize - 0.5);
-  fragColor = mix(sampleInput(uvPixel), vec4(1.0), 0.85);
+  fragColor = mix(sampleInput(uvPixel), vec4(uLiquidTint, 1.0), 0.85);
 }

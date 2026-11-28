@@ -30,7 +30,7 @@
 Android 以 [DrKLO/Telegram 的固定提交](https://github.com/DrKLO/Telegram/tree/21f7d109da6ab3506c9e9577f98c6a38771ab335) 为准，并参考[用户提供的 DeepWiki 对话](https://deepwiki.com/search/287db254-eb52-4f6d-b78c-625eeb4c346a)。DeepWiki 用于定位；明确的尺寸、颜色、动画时间和原件以代码与资源为准。
 
 - `DialogCell` 和 `UserCell`：Android 对话行 70dp、联系人行 58dp。`ThemeColors`：白色顶部栏，主色 `#229AF0`，文字 `#1A1D21`。 Android 夜间会话行使用 `assets/night.attheme` 的 `chats_name`、`chats_message`、`chats_date`、`chats_muteIcon`、`chats_unreadCounter` 和 `chats_unreadCounterMuted`。
-- `MainTabsLayout`、`GlassTabView`、`FragmentSearchField`：底栏和搜索的尺寸、图标和呈现方式。社区和发现没有对应的云湖业务页面，按需求保留占位。
+- `MainTabsLayout`、`GlassTabView`、`FragmentSearchField`：底栏和搜索的尺寸、图标和呈现方式。底栏夜间选中色取原版回退的 `chat_messagePanelSend`；玻璃着色和轮廓对照 `BlurredBackgroundProviderImpl.mainTabs`。社区和发现没有对应的云湖业务页面，按需求保留占位。
 - `MainTabsActivity`、`BlurredBackgroundWithFadeDrawable`：底边渐隐的颜色、高度、透明度和个人资料页偏移。
 - `BlurredBackgroundProviderImpl.mainTabs`、`GlassRimRenderer`、`liquid_glass_shader.agsl`：底栏的着色、亮暗边和折射公式。`DownscaleScrollableNoiseSuppressor`：原版给底层画面降采样、模糊并调节饱和度。
 - `ActionBar`、`FragmentSearchField`：顶栏的底色、标题和图标取自 `actionBarDefault` 一组颜色。搜索框底色使用正文色的 5%（日间）或 7%（夜间）透明度，图标用 60%，占位文字用 50%。

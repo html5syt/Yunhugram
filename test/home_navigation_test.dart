@@ -14,7 +14,11 @@ void main() {
     Directionality(
       textDirection: TextDirection.ltr,
       child: MediaQuery(
-        data: MediaQueryData(disableAnimations: reduce),
+        data: MediaQueryData(
+          disableAnimations: reduce,
+          platformBrightness:
+              tester.binding.platformDispatcher.platformBrightness,
+        ),
         child: Align(
           alignment: Alignment.bottomCenter,
           child: SizedBox(
@@ -53,7 +57,10 @@ void main() {
     expect(tester.layers.whereType<BackdropFilterLayer>(), hasLength(1));
     await tester.tap(button('profile'));
     await tester.pump();
+    final caption = find.text('个人资料');
+    final beforeFrame = tester.widget<Text>(caption);
     await tester.pump(const Duration(milliseconds: 160));
+    expect(tester.widget<Text>(caption), same(beforeFrame));
     expect(index.value, 4);
     expect(tester.getRect(button('chats')), before);
     expect(paintSelection(tester, 'chats'), paints..rrect());
@@ -67,12 +74,18 @@ void main() {
   testWidgets('关闭动画时直接切换选中状态和纯色底面', (tester) async {
     final index = ValueNotifier(0);
     addTearDown(index.dispose);
+    final platform = tester.binding.platformDispatcher;
+    platform.platformBrightnessTestValue = Brightness.dark;
+    addTearDown(platform.clearPlatformBrightnessTestValue);
     await show(tester, index, reduce: true);
     await tester.tap(button('profile'));
     await tester.pump();
     expect(tester.layers.whereType<BackdropFilterLayer>(), isEmpty);
     expect(find.byType(TgButton), findsNWidgets(5));
     expect(paintSelection(tester, 'chats'), paintsNothing);
-    expect(paintSelection(tester, 'profile'), paints..rrect());
+    expect(
+      paintSelection(tester, 'profile'),
+      paints..rrect(color: const Color(0xff229af0).withValues(alpha: .09)),
+    );
   });
 }

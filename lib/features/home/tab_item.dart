@@ -2,21 +2,15 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
 
+import '../../ui/animated_tint.dart';
 import '../../ui/button.dart';
 import '../../ui/theme.dart';
-
-const _selectedIcon = Color(0xff1a91e6);
-const _selectedText = Color(0xff0d7fcf);
 
 TextStyle homeTabLabel(
   double size, {
   bool selected = false,
   Color color = Tg.foreground,
-}) => Tg.text(
-  size,
-  color: color,
-  weight: FontWeight.w500,
-).copyWith(
+}) => Tg.text(size, color: color, weight: FontWeight.w500).copyWith(
   fontFamily: selected ? 'TelegramExtraBold' : 'TelegramMedium',
   fontWeight: selected ? FontWeight.w800 : FontWeight.w500,
 );
@@ -53,7 +47,6 @@ class _HomeTabItemState extends State<HomeTabItem>
     value: widget.selected ? 1 : 0,
     duration: const Duration(milliseconds: 320),
   );
-  late final _painter = _SelectionPainter(_selection);
 
   @override
   void didUpdateWidget(covariant HomeTabItem oldWidget) {
@@ -75,69 +68,63 @@ class _HomeTabItemState extends State<HomeTabItem>
   }
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    selected: widget.selected,
-    child: TgButton(
-      key: ValueKey('nav_${widget.id}'),
-      onPressed: widget.onPressed,
-      label: widget.label,
-      padding: EdgeInsets.zero,
-      child: ExcludeSemantics(
-        child: CustomPaint(
-          key: const ValueKey('tab_selection'),
-          painter: _painter,
-          child: Stack(
-            alignment: Alignment.topCenter,
-            children: [
-              Positioned(
-                top: widget.avatar ? 5 : 4,
-                child: widget.avatar
-                    ? widget.icon
-                    : AnimatedBuilder(
-                        animation: _selection,
-                        child: widget.icon,
-                        builder: (_, icon) => ColorFiltered(
-                          colorFilter: ColorFilter.mode(
-                            Color.lerp(
-                              Tg.foreground,
-                              _selectedIcon,
-                              _selection.value,
-                            )!,
-                            BlendMode.srcIn,
-                          ),
-                          child: icon!,
+  Widget build(BuildContext context) {
+    final colors = TgTheme.of(context).navigation;
+    final labelColor = widget.selected ? colors.label : colors.idle;
+    return Semantics(
+      selected: widget.selected,
+      child: TgButton(
+        key: ValueKey('nav_${widget.id}'),
+        onPressed: widget.onPressed,
+        label: widget.label,
+        padding: EdgeInsets.zero,
+        child: ExcludeSemantics(
+          child: CustomPaint(
+            key: const ValueKey('tab_selection'),
+            painter: _SelectionPainter(_selection, colors.icon),
+            child: Stack(
+              alignment: Alignment.topCenter,
+              children: [
+                Positioned(
+                  top: widget.avatar ? 5 : 4,
+                  child: widget.avatar
+                      ? widget.icon
+                      : TgAnimatedTint(
+                          progress: _selection,
+                          from: colors.idle,
+                          to: colors.icon,
+                          child: widget.icon,
                         ),
+                ),
+                Positioned(
+                  top: 28.33,
+                  left: 1,
+                  right: 1,
+                  child: TgAnimatedTint(
+                    progress: _selection,
+                    from: colors.idle,
+                    to: colors.label,
+                    childColor: labelColor,
+                    child: Text(
+                      widget.label,
+                      textAlign: TextAlign.center,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: homeTabLabel(
+                        widget.fontSize,
+                        selected: widget.selected,
+                        color: labelColor,
                       ),
-              ),
-              Positioned(
-                top: 28.33,
-                left: 1,
-                right: 1,
-                child: AnimatedBuilder(
-                  animation: _selection,
-                  builder: (_, _) => Text(
-                    widget.label,
-                    textAlign: TextAlign.center,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: homeTabLabel(
-                      widget.fontSize,
-                      selected: widget.selected,
-                      color: Color.lerp(
-                        Tg.foreground,
-                        _selectedText,
-                        _selection.value,
-                      )!,
                     ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
-    ),
-  );
+    );
+  }
 
   @override
   void dispose() {
@@ -148,9 +135,10 @@ class _HomeTabItemState extends State<HomeTabItem>
 
 /// 选中背景以入口自身为中心缩放，不经过其他入口。
 class _SelectionPainter extends CustomPainter {
-  _SelectionPainter(this.selection) : super(repaint: selection);
+  _SelectionPainter(this.selection, this.color) : super(repaint: selection);
 
   final Animation<double> selection;
+  final Color color;
   final Paint _paint = Paint();
 
   @override
@@ -163,7 +151,7 @@ class _SelectionPainter extends CustomPainter {
       width: size.width * scale,
       height: size.height * scale,
     );
-    _paint.color = _selectedIcon.withValues(
+    _paint.color = color.withValues(
       alpha: .09 * _HomeTabItemState._decelerate.transform(factor),
     );
     canvas.drawRRect(
@@ -174,7 +162,7 @@ class _SelectionPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _SelectionPainter oldDelegate) =>
-      selection != oldDelegate.selection;
+      selection != oldDelegate.selection || color != oldDelegate.color;
 }
 
 class _TabDeceleration extends Curve {

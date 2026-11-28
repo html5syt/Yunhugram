@@ -209,7 +209,10 @@ class _HomePageState extends State<HomePage> {
         details: _details,
         detailsUseWindowInsets: !_settingsOpen && MessagePage.usesWindowInsets,
         placeholder: Center(
-          child: Text(s('chooseChat'), style: Tg.text(18, color: Tg.muted)),
+          child: Text(
+            s('chooseChat'),
+            style: Tg.text(18, color: TgTheme.of(context).secondaryText),
+          ),
         ),
         selected: _settingsOpen || _selected != null,
         searching: _searching,

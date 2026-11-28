@@ -31,6 +31,9 @@ void main() {
         ..setFloat(7, 16)
         ..setFloat(8, 0)
         ..setFloat(9, 4);
+      for (var i = 10; i < 16; i++) {
+        shader.setFloat(i, 1);
+      }
       addTearDown(source.dispose);
       addTearDown(shader.dispose);
 
@@ -55,6 +58,11 @@ void main() {
       final [edge, middle] = await sample(lens: false);
       expect(edge, inInclusiveRange(193, 195));
       expect(middle, 255);
+      for (var i = 10; i < 16; i++) {
+        shader.setFloat(i, 37 / 255);
+      }
+      expect(await sample(lens: true), everyElement(inInclusiveRange(69, 71)));
+      expect((await sample(lens: false)).first, inInclusiveRange(27, 29));
     });
   });
   testWidgets('液态玻璃用窗口坐标折射底层内容', (tester) async {

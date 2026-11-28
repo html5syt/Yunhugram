@@ -80,6 +80,19 @@ typedef TgBarColors = ({
 typedef TgSearchColors = ({Color fill, Color ink, Color cursor});
 typedef TgMenuColors = ({Color fill, Color ink, Color icon, Color selector});
 
+/// 玻璃面的实色、两种滤镜着色、边缘和阴影。
+typedef TgGlassColors = ({
+  Color solid,
+  Color frostTint,
+  Color liquidTint,
+  Color rimTop,
+  Color rimBottom,
+  Color shadow,
+});
+
+/// 底栏的未选中颜色及选中时的图标和文字颜色。
+typedef TgNavigationColors = ({Color idle, Color icon, Color label});
+
 /// 按用途提供颜色，页面可在局部覆盖，不影响其他页面的绘制。
 typedef TgPalette = ({
   Brightness brightness,
@@ -103,6 +116,8 @@ typedef TgPalette = ({
   TgBarColors bar,
   TgSearchColors search,
   TgMenuColors menu,
+  TgGlassColors mainGlass,
+  TgNavigationColors navigation,
 });
 
 /// 未指定主题时跟随系统。自绘组件在构建时取色，不在绘制时访问上下文。
@@ -113,6 +128,19 @@ class TgTheme extends InheritedTheme {
 
   static const TgPalette day = (
     brightness: Brightness.light,
+    mainGlass: (
+      solid: Tg.background,
+      frostTint: Color(0xc2ffffff),
+      liquidTint: Tg.background,
+      rimTop: Color(0x11000000),
+      rimBottom: Color(0x20000000),
+      shadow: Color(0x20000000),
+    ),
+    navigation: (
+      idle: Tg.foreground,
+      icon: Color(0xff1a91e6),
+      label: Color(0xff0d7fcf),
+    ),
     bar: (
       surface: Tg.background,
       title: Tg.foreground,
@@ -170,6 +198,16 @@ class TgTheme extends InheritedTheme {
   );
   static const TgPalette night = (
     brightness: Brightness.dark,
+    mainGlass: (
+      solid: Color(0xff232324),
+      // 将玻璃叠在 #181819 上时，反算出能得到目标底色的着色值。
+      frostTint: Color(0xc2262627),
+      liquidTint: Color(0xff252526),
+      rimTop: Color(0x06ffffff),
+      rimBottom: Color(0x11ffffff),
+      shadow: Color(0x04ffffff),
+    ),
+    navigation: (idle: Tg.background, icon: Tg.blue, label: Tg.blue),
     bar: (
       surface: Color(0xff232326),
       title: Tg.background,

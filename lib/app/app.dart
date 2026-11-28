@@ -25,12 +25,16 @@ class YunhugramApp extends StatelessWidget {
       supportedLocales: const [Locale('zh'), Locale('en')],
       localizationsDelegates: const [GlobalWidgetsLocalizations.delegate],
       textStyle: Tg.text(16),
-      builder: (context, navigator) => AnnotatedRegion<SystemUiOverlayStyle>(
-        value: TgTheme.barsOn(
-          _windowPalette(context, controller.phase).surface,
-        ),
-        child: navigator!,
-      ),
+      builder: (context, navigator) {
+        final palette = TgTheme.of(context);
+        return TgTheme(
+          palette: palette,
+          child: AnnotatedRegion<SystemUiOverlayStyle>(
+            value: TgTheme.barsOn(palette.surface),
+            child: navigator!,
+          ),
+        );
+      },
       onGenerateRoute: (settings) => PageRouteBuilder<void>(
         settings: settings,
         pageBuilder: (context, animation, secondary) => _Root(controller),
@@ -39,17 +43,13 @@ class YunhugramApp extends StatelessWidget {
   );
 }
 
-// 主页仍有沿用浅色的顶底栏，暂不改变外壳背景。
-TgPalette _windowPalette(BuildContext context, AppPhase phase) =>
-    phase == AppPhase.home ? TgTheme.day : TgTheme.of(context);
-
 class _Root extends StatelessWidget {
   const _Root(this.controller);
   final AppController controller;
   @override
   Widget build(BuildContext context) {
     final s = Strings(controller.locale);
-    final palette = _windowPalette(context, controller.phase);
+    final palette = TgTheme.of(context);
     Widget content;
     switch (controller.phase) {
       case AppPhase.starting:

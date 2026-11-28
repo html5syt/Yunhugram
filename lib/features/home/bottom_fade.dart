@@ -35,10 +35,11 @@ class HomeBottomFade extends StatelessWidget {
     }
 
     final colors = TgTheme.of(context);
-    final contacts = (1 - (position - 1).abs()).clamp(0.0, 1.0);
-    // 其余占位页仍沿用浅色外壳底色。
-    final background = Color.lerp(Tg.windowGray, chatsSurface(colors), chats)!;
-    final fadeColor = Color.lerp(background, colors.groupedSurface, contacts)!;
+    final fadeColor = Color.lerp(
+      colors.groupedSurface,
+      chatsSurface(colors),
+      chats,
+    )!;
 
     // 资料页向下移。只缩短画布，渐变的色标仍在顶部 60dp 内。
     return Positioned(
