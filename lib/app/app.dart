@@ -25,8 +25,10 @@ class YunhugramApp extends StatelessWidget {
       supportedLocales: const [Locale('zh'), Locale('en')],
       localizationsDelegates: const [GlobalWidgetsLocalizations.delegate],
       textStyle: Tg.text(16),
-      builder: (_, navigator) => AnnotatedRegion<SystemUiOverlayStyle>(
-        value: Tg.systemBars,
+      builder: (context, navigator) => AnnotatedRegion<SystemUiOverlayStyle>(
+        value: TgTheme.barsOn(
+          _windowPalette(context, controller.phase).surface,
+        ),
         child: navigator!,
       ),
       onGenerateRoute: (settings) => PageRouteBuilder<void>(
@@ -37,12 +39,17 @@ class YunhugramApp extends StatelessWidget {
   );
 }
 
+// 主页仍有沿用浅色的顶底栏，暂不改变外壳背景。
+TgPalette _windowPalette(BuildContext context, AppPhase phase) =>
+    phase == AppPhase.home ? TgTheme.day : TgTheme.of(context);
+
 class _Root extends StatelessWidget {
   const _Root(this.controller);
   final AppController controller;
   @override
   Widget build(BuildContext context) {
     final s = Strings(controller.locale);
+    final palette = _windowPalette(context, controller.phase);
     Widget content;
     switch (controller.phase) {
       case AppPhase.starting:
@@ -52,7 +59,10 @@ class _Root extends StatelessWidget {
             children: [
               const TgProgress(),
               const SizedBox(height: 16),
-              Text(s('starting')),
+              Text(
+                s('starting'),
+                style: Tg.text(16, color: palette.primaryText),
+              ),
             ],
           ),
         );
@@ -77,7 +87,7 @@ class _Root extends StatelessWidget {
                   children: [
                     Text(
                       controller.error ?? s('failed'),
-                      style: Tg.text(16, color: Tg.danger),
+                      style: Tg.text(16, color: palette.errorText),
                     ),
                     const SizedBox(height: 16),
                     TgTextButton(s('retry'), onPressed: controller.initialize),
@@ -104,7 +114,7 @@ class _Root extends StatelessWidget {
         );
     }
     return ColoredBox(
-      color: Tg.background,
+      color: palette.surface,
       child: Column(
         children: [
           ValueListenableBuilder<String?>(
@@ -117,15 +127,16 @@ class _Root extends StatelessWidget {
                   padding: const EdgeInsets.only(left: 12),
                   child: Row(
                     children: [
-                      Text('! ', style: Tg.text(16, color: Tg.danger)),
+                      Text('! ', style: Tg.text(16, color: palette.errorText)),
                       Expanded(
                         child: Text(
                           warning,
-                          style: Tg.text(14, color: Tg.danger),
+                          style: Tg.text(14, color: palette.errorText),
                         ),
                       ),
                       TgTextButton(
                         s('dismiss'),
+                        textColor: palette.accentText,
                         onPressed: () => controller.warning.value = null,
                       ),
                     ],

@@ -77,6 +77,33 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.bySemanticsLabel('邀请微信好友'), findsOneWidget);
     expect(find.bySemanticsLabel('邀请QQ好友'), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel('添加联系人'));
+    await tester.pumpAndSettle();
+    final field = find.byType(EditableText).first;
+    await tester.enterText(field, '123');
+    final platform = tester.binding.platformDispatcher;
+    addTearDown(platform.clearPlatformBrightnessTestValue);
+    platform.platformBrightnessTestValue = Brightness.dark;
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<EditableText>(field).style.color,
+      const Color(0xfff6f6f6),
+    );
+    expect(tester.widget<EditableText>(field).controller.text, '123');
+    final panel = find.ancestor(
+      of: field,
+      matching: find.byWidgetPredicate(
+        (widget) =>
+            widget is DecoratedBox &&
+            widget.decoration is BoxDecoration &&
+            (widget.decoration as BoxDecoration).color ==
+                const Color(0xff1e1e1e),
+      ),
+    );
+    expect(panel, findsOneWidget);
+    await tester.tap(find.text('取消'));
+    platform.clearPlatformBrightnessTestValue();
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('nav_profile')));
     await tester.pumpAndSettle();
     final settings = find.byKey(const ValueKey('settings'));

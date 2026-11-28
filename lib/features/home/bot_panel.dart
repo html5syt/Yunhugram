@@ -61,11 +61,15 @@ class _BotPanelState extends State<BotPanel> {
   @override
   Widget build(BuildContext context) {
     final s = widget.strings;
+    final palette = TgTheme.of(context);
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(s('createBot'), style: Tg.text(20, weight: FontWeight.w600)),
+        Text(
+          s('createBot'),
+          style: Tg.text(20, color: palette.panel.ink, weight: FontWeight.w600),
+        ),
         const SizedBox(height: 20),
         TgField(controller: _name, label: s('botName'), enabled: !_busy),
         TgField(controller: _intro, label: s('botIntro'), enabled: !_busy),
@@ -75,13 +79,26 @@ class _BotPanelState extends State<BotPanel> {
           onPressed: _busy ? null : () => setState(() => _private = !_private),
           child: Row(
             children: [
-              CustomPaint(size: const Size(20, 20), painter: _Check(_private)),
+              CustomPaint(
+                size: const Size(20, 20),
+                painter: _Check(
+                  _private,
+                  palette.floating,
+                  palette.panel.control,
+                ),
+              ),
               const SizedBox(width: 12),
-              Expanded(child: Text(s('botPrivate'), style: Tg.text(16))),
+              Expanded(
+                child: Text(
+                  s('botPrivate'),
+                  style: Tg.text(16, color: palette.panel.ink),
+                ),
+              ),
             ],
           ),
         ),
-        if (_error != null) Text(_error!, style: Tg.text(15, color: Tg.danger)),
+        if (_error != null)
+          Text(_error!, style: Tg.text(15, color: palette.errorText)),
         if (_busy) const Center(child: TgProgress()),
         Row(
           mainAxisAlignment: MainAxisAlignment.end,
@@ -99,13 +116,15 @@ class _BotPanelState extends State<BotPanel> {
 }
 
 class _Check extends CustomPainter {
-  _Check(this.value);
+  _Check(this.value, this.colors, this.unchecked);
   final bool value;
+  final TgFloatingColors colors;
+  final Color unchecked;
   @override
   void paint(Canvas canvas, Size size) {
     canvas.drawRRect(
       RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(3)),
-      Paint()..color = value ? Tg.blue : Tg.divider,
+      Paint()..color = value ? colors.fill : unchecked,
     );
     if (value) {
       canvas.drawPath(
@@ -114,7 +133,7 @@ class _Check extends CustomPainter {
           ..lineTo(8, 14)
           ..lineTo(16, 6),
         Paint()
-          ..color = Tg.background
+          ..color = colors.ink
           ..style = PaintingStyle.stroke
           ..strokeWidth = 2,
       );
@@ -122,5 +141,6 @@ class _Check extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_Check old) => old.value != value;
+  bool shouldRepaint(_Check old) =>
+      old.value != value || old.colors != colors || old.unchecked != unchecked;
 }

@@ -84,13 +84,14 @@ class _AuthPageState extends State<AuthPage> {
         ),
         child: ListenableBuilder(
           listenable: _auth,
-          builder: (_, _) => _buildStep(allowMailIllustration),
+          builder: (context, _) =>
+              _buildStep(allowMailIllustration, TgTheme.of(context)),
         ),
       ),
     );
   }
 
-  Widget _buildStep(bool allowMailIllustration) {
+  Widget _buildStep(bool allowMailIllustration, TgPalette palette) {
     final s = widget.strings;
     final phone = _auth.mode == LoginMode.phone;
     final disabled = _auth.busy || _auth.sending;
@@ -122,12 +123,18 @@ class _AuthPageState extends State<AuthPage> {
                   if (_auth.error case final error?)
                     Semantics(
                       liveRegion: true,
-                      child: Text(error, style: Tg.text(14, color: Tg.danger)),
+                      child: Text(
+                        error,
+                        style: Tg.text(14, color: palette.errorText),
+                      ),
                     ),
                   if (_auth.info case final info?)
                     Semantics(
                       liveRegion: true,
-                      child: Text(info, style: Tg.text(14, color: Tg.blueText)),
+                      child: Text(
+                        info,
+                        style: Tg.text(14, color: palette.accentText),
+                      ),
                     ),
                   ..._buildLinks(phone: phone, disabled: disabled),
                 ],

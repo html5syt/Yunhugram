@@ -102,63 +102,68 @@ class _TgOutlineFieldState extends State<TgOutlineField>
   }
 
   @override
-  Widget build(BuildContext context) => GestureDetector(
-    onTap: widget.enabled
-        ? () => _editor.currentState!.requestKeyboard()
-        : null,
-    behavior: HitTestBehavior.opaque,
-    excludeFromSemantics: true,
-    child: CustomPaint(
-      painter: TgOutlineFieldPainter(
-        label: widget.label,
-        env: (
-          scale: MediaQuery.textScalerOf(context),
-          direction: Directionality.of(context),
-          locale: Localizations.maybeLocaleOf(context),
+  Widget build(BuildContext context) {
+    final palette = TgTheme.of(context);
+    final colors = palette.outlineField;
+    return GestureDetector(
+      onTap: widget.enabled
+          ? () => _editor.currentState!.requestKeyboard()
+          : null,
+      behavior: HitTestBehavior.opaque,
+      excludeFromSemantics: true,
+      child: CustomPaint(
+        painter: TgOutlineFieldPainter(
+          label: widget.label,
+          colors: colors,
+          env: (
+            scale: MediaQuery.textScalerOf(context),
+            direction: Directionality.of(context),
+            locale: Localizations.maybeLocaleOf(context),
+          ),
+          density: MediaQuery.devicePixelRatioOf(context),
+          selection: _selection,
+          title: _title,
+          hint: _hint,
+          caption: _caption,
+          repaint: _repaint,
         ),
-        density: MediaQuery.devicePixelRatioOf(context),
-        selection: _selection,
-        title: _title,
-        hint: _hint,
-        caption: _caption,
-        repaint: _repaint,
-      ),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 58),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          child: Align(
-            alignment: AlignmentDirectional.centerStart,
-            heightFactor: 1,
-            child: Semantics(
-              label: widget.label,
-              child: RepaintBoundary(
-                child: EditableText(
-                  key: _editor,
-                  controller: widget.controller,
-                  focusNode: _focus,
-                  keyboardType: widget.keyboardType,
-                  readOnly: !widget.enabled,
-                  obscureText: widget.password,
-                  textInputAction: widget.onSubmitted == null
-                      ? TextInputAction.next
-                      : TextInputAction.done,
-                  style: Tg.text(16),
-                  cursorColor: Tg.blue,
-                  backgroundCursorColor: Tg.divider,
-                  selectionColor: Tg.selected,
-                  autocorrect: false,
-                  enableSuggestions: !widget.password,
-                  autofillHints: widget.autofillHints,
-                  onSubmitted: widget.onSubmitted,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 58),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            child: Align(
+              alignment: AlignmentDirectional.centerStart,
+              heightFactor: 1,
+              child: Semantics(
+                label: widget.label,
+                child: RepaintBoundary(
+                  child: EditableText(
+                    key: _editor,
+                    controller: widget.controller,
+                    focusNode: _focus,
+                    keyboardType: widget.keyboardType,
+                    readOnly: !widget.enabled,
+                    obscureText: widget.password,
+                    textInputAction: widget.onSubmitted == null
+                        ? TextInputAction.next
+                        : TextInputAction.done,
+                    style: Tg.text(16, color: palette.primaryText),
+                    cursorColor: colors.activeOutline,
+                    backgroundCursorColor: colors.outline,
+                    selectionColor: colors.selection,
+                    autocorrect: false,
+                    enableSuggestions: !widget.password,
+                    autofillHints: widget.autofillHints,
+                    onSubmitted: widget.onSubmitted,
+                  ),
                 ),
               ),
             ),
           ),
         ),
       ),
-    ),
-  );
+    );
+  }
 
   @override
   void dispose() {

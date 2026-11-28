@@ -8,13 +8,35 @@ Future<T?> showTgPanel<T>(
   BuildContext context,
   WidgetBuilder builder, {
   required String label,
-}) => showGeneralDialog<T>(
-  context: context,
-  barrierDismissible: true,
-  barrierLabel: label,
-  barrierColor: const Color(0x66000000),
-  transitionDuration: Tg.duration,
-  pageBuilder: (context, animation, secondary) => SafeArea(
+}) {
+  final themes = InheritedTheme.capture(
+    from: context,
+    to: Navigator.of(context, rootNavigator: true).context,
+  );
+  return showGeneralDialog<T>(
+    context: context,
+    barrierDismissible: true,
+    barrierLabel: label,
+    barrierColor: const Color(0x66000000),
+    transitionDuration: Tg.duration,
+    pageBuilder: (_, _, _) => themes.wrap(_TgPanel(builder)),
+    transitionBuilder: (_, animation, _, child) => FadeTransition(
+      opacity: animation,
+      child: ScaleTransition(
+        scale: Tween<double>(begin: .95, end: 1).animate(animation),
+        child: child,
+      ),
+    ),
+  );
+}
+
+class _TgPanel extends StatelessWidget {
+  const _TgPanel(this.builder);
+
+  final WidgetBuilder builder;
+
+  @override
+  Widget build(BuildContext context) => SafeArea(
     minimum: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
     child: Center(
       child: ConstrainedBox(
@@ -30,7 +52,7 @@ Future<T?> showTgPanel<T>(
         ),
         child: DecoratedBox(
           decoration: BoxDecoration(
-            color: Tg.background,
+            color: TgTheme.of(context).panel.surface,
             borderRadius: BorderRadius.circular(12),
             boxShadow: const [
               BoxShadow(color: Color(0x22000000), blurRadius: 24),
@@ -38,20 +60,13 @@ Future<T?> showTgPanel<T>(
           ),
           child: Padding(
             padding: const EdgeInsets.all(20),
-            child: SingleChildScrollView(child: builder(context)),
+            child: SingleChildScrollView(child: Builder(builder: builder)),
           ),
         ),
       ),
     ),
-  ),
-  transitionBuilder: (context, animation, secondary, child) => FadeTransition(
-    opacity: animation,
-    child: ScaleTransition(
-      scale: Tween<double>(begin: .95, end: 1).animate(animation),
-      child: child,
-    ),
-  ),
-);
+  );
+}
 
 Future<bool> confirmTg(
   BuildContext context,
@@ -66,10 +81,20 @@ Future<bool> confirmTg(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(title, style: Tg.text(20, weight: FontWeight.w600)),
+          Text(
+            title,
+            style: Tg.text(
+              20,
+              color: TgTheme.of(panel).panel.ink,
+              weight: FontWeight.w600,
+            ),
+          ),
           if (message.isNotEmpty) ...[
             const SizedBox(height: 16),
-            Text(message, style: Tg.text(16)),
+            Text(
+              message,
+              style: Tg.text(16, color: TgTheme.of(panel).panel.ink),
+            ),
           ],
           const SizedBox(height: 16),
           Row(
@@ -97,7 +122,7 @@ Future<void> noticeTg(BuildContext context, Strings s, String message) =>
       (panel) => Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(message, style: Tg.text(16)),
+          Text(message, style: Tg.text(16, color: TgTheme.of(panel).panel.ink)),
           const SizedBox(height: 16),
           TgTextButton(s('confirm'), onPressed: () => Navigator.pop(panel)),
         ],

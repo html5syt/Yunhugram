@@ -26,6 +26,7 @@ class _TgButtonState extends State<TgButton> {
   @override
   Widget build(BuildContext context) {
     final enabled = widget.onPressed != null;
+    final palette = TgTheme.of(context);
     return Semantics(
       button: true,
       enabled: enabled,
@@ -55,14 +56,14 @@ class _TgButtonState extends State<TgButton> {
             padding: widget.padding,
             decoration: BoxDecoration(
               color: widget.filled
-                  ? Tg.blue.withValues(
+                  ? palette.floating.fill.withValues(
                       alpha: enabled ? (_pressed ? .8 : 1) : .4,
                     )
-                  : (_pressed || _focused
-                        ? Tg.blue.withValues(alpha: .10)
-                        : null),
+                  : (_pressed || _focused ? palette.actionHighlight : null),
               borderRadius: BorderRadius.circular(widget.filled ? 8 : 4),
-              border: _focused ? Border.all(color: Tg.blue) : null,
+              border: _focused
+                  ? Border.all(color: palette.floating.fill)
+                  : null,
             ),
             child: widget.child,
           ),
@@ -85,17 +86,21 @@ class TgTextButton extends StatelessWidget {
   final bool filled;
   final Color? textColor;
   @override
-  Widget build(BuildContext context) => TgButton(
-    onPressed: onPressed,
-    filled: filled,
-    child: Text(
-      text,
-      textAlign: TextAlign.center,
-      style: Tg.text(
-        15,
-        color: textColor ?? (filled ? Tg.background : Tg.blueText),
-        weight: FontWeight.w600,
+  Widget build(BuildContext context) {
+    final palette = TgTheme.of(context);
+    return TgButton(
+      onPressed: onPressed,
+      filled: filled,
+      child: Text(
+        text,
+        textAlign: TextAlign.center,
+        style: Tg.text(
+          15,
+          color:
+              textColor ?? (filled ? palette.floating.ink : palette.accentText),
+          weight: FontWeight.w600,
+        ),
       ),
-    ),
-  );
+    );
+  }
 }

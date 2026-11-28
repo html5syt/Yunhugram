@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:ui' show SemanticsAction;
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lottie/lottie.dart';
@@ -375,6 +376,27 @@ void main() {
     await tester.tap(find.text('使用邮箱登录'));
     await tester.pump();
     expect(find.text('邮箱登录'), findsOneWidget);
+    final email = find.byType(EditableText).first;
+    await tester.enterText(email, 'draft@example.com');
+    final focus = tester.widget<EditableText>(email).focusNode;
+    final platform = tester.binding.platformDispatcher;
+    addTearDown(platform.clearPlatformBrightnessTestValue);
+    platform.platformBrightnessTestValue = Brightness.dark;
+    await tester.pump();
+
+    final editor = tester.widget<EditableText>(email);
+    final bars = tester
+        .widget<AnnotatedRegion<SystemUiOverlayStyle>>(
+          find.byType(AnnotatedRegion<SystemUiOverlayStyle>),
+        )
+        .value;
+    expect(bars.statusBarColor, const Color(0xff181819));
+    expect(bars.statusBarIconBrightness, Brightness.light);
+    expect(editor.style.color, const Color(0xffffffff));
+    expect(editor.selectionColor, const Color(0x5a62a9e3));
+    expect(editor.controller.text, 'draft@example.com');
+    expect(editor.focusNode, same(focus));
+    expect(focus.hasFocus, isTrue);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
     controller.dispose();

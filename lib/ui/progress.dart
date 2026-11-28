@@ -4,9 +4,9 @@ import 'theme.dart';
 
 /// 自绘圆形进度，只有动画绘制区域重绘。
 class TgProgress extends StatefulWidget {
-  const TgProgress({this.size = 24, this.color = Tg.blue, super.key});
+  const TgProgress({this.size = 24, this.color, super.key});
   final double size;
-  final Color color;
+  final Color? color;
   @override
   State<TgProgress> createState() => _TgProgressState();
 }
@@ -27,7 +27,12 @@ class _TgProgressState extends State<TgProgress>
   Widget build(BuildContext context) => SizedBox.square(
     dimension: widget.size,
     child: RepaintBoundary(
-      child: CustomPaint(painter: _ProgressPainter(_animation, widget.color)),
+      child: CustomPaint(
+        painter: _ProgressPainter(
+          _animation,
+          widget.color ?? TgTheme.of(context).floating.fill,
+        ),
+      ),
     ),
   );
 }

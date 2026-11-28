@@ -57,18 +57,17 @@ class _TgFloatingButtonState extends State<TgFloatingButton>
     _pressed,
     _focused,
   ]);
-  bool _reduceMotion = false;
+  bool? _previousReduceMotion;
+  bool get _reduceMotion => _previousReduceMotion ?? false;
   VoidCallback? get _onTap => widget.loading ? null : widget.onPressed;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
-    final changed = _reduceMotion != reduceMotion;
-    _reduceMotion = reduceMotion;
-    if (changed) {
-      _scale.value = _pressed.value && !reduceMotion ? .9 : 1;
-    }
+    if (_previousReduceMotion == reduceMotion) return;
+    _previousReduceMotion = reduceMotion;
+    _scale.value = _pressed.value && !reduceMotion ? .9 : 1;
     _syncProgress(animate: false);
   }
 
@@ -151,6 +150,7 @@ class _TgFloatingButtonState extends State<TgFloatingButton>
                 this,
                 widget.glyph,
                 _reduceMotion,
+                TgTheme.of(context).floating,
               ),
             ),
           ),

@@ -38,6 +38,28 @@ abstract final class Tg {
   );
 }
 
+/// 描边输入框的空闲、聚焦和文本选中配色。
+typedef TgOutlineColors = ({
+  Color outline,
+  Color activeOutline,
+  Color hint,
+  Color caption,
+  Color selection,
+});
+
+/// 圆形操作按钮在常态、按下时的底色和图案颜色。
+typedef TgFloatingColors = ({Color fill, Color pressed, Color ink});
+
+/// 弹层与弹层内的输入线、提示和未选中控件配色。
+typedef TgPanelColors = ({
+  Color surface,
+  Color ink,
+  Color hint,
+  Color inputLine,
+  Color control,
+  Color recessed,
+});
+
 /// 按用途提供颜色，页面可在局部覆盖，不影响其他页面的绘制。
 typedef TgPalette = ({
   Color surface,
@@ -51,6 +73,11 @@ typedef TgPalette = ({
   Color sectionBackground,
   Color sectionText,
   Color rowHighlight,
+  Color actionHighlight,
+  Color stepDescription,
+  TgOutlineColors outlineField,
+  TgFloatingColors floating,
+  TgPanelColors panel,
 });
 
 /// 未指定主题时跟随系统。自绘组件在构建时取色，不在绘制时访问上下文。
@@ -71,6 +98,24 @@ class TgTheme extends InheritedTheme {
     sectionBackground: Color(0xfff5f5f5),
     sectionText: Color(0xff82878a),
     rowHighlight: Color(0x0f000000),
+    actionHighlight: Color(0x1a229af0),
+    stepDescription: Color(0xff757575),
+    outlineField: (
+      outline: Color(0xffdbdbdb),
+      activeOutline: Tg.blue,
+      hint: Color(0xffa8a8a8),
+      caption: Tg.blueText,
+      selection: Tg.selected,
+    ),
+    floating: (fill: Tg.blue, pressed: Color(0xff2288d1), ink: Tg.background),
+    panel: (
+      surface: Tg.background,
+      ink: Tg.foreground,
+      hint: Tg.muted,
+      inputLine: Tg.divider,
+      control: Tg.divider,
+      recessed: Tg.grouped,
+    ),
   );
   static const TgPalette night = (
     surface: Color(0xff181819),
@@ -84,13 +129,48 @@ class TgTheme extends InheritedTheme {
     sectionBackground: Color(0xff0b0b0c),
     sectionText: Color(0xff838384),
     rowHighlight: Color(0x0dffffff),
+    actionHighlight: Color(0x19ffffff),
+    stepDescription: Color(0xff7d7d7d),
+    outlineField: (
+      outline: Color(0xff505050),
+      activeOutline: Color(0xff6eb2ef),
+      hint: Color(0xff7d7d7d),
+      caption: Color(0xe069b6fd),
+      selection: Color(0x5a62a9e3),
+    ),
+    floating: (
+      fill: Color(0xff5ea0db),
+      pressed: Color(0xff70bce6),
+      ink: Tg.background,
+    ),
+    panel: (
+      surface: Color(0xff1e1e1e),
+      ink: Color(0xfff6f6f6),
+      hint: Color(0xff7d7d7d),
+      inputLine: Color(0xff7d7d7d),
+      control: Color(0xff5a5a5a),
+      recessed: Color(0xff2a2a2a),
+    ),
   );
 
   static TgPalette of(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<TgTheme>()?.palette ??
-      (MediaQuery.platformBrightnessOf(context) == Brightness.dark
+      (MediaQuery.maybePlatformBrightnessOf(context) == Brightness.dark
           ? night
           : day);
+
+  /// 系统栏与页面同色，图标使用对比更明显的深色或浅色。
+  static SystemUiOverlayStyle barsOn(Color surface) {
+    final light = surface.computeLuminance() > .179;
+    final icons = light ? Brightness.dark : Brightness.light;
+    return SystemUiOverlayStyle(
+      statusBarColor: surface,
+      statusBarIconBrightness: icons,
+      statusBarBrightness: light ? Brightness.light : Brightness.dark,
+      systemNavigationBarColor: surface,
+      systemNavigationBarIconBrightness: icons,
+    );
+  }
 
   @override
   Widget wrap(BuildContext context, Widget child) =>

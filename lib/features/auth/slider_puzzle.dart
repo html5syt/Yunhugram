@@ -19,6 +19,7 @@ class SliderPuzzle extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
+      final palette = TgTheme.of(context);
       final c = challenge;
       final width = constraints.maxWidth;
       final scale = width / c.width;
@@ -69,13 +70,13 @@ class SliderPuzzle extends StatelessWidget {
                     Positioned.fill(
                       child: DecoratedBox(
                         decoration: BoxDecoration(
-                          color: Tg.grouped,
+                          color: palette.panel.recessed,
                           borderRadius: BorderRadius.circular(8),
                         ),
                         child: Center(
                           child: Text(
                             strings('slide'),
-                            style: Tg.text(13, color: Tg.muted),
+                            style: Tg.text(13, color: palette.panel.hint),
                           ),
                         ),
                       ),
@@ -86,13 +87,13 @@ class SliderPuzzle extends StatelessWidget {
                         dimension: 48,
                         child: DecoratedBox(
                           decoration: BoxDecoration(
-                            color: Tg.blue,
+                            color: palette.floating.fill,
                             borderRadius: BorderRadius.circular(8),
                           ),
-                          child: const Center(
+                          child: Center(
                             child: TgIcon(
                               'msg_arrowright',
-                              color: Tg.background,
+                              color: palette.floating.ink,
                             ),
                           ),
                         ),

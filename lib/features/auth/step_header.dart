@@ -15,46 +15,57 @@ class AuthStepHeader extends StatelessWidget {
     super.key,
   });
 
-  static const noticeColor = Color(0xff757575);
-
   final String title;
   final InlineSpan description;
   final Widget? illustration;
   final double titleGap, descriptionGap, textInset;
 
   @override
-  Widget build(BuildContext context) => Column(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      ?illustration,
-      Padding(
-        padding: EdgeInsets.fromLTRB(textInset, titleGap, textInset, 0),
-        child: Column(
-          spacing: descriptionGap,
-          children: [
-            Text(
-              title,
-              textAlign: TextAlign.center,
-              style: Tg.text(18, weight: FontWeight.w500),
-            ),
-            Text.rich(
-              description,
-              textAlign: TextAlign.center,
-              style: Tg.text(14, color: noticeColor),
-            ),
-          ],
+  Widget build(BuildContext context) {
+    final palette = TgTheme.of(context);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        ?illustration,
+        Padding(
+          padding: EdgeInsets.fromLTRB(textInset, titleGap, textInset, 0),
+          child: Column(
+            spacing: descriptionGap,
+            children: [
+              Text(
+                title,
+                textAlign: TextAlign.center,
+                style: Tg.text(
+                  18,
+                  color: palette.primaryText,
+                  weight: FontWeight.w500,
+                ),
+              ),
+              Text.rich(
+                description,
+                textAlign: TextAlign.center,
+                style: Tg.text(14, color: palette.stepDescription),
+              ),
+            ],
+          ),
         ),
-      ),
-    ],
-  );
+      ],
+    );
+  }
 }
 
 /// 直接绘制原版动画文件。装饰插画不朗读，也不循环播放。
 class AuthStepIllustration extends StatelessWidget {
-  const AuthStepIllustration(this.asset, this.size, {super.key});
+  const AuthStepIllustration(
+    this.asset,
+    this.size, {
+    this.delegates,
+    super.key,
+  });
 
   final String asset;
   final double size;
+  final LottieDelegates? delegates;
 
   @override
   Widget build(BuildContext context) => ExcludeSemantics(
@@ -62,6 +73,7 @@ class AuthStepIllustration extends StatelessWidget {
       'assets/telegram/$asset.json',
       width: size,
       height: size,
+      delegates: delegates,
       repeat: false,
       animate: !MediaQuery.disableAnimationsOf(context),
     ),

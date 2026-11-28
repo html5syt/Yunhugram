@@ -1,4 +1,5 @@
 import 'package:flutter/widgets.dart';
+import 'package:lottie/lottie.dart';
 
 import '../../l10n/strings.dart';
 import '../../ui/theme.dart';
@@ -14,8 +15,24 @@ class AuthSmsHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final [before, after] = strings('smsDestination').split('{phone}');
+    final palette = TgTheme.of(context);
     return AuthStepHeader(
-      illustration: const AuthStepIllustration('sms_incoming_info', 64),
+      illustration: AuthStepIllustration(
+        'sms_incoming_info',
+        64,
+        delegates: LottieDelegates(
+          values: [
+            ValueDelegate.color(const [
+              'Bubble',
+              '**',
+            ], value: palette.floating.fill),
+            ValueDelegate.color(const [
+              'Phone',
+              '**',
+            ], value: palette.primaryText),
+          ],
+        ),
+      ),
       title: strings('checkSms'),
       titleGap: 18,
       descriptionGap: 17,
@@ -26,7 +43,7 @@ class AuthSmsHeader extends StatelessWidget {
             text: phone.replaceAll(' ', '\u00a0'),
             style: Tg.text(
               14,
-              color: AuthStepHeader.noticeColor,
+              color: palette.stepDescription,
               weight: FontWeight.w500,
             ),
           ),

@@ -10,6 +10,7 @@ import 'theme.dart';
 class TgOutlineFieldPainter extends CustomPainter {
   TgOutlineFieldPainter({
     required this.label,
+    required this.colors,
     required this.env,
     required this.density,
     required this.selection,
@@ -19,14 +20,13 @@ class TgOutlineFieldPainter extends CustomPainter {
     required Listenable repaint,
   }) : super(repaint: repaint);
 
-  static const _hintColor = Color(0xffa8a8a8);
-  static const _borderColor = Color(0xffdbdbdb);
-  static final _hintStyle = Tg.text(16, color: _hintColor);
-  static final _captionStyle = Tg.text(16, color: Tg.blueText);
+  late final _hintStyle = Tg.text(16, color: colors.hint);
+  late final _captionStyle = Tg.text(16, color: colors.caption);
   static const _top = 6.0, _labelInset = 14.0, _labelPad = 4.0;
   static const _left = _labelInset - _labelPad;
 
   final String label;
+  final TgOutlineColors colors;
   final CellEnvironment env;
   final double density;
   final Animation<double> selection, title;
@@ -50,7 +50,11 @@ class TgOutlineFieldPainter extends CustomPainter {
     )!;
     final rtl = env.direction == TextDirection.rtl;
     _stroke
-      ..color = Color.lerp(_borderColor, Tg.blue, selection.value)!
+      ..color = Color.lerp(
+        colors.outline,
+        colors.activeOutline,
+        selection.value,
+      )!
       ..strokeWidth = stroke;
     canvas.save();
     if (rtl) {
@@ -128,7 +132,7 @@ class TgOutlineFieldPainter extends CustomPainter {
         (offset & Size(hint.width * scale, hint.height * scale)).inflate(2),
         _tint
           ..colorFilter = ColorFilter.mode(
-            Color.lerp(_hintColor, Tg.blueText, progress)!,
+            Color.lerp(colors.hint, colors.caption, progress)!,
             BlendMode.srcIn,
           ),
       );
@@ -144,6 +148,7 @@ class TgOutlineFieldPainter extends CustomPainter {
   @override
   bool shouldRepaint(TgOutlineFieldPainter oldDelegate) =>
       label != oldDelegate.label ||
+      colors != oldDelegate.colors ||
       env != oldDelegate.env ||
       density != oldDelegate.density;
 }

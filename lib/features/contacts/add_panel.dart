@@ -57,11 +57,15 @@ class _AddContactPanelState extends State<AddContactPanel> {
   @override
   Widget build(BuildContext context) {
     final s = widget.strings;
+    final palette = TgTheme.of(context);
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(s('addContact'), style: Tg.text(20, weight: FontWeight.w600)),
+        Text(
+          s('addContact'),
+          style: Tg.text(20, color: palette.panel.ink, weight: FontWeight.w600),
+        ),
         const SizedBox(height: 16),
         Row(
           children: [
@@ -94,7 +98,8 @@ class _AddContactPanelState extends State<AddContactPanel> {
           enabled: !_busy,
           onSubmitted: (_) => _add(),
         ),
-        if (_error != null) Text(_error!, style: Tg.text(15, color: Tg.danger)),
+        if (_error != null)
+          Text(_error!, style: Tg.text(15, color: palette.errorText)),
         if (_busy) const Center(child: TgProgress()),
         Row(
           mainAxisAlignment: MainAxisAlignment.end,

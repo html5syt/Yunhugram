@@ -15,12 +15,13 @@ void paintTgLoginArrow(Canvas canvas, Offset center, Color color) {
 
 /// 只重绘按钮，不为底色、图案和圆弧各建一层控件。
 class _FloatingButtonPainter extends CustomPainter {
-  _FloatingButtonPainter(this.state, this.glyph, this.reduceMotion)
+  _FloatingButtonPainter(this.state, this.glyph, this.reduceMotion, this.colors)
     : super(repaint: state._repaint);
 
   final _TgFloatingButtonState state;
   final TgFloatingGlyph? glyph;
   final bool reduceMotion;
+  final TgFloatingColors colors;
   final _paint = Paint();
 
   @override
@@ -39,19 +40,19 @@ class _FloatingButtonPainter extends CustomPainter {
     );
     _paint
       ..style = PaintingStyle.fill
-      ..color = state._pressed.value ? const Color(0xff2288d1) : Tg.blue;
+      ..color = state._pressed.value ? colors.pressed : colors.fill;
     canvas.drawCircle(center, radius, _paint);
     if (state._focused.value) {
       _paint
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.5
-        ..color = Tg.background;
+        ..color = colors.ink;
       canvas.drawCircle(center, radius - 3, _paint);
     }
     if (progress < 1 && glyph != null) {
       canvas.save();
       _scaleFrom(canvas, center, 1 - .6 * progress);
-      glyph!(canvas, center, Tg.background.withValues(alpha: 1 - progress));
+      glyph!(canvas, center, colors.ink.withValues(alpha: 1 - progress));
       canvas.restore();
     }
     if (progress > 0) {
@@ -80,7 +81,7 @@ class _FloatingButtonPainter extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2
       ..strokeCap = StrokeCap.round
-      ..color = Tg.background.withValues(alpha: opacity);
+      ..color = colors.ink.withValues(alpha: opacity);
     canvas.drawArc(
       Rect.fromCircle(center: center, radius: 9),
       angle * math.pi / 180,
@@ -92,5 +93,7 @@ class _FloatingButtonPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_FloatingButtonPainter oldDelegate) =>
-      oldDelegate.glyph != glyph || oldDelegate.reduceMotion != reduceMotion;
+      oldDelegate.glyph != glyph ||
+      oldDelegate.colors != colors ||
+      oldDelegate.reduceMotion != reduceMotion;
 }

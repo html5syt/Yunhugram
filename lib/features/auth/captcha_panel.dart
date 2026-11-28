@@ -73,18 +73,23 @@ class _CaptchaPanelState extends State<CaptchaPanel> {
   @override
   Widget build(BuildContext context) {
     final s = widget.strings;
+    final palette = TgTheme.of(context);
     final c = _challenge;
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(s('verify'), style: Tg.text(20, weight: FontWeight.w600)),
+        Text(
+          s('verify'),
+          style: Tg.text(20, color: palette.panel.ink, weight: FontWeight.w600),
+        ),
         const SizedBox(height: 20),
         if (_loading)
           Center(
             child: Semantics(label: s('loading'), child: const TgProgress()),
           ),
-        if (_error != null) Text(_error!, style: Tg.text(15, color: Tg.danger)),
+        if (_error != null)
+          Text(_error!, style: Tg.text(15, color: palette.errorText)),
         if (c != null) ...[
           if (c.image) ...[
             Image.memory(

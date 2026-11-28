@@ -2,7 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'theme.dart';
 
-/// Telegram 风格的标签与底线输入，不依赖 Material TextField。
+/// 弹层内带标签与底线的输入框，保留系统输入和朗读。
 class TgField extends StatefulWidget {
   const TgField({
     required this.controller,
@@ -45,47 +45,55 @@ class _TgFieldState extends State<TgField> {
   }
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 18),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          widget.label,
-          style: Tg.text(13, color: _focus.hasFocus ? Tg.blueText : Tg.muted),
-        ),
-        const SizedBox(height: 6),
-        Semantics(
-          textField: true,
-          label: widget.label,
-          child: EditableText(
-            controller: widget.controller,
-            focusNode: _focus,
-            readOnly: !widget.enabled,
-            obscureText: widget.password,
-            keyboardType: widget.keyboardType,
-            textInputAction: widget.onSubmitted == null
-                ? TextInputAction.next
-                : TextInputAction.done,
-            style: Tg.text(17),
-            cursorColor: Tg.blue,
-            backgroundCursorColor: Tg.divider,
-            selectionColor: Tg.blue.withValues(alpha: .2),
-            autocorrect: !widget.password,
-            enableSuggestions: !widget.password,
-            autofillHints: widget.autofillHints,
-            onSubmitted: widget.onSubmitted,
-            minLines: 1,
-            maxLines: 1,
+  Widget build(BuildContext context) {
+    final palette = TgTheme.of(context);
+    final panel = palette.panel;
+    final accent = palette.outlineField.activeOutline;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            widget.label,
+            style: Tg.text(
+              13,
+              color: _focus.hasFocus ? palette.accentText : panel.hint,
+            ),
           ),
-        ),
-        const SizedBox(height: 8),
-        AnimatedContainer(
-          duration: Tg.duration,
-          height: _focus.hasFocus ? 2 : 1,
-          color: _focus.hasFocus ? Tg.blue : Tg.divider,
-        ),
-      ],
-    ),
-  );
+          const SizedBox(height: 6),
+          Semantics(
+            textField: true,
+            label: widget.label,
+            child: EditableText(
+              controller: widget.controller,
+              focusNode: _focus,
+              readOnly: !widget.enabled,
+              obscureText: widget.password,
+              keyboardType: widget.keyboardType,
+              textInputAction: widget.onSubmitted == null
+                  ? TextInputAction.next
+                  : TextInputAction.done,
+              style: Tg.text(17, color: panel.ink),
+              cursorColor: accent,
+              backgroundCursorColor: panel.inputLine,
+              selectionColor: palette.outlineField.selection,
+              autocorrect: !widget.password,
+              enableSuggestions: !widget.password,
+              autofillHints: widget.autofillHints,
+              onSubmitted: widget.onSubmitted,
+              minLines: 1,
+              maxLines: 1,
+            ),
+          ),
+          const SizedBox(height: 8),
+          AnimatedContainer(
+            duration: Tg.duration,
+            height: _focus.hasFocus ? 2 : 1,
+            color: _focus.hasFocus ? accent : panel.inputLine,
+          ),
+        ],
+      ),
+    );
+  }
 }
