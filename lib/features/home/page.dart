@@ -135,6 +135,8 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
+  void _toggleContactSort() => setState(() => _sortName = !_sortName);
+
   Future<void> _menu(BuildContext anchor) async {
     final action = await chooseHomeMenu(anchor, _tab, _sortName, s);
     if (!mounted) {
@@ -159,7 +161,7 @@ class _HomePageState extends State<HomePage> {
       case 'refresh':
         await _home.refresh(force: true);
       case 'sort':
-        setState(() => _sortName = !_sortName);
+        _toggleContactSort();
       case 'logout':
         await confirmLogout(context, widget.app, s);
     }
@@ -193,6 +195,7 @@ class _HomePageState extends State<HomePage> {
           strings: s,
           tab: _tab,
           sortName: _sortName,
+          onSort: _toggleContactSort,
           search: _search,
           searching: _searching,
           input: _input,

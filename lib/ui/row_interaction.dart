@@ -9,12 +9,14 @@ class TgRowInteraction extends StatefulWidget {
     required this.child,
     this.value,
     this.expanded,
+    this.focusNode,
     super.key,
   });
 
   final String label;
   final String? value;
   final bool? expanded;
+  final FocusNode? focusNode;
   final VoidCallback? onTap;
   final ValueNotifier<bool> highlight;
   final Widget child;
@@ -46,6 +48,7 @@ class _TgRowInteractionState extends State<TgRowInteraction> {
     expanded: widget.expanded,
     onTap: widget.onTap,
     child: FocusableActionDetector(
+      focusNode: widget.focusNode,
       enabled: widget.onTap != null,
       mouseCursor: widget.onTap != null
           ? SystemMouseCursors.click

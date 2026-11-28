@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
 
 import 'painting/cell_image.dart';
+import 'painting/desktop_contact_style.dart';
+import 'painting/desktop_text.dart';
 import 'painting/text_layout.dart';
 import 'row_interaction.dart';
 import 'theme.dart';
@@ -21,6 +23,7 @@ class TgSectionRow extends StatefulWidget {
     this.trailing,
     this.expanded,
     this.onTap,
+    this.desktop = false,
     super.key,
   }) : assert((expanded == null) == (onTap == null));
 
@@ -28,6 +31,7 @@ class TgSectionRow extends StatefulWidget {
   final String? trailing;
   final bool? expanded;
   final VoidCallback? onTap;
+  final bool desktop;
 
   @override
   State<TgSectionRow> createState() => _TgSectionRowState();
@@ -51,7 +55,11 @@ class _TgSectionRowState extends State<TgSectionRow>
   void _bindArrow() => _arrow.bind(
     widget.expanded == null
         ? null
-        : const AssetImage('assets/telegram/msg_arrowright.webp'),
+        : AssetImage(
+            widget.desktop
+                ? 'assets/telegram/expand_arrow_small.png'
+                : 'assets/telegram/msg_arrowright.webp',
+          ),
     createLocalImageConfiguration(context),
   );
 
@@ -66,6 +74,7 @@ class _TgSectionRowState extends State<TgSectionRow>
   @override
   void didUpdateWidget(covariant TgSectionRow oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.desktop != widget.desktop) _bindArrow();
     if (oldWidget.expanded == widget.expanded) return;
     if ((oldWidget.expanded == null) != (widget.expanded == null)) {
       _bindArrow();
@@ -90,6 +99,7 @@ class _TgSectionRowState extends State<TgSectionRow>
     final surface = CustomPaint(
       painter: _SectionPainter(
         labels: (widget.title, widget.trailing),
+        desktop: widget.desktop,
         env: (
           scale: scale,
           direction: Directionality.of(context),
@@ -104,7 +114,9 @@ class _TgSectionRowState extends State<TgSectionRow>
       ),
       size: Size(
         double.infinity,
-        math.max(_height, scale.scale(_fontSize) + 12),
+        widget.desktop
+            ? math.max(29, scale.scale(13) + 12)
+            : math.max(_height, scale.scale(_fontSize) + 12),
       ),
     );
     final onTap = widget.onTap;
@@ -140,6 +152,7 @@ class _TgSectionRowState extends State<TgSectionRow>
 class _SectionPainter extends CustomPainter {
   _SectionPainter({
     required this.labels,
+    required this.desktop,
     required this.env,
     required this.palette,
     required this.layouts,
@@ -147,13 +160,15 @@ class _SectionPainter extends CustomPainter {
     required this.rotation,
     required this.highlight,
     required Listenable repaint,
-  }) : _titleStyle = Tg.text(
-         _fontSize,
-         color: palette.sectionText,
-         weight: FontWeight.w500,
-       ),
-       _trailingStyle = Tg.text(_fontSize, color: palette.sectionText),
-       super(repaint: repaint);
+  }) : super(repaint: repaint);
+
+  late final desktopColors = DesktopContactColors.resolve(palette.brightness);
+  late final _titleStyle = desktop
+      ? tgDesktopText(13, desktopColors.section)
+      : Tg.text(_fontSize, color: palette.sectionText, weight: FontWeight.w500);
+  late final _trailingStyle = desktop
+      ? _titleStyle
+      : Tg.text(_fontSize, color: palette.sectionText);
 
   final (String, String?) labels;
   final CellEnvironment env;
@@ -162,14 +177,20 @@ class _SectionPainter extends CustomPainter {
   final TgCellImage? arrow;
   final Animation<double> rotation;
   final ValueListenable<bool> highlight;
-  final TextStyle _titleStyle, _trailingStyle;
+  final bool desktop;
   final _paint = Paint();
 
   @override
   void paint(Canvas canvas, Size size) {
     final bounds = Offset.zero & size;
-    canvas.drawRect(bounds, _paint..color = palette.sectionBackground);
-    if (highlight.value) {
+    canvas.drawRect(
+      bounds,
+      _paint
+        ..color = desktop
+            ? desktopColors.row(highlight.value)
+            : palette.sectionBackground,
+    );
+    if (!desktop && highlight.value) {
       canvas.drawRect(bounds, _paint..color = palette.rowHighlight);
     }
     final ltr = env.direction == TextDirection.ltr;
@@ -178,29 +199,29 @@ class _SectionPainter extends CustomPainter {
     final inset = math.min(_inset, size.width / 4);
     final available = size.width - inset * 2;
     var leading = 0.0;
-    if (arrow != null && available >= _arrowSize) {
+    final arrowSize = desktop ? 24.0 : _arrowSize;
+    if (arrow != null && available >= arrowSize) {
       final center = Offset(
-        x(inset, _arrowSize) + _arrowSize / 2,
+        x(inset, arrowSize) + arrowSize / 2,
         size.height / 2,
       );
       canvas.save();
       canvas.translate(center.dx, center.dy);
       canvas.rotate(
-        ltr
-            ? rotation.value * math.pi / 2
-            : math.pi - rotation.value * math.pi / 2,
+        (ltr ? 1 : -1) * (rotation.value - (desktop ? 1 : 0)) * math.pi / 2 +
+            (!ltr && !desktop ? math.pi : 0),
       );
       arrow!.paint(
         canvas,
         Rect.fromCenter(
           center: Offset.zero,
-          width: _arrowSize,
-          height: _arrowSize,
+          width: arrowSize,
+          height: arrowSize,
         ),
-        tint: palette.sectionText,
+        tint: desktop ? desktopColors.section : palette.sectionText,
       );
       canvas.restore();
-      leading = _arrowSize + _gap;
+      leading = arrowSize + _gap;
     }
 
     final labelWidth = available - leading;
@@ -229,5 +250,6 @@ class _SectionPainter extends CustomPainter {
       labels != oldDelegate.labels ||
       env != oldDelegate.env ||
       palette != oldDelegate.palette ||
-      arrow != oldDelegate.arrow;
+      arrow != oldDelegate.arrow ||
+      desktop != oldDelegate.desktop;
 }

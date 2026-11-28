@@ -6,6 +6,7 @@ import 'avatar_image.dart';
 import 'avatar_layout.dart';
 import 'cell_box.dart';
 import 'cell_image.dart';
+import 'desktop_contact_style.dart';
 import 'desktop_dialog_style.dart';
 import 'desktop_text.dart';
 import 'peer_cell_badges.dart';
@@ -48,8 +49,10 @@ class RenderPeerCell extends TgCellBox implements MouseTrackerAnnotation {
 
   bool get _desktopDialog => _style == PeerCellStyle.desktopDialog;
 
+  bool get _desktopPeer => _style == PeerCellStyle.desktopPeer;
+
   @override
-  bool get validForMouseTracker => attached && _desktopDialog;
+  bool get validForMouseTracker => attached && (_desktopDialog || _desktopPeer);
 
   @override
   MouseCursor get cursor => MouseCursor.defer;
@@ -66,7 +69,7 @@ class RenderPeerCell extends TgCellBox implements MouseTrackerAnnotation {
   void _setHovered(bool value) {
     if (_hovered == value) return;
     _hovered = value;
-    if (_desktopDialog && !_data!.selected) markNeedsPaint();
+    if (!_data!.selected) markNeedsPaint();
   }
 
   /// 主题改变只重绘，保留行高、文字位置和图片监听。
@@ -169,7 +172,13 @@ class RenderPeerCell extends TgCellBox implements MouseTrackerAnnotation {
     size = computeDryLayout(constraints);
     final data = _data!, style = _style;
     final width = size.width - style.textX - style.trailing;
-    _avatar.layout(data.id, data.title, style.avatarSize, _env);
+    _avatar.layout(
+      data.id,
+      data.title,
+      style.avatarSize,
+      _env,
+      desktop: _desktopPeer,
+    );
     _badges.layout(
       unread: data.unread,
       mentioned: data.mentioned,
@@ -190,13 +199,21 @@ class RenderPeerCell extends TgCellBox implements MouseTrackerAnnotation {
     _time.layout(data.time, Tg.text(13, color: Tg.date), _env, width);
     _title.layout(
       data.title,
-      Tg.text(style.titleSize, weight: FontWeight.w500),
+      _desktopPeer
+          ? tgDesktopText(
+              style.titleSize,
+              DesktopContactColors.day.title,
+              semibold: true,
+            )
+          : Tg.text(style.titleSize, weight: FontWeight.w500),
       _env,
       width - (_time.width > 0 ? _time.width + 7 : 0) - (data.muted ? 18 : 0),
     );
     _subtitle.layout(
       data.subtitle,
-      Tg.text(style.subtitleSize, color: Tg.muted),
+      _desktopPeer
+          ? tgDesktopText(style.subtitleSize, DesktopContactColors.day.status)
+          : Tg.text(style.subtitleSize, color: Tg.muted),
       _env,
       width - _badges.reservedWidth,
     );
@@ -241,12 +258,20 @@ class RenderPeerCell extends TgCellBox implements MouseTrackerAnnotation {
             hovered: _hovered,
           )
         : null;
+    final contact = _desktopPeer
+        ? DesktopContactColors.resolve(_palette.brightness)
+        : null;
+    final highlighted = data.selected || _hovered;
     final isDialog = style == PeerCellStyle.dialog;
     final dialog = _palette.dialogRow;
-    if (palette != null || data.selected) {
+    if (palette != null || contact != null || data.selected) {
       canvas.drawRect(
         Offset.zero & size,
-        _paint..color = palette?.background ?? _palette.selectedRow,
+        _paint
+          ..color =
+              palette?.background ??
+              contact?.row(highlighted) ??
+              _palette.selectedRow,
       );
     }
     final rect = Rect.fromLTWH(
@@ -281,13 +306,17 @@ class RenderPeerCell extends TgCellBox implements MouseTrackerAnnotation {
     _title.paint(
       canvas,
       Offset(_x(titleStart, _title.width), titleY),
-      color: palette?.title ?? (isDialog ? dialog.title : _palette.primaryText),
+      color:
+          palette?.title ??
+          contact?.title ??
+          (isDialog ? dialog.title : _palette.primaryText),
     );
     _subtitle.paint(
       canvas,
       Offset(_x(style.textX, _subtitle.width), style.subtitleY + extra),
       color:
           palette?.detail ??
+          contact?.detail(highlighted) ??
           (isDialog ? dialog.preview : _palette.secondaryText),
     );
     _time.paint(

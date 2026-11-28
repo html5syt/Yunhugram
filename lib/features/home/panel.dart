@@ -23,6 +23,7 @@ class HomePanel extends StatelessWidget {
     required this.strings,
     required this.tab,
     required this.sortName,
+    required this.onSort,
     required this.search,
     required this.searching,
     required this.input,
@@ -47,7 +48,7 @@ class HomePanel extends StatelessWidget {
   final TextEditingController input;
   final FocusNode focus;
   final ValueChanged<int> onTab;
-  final VoidCallback onSearch, onSettings, onBack;
+  final VoidCallback onSearch, onSettings, onBack, onSort;
   final ValueChanged<BuildContext> onMenu;
   final ValueChanged<Peer> onOpen;
   final ValueChanged<Conversation> onDelete;
@@ -71,6 +72,8 @@ class HomePanel extends StatelessWidget {
       children: [
         HomeToolbar(
           tab: tab,
+          sortName: sortName,
+          onSort: onSort,
           strings: strings,
           connection: home.connection,
           onSearch: onSearch,

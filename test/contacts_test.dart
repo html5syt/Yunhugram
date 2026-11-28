@@ -1,4 +1,4 @@
-import 'dart:ui' show SemanticsAction, Tristate;
+import 'dart:ui' show PointerDeviceKind, SemanticsAction, Tristate;
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -168,4 +168,52 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     home.dispose();
   });
+  testWidgets(
+    '桌面联系人用原版行高与悬停色，日夜切换不重排行',
+    (tester) async {
+      final home = HomeController(ContactsFake(), 1);
+      addTearDown(home.dispose);
+      await home.refresh();
+      tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
+      addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+      final invited = <InviteTarget>[];
+      await tester.pumpWidget(
+        WidgetsApp(
+          color: const Color(0xffffffff),
+          onGenerateRoute: (_) => PageRouteBuilder<void>(
+            pageBuilder: (_, a, b) => ContactsView(
+              home: home,
+              strings: const Strings(Locale('zh')),
+              sortName: false,
+              onOpen: (_) {},
+              onInvite: invited.add,
+              onAdd: () {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final invite = find.byKey(const ValueKey(InviteTarget.wechat));
+      final peer = find.byKey(const ValueKey('peer_1:u'));
+      final section = find.byKey(const ValueKey('contact_group_1'));
+      expect(tester.getSize(peer).height, 52);
+      expect(tester.getSize(section).height, 29);
+      expect(find.byType(TgFloatingButton), findsNothing);
+      expect(peer, paints..rect(color: const Color(0xffffffff)));
+      await tester.tap(invite);
+      expect(invited, [InviteTarget.wechat]);
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: tester.getCenter(peer));
+      await tester.pump();
+      expect(peer, paints..rect(color: const Color(0xfff1f1f1)));
+      final position = tester.getTopLeft(peer);
+      tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(peer), position);
+      expect(peer, paints..rect(color: const Color(0xff1f2c39)));
+      await mouse.removePointer();
+      await tester.pumpWidget(const SizedBox());
+    },
+    variant: const TargetPlatformVariant({TargetPlatform.windows}),
+  );
 }

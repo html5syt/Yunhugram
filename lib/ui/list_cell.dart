@@ -1,7 +1,7 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'painting/desktop_dialog_style.dart';
 import 'painting/peer_cell_box.dart';
+import 'platform.dart';
 import 'theme.dart';
 
 export 'painting/desktop_dialog_style.dart' show DesktopDialogKind;
@@ -35,11 +35,9 @@ class TgListCell extends LeafRenderObjectWidget {
   static double extent(BuildContext context, {bool contact = false}) =>
       _style(contact).extent(MediaQuery.textScalerOf(context));
 
-  static PeerCellStyle _style(bool contact) => switch (defaultTargetPlatform) {
-    TargetPlatform.windows || TargetPlatform.linux || TargetPlatform.macOS =>
-      contact ? PeerCellStyle.desktopPeer : PeerCellStyle.desktopDialog,
-    _ => contact ? PeerCellStyle.contact : PeerCellStyle.dialog,
-  };
+  static PeerCellStyle _style(bool contact) => contact
+      ? (tgUsesDesktopUi ? PeerCellStyle.desktopPeer : PeerCellStyle.contact)
+      : (tgUsesDesktopUi ? PeerCellStyle.desktopDialog : PeerCellStyle.dialog);
 
   void _configure(RenderPeerCell box, BuildContext context) {
     box

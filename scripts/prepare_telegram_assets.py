@@ -60,7 +60,10 @@ def convert_dialog_mention():
 
 def convert_desktop_masks():
     # 桌面原版以灰度值表示图标的不透明度，Flutter 使用透明度通道。
-    for name in ("dialogs_chat", "dialogs_bot", "info_back", "input_send", "bubble_tail"):
+    for name in (
+        "dialogs_chat", "dialogs_bot", "info_back", "input_send", "bubble_tail",
+        "contacts_alphabet", "contacts_online", "invite", "expand_arrow_small", "info_search",
+    ):
         for scale in (1, 2, 3):
             suffix = "" if scale == 1 else f"@{scale}x"
             target = ASSETS if scale == 1 else ASSETS / f"{scale}.0x"
