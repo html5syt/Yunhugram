@@ -42,7 +42,10 @@ impl Engine {
                 } else {
                     self.cache.hash(key)
                 };
-                let body = ListRequest { md5: hash.clone() }.encode_to_vec();
+                let body = ListRequest {
+                    md5: Some(hash.clone()),
+                }
+                .encode_to_vec();
                 let (data, md5) = if kind == "getContacts" {
                     let response: ContactResponse = self
                         .net

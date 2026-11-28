@@ -4,8 +4,9 @@ use prost::Message;
 use serde::Serialize;
 #[derive(Clone, PartialEq, Message)]
 pub struct ListRequest {
-    #[prost(string, tag = "2")]
-    pub md5: String,
+    // 全量请求也显式发送空摘要，避免请求体为空。
+    #[prost(string, optional, tag = "2")]
+    pub md5: Option<String>,
 }
 #[derive(Clone, PartialEq, Message)]
 pub struct ConversationResponse {

@@ -13,8 +13,14 @@ mod tests {
     use prost::Message;
     #[test]
     fn cache_hash_uses_field_two_not_one() {
-        let encoded = ListRequest { md5: "abc".into() }.encode_to_vec();
-        assert_eq!(encoded, vec![0x12, 3, b'a', b'b', b'c']);
+        let encode = |md5: &str| {
+            ListRequest {
+                md5: Some(md5.into()),
+            }
+            .encode_to_vec()
+        };
+        assert_eq!(encode(""), [0x12, 0]);
+        assert_eq!(encode("abc"), [0x12, 3, b'a', b'b', b'c']);
     }
     #[test]
     fn contact_group_preserves_type_and_remark() {
