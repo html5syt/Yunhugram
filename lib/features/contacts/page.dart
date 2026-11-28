@@ -4,15 +4,17 @@ import '../../ui/action_row.dart';
 import '../../ui/button.dart';
 import '../../ui/list_cell.dart';
 import '../../ui/progress.dart';
+import '../../ui/floating_button.dart';
 import '../../ui/theme.dart';
 import '../home/controller.dart';
 import '../home/models.dart';
+import '../home/navigation.dart';
 import 'header.dart';
 import 'invitations.dart';
 
 typedef _Entry = ({ContactGroup? group, Peer? peer, InviteTarget? invite});
 
-/// 好友、加入的聊天、机器人独立折叠；不添加不存在的最近通话入口。
+/// 好友、加入的聊天和机器人可分别展开或收起。云湖不提供最近通话。
 class ContactsView extends StatefulWidget {
   const ContactsView({
     required this.home,
@@ -76,6 +78,16 @@ class _ContactsViewState extends State<ContactsView> {
     ]),
     builder: (context, _) {
       final rows = _rows(), s = widget.strings;
+      Key rowKey(int i) {
+        final row = rows[i];
+        if (row.invite case final target?) return ValueKey(target);
+        if (row.group case final group?) {
+          return ValueKey('contact_group_${group.type}');
+        }
+        return ValueKey('peer_${row.peer!.key}');
+      }
+
+      final indices = {for (var i = 0; i < rows.length; i++) rowKey(i): i};
       return Stack(
         children: [
           Column(
@@ -114,11 +126,16 @@ class _ContactsViewState extends State<ContactsView> {
               Expanded(
                 child: ListView.builder(
                   key: const PageStorageKey('contacts'),
+                  padding: const EdgeInsets.only(
+                    bottom: HomeNavigation.clearance,
+                  ),
+                  findChildIndexCallback: (key) => indices[key],
                   itemCount: rows.length,
                   itemBuilder: (context, i) {
                     final row = rows[i];
                     if (row.invite != null) {
                       return TgActionRow(
+                        key: rowKey(i),
                         title: s(
                           row.invite == InviteTarget.wechat
                               ? 'inviteWechat'
@@ -131,7 +148,7 @@ class _ContactsViewState extends State<ContactsView> {
                     if (row.group != null) {
                       final g = row.group!;
                       return ContactsHeader(
-                        key: ValueKey('contact_group_${g.type}'),
+                        key: rowKey(i),
                         title: g.titleKey,
                         count: g.peers.length,
                         expanded: _expanded.contains(g.type),
@@ -142,7 +159,7 @@ class _ContactsViewState extends State<ContactsView> {
                     }
                     final p = row.peer!;
                     return TgListCell(
-                      key: ValueKey('peer_${p.key}'),
+                      key: rowKey(i),
                       id: p.key,
                       title: p.title,
                       subtitle: _subtitle(p),
@@ -159,27 +176,11 @@ class _ContactsViewState extends State<ContactsView> {
           if (widget.onAdd != null)
             Positioned(
               right: 16,
-              bottom: 16,
-              child: ClipOval(
-                child: TgButton(
-                  label: s('addContact'),
-                  onPressed: widget.onAdd,
-                  filled: true,
-                  padding: const EdgeInsets.all(16),
-                  child: const SizedBox.square(
-                    dimension: 24,
-                    child: Center(
-                      child: Text(
-                        '+',
-                        style: TextStyle(
-                          fontSize: 28,
-                          height: .8,
-                          color: Tg.background,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
+              bottom: HomeNavigation.clearance + 8,
+              child: TgFloatingButton(
+                icon: 'msg_contact_add',
+                label: s('addContact'),
+                onPressed: widget.onAdd,
               ),
             ),
         ],

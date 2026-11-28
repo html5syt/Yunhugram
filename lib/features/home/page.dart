@@ -13,7 +13,7 @@ import 'controller.dart';
 import 'menu_actions.dart';
 import 'models.dart';
 import 'panel.dart';
-import 'profile.dart';
+import 'settings.dart';
 import 'search.dart';
 
 /// 只管理选择、菜单和页面切换；布局与列表显示由独立组件承担。
@@ -33,6 +33,7 @@ class _HomePageState extends State<HomePage> {
   final _focus = FocusNode();
   int _tab = 0;
   bool _searching = false;
+  bool _settingsOpen = false;
   bool _sortName = false;
   Peer? _selected;
   Strings get s => widget.strings;
@@ -48,6 +49,7 @@ class _HomePageState extends State<HomePage> {
   void _tabChanged(int value) {
     setState(() {
       _tab = value;
+      _settingsOpen = false;
       _searching = false;
     });
     _focus.unfocus();
@@ -55,9 +57,33 @@ class _HomePageState extends State<HomePage> {
     _search.change('');
   }
 
-  void _startSearch() => setState(() => _searching = true);
+  bool get _wide {
+    final media = MediaQuery.of(context);
+    return HomeAdaptive.isWide(media.size.width - media.padding.horizontal);
+  }
+
+  void _startSearch() {
+    if (_selected != null && !_wide) return;
+    setState(() {
+      _settingsOpen = false;
+      _searching = true;
+    });
+  }
+
+  void _openSettings() {
+    if (_wide) {
+      setState(() => _settingsOpen = true);
+    } else {
+      unawaited(openSettings(context, widget.app));
+    }
+  }
+
   void _back() {
-    if (_searching) {
+    if (_settingsOpen) {
+      setState(() => _settingsOpen = false);
+    } else if (_selected != null && !_wide) {
+      setState(() => _selected = null);
+    } else if (_searching) {
       _tabChanged(_tab);
     } else {
       setState(() => _selected = null);
@@ -65,7 +91,10 @@ class _HomePageState extends State<HomePage> {
   }
 
   void _open(Peer p) {
-    setState(() => _selected = p);
+    setState(() {
+      _selected = p;
+      _settingsOpen = false;
+    });
     unawaited(_markRead(p));
   }
 
@@ -132,33 +161,21 @@ class _HomePageState extends State<HomePage> {
       case 'sort':
         setState(() => _sortName = !_sortName);
       case 'logout':
-        if (await confirmTg(
-          context,
-          s,
-          s('logoutConfirm'),
-          s('logoutDetail'),
-          action: 'logout',
-        )) {
-          try {
-            await widget.app.logout();
-          } on ClientError catch (e) {
-            if (mounted) {
-              await noticeTg(context, s, e.message);
-            }
-          }
-        }
+        await confirmLogout(context, widget.app, s);
     }
   }
 
-  Widget _details(bool back) => MessagePage(
-    key: ValueKey(_selected!.key),
-    client: widget.app.client!,
-    peer: _selected!,
-    generation: widget.app.generation,
-    strings: s,
-    onBack: back ? _back : null,
-    onSent: () => _home.refresh(),
-  );
+  Widget _details(bool back) => _settingsOpen
+      ? SettingsView(app: widget.app, onBack: _back, inColumn: !back)
+      : MessagePage(
+          key: ValueKey(_selected!.key),
+          client: widget.app.client!,
+          peer: _selected!,
+          generation: widget.app.generation,
+          strings: s,
+          onBack: back ? _back : null,
+          onSent: () => _home.refresh(),
+        );
   @override
   Widget build(BuildContext context) => CallbackShortcuts(
     bindings: {
@@ -183,7 +200,7 @@ class _HomePageState extends State<HomePage> {
           onTab: _tabChanged,
           onSearch: _startSearch,
           onMenu: _menu,
-          onSettings: () => showSettings(context, widget.app, s),
+          onSettings: _openSettings,
           onBack: _back,
           onOpen: _open,
           onDelete: _delete,
@@ -193,7 +210,7 @@ class _HomePageState extends State<HomePage> {
         placeholder: Center(
           child: Text(s('chooseChat'), style: Tg.text(18, color: Tg.muted)),
         ),
-        selected: _selected != null,
+        selected: _settingsOpen || _selected != null,
         searching: _searching,
         onBack: _back,
       ),

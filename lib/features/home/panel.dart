@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import '../../app/controller.dart';
 import '../../l10n/strings.dart';
 import '../../ui/theme.dart';
+import '../../ui/avatar.dart';
 import 'chats.dart';
 import 'controller.dart';
 import 'models.dart';
@@ -14,7 +15,7 @@ import '../contacts/add_panel.dart';
 import '../../ui/dialogs.dart';
 import '../contacts/invitations.dart';
 
-/// 主页侧栏的显示组合；业务与异步状态由控制器管理。
+/// 在同一列显示顶栏、当前页面和底栏。控制器负责加载数据。
 class HomePanel extends StatelessWidget {
   const HomePanel({
     required this.app,
@@ -51,76 +52,112 @@ class HomePanel extends StatelessWidget {
   final ValueChanged<Peer> onOpen;
   final ValueChanged<Conversation> onDelete;
   final String? selected;
-  Widget _placeholder(String title) => Center(
+  Widget _placeholder() => Center(
     child: Text(strings('notReady'), style: Tg.text(16, color: Tg.muted)),
   );
   @override
-  Widget build(BuildContext context) => Column(
-    children: [
-      HomeToolbar(
-        tab: tab,
-        strings: strings,
-        connection: home.connection,
-        onSearch: onSearch,
-        onMenu: onMenu,
-        onSettings: onSettings,
-        searching: searching,
-        searchController: input,
-        searchFocus: focus,
-        onQuery: search.change,
-        onBack: onBack,
-      ),
-      Expanded(
-        child: searching
-            ? ValueListenableBuilder<List<Conversation>>(
-                valueListenable: home.conversations,
-                builder: (context, rows, _) => SearchView(
-                  search: search,
-                  strings: strings,
-                  onOpen: onOpen,
-                  local: rows,
-                ),
-              )
-            : IndexedStack(
-                index: tab,
-                children: [
-                  ChatsView(
-                    controller: home,
+  Widget build(BuildContext context) {
+    final user = app.user!;
+    return Column(
+      children: [
+        HomeToolbar(
+          tab: tab,
+          strings: strings,
+          connection: home.connection,
+          onSearch: onSearch,
+          onMenu: onMenu,
+          onSettings: onSettings,
+          searching: searching,
+          searchController: input,
+          searchFocus: focus,
+          onQuery: search.change,
+          onBack: onBack,
+        ),
+        Expanded(
+          child: searching
+              ? ValueListenableBuilder<List<Conversation>>(
+                  valueListenable: home.conversations,
+                  builder: (context, rows, _) => SearchView(
+                    search: search,
                     strings: strings,
                     onOpen: onOpen,
-                    onDelete: onDelete,
-                    selected: selected,
+                    local: rows,
                   ),
-                  ContactsView(
-                    home: home,
-                    strings: strings,
-                    sortName: sortName,
-                    onOpen: onOpen,
-                    onInvite: (target) =>
-                        inviteFriend(context, app.client!, target, strings),
-                    selected: selected,
-                    onAdd: () async {
-                      final added = await showTgPanel<bool>(
-                        context,
-                        (_) => AddContactPanel(
-                          client: app.client!,
-                          strings: strings,
+                )
+              : Stack(
+                  children: [
+                    Positioned.fill(
+                      child: IndexedStack(
+                        index: tab,
+                        children: [
+                          ChatsView(
+                            controller: home,
+                            strings: strings,
+                            onOpen: onOpen,
+                            onDelete: onDelete,
+                            selected: selected,
+                          ),
+                          ContactsView(
+                            home: home,
+                            strings: strings,
+                            sortName: sortName,
+                            onOpen: onOpen,
+                            onInvite: (target) => inviteFriend(
+                              context,
+                              app.client!,
+                              target,
+                              strings,
+                            ),
+                            selected: selected,
+                            onAdd: () async {
+                              final added = await showTgPanel<bool>(
+                                context,
+                                (_) => AddContactPanel(
+                                  client: app.client!,
+                                  strings: strings,
+                                ),
+                                label: strings('addContact'),
+                              );
+                              if (added == true && context.mounted) {
+                                await noticeTg(
+                                  context,
+                                  strings,
+                                  strings('added'),
+                                );
+                                await home.refresh(force: true);
+                              }
+                            },
+                          ),
+                          _placeholder(),
+                          _placeholder(),
+                          ProfileView(
+                            app: app,
+                            strings: strings,
+                            bottomPadding: HomeNavigation.clearance,
+                          ),
+                        ],
+                      ),
+                    ),
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: HomeNavigation.margin,
+                      child: HomeNavigation(
+                        index: tab,
+                        onChanged: onTab,
+                        strings: strings,
+                        profile: TgAvatar(
+                          id: user['id'] as String,
+                          name: user['name'] as String,
+                          url: user['avatarUrl'] as String,
+                          size: 22,
                         ),
-                        label: strings('addContact'),
-                      );
-                      if (added == true && context.mounted) {
-                        await noticeTg(context, strings, strings('added'));
-                        await home.refresh(force: true);
-                      }
-                    },
-                  ),
-                  _placeholder('community'),
-                  _placeholder('discover'),
-                  ProfileView(app: app, strings: strings),
-                ],
-              ),
-      ),
-      HomeNavigation(index: tab, onChanged: onTab, strings: strings),
-    ],
-  );
+                      ),
+                    ),
+                  ],
+                ),
+        ),
+      ],
+    );
+  }
 }

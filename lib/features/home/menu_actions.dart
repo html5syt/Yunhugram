@@ -2,7 +2,7 @@ import 'package:flutter/widgets.dart';
 import '../../l10n/strings.dart';
 import '../../ui/menu.dart';
 
-/// 不同主页入口的菜单只包含本阶段可用操作。
+/// 按当前页面提供聊天、联系人或账号操作。
 Future<String?> chooseHomeMenu(
   BuildContext anchor,
   int tab,
@@ -11,20 +11,20 @@ Future<String?> chooseHomeMenu(
 ) => showTgMenu(
   anchor,
   tab == 4
-      ? [TgMenuItem('logout', s('logout'), 'msg_arrowright')]
+      ? [TgMenuItem('logout', s('logout'), 'msg_leave')]
       : tab == 1
       ? [
           TgMenuItem(
             'sort',
             s(sortName ? 'sortDefault' : 'sortName'),
-            'msg_contacts_name',
+            sortName ? 'msg_contacts_time' : 'msg_contacts_name',
           ),
-          TgMenuItem('refresh', s('refresh'), 'msg_arrowright'),
+          TgMenuItem('refresh', s('refresh'), 'msg_retry'),
         ]
       : [
           TgMenuItem('newChat', s('newChat'), 'msg_contacts'),
           TgMenuItem('createBot', s('createBot'), 'msg_addbot'),
-          TgMenuItem('refresh', s('refresh'), 'msg_arrowright'),
+          TgMenuItem('refresh', s('refresh'), 'msg_retry'),
         ],
   label: s('more'),
 );

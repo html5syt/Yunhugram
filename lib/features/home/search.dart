@@ -81,6 +81,9 @@ class SearchView extends StatelessWidget {
         for (final p in search.peers) p.key: p,
       };
       final rows = byKey.values.toList();
+      final indices = {
+        for (var i = 0; i < rows.length; i++) ValueKey(rows[i].key): i,
+      };
       return LoadState(
         strings: strings,
         loading: search.loading,
@@ -89,10 +92,13 @@ class SearchView extends StatelessWidget {
         isEmpty: rows.isEmpty,
         onRetry: () => search.change(search.query),
         child: ListView.builder(
+          findChildIndexCallback: (key) => indices[key],
           itemCount: rows.length,
+          itemExtent: TgListCell.extent(context, contact: true),
           itemBuilder: (context, i) {
             final p = rows[i];
             return TgListCell(
+              key: ValueKey(p.key),
               id: p.key,
               title: p.title,
               subtitle: strings(

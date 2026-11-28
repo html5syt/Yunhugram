@@ -4,8 +4,9 @@ import '../../ui/list_cell.dart';
 import '../../ui/load_state.dart';
 import 'controller.dart';
 import 'models.dart';
+import 'navigation.dart';
 
-/// 只为当前可见对话创建行，自绘文字和计数；滚动位置由存储键保留。
+/// 按滚动位置创建所需的对话行。`PageStorageKey` 用于恢复滚动位置。
 class ChatsView extends StatelessWidget {
   const ChatsView({
     required this.controller,
@@ -38,6 +39,9 @@ class ChatsView extends StatelessWidget {
     ]),
     builder: (context, _) {
       final rows = controller.conversations.value;
+      final indices = {
+        for (var i = 0; i < rows.length; i++) ValueKey(rows[i].peer.key): i,
+      };
       return LoadState(
         strings: strings,
         loading: controller.chatLoading.value,
@@ -47,9 +51,9 @@ class ChatsView extends StatelessWidget {
         onRetry: () => controller.refresh(force: true),
         child: ListView.builder(
           key: const PageStorageKey('chats'),
-          itemExtent: MediaQuery.textScalerOf(context).scale(40) + 24 > 72
-              ? null
-              : 72,
+          padding: const EdgeInsets.only(bottom: HomeNavigation.clearance),
+          itemExtent: TgListCell.extent(context),
+          findChildIndexCallback: (key) => indices[key],
           itemCount: rows.length,
           itemBuilder: (context, i) {
             final c = rows[i];

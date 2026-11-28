@@ -58,7 +58,18 @@ Flutter 只负责界面、系统分享与安全凭据保存；Rust 负责 HTTP�
 
 Windows 的安全存储插件需要 Visual Studio ATL。本机已仅补齐该组件，Windows 调试版本已成功生成。
 
-## 最后检查记录
+## 本轮界面验证
+
+按 [项目提示](../prompts/base/prompt-init.md) 只运行受影响的检查。列表和消息气泡用共享叶子渲染对象，文字在内容或尺寸变化时排版，图片解码完成只请求重绘；历史翻页与新消息刷新按顺序合并。这里只验证行为和布局约束，不用自动测试代替截图或性能采样。
+
+```sh
+flutter analyze --no-pub
+flutter test --no-pub test/painting_test.dart test/home_widget_test.dart test/auth_test.dart test/home_model_test.dart test/contacts_test.dart test/message_controller_test.dart
+```
+
+对照和测量尚未完成：底栏目前只有模糊与纯色版本，没有液态折射和边缘描光；聊天壁纸只有初始相位；个人资料缺少滚动折叠；桌面联系人、菜单与若干转场未逐项验收。后续需要参考原版的遮罩和取样方式绘制玻璃效果，并在匹配 Telegram 版本、平台、分辨率、设备像素比、字体缩放、语言、主题和数据的条件下，截取登录、对话、联系人、搜索、资料、设置和聊天页面做像素差分。再用性能模式分别记录滚动、翻页、搜索输入、切页的界面和绘制帧耗时，按设备刷新率检查超时帧。本轮没有连接 Android 设备，也没有使用账号实际登录、注册或发短信。
+
+## 此前检查记录
 
 - Flutter／Dart 15 项自动检查通过，含安全存储写入顺序与失败重试。
 - Rust 11 项核心检查通过，Clippy 无警告。
