@@ -7,6 +7,7 @@ import 'package:yunhugram/core/client.dart';
 import 'package:yunhugram/features/auth/controller.dart';
 import 'package:yunhugram/features/auth/challenge.dart';
 import 'package:yunhugram/l10n/strings.dart';
+import 'package:yunhugram/ui/outline_field.dart';
 
 class FakeClient implements CoreClient {
   final calls = <String>[];
@@ -98,6 +99,40 @@ void main() {
     await auth.submit({'email': 'a@example.com', 'password': 'p'}, s);
     expect(fake.calls, ['emailLogin']);
     auth.dispose();
+  });
+  testWidgets('描边标签不创建文字控件，点击边框仍能输入', (tester) async {
+    final controller = TextEditingController();
+    final semantics = tester.ensureSemantics();
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: MediaQuery(
+          data: const MediaQueryData(),
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: 280,
+              child: TgOutlineField(controller: controller, label: '邮箱'),
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(find.text('邮箱'), findsNothing);
+    expect(find.bySemanticsLabel('邮箱'), findsOneWidget);
+    final field = find.byType(TgOutlineField);
+    final edit = find.byType(EditableText);
+    expect(tester.getSize(field).height, 58);
+    await tester.tapAt(tester.getTopLeft(field) + const Offset(6, 32));
+    await tester.pump();
+    expect(tester.widget<EditableText>(edit).focusNode.hasFocus, isTrue);
+    await tester.enterText(edit, 'user@example.test');
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(controller.text, 'user@example.test');
+    expect(tester.getSize(field).height, 58);
+    await tester.pumpWidget(const SizedBox());
+    semantics.dispose();
+    controller.dispose();
   });
   testWidgets('账号状态改变时页面随之切换，中文登录界面不溢出', (tester) async {
     tester.view.physicalSize = const Size(360, 720);

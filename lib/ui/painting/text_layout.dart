@@ -21,6 +21,8 @@ class TgTextLayout {
 
   double get width => _painter.width;
   double get height => _painter.height;
+  double get alphabeticBaseline =>
+      _painter.computeDistanceToActualBaseline(TextBaseline.alphabetic);
   List<LineMetrics> get lines => _painter.computeLineMetrics();
 
   void layout(String text, TextStyle style, CellEnvironment env, double width) {

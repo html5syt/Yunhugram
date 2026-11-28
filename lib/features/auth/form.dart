@@ -47,6 +47,7 @@ class AuthFields extends StatelessWidget {
     final s = strings;
     final enabled = !auth.busy && !auth.sending;
     return Column(
+      spacing: 14,
       children: [
         if (auth.mode == LoginMode.email) ...[
           TgOutlineField(

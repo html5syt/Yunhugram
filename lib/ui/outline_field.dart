@@ -1,5 +1,9 @@
+import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+
+import 'outline_field_painter.dart';
+import 'painting/text_layout.dart';
 import 'theme.dart';
 
 /// 按 `PhoneView` 绘制 58dp 高的描边输入框。标签上移后不占输入空间。
@@ -25,99 +29,146 @@ class TgOutlineField extends StatefulWidget {
   State<TgOutlineField> createState() => _TgOutlineFieldState();
 }
 
-class _TgOutlineFieldState extends State<TgOutlineField> {
+class _TgOutlineFieldState extends State<TgOutlineField>
+    with TickerProviderStateMixin {
+  static final _spring = SpringDescription.withDampingRatio(
+    mass: 1,
+    stiffness: 500,
+  );
+  static const _tolerance = Tolerance(distance: .0075, velocity: .466);
   final _focus = FocusNode();
+  final _editor = GlobalKey<EditableTextState>();
+  final _hint = TgTextLayout(), _caption = TgTextLayout();
+  late final _selection = AnimationController(vsync: this);
+  late final _title = AnimationController(vsync: this);
+  late final _repaint = Listenable.merge([_selection, _title]);
+  bool _selected = false, _raised = false, _reduceMotion = false;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(top: 8, bottom: 6),
-    child: ListenableBuilder(
-      listenable: Listenable.merge([_focus, widget.controller]),
-      builder: (context, _) {
-        final focused = _focus.hasFocus;
-        final float = focused || widget.controller.text.isNotEmpty;
-        final color = focused ? Tg.blueText : Tg.muted;
-        return Stack(
-          clipBehavior: Clip.none,
-          children: [
-            GestureDetector(
-              onTap: widget.enabled ? _focus.requestFocus : null,
-              behavior: HitTestBehavior.opaque,
-              child: Container(
-                constraints: const BoxConstraints(minHeight: 58),
-                alignment: AlignmentDirectional.centerStart,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 10,
-                ),
-                decoration: BoxDecoration(
-                  border: Border.all(
-                    color: focused ? Tg.blue : Tg.divider,
-                    width: focused ? 2 : 1,
-                  ),
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: Semantics(
-                  label: widget.label,
-                  child: EditableText(
-                    controller: widget.controller,
-                    focusNode: _focus,
-                    keyboardType: widget.keyboardType,
-                    readOnly: !widget.enabled,
-                    obscureText: widget.password,
-                    textInputAction: widget.onSubmitted == null
-                        ? TextInputAction.next
-                        : TextInputAction.done,
-                    style: Tg.text(16),
-                    cursorColor: Tg.blue,
-                    backgroundCursorColor: Tg.divider,
-                    selectionColor: Tg.selected,
-                    autocorrect: false,
-                    enableSuggestions: !widget.password,
-                    autofillHints: widget.autofillHints,
-                    onSubmitted: widget.onSubmitted,
-                  ),
+  void initState() {
+    super.initState();
+    _raised = widget.controller.text.isNotEmpty;
+    if (_raised) _title.value = 1;
+    _focus.addListener(_sync);
+    widget.controller.addListener(_sync);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _reduceMotion = MediaQuery.disableAnimationsOf(context);
+    if (_reduceMotion) {
+      _selection.value = _selected ? 1 : 0;
+      _title.value = _raised ? 1 : 0;
+    }
+  }
+
+  @override
+  void didUpdateWidget(TgOutlineField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.controller != oldWidget.controller) {
+      oldWidget.controller.removeListener(_sync);
+      widget.controller.addListener(_sync);
+      _sync();
+    }
+  }
+
+  // 只有焦点或空白状态改变时才开启动画，输入文字不会重建外框。
+  void _sync() {
+    final selected = _focus.hasFocus;
+    final raised = selected || widget.controller.text.isNotEmpty;
+    if (_selected != selected) _move(_selection, selected);
+    if (_raised != raised) _move(_title, raised);
+    _selected = selected;
+    _raised = raised;
+  }
+
+  void _move(AnimationController animation, bool active) {
+    final end = active ? 1.0 : 0.0;
+    if (_reduceMotion || animation.value == end) {
+      animation.value = end;
+      return;
+    }
+    animation.animateWith(
+      SpringSimulation(
+        _spring,
+        animation.value,
+        end,
+        0,
+        tolerance: _tolerance,
+        snapToEnd: true,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+    onTap: widget.enabled
+        ? () => _editor.currentState!.requestKeyboard()
+        : null,
+    behavior: HitTestBehavior.opaque,
+    excludeFromSemantics: true,
+    child: CustomPaint(
+      painter: TgOutlineFieldPainter(
+        label: widget.label,
+        env: (
+          scale: MediaQuery.textScalerOf(context),
+          direction: Directionality.of(context),
+          locale: Localizations.maybeLocaleOf(context),
+        ),
+        density: MediaQuery.devicePixelRatioOf(context),
+        selection: _selection,
+        title: _title,
+        hint: _hint,
+        caption: _caption,
+        repaint: _repaint,
+      ),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 58),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          child: Align(
+            alignment: AlignmentDirectional.centerStart,
+            heightFactor: 1,
+            child: Semantics(
+              label: widget.label,
+              child: RepaintBoundary(
+                child: EditableText(
+                  key: _editor,
+                  controller: widget.controller,
+                  focusNode: _focus,
+                  keyboardType: widget.keyboardType,
+                  readOnly: !widget.enabled,
+                  obscureText: widget.password,
+                  textInputAction: widget.onSubmitted == null
+                      ? TextInputAction.next
+                      : TextInputAction.done,
+                  style: Tg.text(16),
+                  cursorColor: Tg.blue,
+                  backgroundCursorColor: Tg.divider,
+                  selectionColor: Tg.selected,
+                  autocorrect: false,
+                  enableSuggestions: !widget.password,
+                  autofillHints: widget.autofillHints,
+                  onSubmitted: widget.onSubmitted,
                 ),
               ),
             ),
-            PositionedDirectional(
-              start: float ? 12 : 16,
-              top: float ? -8 : 0,
-              bottom: float ? null : 0,
-              end: 10,
-              child: Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: ExcludeSemantics(
-                  child: IgnorePointer(
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: float ? Tg.background : null,
-                      ),
-                      child: Padding(
-                        padding: EdgeInsets.symmetric(
-                          horizontal: float ? 4 : 0,
-                        ),
-                        child: Text(
-                          widget.label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: Tg.text(float ? 12 : 16, color: color),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ],
-        );
-      },
+          ),
+        ),
+      ),
     ),
   );
 
   @override
   void dispose() {
+    widget.controller.removeListener(_sync);
+    _focus.removeListener(_sync);
     _focus.dispose();
+    _selection.dispose();
+    _title.dispose();
+    _hint.dispose();
+    _caption.dispose();
     super.dispose();
   }
 }

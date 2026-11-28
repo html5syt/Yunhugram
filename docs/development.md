@@ -67,6 +67,8 @@ flutter analyze --no-pub
 flutter test --no-pub test/painting_test.dart test/home_widget_test.dart test/auth_test.dart test/home_model_test.dart test/contacts_test.dart test/message_controller_test.dart
 ```
 
+登录、注册和图形验证码共用同一描边输入框。外框、缺口和标签直接绘制，保留系统输入和辅助朗读；焦点和空白状态变化只更新绘制，不重建输入框。短信仍使用单个输入框，未套用 Telegram 固定位数的样式。
+
 主页底栏按入口各自画选中背景：原入口缩小，新入口放大，不经过其他入口。玻璃面只绘制圆角范围，轮廓不变时复用路径。启用 Impeller 时用背板纹理折射，不逐帧截取页面；不支持折射时使用磨砂底面，关闭界面动画或启用无障碍导航时改用纯色。窗口坐标和物理像素的换算已通过本机 Impeller 测试，能检查折射区域内外的像素。此检查不代替 Android 设备上的对照。
 
 ```sh
