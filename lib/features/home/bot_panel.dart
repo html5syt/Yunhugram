@@ -6,25 +6,36 @@ import '../../ui/field.dart';
 import '../../ui/progress.dart';
 import '../../ui/theme.dart';
 
-/// 创建入口使用云湖客户端接口；不在界面暴露机器人管理凭据。
+typedef BotDraft = ({
+  String id,
+  String name,
+  String introduction,
+  bool private,
+});
+
+/// 创建和编辑共用表单，不接收机器人管理凭据。
 class BotPanel extends StatefulWidget {
   const BotPanel({
     required this.client,
     required this.strings,
     required this.avatar,
+    this.draft,
     super.key,
   });
   final CoreClient client;
   final Strings strings;
   final String avatar;
+  final BotDraft? draft;
   @override
   State<BotPanel> createState() => _BotPanelState();
 }
 
 class _BotPanelState extends State<BotPanel> {
-  final _name = TextEditingController(), _intro = TextEditingController();
+  late final _name = TextEditingController(text: widget.draft?.name);
+  late final _intro = TextEditingController(text: widget.draft?.introduction);
   late final _avatar = TextEditingController(text: widget.avatar);
-  bool _private = true, _busy = false;
+  late bool _private = widget.draft?.private ?? true;
+  bool _busy = false;
   String? _error;
   @override
   void dispose() {
@@ -34,7 +45,8 @@ class _BotPanelState extends State<BotPanel> {
     super.dispose();
   }
 
-  Future<void> _create() async {
+  Future<void> _submit() async {
+    if (_busy) return;
     if (_name.text.trim().isEmpty) {
       setState(() => _error = widget.strings('nicknameRequired'));
       return;
@@ -44,7 +56,9 @@ class _BotPanelState extends State<BotPanel> {
       _error = null;
     });
     try {
-      await widget.client.request('createBot', {
+      final id = widget.draft?.id;
+      await widget.client.request(id == null ? 'createBot' : 'editOwnedBot', {
+        'id': ?id,
         'name': _name.text.trim(),
         'introduction': _intro.text.trim(),
         'avatarUrl': _avatar.text.trim(),
@@ -67,13 +81,12 @@ class _BotPanelState extends State<BotPanel> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          s('createBot'),
+          s(widget.draft == null ? 'createBot' : 'editBot'),
           style: Tg.text(20, color: palette.panel.ink, weight: FontWeight.w600),
         ),
         const SizedBox(height: 20),
         TgField(controller: _name, label: s('botName'), enabled: !_busy),
         TgField(controller: _intro, label: s('botIntro'), enabled: !_busy),
-        // TODO(机器人管理阶段)：选择本机图片与后续管理在独立模块实现。
         TgField(controller: _avatar, label: s('botAvatar'), enabled: !_busy),
         TgButton(
           onPressed: _busy ? null : () => setState(() => _private = !_private),
@@ -105,9 +118,12 @@ class _BotPanelState extends State<BotPanel> {
           children: [
             TgTextButton(
               s('cancel'),
-              onPressed: () => Navigator.pop(context, false),
+              onPressed: _busy ? null : () => Navigator.pop(context, false),
             ),
-            TgTextButton(s('create'), onPressed: _busy ? null : _create),
+            TgTextButton(
+              s(widget.draft == null ? 'create' : 'saveProfile'),
+              onPressed: _busy ? null : _submit,
+            ),
           ],
         ),
       ],

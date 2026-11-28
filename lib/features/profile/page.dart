@@ -362,10 +362,10 @@ class _ProfileViewState extends State<ProfileView> {
               context,
               _app,
               (_) => OwnedBotsPage(
-                client: _client,
+                app: _app,
                 strings: s,
                 avatar: _user['avatarUrl'] as String,
-                onCreated: widget.onContactsChanged,
+                onChanged: widget.onContactsChanged,
               ),
             ),
           ),

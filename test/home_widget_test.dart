@@ -26,6 +26,7 @@ class HomeFake implements CoreClient {
   });
   final int conversations, messages;
   String? lastSentText;
+  Map<String, dynamic>? botEdit;
   int? retriedGeneration;
   @override
   final Stream<Map<String, dynamic>> updates;
@@ -45,6 +46,14 @@ class HomeFake implements CoreClient {
     if (type == 'getCoinTasks') {
       return {'avatarEditNumber': 1, 'nicknameEditNumber': 0};
     }
+    if (type == 'getOwnedBots') {
+      return {
+        'bots': [
+          {'id': '42', 'name': '示例机器人', 'private': false},
+        ],
+      };
+    }
+    if (type == 'editOwnedBot') botEdit = args;
     if (type == 'saveProfile') {
       return {
         'user': {'id': '1', 'name': args['name'], 'avatarUrl': ''},
@@ -98,9 +107,10 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     final semantics = tester.ensureSemantics();
     const name = '测试资料标题测试资料标题测试资料标题';
+    final client = HomeFake();
     final c = AppController()
       ..phase = AppPhase.home
-      ..client = HomeFake()
+      ..client = client
       ..user = {
         'id': '1',
         'name': name,
@@ -226,6 +236,34 @@ void main() {
     await tester.tap(find.bySemanticsLabel('保存资料'));
     await tester.pumpAndSettle();
     expect(c.user!['name'], '更新后的昵称');
+    final console = find.bySemanticsLabel('机器人控制台');
+    await tester.scrollUntilVisible(
+      console,
+      120,
+      scrollable: find.descendant(
+        of: profileList,
+        matching: find.byType(Scrollable),
+      ),
+    );
+    await tester.tap(console);
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.bySemanticsLabel(RegExp('示例机器人')).hitTestable().first,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.bySemanticsLabel('编辑机器人'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(EditableText).first, '新机器人名称');
+    await tester.tap(find.text('保存资料'));
+    await tester.pumpAndSettle();
+    expect(
+      (
+        client.botEdit?['id'],
+        client.botEdit?['name'],
+        client.botEdit?['private'],
+      ),
+      ('42', '新机器人名称', false),
+    );
     semantics.dispose();
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());

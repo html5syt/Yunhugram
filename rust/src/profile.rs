@@ -55,8 +55,35 @@ impl Engine {
                 // 管理凭据只存在于请求结果中，不传给界面。
                 let bots: Vec<_> = data["list"]["bots"].as_array().into_iter().flatten()
                     .filter(|bot| bot["botId"].as_str().is_some_and(|id| !id.is_empty()))
-                    .map(|bot| json!({"id":bot["botId"],"name":bot["nickname"],"avatarUrl":bot["avatarUrl"],"introduction":bot["introduction"]})).collect();
+                    .map(|bot| json!({
+                        "id": bot["botId"], "name": bot["nickname"], "avatarUrl": bot["avatarUrl"],
+                        "introduction": bot["introduction"], "private": bot["private"].as_i64().map(|value| value == 1),
+                    })).collect();
                 Ok(json!({"bots": bots}))
+            }
+            "editOwnedBot" => {
+                let id = required(args, "id")?;
+                let name = required(args, "name")?.trim();
+                if name.is_empty() {
+                    return Err(CoreError::new("request", "请输入机器人名称"));
+                }
+                let private = args["private"]
+                    .as_bool()
+                    .ok_or_else(|| CoreError::new("request", "请选择机器人使用范围"))?;
+                self.net
+                    .json(
+                        "v1/bot/web-edit-bot",
+                        &self.token,
+                        json!({
+                            "botId": id,
+                            "nickname": name,
+                            "introduction": args["introduction"].as_str().unwrap_or_default(),
+                            "avatarUrl": args["avatarUrl"].as_str().unwrap_or_default(),
+                            "private": u8::from(private),
+                        }),
+                    )
+                    .await?;
+                Ok(json!({}))
             }
             _ => unreachable!(),
         }

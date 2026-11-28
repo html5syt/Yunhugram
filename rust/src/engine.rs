@@ -99,7 +99,7 @@ impl Engine {
                 Ok(json!({}))
             }
             "getProfile" | "saveProfile" | "setProfilePhoto" | "setProfilePhone"
-            | "getOwnedBots" => {
+            | "getOwnedBots" | "editOwnedBot" => {
                 self.require_session()?;
                 self.profile_command(kind, args).await
             }
