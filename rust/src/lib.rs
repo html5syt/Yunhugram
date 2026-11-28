@@ -10,6 +10,7 @@ mod profile;
 mod profile_photo;
 mod protocol;
 mod session;
+mod share;
 mod socket;
 
 pub use ffi::*;

@@ -100,6 +100,7 @@ impl Engine {
                     )
                     .await
             }
+            "resolveShare" => self.resolve_share(required(args, "url")?).await,
             "createShare" => {
                 let user = self
                     .user

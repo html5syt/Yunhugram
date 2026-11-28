@@ -29,14 +29,14 @@ class ProfileView extends StatefulWidget {
     required this.active,
     required this.bottomPadding,
     required this.onAddContact,
-    required this.onBotCreated,
+    required this.onContactsChanged,
     super.key,
   });
   final AppController app;
   final Strings strings;
   final bool active;
   final double bottomPadding;
-  final VoidCallback onAddContact, onBotCreated;
+  final VoidCallback onAddContact, onContactsChanged;
 
   @override
   State<ProfileView> createState() => _ProfileViewState();
@@ -185,7 +185,12 @@ class _ProfileViewState extends State<ProfileView> {
             openProfilePage<void>(
               context,
               _app,
-              (_) => ProfileQrPage(client: _client, strings: s, user: _user),
+              (_) => ProfileQrPage(
+                app: _app,
+                strings: s,
+                user: _user,
+                onContactAdded: widget.onContactsChanged,
+              ),
             );
           },
         ),
@@ -356,7 +361,7 @@ class _ProfileViewState extends State<ProfileView> {
                 client: _client,
                 strings: s,
                 avatar: _user['avatarUrl'] as String,
-                onCreated: widget.onBotCreated,
+                onCreated: widget.onContactsChanged,
               ),
             ),
           ),

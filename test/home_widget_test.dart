@@ -160,6 +160,11 @@ void main() {
     await tester.tap(qr);
     await tester.pumpAndSettle();
     expect(find.text('复制分享链接'), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel('扫描二维码'));
+    await tester.pumpAndSettle();
+    expect(find.bySemanticsLabel('从图片识别'), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel('返回').hitTestable());
+    await tester.pumpAndSettle();
     await tester.tap(find.bySemanticsLabel('返回').hitTestable());
     await tester.pumpAndSettle();
     await tester.tap(find.bySemanticsLabel('13800000000'));

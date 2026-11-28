@@ -163,8 +163,12 @@ class HomePanel extends StatelessWidget {
     onProfileQr: (anchor) => openProfilePage<void>(
       anchor,
       app,
-      (_) =>
-          ProfileQrPage(client: app.client!, strings: strings, user: app.user!),
+      (_) => ProfileQrPage(
+        app: app,
+        strings: strings,
+        user: app.user!,
+        onContactAdded: () => home.refresh(force: true),
+      ),
     ),
     searching: activeSearch,
     searchController: input,
@@ -221,7 +225,7 @@ class HomePanel extends StatelessWidget {
       active: tab == 4 && !searching,
       bottomPadding: bottomPadding,
       onAddContact: () => _addContact(context),
-      onBotCreated: () => home.refresh(force: true),
+      onContactsChanged: () => home.refresh(force: true),
     ),
   ];
 

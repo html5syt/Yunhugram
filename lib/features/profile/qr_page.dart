@@ -2,25 +2,29 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:qr/qr.dart';
 
+import '../../app/controller.dart';
 import '../../core/client.dart';
 import '../../l10n/strings.dart';
 import '../../ui/avatar.dart';
 import '../../ui/button.dart';
-import '../../ui/detail_row.dart';
+import '../../ui/bar.dart';
 import '../../ui/dialogs.dart';
 import '../../ui/load_state.dart';
 import '../../ui/theme.dart';
+import 'scan_page.dart';
 import 'subpage.dart';
 
 /// 二维码编码的是本人云湖分享链接，不包含登录信息。
 class ProfileQrPage extends StatefulWidget {
   const ProfileQrPage({
-    required this.client,
+    required this.app,
+    required this.onContactAdded,
     required this.strings,
     required this.user,
     super.key,
   });
-  final CoreClient client;
+  final AppController app;
+  final VoidCallback onContactAdded;
   final Strings strings;
   final Map<String, dynamic> user;
 
@@ -32,7 +36,7 @@ class _ProfileQrPageState extends State<ProfileQrPage> {
   late Future<(String, QrImage)> _data = _load();
 
   Future<(String, QrImage)> _load() async {
-    final data = await widget.client.request('createShare');
+    final data = await widget.app.client!.request('createShare');
     final url = data['url'] as String? ?? '';
     if (Uri.tryParse(url)?.scheme != 'https' || url.length > 1200) {
       throw ClientError('protocol', widget.strings('shareFailure'));
@@ -53,6 +57,21 @@ class _ProfileQrPageState extends State<ProfileQrPage> {
     return ProfileSubpage(
       title: s('profileQr'),
       strings: s,
+      actions: [
+        TgBarButton(
+          'msg_qr_scan',
+          label: s('qr'),
+          onTap: () => openProfilePage<void>(
+            context,
+            widget.app,
+            (_) => ProfileScanPage(
+              client: widget.app.client!,
+              strings: s,
+              onAdded: widget.onContactAdded,
+            ),
+          ),
+        ),
+      ],
       body: FutureBuilder(
         future: _data,
         builder: (context, snapshot) {
@@ -134,13 +153,6 @@ class _ProfileQrPageState extends State<ProfileQrPage> {
                             }
                           },
                         ),
-                      ),
-                      const SizedBox(height: 20),
-                      // TODO(扫码)：支持相机和云湖分享码识别后替换说明。
-                      TgDetailRow(
-                        title: s('qr'),
-                        leading: TgIcon('msg_qr_scan', color: palette.bar.icon),
-                        onTap: () => noticeTg(context, s, s('notReady')),
                       ),
                     ],
                   ),
