@@ -34,7 +34,6 @@ Android 以 [DrKLO/Telegram 的固定提交](https://github.com/DrKLO/Telegram/t
 - `MainTabsActivity`、`BlurredBackgroundWithFadeDrawable`：底边渐隐的颜色、高度、透明度和个人资料页偏移。
 - `BlurredBackgroundProviderImpl.mainTabs`、`GlassRimRenderer`、`liquid_glass_shader.agsl`：底栏的着色、亮暗边和折射公式。`DownscaleScrollableNoiseSuppressor`：原版给底层画面降采样、模糊并调节饱和度。
 - `ActionBarMenuItem`、`ActionBarMenuSubItem` 和 `ActionBarPopupWindow`：菜单最小内容宽度 196dp、行高 48dp、边缘 8dp、原始九宫格底图与逐行出现方式。设置单行样式来自 `SettingsActivity.SettingCell`；仅展示云湖已支持的操作。
-- `ProfileActivity`、`SimpleActionBar`、`SimpleActionBarMenu`、`TextDetailCell`：资料页头像随滚动从 96dp 收到 24dp，顶栏按钮高 46dp，资料行的内容和说明分两行。云湖保留自己的资料字段与账号操作。
 - `ChatActivity.processNewMessages`、`MotionBackgroundDrawable` 与 `jni/image.cpp`：本人消息触发默认壁纸换色、渐变采样。
 - `LoginActivity`、`ChatMessageCell`、`MessageDrawable`：手机号和短信步骤、文字气泡。真实滑动验证码接口已验证返回 `code=1`，背景尺寸为 300×220；拼图尺寸由接口动态返回。
 - 桌面参考 [Telegram Desktop](https://github.com/telegramdesktop/tdesktop) 的 `window.style`、`core_settings.h`、`dialogs.style` 和 `SessionNavigation::showSettings`：左栏最小 260、详情栏最小 380、初始栏宽比例 5/14、标准对话行 62。窗口小于双栏所需宽度时切为单栏。第三栏未实现。
@@ -47,7 +46,7 @@ Android 以 [DrKLO/Telegram 的固定提交](https://github.com/DrKLO/Telegram/t
 | --- | --- |
 | `res/drawable-xxhdpi/` | 界面 WebP 图标 |
 | `res/drawable-mdpi/` | `popup_fixed_alert2.9.png` |
-| `res/drawable/` | `outline_search_1_24.xml`、`outline_header_qr_24.xml`、`settings_language.xml` |
+| `res/drawable/` | `outline_search_1_24.xml`、`settings_language.xml` |
 | `res/raw/` | `default_pattern.svg`、`sms_incoming_info.json`、`tab_chats.json`、`tab_contacts.json` |
 | `assets/fonts/` | `rmedium.ttf`、`rextrabold.ttf` |
 

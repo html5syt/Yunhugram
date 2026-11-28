@@ -14,7 +14,7 @@ SVG = "http://www.w3.org/2000/svg"
 
 
 def convert_vector(source, output):
-    # 只转换单独填色的路径，避免遗漏分组、描边或变换。
+    # 只接受没有分组、描边或变换的路径，遇到其他图形时停止转换。
     src = ET.parse(source).getroot()
     attrs = {k.removeprefix(ANDROID): v for k, v in src.attrib.items()}
     svg = ET.Element("svg", xmlns=SVG, width=attrs["width"].removesuffix("dp"),
@@ -45,12 +45,12 @@ def compile_svg(source, output):
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as directory:
-        for name in ("outline_search_1_24", "outline_header_qr_24", "settings_language"):
+        for name in ("outline_search_1_24", "settings_language"):
             svg = Path(directory) / f"{name}.svg"
             convert_vector(ASSETS / f"{name}.xml", svg)
             compile_svg(svg, ASSETS / f"{name}.vec")
     compile_svg(ASSETS / "default_pattern.svg", ASSETS / "default_pattern.vec")
     with Image.open(ASSETS / "popup_fixed_alert2.9.png") as source:
-        # 拉伸范围由 `centerSlice` 指定，不需要原图的标记边框。
+        # Flutter 由 `centerSlice` 指定拉伸范围，可去掉标记范围的 1 像素边框。
         source.crop((1, 1, source.width - 1, source.height - 1)).save(
             ASSETS / "popup_fixed_alert2.png")

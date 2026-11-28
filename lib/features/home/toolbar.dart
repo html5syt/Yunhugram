@@ -4,7 +4,7 @@ import '../../ui/bar.dart';
 import '../../ui/search_field.dart';
 import 'navigation.dart';
 
-/// 显示聊天和联系人的顶部操作，搜索时改为输入栏。
+/// 显示各入口的顶部操作；搜索时改为输入栏。
 class HomeToolbar extends StatelessWidget {
   const HomeToolbar({
     required this.tab,
@@ -12,6 +12,7 @@ class HomeToolbar extends StatelessWidget {
     required this.connection,
     required this.onSearch,
     required this.onMenu,
+    required this.onSettings,
     required this.searching,
     required this.searchController,
     required this.searchFocus,
@@ -22,7 +23,7 @@ class HomeToolbar extends StatelessWidget {
   final int tab;
   final Strings strings;
   final ValueNotifier<String> connection;
-  final VoidCallback onSearch, onBack;
+  final VoidCallback onSearch, onSettings, onBack;
   final ValueChanged<BuildContext> onMenu;
   final bool searching;
   final TextEditingController searchController;
@@ -46,7 +47,14 @@ class HomeToolbar extends StatelessWidget {
           actions: [
             if (tab == 1)
               _icon('msg_search', 'search', strings('search'), onSearch),
-            if (tab == 0 || tab == 1)
+            if (tab == 4)
+              _icon(
+                'msg_settings',
+                'settings',
+                strings('settings'),
+                onSettings,
+              ),
+            if (tab == 0 || tab == 1 || tab == 4)
               Builder(
                 builder: (anchor) => _icon(
                   tab == 1 ? 'msg_contacts_name' : 'ic_ab_other',

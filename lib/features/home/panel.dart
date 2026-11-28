@@ -8,7 +8,6 @@ import 'chats.dart';
 import 'controller.dart';
 import 'models.dart';
 import 'navigation.dart';
-import 'profile.dart';
 import 'search.dart';
 import 'toolbar.dart';
 import '../contacts/page.dart';
@@ -63,19 +62,19 @@ class HomePanel extends StatelessWidget {
     final bottomPadding = HomeNavigation.clearance + inset;
     return Column(
       children: [
-        if (tab != 4 || searching)
-          HomeToolbar(
-            tab: tab,
-            strings: strings,
-            connection: home.connection,
-            onSearch: onSearch,
-            onMenu: onMenu,
-            searching: searching,
-            searchController: input,
-            searchFocus: focus,
-            onQuery: search.change,
-            onBack: onBack,
-          ),
+        HomeToolbar(
+          tab: tab,
+          strings: strings,
+          connection: home.connection,
+          onSearch: onSearch,
+          onMenu: onMenu,
+          onSettings: onSettings,
+          searching: searching,
+          searchController: input,
+          searchFocus: focus,
+          onQuery: search.change,
+          onBack: onBack,
+        ),
         Expanded(
           child: searching
               ? SafeArea(
@@ -138,13 +137,8 @@ class HomePanel extends StatelessWidget {
                           ),
                           _placeholder(),
                           _placeholder(),
-                          ProfileView(
-                            app: app,
-                            strings: strings,
-                            onSettings: onSettings,
-                            onMenu: onMenu,
-                            bottomPadding: bottomPadding,
-                          ),
+                          // 资料页设计尚未确定，先保留入口和顶栏操作。
+                          _placeholder(),
                         ],
                       ),
                     ),
