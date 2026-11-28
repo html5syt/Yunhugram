@@ -67,7 +67,16 @@ flutter analyze --no-pub
 flutter test --no-pub test/painting_test.dart test/home_widget_test.dart test/auth_test.dart test/home_model_test.dart test/contacts_test.dart test/message_controller_test.dart
 ```
 
-对照和测量尚未完成：底栏目前只有模糊与纯色版本，没有液态折射和边缘描光；壁纸换色与图案混合尚未在真机上对照；个人资料缺少滚动折叠；桌面联系人、菜单与若干转场未逐项验收。原版用 `GlassSourceRenderNode` 录制底层内容，再用 `liquid_glass_shader.agsl` 做折射；Flutter 只有启用 Impeller 绘制后端时才能用 `ImageFilter.shader` 读取滤镜下方的画面。需要确认各平台的绘制后端和回退方式，再在匹配 Telegram 版本、平台、分辨率、设备像素比、字体缩放、语言、主题和数据的条件下，截取登录、对话、联系人、搜索、资料、设置和聊天页面做像素差分。再用性能模式分别记录滚动、翻页、搜索输入、切页的界面和绘制帧耗时，按设备刷新率检查超时帧。本轮没有连接 Android 设备，也没有使用账号实际登录、注册或发短信。
+主页底栏按入口各自画选中背景：原入口缩小，新入口放大，不经过其他入口。玻璃面只绘制圆角范围，轮廓不变时复用路径。启用 Impeller 时用背板纹理折射，不逐帧截取页面；不支持折射时使用磨砂底面，关闭界面动画或启用无障碍导航时改用纯色。窗口坐标和物理像素的换算已通过本机 Impeller 测试，能检查折射区域内外的像素。此检查不代替 Android 设备上的对照。
+
+```sh
+flutter test --no-pub test/home_navigation_test.dart test/home_widget_test.dart test/glass_shader_test.dart
+flutter test --no-pub --enable-impeller test/glass_shader_test.dart
+```
+
+仍需对照的内容：原版玻璃取样前会缩小底层画面、模糊并调高饱和度；当前折射直接读取 Flutter 背板纹理，未移植这一步。底栏还缺少随横向拖动变化的选中状态和底边渐隐。壁纸图案混合、个人资料滚动折叠、桌面联系人、菜单及若干转场也未验收。
+
+用同一平台、分辨率、设备像素比、字体缩放、语言、主题和数据，对照固定 Telegram 版本，截取登录、对话、联系人、搜索、资料、设置与聊天页面做像素差分。用性能模式记录滚动、翻页、搜索输入和切页的界面与绘制帧耗时，按设备刷新率检查超时帧。本轮没有连接 Android 设备，也没有用账号登录、注册或发短信。
 
 ## 此前检查记录
 

@@ -28,11 +28,17 @@ dev_dependencies:
 flutter:
   assets:
     - assets/telegram/
+  shaders:
+    - shaders/liquid_glass.frag
   fonts:
     - family: TelegramMedium
       fonts:
         - asset: assets/telegram/rmedium.ttf
           weight: 500
+    - family: TelegramExtraBold
+      fonts:
+        - asset: assets/telegram/rextrabold.ttf
+          weight: 800
 flutter_launcher_icons:
   android: true
   ios: true

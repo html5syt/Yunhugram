@@ -50,24 +50,17 @@ class _HomeTabIconState extends State<HomeTabIcon>
   }
 
   @override
-  Widget build(BuildContext context) {
-    final color = widget.selected ? const Color(0xff1a91e6) : Tg.foreground;
-    return switch (widget.index) {
-      0 || 1 => ColorFiltered(
-        colorFilter: ColorFilter.mode(color, BlendMode.srcIn),
-        child: Lottie.asset(
-          'assets/telegram/tab_${widget.index == 0 ? 'chats' : 'contacts'}.json',
-          controller: _controller,
-          onLoaded: (composition) =>
-              _controller?.duration = composition.duration,
-          width: 24,
-          height: 24,
-        ),
-      ),
-      2 => TgIcon('msg_groups', color: color),
-      _ => TgIcon('msg_search', color: color),
-    };
-  }
+  Widget build(BuildContext context) => switch (widget.index) {
+    0 || 1 => Lottie.asset(
+      'assets/telegram/tab_${widget.index == 0 ? 'chats' : 'contacts'}.json',
+      controller: _controller,
+      onLoaded: (composition) => _controller?.duration = composition.duration,
+      width: 24,
+      height: 24,
+    ),
+    2 => const TgIcon('msg_groups'),
+    _ => const TgIcon('msg_search'),
+  };
 
   @override
   void dispose() {
