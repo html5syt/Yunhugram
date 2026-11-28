@@ -1,10 +1,9 @@
 import 'package:flutter/widgets.dart';
 import '../../l10n/strings.dart';
-import '../../ui/button.dart';
-import '../../ui/field.dart';
+import '../../ui/outline_field.dart';
 import 'controller.dart';
 
-/// 输入控件的生命周期属于界面；密码不进入业务控制器状态。
+/// 输入内容随表单释放。控制器只在提交时读取密码。
 class AuthFormData {
   final mobile = TextEditingController(),
       email = TextEditingController(),
@@ -27,84 +26,75 @@ class AuthFormData {
   }
 }
 
+/// 发出短信后才显示注册资料。不限制验证码位数。
 class AuthFields extends StatelessWidget {
   const AuthFields({
     required this.form,
     required this.auth,
     required this.strings,
-    required this.onSubmit,
-    required this.onSend,
+    required this.codeStage,
+    required this.onNext,
     super.key,
   });
   final AuthFormData form;
   final AuthController auth;
   final Strings strings;
-  final VoidCallback onSubmit, onSend;
+  final bool codeStage;
+  final VoidCallback onNext;
+
   @override
   Widget build(BuildContext context) {
     final s = strings;
     final enabled = !auth.busy && !auth.sending;
     return Column(
       children: [
-        if (auth.mode == LoginMode.phone) ...[
-          TgField(
-            controller: form.mobile,
-            label: s('phone'),
-            keyboardType: TextInputType.phone,
-            enabled: enabled,
-            autofillHints: const [AutofillHints.telephoneNumber],
-          ),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: TgField(
-                  controller: form.sms,
-                  label: s('code'),
-                  keyboardType: TextInputType.number,
-                  enabled: enabled,
-                  autofillHints: const [AutofillHints.oneTimeCode],
-                  onSubmitted: auth.registering ? null : (_) => onSubmit(),
-                ),
-              ),
-              const SizedBox(width: 8),
-              TgTextButton(
-                auth.cooldown > 0
-                    ? '${auth.cooldown} ${s('seconds')}'
-                    : s('sendCode'),
-                onPressed: enabled && auth.cooldown == 0 ? onSend : null,
-              ),
-            ],
-          ),
-        ] else ...[
-          TgField(
+        if (auth.mode == LoginMode.email) ...[
+          TgOutlineField(
             controller: form.email,
             label: s('email'),
-            keyboardType: TextInputType.emailAddress,
             enabled: enabled,
+            keyboardType: TextInputType.emailAddress,
             autofillHints: const [AutofillHints.username],
           ),
-          TgField(
+          TgOutlineField(
             controller: form.password,
             label: s('password'),
+            enabled: enabled,
             password: true,
-            enabled: enabled,
             autofillHints: const [AutofillHints.password],
-            onSubmitted: (_) => onSubmit(),
+            onSubmitted: (_) => onNext(),
           ),
-        ],
-        if (auth.registering) ...[
-          TgField(
-            controller: form.name,
-            label: s('nickname'),
+        ] else if (!codeStage)
+          TgOutlineField(
+            controller: form.mobile,
+            label: s('phone'),
             enabled: enabled,
-          ),
-          TgField(
-            controller: form.invite,
-            label: s('inviteCode'),
+            keyboardType: TextInputType.phone,
+            autofillHints: const [AutofillHints.telephoneNumber],
+            onSubmitted: (_) => onNext(),
+          )
+        else ...[
+          TgOutlineField(
+            controller: form.sms,
+            label: s('code'),
             enabled: enabled,
-            onSubmitted: (_) => onSubmit(),
+            keyboardType: TextInputType.number,
+            autofillHints: const [AutofillHints.oneTimeCode],
+            onSubmitted: auth.registering ? null : (_) => onNext(),
           ),
+          if (auth.registering) ...[
+            TgOutlineField(
+              controller: form.name,
+              label: s('nickname'),
+              enabled: enabled,
+            ),
+            TgOutlineField(
+              controller: form.invite,
+              label: s('inviteCode'),
+              enabled: enabled,
+              onSubmitted: (_) => onNext(),
+            ),
+          ],
         ],
       ],
     );

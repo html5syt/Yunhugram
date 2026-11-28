@@ -2,13 +2,13 @@ import 'package:flutter/widgets.dart';
 import '../../core/client.dart';
 import '../../l10n/strings.dart';
 import '../../ui/button.dart';
-import '../../ui/field.dart';
+import '../../ui/outline_field.dart';
 import '../../ui/progress.dart';
 import '../../ui/theme.dart';
 import 'challenge.dart';
 import 'slider_puzzle.dart';
 
-/// 滑动与图形验证码共用模态流程；验证结果由真实短信接口确认。
+/// 在同一个弹窗中处理滑动或图形验证码。是否通过以短信接口的结果为准。
 class CaptchaPanel extends StatefulWidget {
   const CaptchaPanel({required this.client, required this.strings, super.key});
   final CoreClient client;
@@ -93,7 +93,7 @@ class _CaptchaPanelState extends State<CaptchaPanel> {
               fit: BoxFit.contain,
               excludeFromSemantics: true,
             ),
-            TgField(
+            TgOutlineField(
               controller: _code,
               label: s('imageCode'),
               onSubmitted: (_) => _confirm(),

@@ -10,6 +10,7 @@ import 'package:yunhugram/l10n/strings.dart';
 
 class FakeClient implements CoreClient {
   final calls = <String>[];
+  ClientError? requestError;
   Map<String, dynamic> reply = {'registered': true};
   @override
   Stream<Map<String, dynamic>> get updates => const Stream.empty();
@@ -19,6 +20,7 @@ class FakeClient implements CoreClient {
     Map<String, dynamic> args = const {},
   ]) async {
     calls.add(type);
+    if (requestError case final error?) throw error;
     return reply;
   }
 
@@ -67,6 +69,23 @@ void main() {
     expect(fake.calls, ['registerPhone']);
     expect(auth.registering, isFalse);
     auth.dispose();
+  });
+  test('取消验证码或发码失败不会启动短信阶段和冷却', () async {
+    final fake = FakeClient();
+    final auth = AuthController(fake, (_) async {});
+    addTearDown(auth.dispose);
+    const number = '13800138000';
+    expect(await auth.sendCode(number, s, () async => null), isFalse);
+    expect(fake.calls, isEmpty);
+    fake.requestError = const ClientError('network', '请求超时');
+    expect(
+      await auth.sendCode(number, s, () async => {'proof': 'test'}),
+      isFalse,
+    );
+    expect(fake.calls, ['sendCode']);
+    expect(auth.codePhone, isNull);
+    expect(auth.cooldown, 0);
+    expect(auth.error, s('network'));
   });
   test('手机号与邮箱的格式检查不接受空格或缺失域名', () async {
     final fake = FakeClient();

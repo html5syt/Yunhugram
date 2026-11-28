@@ -5,7 +5,7 @@ import '../../l10n/strings.dart';
 
 enum LoginMode { phone, email }
 
-/// 登录流程、短信冷却和错误状态；不保存密码。
+/// 处理登录和短信重发的等待时间。不保存密码。
 class AuthController extends ChangeNotifier {
   AuthController(this.client, this.onAuthenticated);
   final CoreClient client;
@@ -16,6 +16,7 @@ class AuthController extends ChangeNotifier {
   bool sending = false;
   bool _disposed = false;
   int cooldown = 0;
+  String? codePhone;
   String? error;
   String? info;
   Timer? _cooldown;
@@ -40,32 +41,37 @@ class AuthController extends ChangeNotifier {
       RegExp(r'^\+?[0-9]{7,15}$').hasMatch(mobile.trim())
       ? null
       : s('phoneInvalid');
-  Future<void> sendCode(
+  Future<bool> sendCode(
     String mobile,
     Strings s,
     Future<Map<String, dynamic>?> Function() challenge,
   ) async {
-    if (sending || busy || cooldown > 0) return;
-    error = validatePhone(mobile, s);
+    final number = mobile.trim();
+    if (sending || busy || (codePhone == number && cooldown > 0)) return false;
+    error = validatePhone(number, s);
     if (error != null) {
       notifyListeners();
-      return;
+      return false;
     }
     sending = true;
     info = null;
     notifyListeners();
     try {
       final proof = await challenge();
-      if (_disposed || proof == null) return;
-      await client.request('sendCode', {'mobile': mobile.trim(), ...proof});
+      if (_disposed || proof == null) return false;
+      await client.request('sendCode', {'mobile': number, ...proof});
+      if (_disposed) return false;
+      codePhone = number;
       cooldown = 60;
       _cooldown?.cancel();
       _cooldown = Timer.periodic(const Duration(seconds: 1), (timer) {
         if (--cooldown <= 0) timer.cancel();
         if (!_disposed) notifyListeners();
       });
+      return true;
     } on ClientError catch (e) {
       error = e.kind == 'network' ? s('network') : e.message;
+      return false;
     } finally {
       sending = false;
       if (!_disposed) notifyListeners();
@@ -110,6 +116,9 @@ class AuthController extends ChangeNotifier {
       if (_disposed) return;
       if (response['registered'] == true && response['token'] == null) {
         registering = false;
+        codePhone = null;
+        _cooldown?.cancel();
+        cooldown = 0;
         info = s('registeredNotice');
       } else {
         await onAuthenticated(response);
