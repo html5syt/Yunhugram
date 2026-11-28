@@ -1,6 +1,6 @@
 import 'package:flutter/widgets.dart';
 
-/// Telegram Android ThemeColors 与 DialogCell/UserCell 的基础常量。
+/// 颜色和尺寸参考 Android 版 Telegram 的 `ThemeColors`、`DialogCell` 和 `UserCell`。
 abstract final class Tg {
   static const background = Color(0xffffffff);
   static const foreground = Color(0xff1a1d21);
@@ -12,8 +12,8 @@ abstract final class Tg {
   static const grouped = Color(0xfff0f0f0);
   static const danger = Color(0xffcf3030);
   static const barHeight = 56.0;
-  static const dialogHeight = 72.0;
-  static const contactHeight = 64.0;
+  static const unreadMuted = Color(0xffbec3c7);
+  static const selected = Color(0xffe7f3ff);
   static const avatarSize = 54.0;
   static const duration = Duration(milliseconds: 180);
   static TextStyle text(
@@ -24,11 +24,12 @@ abstract final class Tg {
     fontSize: size,
     color: color,
     fontWeight: weight,
+    fontFamily: weight == FontWeight.w500 ? 'TelegramMedium' : null,
     decoration: TextDecoration.none,
   );
 }
 
-/// 直接使用 Telegram 原始素材，不以 Material 或 emoji 图标代替。
+/// 显示 Telegram 原始图标。可按主题着色，不改变图案。
 class TgIcon extends StatelessWidget {
   const TgIcon(
     this.name, {

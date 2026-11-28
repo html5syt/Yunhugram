@@ -1,11 +1,9 @@
-import 'dart:math' as math;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
-import 'avatar.dart';
-import 'cell_painter.dart';
-import 'theme.dart';
+import 'painting/peer_cell_box.dart';
 
-/// 固定行高、懒加载列表和自绘内容，避免由大量文字控件拼接一行。
-class TgListCell extends StatelessWidget {
+/// 对话、联系人和搜索结果共用同一种行。头像与文字直接绘制，不创建子控件。
+class TgListCell extends LeafRenderObjectWidget {
   const TgListCell({
     required this.id,
     required this.title,
@@ -21,63 +19,56 @@ class TgListCell extends StatelessWidget {
     this.onLongPress,
     super.key,
   });
+
   final String id, title, subtitle, avatar, time;
   final int unread;
   final bool selected, muted, mentioned, contact;
   final VoidCallback onTap;
   final VoidCallback? onLongPress;
-  @override
-  Widget build(BuildContext context) {
-    final scale = MediaQuery.textScalerOf(context);
-    final height = math.max(
-      contact ? Tg.contactHeight : Tg.dialogHeight,
-      scale.scale(40) + 24,
-    );
-    return Semantics(
-      button: true,
-      label: '$title, $subtitle${unread > 0 ? ', $unread' : ''}',
-      selected: selected,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        onLongPress: onLongPress,
-        child: RepaintBoundary(
-          child: SizedBox(
-            height: height,
-            child: ColoredBox(
-              color: selected ? Tg.blue.withValues(alpha: .1) : Tg.background,
-              child: Row(
-                children: [
-                  const SizedBox(width: 10),
-                  TgAvatar(
-                    id: id,
-                    name: title,
-                    url: avatar,
-                    size: contact ? 48 : 54,
-                  ),
-                  SizedBox(width: contact ? 14 : 8),
-                  Expanded(
-                    child: CustomPaint(
-                      painter: CellPainter(
-                        title: title,
-                        subtitle: subtitle,
-                        time: time,
-                        unread: unread,
-                        scale: scale,
-                        selected: false,
-                        muted: muted,
-                        mentioned: mentioned,
-                        contact: contact,
-                      ),
-                      child: SizedBox(height: height),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
+
+  static double extent(BuildContext context, {bool contact = false}) =>
+      _style(contact).extent(MediaQuery.textScalerOf(context));
+
+  static PeerCellStyle _style(bool contact) => switch (defaultTargetPlatform) {
+    TargetPlatform.windows ||
+    TargetPlatform.linux ||
+    TargetPlatform.macOS => PeerCellStyle.desktop,
+    _ => contact ? PeerCellStyle.contact : PeerCellStyle.dialog,
+  };
+
+  void _configure(RenderPeerCell box, BuildContext context) {
+    box
+      ..configure(
+        (
+          id: id,
+          title: title,
+          subtitle: subtitle,
+          avatar: avatar,
+          time: time,
+          unread: unread,
+          selected: selected,
+          muted: muted,
+          mentioned: mentioned,
         ),
-      ),
-    );
+        _style(contact),
+        (
+          scale: MediaQuery.textScalerOf(context),
+          direction: Directionality.of(context),
+          locale: Localizations.maybeLocaleOf(context),
+        ),
+        createLocalImageConfiguration(context),
+      )
+      ..setActions(onTap, onLongPress);
   }
+
+  @override
+  RenderPeerCell createRenderObject(BuildContext context) {
+    final box = RenderPeerCell();
+    _configure(box, context);
+    return box;
+  }
+
+  @override
+  void updateRenderObject(BuildContext context, RenderPeerCell renderObject) =>
+      _configure(renderObject, context);
 }

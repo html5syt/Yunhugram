@@ -25,10 +25,26 @@
 
 优先参考 [HyDownloader](https://github.com/html5syt/HyDownloader) 的 Release 工作流：固定 Flutter、按 tag／提交元数据发布、多平台产物、GitHub Secrets 中的 Android 签名配置。
 
-## 本次 UI 依据
+## 本次界面重构的依据
 
-使用当前 Telegram master 的 ThemeColors 白色顶部栏，主色 `0xff229af0`、文字 `0xff1a1d21`、消息摘要 `0xff75787a`、分隔线 `0xffd9d9d9`。DialogCell 的名称／消息字体采用 17／16，UserCell 采用 16／15。图标直接使用 DrKLO/Telegram 中的 xxhdpi WebP 资源，不使用 Material 或 Cupertino 图标库。
+Android 以 [DrKLO/Telegram 的固定提交](https://github.com/DrKLO/Telegram/tree/21f7d109da6ab3506c9e9577f98c6a38771ab335) 为准，并参考[用户提供的 DeepWiki 对话](https://deepwiki.com/search/287db254-eb52-4f6d-b78c-625eeb4c346a)。DeepWiki 用于定位；明确的尺寸、颜色、动画时间和原件以代码与资源为准。
 
-真实滑动验证码接口已验证返回 code=1，背景尺寸为 300×220；拼图尺寸由接口动态返回，不硬编码。
+- `DialogCell` 和 `UserCell`：Android 对话行 70dp、联系人行 58dp。`ThemeColors`：白色顶部栏，主色 `#229AF0`，文字 `#1A1D21`。
+- `MainTabsLayout`、`GlassTabView`、`FragmentSearchField`：底栏和搜索的尺寸、图标和呈现方式。社区和发现没有对应的云湖业务页面，按需求保留占位。
+- `ActionBarMenuItem`、`ActionBarMenuSubItem` 和 `ActionBarPopupWindow`：菜单最小内容宽度 196dp、行高 48dp、边缘 8dp、原始九宫格底图与逐行出现方式。设置单行样式来自 `SettingsActivity.SettingCell`；仅展示云湖已支持的操作。
+- `LoginActivity`、`ChatMessageCell`、`MessageDrawable`、`MotionBackgroundDrawable` 与 `jni/image.cpp`：手机号和短信步骤、文字气泡与壁纸初始相位。真实滑动验证码接口已验证返回 `code=1`，背景尺寸为 300×220；拼图尺寸由接口动态返回。
+- 桌面参考 [Telegram Desktop](https://github.com/telegramdesktop/tdesktop) 的 `window.style`、`core_settings.h`、`dialogs.style` 和 `SessionNavigation::showSettings`：左栏最小 260、详情栏最小 380、初始栏宽比例 5/14、标准对话行 62。窗口小于双栏所需宽度时切为单栏。第三栏未实现。
 
-桌面布局已直接核对 telegramdesktop/tdesktop：window.style 的左栏最小 260、聊天栏最小 380，core_settings.h 的初始比例 5/14；因此宽度小于 640 时采用单栏。栏宽可拖动调整；本次未额外宣称未验证的第三栏功能。
+## Telegram 素材与复现
+
+下列原件已逐一用固定提交的 Git 对象摘要核对；没有重新手绘图标或重做底栏动画。`res` 与 `assets` 路径均相对于上游 `TMessagesProj/src/main/`：
+
+| 上游路径 | 原件 |
+| --- | --- |
+| `res/drawable-xxhdpi/` | 界面 WebP 图标 |
+| `res/drawable-mdpi/` | `popup_fixed_alert2.9.png` |
+| `res/drawable/` | `outline_search_1_24.xml`、`settings_language.xml` |
+| `res/raw/` | `default_pattern.svg`、`sms_incoming_info.json`、`tab_chats.json`、`tab_contacts.json` |
+| `assets/fonts/` | `rmedium.ttf` |
+
+原件及运行时文件保存在 [assets/telegram](../assets/telegram)。在依赖安装后，执行 `python scripts/prepare_telegram_assets.py`（需要 Pillow）可重新生成 Flutter 矢量文件及移除 Android 标记边后的九宫格底图；执行 `python scripts/generate_chat_gradient.py` 可重新生成聊天壁纸的 60×80 初始渐变。两个脚本均不参与应用运行。云湖图标只供应用安装图标使用；素材权利及公开发布声明另行处理。
