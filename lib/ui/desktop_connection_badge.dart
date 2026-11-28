@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 
 import 'painting/cell_image.dart';
+import 'painting/desktop_text.dart';
 import 'theme.dart';
 
 part 'painting/desktop_connection_painter.dart';
@@ -171,10 +172,9 @@ class _DesktopConnectionBadgeState extends State<TgDesktopConnectionBadge>
         _text
           ..text = TextSpan(
             text: widget.label,
-            style: TextStyle(
-              fontFamily: 'TelegramDesktop',
-              fontSize: 13,
-              color: palette.brightness == Brightness.dark
+            style: tgDesktopText(
+              13,
+              palette.brightness == Brightness.dark
                   ? const Color(0xff708499)
                   : const Color(0xff999999),
             ),

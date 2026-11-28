@@ -1,6 +1,8 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import 'typography.dart';
+
 part 'chat_colors.dart';
 part 'desktop_bubble_colors.dart';
 
@@ -32,13 +34,16 @@ abstract final class Tg {
     double size, {
     Color color = foreground,
     FontWeight weight = FontWeight.normal,
-  }) => TextStyle(
-    fontSize: size,
-    color: color,
-    fontWeight: weight,
-    fontFamily: weight == FontWeight.w500 ? 'TelegramMedium' : null,
-    decoration: TextDecoration.none,
-  );
+    String? fontFamily,
+  }) =>
+      tgPlatformFont(
+        fontFamily ?? (weight == FontWeight.w500 ? 'TelegramMedium' : null),
+      ).copyWith(
+        fontSize: size,
+        color: color,
+        fontWeight: weight,
+        decoration: TextDecoration.none,
+      );
 }
 
 /// 描边输入框的空闲、聚焦和文本选中配色。

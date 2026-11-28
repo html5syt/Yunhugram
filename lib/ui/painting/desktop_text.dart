@@ -1,9 +1,10 @@
 import 'package:flutter/painting.dart';
 
-/// 桌面版 Telegram 共用原版 Open Sans 字体。
+import '../typography.dart';
+
+/// 桌面文字在非 Windows 平台沿用原版 Open Sans。
 TextStyle tgDesktopText(double size, Color color, {bool semibold = false}) =>
-    TextStyle(
-      fontFamily: 'TelegramDesktop',
+    tgPlatformFont('TelegramDesktop').copyWith(
       fontSize: size,
       fontWeight: semibold ? FontWeight.w600 : FontWeight.normal,
       color: color,

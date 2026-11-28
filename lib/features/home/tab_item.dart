@@ -10,9 +10,11 @@ TextStyle homeTabLabel(
   double size, {
   bool selected = false,
   Color color = Tg.foreground,
-}) => Tg.text(size, color: color, weight: FontWeight.w500).copyWith(
-  fontFamily: selected ? 'TelegramExtraBold' : 'TelegramMedium',
-  fontWeight: selected ? FontWeight.w800 : FontWeight.w500,
+}) => Tg.text(
+  size,
+  color: color,
+  weight: selected ? FontWeight.w800 : FontWeight.w500,
+  fontFamily: selected ? 'TelegramExtraBold' : null,
 );
 
 /// 绘制单个入口的选中背景，并保留按钮的键盘和触摸操作。

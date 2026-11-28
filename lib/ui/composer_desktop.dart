@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 
 import 'desktop_icon_button.dart';
 import 'theme.dart';
+import 'typography.dart';
 
 /// 桌面输入区的实色底面、编辑器范围和发送键，不管理草稿。
 class TgDesktopComposerFrame extends StatelessWidget {
@@ -32,7 +33,8 @@ class TgDesktopComposerFrame extends StatelessWidget {
   static const _historyMin = 49.0;
   static const _fieldMin = _rowHeight - 2 * _fieldPadding;
   static const _fieldMax = 224.0;
-  static const font = TextStyle(fontSize: 13, fontFamily: 'TelegramDesktop');
+  static TextStyle get font =>
+      tgPlatformFont('TelegramDesktop').copyWith(fontSize: 13);
 
   @override
   Widget build(BuildContext context) {
