@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'painting/desktop_dialog_style.dart';
 import 'painting/peer_cell_box.dart';
@@ -17,6 +18,7 @@ class TgListCell extends LeafRenderObjectWidget {
     this.time = '',
     this.unread = 0,
     this.selected = false,
+    this.keyboardSelection,
     this.muted = false,
     this.mentioned = false,
     this.contact = false,
@@ -28,6 +30,7 @@ class TgListCell extends LeafRenderObjectWidget {
   final String id, title, subtitle, avatar, time;
   final int unread;
   final bool selected, muted, mentioned, contact;
+  final ValueListenable<String?>? keyboardSelection;
   final DesktopDialogKind desktopKind;
   final VoidCallback onTap;
   final VoidCallback? onLongPress;
@@ -62,6 +65,7 @@ class TgListCell extends LeafRenderObjectWidget {
         ),
         createLocalImageConfiguration(context),
       )
+      ..setKeyboardSelection(keyboardSelection)
       ..setPalette(TgTheme.of(context))
       ..setActions(onTap, onLongPress);
   }

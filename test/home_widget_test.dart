@@ -6,6 +6,7 @@ import 'package:yunhugram/app/controller.dart';
 import 'package:yunhugram/core/client.dart';
 import 'package:yunhugram/features/messages/desktop_header.dart';
 import 'package:yunhugram/features/messages/desktop_wallpaper.dart';
+import 'package:yunhugram/features/messages/page.dart';
 import 'package:yunhugram/features/messages/wallpaper.dart';
 import 'package:yunhugram/ui/composer.dart';
 import 'package:yunhugram/ui/desktop_icon_button.dart';
@@ -247,6 +248,15 @@ void main() {
       expect(after.controller, same(before));
       expect(after.controller.text, '好友 11');
       expect(after.style.color, const Color(0xfff5f5f5));
+      expect(after.focusNode.hasFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<MessagePage>(find.byType(MessagePage)).peer.id,
+        '100',
+      );
       expect(after.focusNode.hasFocus, isTrue);
       await tester.tap(find.bySemanticsLabel('取消'));
       await tester.pumpAndSettle();

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import '../../core/client.dart';
 import '../../l10n/calendar.dart';
@@ -26,6 +27,17 @@ class HomeSearch extends ChangeNotifier {
   Timer? _timer;
   int _revision = 0;
   bool _disposed = false;
+  KeyEventResult Function(KeyEvent)? _desktopKeys;
+
+  KeyEventResult handleDesktopKey(KeyEvent event) =>
+      _desktopKeys?.call(event) ?? KeyEventResult.ignored;
+
+  void _submitPending() {
+    if (_timer?.isActive != true) return;
+    _timer!.cancel();
+    unawaited(_load(_revision));
+  }
+
   void change(String value) {
     query = value.trim();
     _revision++;

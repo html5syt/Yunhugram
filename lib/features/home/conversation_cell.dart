@@ -1,4 +1,4 @@
-import 'package:flutter/widgets.dart';
+import 'package:flutter/foundation.dart';
 
 import '../../ui/list_cell.dart';
 import 'models.dart';
@@ -9,6 +9,7 @@ TgListCell homeConversationCell(
   required String time,
   required VoidCallback onTap,
   bool selected = false,
+  ValueListenable<String?>? keyboardSelection,
   VoidCallback? onLongPress,
 }) => TgListCell(
   key: ValueKey(conversation.peer.key),
@@ -22,6 +23,7 @@ TgListCell homeConversationCell(
   mentioned: conversation.mentioned,
   desktopKind: desktopKindOf(conversation.peer),
   selected: selected,
+  keyboardSelection: keyboardSelection,
   onTap: onTap,
   onLongPress: onLongPress,
 );

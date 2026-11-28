@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import '../../app/controller.dart';
 import '../../l10n/strings.dart';
 import '../../ui/glass_sampling.dart';
+import '../../ui/platform.dart';
 import '../../ui/theme.dart';
 import '../../ui/avatar.dart';
 import 'bottom_fade.dart';
@@ -71,20 +72,32 @@ class HomePanel extends StatelessWidget {
     final bottomPadding = HomeNavigation.clearance + inset;
     return Column(
       children: [
-        HomeToolbar(
-          tab: tab,
-          sortName: sortName,
-          onSort: onSort,
-          strings: strings,
-          connection: home.connection,
-          onSearch: onSearch,
-          onMenu: onMenu,
-          onSettings: onSettings,
-          searching: searching,
-          searchController: input,
-          searchFocus: focus,
-          onQuery: search.change,
-          onBack: onBack,
+        Focus(
+          canRequestFocus: false,
+          skipTraversal: true,
+          onKeyEvent: (_, event) =>
+              tgUsesDesktopUi &&
+                  searching &&
+                  focus.hasFocus &&
+                  !(input.value.isComposingRangeValid &&
+                      !input.value.composing.isCollapsed)
+              ? search.handleDesktopKey(event)
+              : KeyEventResult.ignored,
+          child: HomeToolbar(
+            tab: tab,
+            sortName: sortName,
+            onSort: onSort,
+            strings: strings,
+            connection: home.connection,
+            onSearch: onSearch,
+            onMenu: onMenu,
+            onSettings: onSettings,
+            searching: searching,
+            searchController: input,
+            searchFocus: focus,
+            onQuery: search.change,
+            onBack: onBack,
+          ),
         ),
         Expanded(
           child: Stack(

@@ -35,6 +35,9 @@ class TgSectionRow extends StatefulWidget {
   final VoidCallback? onTap;
   final TgSectionStyle style;
 
+  static double desktopSearchExtent(TextScaler scale) =>
+      math.max(28, scale.scale(13) + 10);
+
   @override
   State<TgSectionRow> createState() => _TgSectionRowState();
 }
@@ -116,7 +119,7 @@ class _TgSectionRowState extends State<TgSectionRow>
       ),
       size: Size(double.infinity, switch (widget.style) {
         TgSectionStyle.desktopContacts => math.max(29, scale.scale(13) + 12),
-        TgSectionStyle.desktopSearch => math.max(28, scale.scale(13) + 10),
+        TgSectionStyle.desktopSearch => TgSectionRow.desktopSearchExtent(scale),
         TgSectionStyle.android => math.max(
           _height,
           scale.scale(_fontSize) + 12,

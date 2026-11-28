@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import '../theme.dart';
@@ -45,7 +46,8 @@ class RenderPeerCell extends TgCellBox implements MouseTrackerAnnotation {
       _typeIcon = TgCellImage(markNeedsPaint);
   late final _badges = PeerCellBadges(markNeedsPaint);
   double _dateTop = 0;
-  bool _hovered = false;
+  bool _hovered = false, _highlighted = false;
+  ValueListenable<String?>? _keyboardSelection;
 
   bool get _desktopDialog => _style == PeerCellStyle.desktopDialog;
 
@@ -69,6 +71,23 @@ class RenderPeerCell extends TgCellBox implements MouseTrackerAnnotation {
   void _setHovered(bool value) {
     if (_hovered == value) return;
     _hovered = value;
+    _updateHighlight();
+  }
+
+  /// 键盘和鼠标共用悬停配色，不改变当前聊天的选中样式。
+  void setKeyboardSelection(ValueListenable<String?>? selection) {
+    if (identical(_keyboardSelection, selection)) return;
+    if (attached) _keyboardSelection?.removeListener(_updateHighlight);
+    _keyboardSelection = selection;
+    if (attached) selection?.addListener(_updateHighlight);
+    _updateHighlight();
+  }
+
+  void _updateHighlight() {
+    final key = _keyboardSelection?.value;
+    final next = key == null ? _hovered : key == _data!.id;
+    if (_highlighted == next) return;
+    _highlighted = next;
     if (!_data!.selected) markNeedsPaint();
   }
 
@@ -98,6 +117,7 @@ class RenderPeerCell extends TgCellBox implements MouseTrackerAnnotation {
     if (!changed && old == data && !imagesChanged) return;
     if (old != null && _style != style) _hovered = false;
     _data = data;
+    _updateHighlight();
     _style = style;
     _env = env;
     _configuration = configuration;
@@ -150,6 +170,8 @@ class RenderPeerCell extends TgCellBox implements MouseTrackerAnnotation {
   void attach(PipelineOwner owner) {
     super.attach(owner);
     _bindImages();
+    _keyboardSelection?.addListener(_updateHighlight);
+    _updateHighlight();
   }
 
   @override
@@ -158,6 +180,7 @@ class RenderPeerCell extends TgCellBox implements MouseTrackerAnnotation {
     _mute.unbind();
     _badges.mentionImage.unbind();
     _typeIcon.unbind();
+    _keyboardSelection?.removeListener(_updateHighlight);
     _hovered = false;
     super.detach();
   }
@@ -255,13 +278,13 @@ class RenderPeerCell extends TgCellBox implements MouseTrackerAnnotation {
         ? DesktopDialogPalette.resolve(
             _palette.brightness,
             selected: data.selected,
-            hovered: _hovered,
+            hovered: _highlighted,
           )
         : null;
     final contact = _desktopPeer
         ? DesktopContactColors.resolve(_palette.brightness)
         : null;
-    final highlighted = data.selected || _hovered;
+    final highlighted = data.selected || _highlighted;
     final isDialog = style == PeerCellStyle.dialog;
     final dialog = _palette.dialogRow;
     if (palette != null || contact != null || data.selected) {
