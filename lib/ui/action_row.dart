@@ -12,7 +12,6 @@ const _glyphSize = 24.0;
 const _titleStart = 65.0;
 const _verticalOffset = 1.0;
 const _glyphPadding = (_badgeSize - _glyphSize) / 2;
-final _titleStyle = Tg.text(16);
 
 /// 按原版 `TextCell` 绘制彩色图标操作行。文字和反馈共用画布。
 class TgColorIconRow extends StatefulWidget {
@@ -68,6 +67,7 @@ class _TgColorIconRowState extends State<TgColorIconRow> {
             highlighted: _highlight,
             titleLayout: _titleLayout,
             env: env,
+            palette: TgTheme.of(context),
           ),
           child: Padding(
             padding: EdgeInsetsDirectional.only(
@@ -97,6 +97,7 @@ class _ColorIconRowPainter extends CustomPainter {
     required this.highlighted,
     required this.titleLayout,
     required this.env,
+    required this.palette,
   }) : super(repaint: highlighted);
 
   final String title;
@@ -105,16 +106,16 @@ class _ColorIconRowPainter extends CustomPainter {
   final ValueNotifier<bool> highlighted;
   final TgTextLayout titleLayout;
   final CellEnvironment env;
+  final TgPalette palette;
+  late final _titleStyle = Tg.text(16, color: palette.primaryText);
   final _badgePaint = Paint();
+  late final _feedbackPaint = Paint()..color = palette.rowHighlight;
   Rect? _badgeBounds;
 
   @override
   void paint(Canvas canvas, Size size) {
     if (highlighted.value) {
-      canvas.drawRect(
-        Offset.zero & size,
-        Paint()..color = const Color(0x0f000000),
-      );
+      canvas.drawRect(Offset.zero & size, _feedbackPaint);
     }
     final isLtr = env.direction == TextDirection.ltr;
     final badge = Rect.fromLTWH(
@@ -151,5 +152,6 @@ class _ColorIconRowPainter extends CustomPainter {
       oldDelegate.title != title ||
       oldDelegate.badgeStart != badgeStart ||
       oldDelegate.colors != colors ||
-      oldDelegate.env != env;
+      oldDelegate.env != env ||
+      oldDelegate.palette != palette;
 }

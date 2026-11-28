@@ -4,6 +4,7 @@ import '../../core/client.dart';
 import '../../l10n/strings.dart';
 import '../../ui/list_cell.dart';
 import '../../ui/load_state.dart';
+import '../../ui/theme.dart';
 import 'models.dart';
 
 /// 输入停止后查询；过期响应不覆盖最新关键词结果。
@@ -69,7 +70,12 @@ class SearchView extends StatelessWidget {
   final ValueChanged<Peer> onOpen;
   final List<Conversation> local;
   @override
-  Widget build(BuildContext context) => AnimatedBuilder(
+  Widget build(BuildContext context) {
+    final palette = TgTheme.of(context);
+    return ColoredBox(color: palette.surface, child: _results(palette));
+  }
+
+  Widget _results(TgPalette palette) => AnimatedBuilder(
     animation: search,
     builder: (context, _) {
       final q = search.query.toLowerCase();
@@ -85,6 +91,7 @@ class SearchView extends StatelessWidget {
         for (var i = 0; i < rows.length; i++) ValueKey(rows[i].key): i,
       };
       return LoadState(
+        palette: palette,
         strings: strings,
         loading: search.loading,
         error: search.error,

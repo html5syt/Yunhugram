@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'painting/desktop_dialog_style.dart';
 import 'painting/peer_cell_box.dart';
+import 'theme.dart';
 
 export 'painting/desktop_dialog_style.dart' show DesktopDialogKind;
 
@@ -63,6 +64,7 @@ class TgListCell extends LeafRenderObjectWidget {
         ),
         createLocalImageConfiguration(context),
       )
+      ..setContactPalette(contact ? TgTheme.of(context) : null)
       ..setActions(onTap, onLongPress);
   }
 

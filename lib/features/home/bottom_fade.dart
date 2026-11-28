@@ -33,6 +33,12 @@ class HomeBottomFade extends StatelessWidget {
       return const Positioned(bottom: 0, child: SizedBox.shrink());
     }
 
+    final colors = TgTheme.of(context);
+    final contacts = (1 - (position - 1).abs()).clamp(0.0, 1.0);
+    final background = Color.lerp(Tg.windowGray, Tg.background, chats)!;
+    // 联系人已迁入日夜主题；其余页面仍沿用各自的浅色底。
+    final fadeColor = Color.lerp(background, colors.groupedSurface, contacts)!;
+
     // 资料页向下移。只缩短画布，渐变的色标仍在顶部 60dp 内。
     return Positioned(
       left: 0,
@@ -41,10 +47,7 @@ class HomeBottomFade extends StatelessWidget {
       height: HomeNavigation.clearance + inset - profile * _profileShift,
       child: CustomPaint(
         key: const ValueKey('home_bottom_fade'),
-        painter: _BottomFadePainter(
-          Color.lerp(Tg.windowGray, Tg.background, chats)!,
-          opacity,
-        ),
+        painter: _BottomFadePainter(fadeColor, opacity),
       ),
     );
   }

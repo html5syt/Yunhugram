@@ -14,6 +14,7 @@ class LoadState extends StatelessWidget {
     required this.child,
     required this.isEmpty,
     required this.onRetry,
+    this.palette,
     super.key,
   });
   final Strings strings;
@@ -22,14 +23,22 @@ class LoadState extends StatelessWidget {
   final String emptyLabel;
   final Widget child;
   final VoidCallback onRetry;
+  final TgPalette? palette;
+
+  Widget _retry() => TgTextButton(
+    strings('retry'),
+    textColor: palette?.accentText,
+    onPressed: onRetry,
+  );
   @override
   Widget build(BuildContext context) {
+    final errorColor = palette?.errorText ?? Tg.danger;
     if (isEmpty) {
       if (loading) {
         return Center(
           child: Semantics(
             label: strings('loading'),
-            child: const TgProgress(),
+            child: TgProgress(color: palette?.accentText ?? Tg.blue),
           ),
         );
       }
@@ -40,16 +49,19 @@ class LoadState extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(error!, style: Tg.text(15, color: Tg.danger)),
+                Text(error!, style: Tg.text(15, color: errorColor)),
                 const SizedBox(height: 12),
-                TgTextButton(strings('retry'), onPressed: onRetry),
+                _retry(),
               ],
             ),
           ),
         );
       }
       return Center(
-        child: Text(strings(emptyLabel), style: Tg.text(16, color: Tg.muted)),
+        child: Text(
+          strings(emptyLabel),
+          style: Tg.text(16, color: palette?.secondaryText ?? Tg.muted),
+        ),
       );
     }
     return Column(
@@ -59,11 +71,11 @@ class LoadState extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
             child: Row(
               children: [
-                Text('! ', style: Tg.text(15, color: Tg.danger)),
+                Text('! ', style: Tg.text(15, color: errorColor)),
                 Expanded(
-                  child: Text(error!, style: Tg.text(14, color: Tg.danger)),
+                  child: Text(error!, style: Tg.text(14, color: errorColor)),
                 ),
-                TgTextButton(strings('retry'), onPressed: onRetry),
+                _retry(),
               ],
             ),
           ),

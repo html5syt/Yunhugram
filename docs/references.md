@@ -41,6 +41,7 @@ Android 以 [DrKLO/Telegram 的固定提交](https://github.com/DrKLO/Telegram/t
 - `FragmentFloatingButton`、`TransformableLoginButtonView`、`RadialProgressView`：共用原版圆形按钮的边距和按压效果，登录步骤自绘箭头并与进度圆弧切换；联系人使用原始动画末帧。
 - `ContactsAdapter`、`TextCell.setColorfulIcon`、`SettingsActivity.SettingCell.Background`：邀请行高 50dp，原图案 24dp、渐变底 28dp、圆角 10dp。两种云湖邀请方式沿用相同原图案和渐变。
 - `ContactsAdapter`、`GraySectionCell`：分区行高 32dp，基础左右边距均为 16dp、字号 14dp。分区背景、文字和按压色对应 `ThemeColors` 与 `assets/night.attheme` 中的 `graySection`、`key_graySectionText`、`listSelectorSDK21`。折叠与计数是云湖适配，使用原版 `msg_arrowright.webp`。
+- `UserCell`：联系人字号和文字取色按原版职责分开。列表面、正文、次要文字和分隔线取自 `windowBackgroundWhite`、`windowBackgroundWhiteBlackText`、`windowBackgroundWhiteGrayText` 和 `divider`。桌面联系人选中项保留云湖的浅色选中样式，深色选中使用原版 `chats_tabletSelectedOverlay`。
 - `OutlineTextContainerView`：登录描边输入框的圆角、顶边缺口、标签缩放和焦点动画。
 - `LoginActivity.PhoneView`、`LoginActivitySetupEmail`、`AndroidUtilities.isSmallScreen` 和 `res/values-sw600dp/values.xml`：手机号页面居中、邮箱插画尺寸和间距、小屏判定及横屏平板例外。邮箱说明按云湖邮箱密码登录改写。
 - `LoginActivitySmsView`、`ChatMessageCell`、`MessageDrawable`：短信步骤和文字气泡。真实滑动验证码接口已验证返回 `code=1`，背景尺寸为 300×220；拼图尺寸由接口动态返回。

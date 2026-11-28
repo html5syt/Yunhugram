@@ -73,7 +73,7 @@ void main() {
             onOpen: (_) {},
             onInvite: invited.add,
             bottomPadding: 74,
-            selected: null,
+            selected: '2:g',
             onAdd: () => addCount++,
           ),
         ),
@@ -123,8 +123,20 @@ void main() {
     expect(find.text('最近通话'), findsNothing);
     expect(find.byKey(const ValueKey('peer_1:u')), findsOneWidget);
     final group = find.byKey(const ValueKey('contact_group_1'));
+    await tester.runAsync(
+      () => precacheImage(
+        const AssetImage('assets/telegram/msg_arrowright.webp'),
+        tester.element(group),
+      ),
+    );
+    await tester.pump();
     expect(tester.getSize(group), const Size(360, 32));
-    expect(group, paints..rect(color: const Color(0xfff5f5f5)));
+    expect(
+      group,
+      paints
+        ..rect(color: const Color(0xfff5f5f5))
+        ..drawImageRect(),
+    );
     final expanded = tester.getSemantics(group).getSemanticsData();
     expect(expanded.label, '好友');
     expect(expanded.value, '1');
@@ -139,7 +151,15 @@ void main() {
     expect(find.byKey(const ValueKey('peer_1:u')), findsNothing);
     tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
     await tester.pumpAndSettle();
+    expect(
+      find.byType(ContactsView),
+      paints..rect(color: const Color(0xff181819)),
+    );
     expect(group, paints..rect(color: const Color(0xff0b0b0c)));
+    expect(
+      find.byKey(const ValueKey('peer_2:g')),
+      paints..rect(color: const Color(0x0fffffff)),
+    );
     final collapsed = tester.getSemantics(group).getSemanticsData();
     expect(collapsed.flagsCollection.isExpanded, Tristate.isFalse);
     expect(find.byKey(const ValueKey('peer_1:u')), findsNothing);

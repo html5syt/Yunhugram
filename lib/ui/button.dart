@@ -77,11 +77,13 @@ class TgTextButton extends StatelessWidget {
     this.text, {
     this.onPressed,
     this.filled = false,
+    this.textColor,
     super.key,
   });
   final String text;
   final VoidCallback? onPressed;
   final bool filled;
+  final Color? textColor;
   @override
   Widget build(BuildContext context) => TgButton(
     onPressed: onPressed,
@@ -91,7 +93,7 @@ class TgTextButton extends StatelessWidget {
       textAlign: TextAlign.center,
       style: Tg.text(
         15,
-        color: filled ? Tg.background : Tg.blueText,
+        color: textColor ?? (filled ? Tg.background : Tg.blueText),
         weight: FontWeight.w600,
       ),
     ),

@@ -74,7 +74,12 @@ class _ContactsViewState extends State<ContactsView> {
   }
 
   @override
-  Widget build(BuildContext context) => AnimatedBuilder(
+  Widget build(BuildContext context) {
+    final palette = TgTheme.of(context);
+    return ColoredBox(color: palette.surface, child: _buildList(palette));
+  }
+
+  Widget _buildList(TgPalette palette) => AnimatedBuilder(
     animation: Listenable.merge([
       widget.home.contacts,
       widget.home.contactError,
@@ -102,9 +107,12 @@ class _ContactsViewState extends State<ContactsView> {
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      const TgProgress(size: 16),
+                      TgProgress(size: 16, color: palette.accentText),
                       const SizedBox(width: 8),
-                      Text(s('loading'), style: Tg.text(14, color: Tg.muted)),
+                      Text(
+                        s('loading'),
+                        style: Tg.text(14, color: palette.secondaryText),
+                      ),
                     ],
                   ),
                 ),
@@ -113,15 +121,16 @@ class _ContactsViewState extends State<ContactsView> {
                   padding: const EdgeInsets.only(left: 12),
                   child: Row(
                     children: [
-                      Text('! ', style: Tg.text(15, color: Tg.danger)),
+                      Text('! ', style: Tg.text(15, color: palette.errorText)),
                       Expanded(
                         child: Text(
                           widget.home.contactError.value!,
-                          style: Tg.text(14, color: Tg.danger),
+                          style: Tg.text(14, color: palette.errorText),
                         ),
                       ),
                       TgTextButton(
                         s('retry'),
+                        textColor: palette.accentText,
                         onPressed: () => widget.home.refresh(force: true),
                       ),
                     ],

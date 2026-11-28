@@ -28,6 +28,7 @@ typedef PeerCellData = ({
 /// 分开处理行的测量、图片和绘制。列表移除该行时停止监听图片。
 class RenderPeerCell extends TgCellBox implements MouseTrackerAnnotation {
   PeerCellData? _data;
+  TgPalette? _contactPalette;
   late PeerCellStyle _style;
   late CellEnvironment _env;
   late ImageConfiguration _configuration;
@@ -64,6 +65,13 @@ class RenderPeerCell extends TgCellBox implements MouseTrackerAnnotation {
     if (_hovered == value) return;
     _hovered = value;
     if (_desktopDialog && !_data!.selected) markNeedsPaint();
+  }
+
+  /// 换色只重绘联系人行，沿用原来的尺寸和文字位置。
+  void setContactPalette(TgPalette? palette) {
+    if (_contactPalette == palette) return;
+    _contactPalette = palette;
+    markNeedsPaint();
   }
 
   void configure(
@@ -245,7 +253,11 @@ class RenderPeerCell extends TgCellBox implements MouseTrackerAnnotation {
     if (palette != null || data.selected) {
       canvas.drawRect(
         Offset.zero & size,
-        _paint..color = palette?.background ?? Tg.selected,
+        _paint
+          ..color =
+              palette?.background ??
+              _contactPalette?.selectedRow ??
+              Tg.selected,
       );
     }
     final rect = Rect.fromLTWH(
@@ -280,12 +292,12 @@ class RenderPeerCell extends TgCellBox implements MouseTrackerAnnotation {
     _title.paint(
       canvas,
       Offset(_x(titleStart, _title.width), titleY),
-      color: palette?.title,
+      color: palette?.title ?? _contactPalette?.primaryText,
     );
     _subtitle.paint(
       canvas,
       Offset(_x(style.textX, _subtitle.width), style.subtitleY + extra),
-      color: palette?.detail,
+      color: palette?.detail ?? _contactPalette?.secondaryText,
     );
     _time.paint(
       canvas,
@@ -324,7 +336,7 @@ class RenderPeerCell extends TgCellBox implements MouseTrackerAnnotation {
           width,
           pixel,
         ),
-        _paint..color = Tg.divider,
+        _paint..color = _contactPalette?.divider ?? Tg.divider,
       );
     }
     canvas.restore();

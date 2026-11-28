@@ -40,6 +40,14 @@ abstract final class Tg {
 
 /// 按用途提供颜色，页面可在局部覆盖，不影响其他页面的绘制。
 typedef TgPalette = ({
+  Color surface,
+  Color groupedSurface,
+  Color primaryText,
+  Color secondaryText,
+  Color accentText,
+  Color errorText,
+  Color divider,
+  Color selectedRow,
   Color sectionBackground,
   Color sectionText,
   Color rowHighlight,
@@ -52,11 +60,27 @@ class TgTheme extends InheritedTheme {
   final TgPalette palette;
 
   static const TgPalette day = (
+    surface: Tg.background,
+    groupedSurface: Tg.windowGray,
+    primaryText: Tg.foreground,
+    secondaryText: Color(0xff808384),
+    accentText: Tg.blueText,
+    errorText: Tg.danger,
+    divider: Tg.divider,
+    selectedRow: Tg.selected,
     sectionBackground: Color(0xfff5f5f5),
     sectionText: Color(0xff82878a),
     rowHighlight: Color(0x0f000000),
   );
   static const TgPalette night = (
+    surface: Color(0xff181819),
+    groupedSurface: Color(0xff000000),
+    primaryText: Color(0xffffffff),
+    secondaryText: Color(0x6effffff),
+    accentText: Color(0xff64b5ef),
+    errorText: Color(0xffee686f),
+    divider: Color(0xff000000),
+    selectedRow: Color(0x0fffffff),
     sectionBackground: Color(0xff0b0b0c),
     sectionText: Color(0xff838384),
     rowHighlight: Color(0x0dffffff),
