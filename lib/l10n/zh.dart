@@ -18,6 +18,7 @@ const zhStrings = {
   'editPhone': '更改号码',
   'phoneLogin': '手机号登录',
   'emailLogin': '邮箱登录',
+  'emailIntro': '请输入云湖账号绑定的邮箱和密码。',
   'register': '注册',
   'login': '登录',
   'phone': '手机号',

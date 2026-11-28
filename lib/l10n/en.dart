@@ -19,6 +19,7 @@ const enStrings = {
   'editPhone': 'Change number',
   'phoneLogin': 'Log in with phone',
   'emailLogin': 'Log in with email',
+  'emailIntro': 'Enter the email address and password for your Yunhu account.',
   'register': 'Sign up',
   'login': 'Log in',
   'phone': 'Phone number',

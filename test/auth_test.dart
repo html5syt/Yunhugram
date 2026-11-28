@@ -237,6 +237,112 @@ void main() {
     semantics.dispose();
     controller.dispose();
   });
+  testWidgets('邮箱页沿用原版插画和间距，键盘不触发小屏布局', (tester) async {
+    const size = Size(360, 720);
+    const bars = EdgeInsets.only(top: 24, bottom: 24);
+    const media = MediaQueryData(
+      size: size,
+      padding: bars,
+      viewPadding: bars,
+      disableAnimations: true,
+    );
+    await tester.binding.setSurfaceSize(size);
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final semantics = tester.ensureSemantics();
+    final client = FakeClient();
+    const mailAsset = 'assets/telegram/tsv_setup_mail.json';
+    final composition = await tester.runAsync(
+      () => AssetLottie(mailAsset).load(),
+    );
+    expect(composition?.duration, greaterThan(Duration.zero));
+    await showAuth(tester, client, media);
+    await tester.tap(find.text(s('useEmail')));
+    await tester.pump();
+
+    final art = find.byType(LottieBuilder);
+    final title = find.text(s('emailLogin'));
+    final intro = find.text('请输入云湖账号绑定的邮箱和密码。');
+    final fields = find.byType(TgOutlineField);
+    final illustration = tester.widget<LottieBuilder>(art);
+    expect((illustration.lottie as AssetLottie).assetName, mailAsset);
+    expect(illustration.repeat, isFalse);
+    expect(illustration.animate, isFalse);
+    expect(
+      find.ancestor(of: art, matching: find.byType(ExcludeSemantics)),
+      findsOneWidget,
+    );
+    expect(tester.getSize(art), const Size.square(120));
+    expect(tester.getTopLeft(art), const Offset(120, 54));
+    expect(tester.getTopLeft(title).dy - tester.getBottomLeft(art).dy, 16);
+    expect(tester.getTopLeft(intro).dy - tester.getBottomLeft(title).dy, 8);
+    expect(
+      tester.getTopLeft(fields.first).dy - tester.getBottomLeft(intro).dy,
+      24,
+    );
+    expect(tester.getSize(fields.first).height, 58);
+    expect(find.bySemanticsLabel(s('password')), findsOneWidget);
+
+    const keyboard = 392.0;
+    await showAuth(
+      tester,
+      client,
+      media.copyWith(
+        padding: const EdgeInsets.only(top: 24),
+        viewInsets: const EdgeInsets.only(bottom: keyboard),
+      ),
+    );
+    expect(art, findsOneWidget);
+    await tester.ensureVisible(fields.last);
+    await tester.pump();
+    expect(
+      tester.getBottomLeft(fields.last).dy,
+      lessThanOrEqualTo(720 - keyboard),
+    );
+    expect(tester.getCenter(fields.last).dy, greaterThan(24));
+    expect(tester.takeException(), isNull);
+    semantics.dispose();
+  });
+  testWidgets('邮箱插画在小屏和横屏手机上隐藏，在横屏平板上保留', (tester) async {
+    const bars = EdgeInsets.only(top: 24, bottom: 24);
+    const portrait = Size(360, 698);
+    final client = FakeClient();
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    Future<void> resize(Size size) async {
+      await tester.binding.setSurfaceSize(size);
+      await showAuth(
+        tester,
+        client,
+        MediaQueryData(
+          size: size,
+          viewPadding: bars,
+          padding: bars,
+          disableAnimations: true,
+        ),
+      );
+    }
+
+    await resize(portrait);
+    await tester.tap(find.text(s('useEmail')));
+    await tester.pump();
+    final art = find.byType(LottieBuilder);
+    expect(art, findsNothing);
+    await resize(const Size(720, 360));
+    expect(art, findsNothing);
+    await resize(const Size(960, 720));
+    expect(art, findsOneWidget);
+  });
+  testWidgets('手机号步骤在可用高度居中，未显示邮箱插画', (tester) async {
+    const size = Size(360, 720);
+    await tester.binding.setSurfaceSize(size);
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await showAuth(tester, FakeClient(), const MediaQueryData(size: size));
+    final title = tester.getTopLeft(find.text(s('phoneLogin'))).dy;
+    final field = tester.getTopLeft(find.byType(TgOutlineField)).dy;
+    expect(title, greaterThan(200));
+    expect(field, inInclusiveRange(290, 370));
+    expect(find.byType(LottieBuilder), findsNothing);
+  });
   testWidgets('短信页沿用原版插画尺寸，读屏能找到接收短信的号码', (tester) async {
     final semantics = tester.ensureSemantics();
     await tester.pumpWidget(
