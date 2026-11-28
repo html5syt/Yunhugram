@@ -13,6 +13,7 @@ class HistorySliver extends SliverList {
     required this.strings,
     required this.now,
     required this.opacity,
+    required this.surface,
     required super.delegate,
     super.key,
   });
@@ -21,6 +22,7 @@ class HistorySliver extends SliverList {
   final Strings strings;
   final DateTime now;
   final Animation<double> opacity;
+  final TgServiceLabelSurface? surface;
 
   void _configure(BuildContext context, RenderHistorySliver sliver) =>
       sliver.configure(rows, strings, now, (
@@ -35,6 +37,7 @@ class HistorySliver extends SliverList {
       opacity,
       childManager: context as SliverMultiBoxAdaptorElement,
     );
+    sliver.surface = surface;
     _configure(context, sliver);
     return sliver;
   }
@@ -45,6 +48,7 @@ class HistorySliver extends SliverList {
     covariant RenderHistorySliver renderObject,
   ) {
     renderObject.opacity = opacity;
+    renderObject.surface = surface;
     _configure(context, renderObject);
   }
 }
@@ -59,6 +63,7 @@ class RenderHistorySliver extends RenderSliverList {
   late DateTime _now;
   CellEnvironment? _environment;
   Animation<double> _opacity;
+  TgServiceLabelSurface? _surface;
   DateTime? _date;
   double _labelWidth = 0, _labelHeight = 0;
   double? _labelY, _coveredDateBottom;
@@ -69,6 +74,14 @@ class RenderHistorySliver extends RenderSliverList {
     if (attached) _opacity.removeListener(markNeedsPaint);
     _opacity = value;
     if (attached) _opacity.addListener(markNeedsPaint);
+    markNeedsPaint();
+  }
+
+  set surface(TgServiceLabelSurface? value) {
+    if (_surface == value) return;
+    if (attached) _surface?.removeListener(markNeedsPaint);
+    _surface = value;
+    if (attached) _surface?.addListener(markNeedsPaint);
     markNeedsPaint();
   }
 
@@ -95,11 +108,13 @@ class RenderHistorySliver extends RenderSliverList {
   void attach(PipelineOwner owner) {
     super.attach(owner);
     _opacity.addListener(markNeedsPaint);
+    _surface?.addListener(markNeedsPaint);
   }
 
   @override
   void detach() {
     _opacity.removeListener(markNeedsPaint);
+    _surface?.removeListener(markNeedsPaint);
     super.detach();
   }
 
@@ -187,7 +202,14 @@ class RenderHistorySliver extends RenderSliverList {
     final opacity = covered == null ? _opacity.value : 1.0;
     if (y != null && opacity > 0) {
       // 暂无按日期定位的历史接口，浮动日期只显示，不响应点击。
-      _label.paint(context.canvas, offset + Offset(0, y), opacity: opacity);
+      _label.paint(
+        context.canvas,
+        this,
+        offset,
+        surface: _surface,
+        floatingY: y,
+        opacity: opacity,
+      );
     }
   }
 }

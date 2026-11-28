@@ -34,7 +34,7 @@ void main() {
     Future<void> mount({required bool disableAnimations}) => tester.pumpWidget(
       MediaQuery(
         data: MediaQueryData(disableAnimations: disableAnimations),
-        child: ChatWallpaper(updates: updates),
+        child: ChatWallpaper(updates: updates, child: const SizedBox.shrink()),
       ),
     );
 

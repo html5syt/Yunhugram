@@ -1,11 +1,17 @@
-import 'dart:ui' as ui;
 import 'package:flutter/widgets.dart';
 import 'package:vector_graphics/vector_graphics.dart';
 
-/// 壁纸单独绘制。滚动和输入不会触发重绘，换色也不会重新布局消息。
+import '../../ui/service_label.dart';
+import 'wallpaper_gradient.dart';
+
+/// 聊天壁纸单独绘制，滚动和输入不重绘壁纸，换色不重新布局消息。
 class ChatWallpaper extends StatefulWidget {
-  const ChatWallpaper({required this.updates, super.key});
+  const ChatWallpaper({required this.updates, required this.child, super.key});
   final Listenable updates;
+  final Widget child;
+
+  static TgServiceLabelSurface? labelSurfaceOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_WallpaperScope>()?.gradient;
 
   @override
   State<ChatWallpaper> createState() => _ChatWallpaperState();
@@ -13,17 +19,18 @@ class ChatWallpaper extends StatefulWidget {
 
 class _ChatWallpaperState extends State<ChatWallpaper>
     with SingleTickerProviderStateMixin {
-  static const _gradient = AssetImage(
+  static const _asset = AssetImage(
     'assets/telegram/default_gradient_frames.png',
   );
-  late final _motion = _WallpaperMotion(this);
+  late final _gradient = WallpaperGradient(
+    this,
+    () => context.findRenderObject()! as RenderBox,
+  );
   ImageStream? _stream;
-  ImageInfo? _image;
   PictureInfo? _pattern;
-  late final _listener = ImageStreamListener((image, _) {
-    _image?.dispose();
-    setState(() => _image = image);
-  });
+  late final _listener = ImageStreamListener(
+    (image, _) => _gradient.setImage(image),
+  );
 
   @override
   void initState() {
@@ -46,14 +53,14 @@ class _ChatWallpaperState extends State<ChatWallpaper>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final stream = _gradient.resolve(createLocalImageConfiguration(context));
+    final stream = _asset.resolve(createLocalImageConfiguration(context));
     if (stream.key == _stream?.key) return;
     _stream?.removeListener(_listener);
     _stream = stream..addListener(_listener);
   }
 
   void _advance() {
-    if (!MediaQuery.disableAnimationsOf(context)) _motion.advance();
+    if (!MediaQuery.disableAnimationsOf(context)) _gradient.advance();
   }
 
   @override
@@ -68,93 +75,50 @@ class _ChatWallpaperState extends State<ChatWallpaper>
   @override
   void dispose() {
     widget.updates.removeListener(_advance);
-    _motion.dispose();
     _stream?.removeListener(_listener);
-    _image?.dispose();
+    _gradient.dispose();
     _pattern?.picture.dispose();
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) => RepaintBoundary(
-    child: CustomPaint(
-      painter: _WallpaperPainter(_image?.image, _pattern, _motion),
-      isComplex: true,
-    ),
+  Widget build(BuildContext context) => Stack(
+    alignment: Alignment.topLeft,
+    fit: StackFit.expand,
+    children: [
+      RepaintBoundary(
+        child: CustomPaint(
+          painter: _WallpaperPainter(_gradient, _pattern),
+          isComplex: true,
+        ),
+      ),
+      _WallpaperScope(gradient: _gradient, child: widget.child),
+    ],
   );
 }
 
-/// 原版用三张预先生成的渐变图在 500 毫秒内完成换色，途中不重新开始。
-class _WallpaperMotion extends AnimationController {
-  _WallpaperMotion(TickerProvider vsync)
-    : super(
-        vsync: vsync,
-        value: 1,
-        duration: const Duration(milliseconds: 500),
-      );
+class _WallpaperScope extends InheritedWidget {
+  const _WallpaperScope({required this.gradient, required super.child});
+  final WallpaperGradient gradient;
 
-  static const samples = 3;
-  static const frameCount = 8 * samples;
-  static const _curve = Cubic(.33, 0, 0, 1);
-  int _startFrame = frameCount - samples;
-
-  double get frame =>
-      (_startFrame + _curve.transform(value) * samples) % frameCount;
-
-  void advance() {
-    if (isAnimating) return;
-    _startFrame = (_startFrame + samples) % frameCount;
-    forward(from: 0);
-  }
+  @override
+  bool updateShouldNotify(_WallpaperScope oldWidget) =>
+      oldWidget.gradient != gradient;
 }
 
 class _WallpaperPainter extends CustomPainter {
-  _WallpaperPainter(this.image, this.pattern, this.motion)
-    : super(repaint: motion);
-  final ui.Image? image;
+  _WallpaperPainter(this.gradient, this.pattern) : super(repaint: gradient);
+  final WallpaperGradient gradient;
   final PictureInfo? pattern;
-  final _WallpaperMotion motion;
-  final _bitmapPaint = Paint()..filterQuality = FilterQuality.low;
-  static const _tile = Size(60, 80);
-  static final _frames = List<Offset>.generate(
-    _WallpaperMotion.frameCount,
-    (i) => Offset(1 + (i % 6) * 62.0, 1 + (i ~/ 6) * 82.0),
-  );
-
-  void _paintGradient(Canvas canvas, ui.Image gradient, Rect rect) {
-    final frame = motion.frame;
-    final index = frame.floor();
-    final mix = ((frame - index) * 255).round();
-    final fitted = applyBoxFit(BoxFit.cover, _tile, rect.size);
-    final crop = Alignment.center.inscribe(fitted.source, Offset.zero & _tile);
-    _bitmapPaint.color = const Color(0xff000000);
-    canvas.drawImageRect(
-      gradient,
-      crop.shift(_frames[index]),
-      rect,
-      _bitmapPaint,
-    );
-    if (mix == 0) return;
-    _bitmapPaint.color = Color.fromARGB(mix, 0, 0, 0);
-    final next = (index + 1) % _frames.length;
-    canvas.drawImageRect(
-      gradient,
-      crop.shift(_frames[next]),
-      rect,
-      _bitmapPaint,
-    );
-  }
+  static final _patternPaint = Paint()
+    ..color = const Color(0x56000000)
+    ..blendMode = BlendMode.softLight;
 
   @override
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty) return;
     final rect = Offset.zero & size;
-    final gradient = image;
-    if (gradient != null) {
-      _paintGradient(canvas, gradient, rect);
-    } else {
-      canvas.drawRect(rect, Paint()..color = const Color(0xffb3c498));
-    }
+    gradient.paint(canvas, rect);
     final artwork = pattern;
     if (artwork == null) return;
     final fitted = applyBoxFit(BoxFit.cover, artwork.size, size);
@@ -164,12 +128,7 @@ class _WallpaperPainter extends CustomPainter {
     );
     canvas.save();
     canvas.clipRect(rect);
-    canvas.saveLayer(
-      rect,
-      Paint()
-        ..color = const Color(0x56000000)
-        ..blendMode = BlendMode.softLight,
-    );
+    canvas.saveLayer(rect, _patternPaint);
     canvas.scale(size.width / src.width, size.height / src.height);
     canvas.translate(-src.left, -src.top);
     canvas.drawPicture(artwork.picture);
@@ -179,7 +138,5 @@ class _WallpaperPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _WallpaperPainter oldDelegate) =>
-      oldDelegate.image != image ||
-      oldDelegate.pattern != pattern ||
-      oldDelegate.motion != motion;
+      oldDelegate.pattern != pattern || oldDelegate.gradient != gradient;
 }

@@ -5,6 +5,7 @@ import 'package:yunhugram/core/client.dart';
 import 'package:yunhugram/features/home/models.dart';
 import 'package:yunhugram/features/messages/controller.dart';
 import 'package:yunhugram/features/messages/history.dart';
+import 'package:yunhugram/features/messages/wallpaper.dart';
 import 'package:yunhugram/l10n/strings.dart';
 
 class _PagedHistory implements CoreClient {
@@ -115,6 +116,90 @@ void main() {
     semantics.dispose();
   });
 
+  testWidgets('普通日期和浮动日期按位置采样同一张壁纸渐变', (tester) async {
+    final updates = ValueNotifier(0);
+    addTearDown(updates.dispose);
+    final model = MessageController(
+      _LongHistory(),
+      Peer.fromJson({'chatId': 'a', 'chatType': 1, 'name': '好友'}),
+      1,
+    );
+    addTearDown(model.dispose);
+    await model.load();
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: MediaQuery(
+          data: const MediaQueryData(),
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: 320,
+              height: 360,
+              child: ChatWallpaper(
+                updates: updates,
+                child: Column(
+                  children: [
+                    Expanded(
+                      child: MessageHistory(
+                        model: model,
+                        strings: const Strings(Locale('zh')),
+                        group: false,
+                      ),
+                    ),
+                    const SizedBox(height: 56),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    final wallpaper = find.byType(ChatWallpaper);
+    await tester.runAsync(
+      () => precacheImage(
+        const AssetImage('assets/telegram/default_gradient_frames.png'),
+        tester.element(wallpaper),
+      ),
+    );
+    await tester.pump();
+    final wallpaperTop = tester.getTopLeft(wallpaper).dy;
+    final wallpaperSize = tester.getSize(wallpaper);
+    final history = find.byType(Scrollable);
+    final position = tester.state<ScrollableState>(history).position;
+    final sliver = tester
+        .renderObject<RenderViewport>(find.byType(Viewport))
+        .firstChild!;
+
+    position.jumpTo(
+      14 * tester.getSize(find.byKey(const ValueKey('35'))).height,
+    );
+    await tester.pump();
+    final row = find.byKey(const ValueKey(20200121));
+    final arrival = position.pixels - tester.getTopLeft(row).dy + wallpaperTop;
+    position.jumpTo(arrival + 44);
+    await tester.pump();
+    final top = tester.getTopLeft(row).dy - wallpaperTop;
+    expect(tester.renderObject(row), _wallpaperSample(wallpaperSize, -top));
+
+    position.jumpTo(36);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 150));
+    final floatingRect = Offset.zero & wallpaperSize;
+    expect(sliver, paints..drawImageRect(destination: floatingRect));
+
+    updates.value++;
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 80));
+    expect(
+      sliver,
+      paints
+        ..drawImageRect(destination: floatingRect)
+        ..drawImageRect(destination: floatingRect),
+    );
+  });
+
   testWidgets('浮动日期随历史滚动显示，停滚半秒后淡出', (tester) async {
     final model = MessageController(
       _LongHistory(),
@@ -147,7 +232,7 @@ void main() {
     final sliver = tester
         .renderObject<RenderViewport>(find.byType(Viewport))
         .firstChild!;
-    final pill = paints..rrect(color: const Color(0x2d000000));
+    final pill = paints..rrect(color: const Color(0x21000000));
     expect(sliver, isNot(pill));
 
     final row = find.byKey(const ValueKey('35'));
@@ -190,5 +275,8 @@ PaintPattern _pillAt(double y) => paints
     (method, arguments) =>
         method == #drawRRect &&
         ((arguments[0] as RRect).top - y).abs() < 0.01 &&
-        (arguments[1] as Paint).color.toARGB32() == 0x2d000000,
+        (arguments[1] as Paint).color.toARGB32() == 0x21000000,
   );
+
+PaintPattern _wallpaperSample(Size size, double y) =>
+    paints..drawImageRect(destination: Offset(0, y) & size);

@@ -5,17 +5,25 @@ import 'theme.dart';
 
 /// 用同一个画布绘制聊天中的单行系统标签和圆角底色。
 class TgServiceLabel extends LeafRenderObjectWidget {
-  const TgServiceLabel(this.label, {this.heading = false, super.key});
+  const TgServiceLabel(
+    this.label, {
+    this.heading = false,
+    this.surface,
+    super.key,
+  });
 
   final String label;
   final bool heading;
+  final TgServiceLabelSurface? surface;
 
-  void _configure(BuildContext context, RenderServiceLabel box) =>
-      box.configure(label, heading, (
-        scale: MediaQuery.textScalerOf(context),
-        direction: Directionality.of(context),
-        locale: Localizations.maybeLocaleOf(context),
-      ));
+  void _configure(BuildContext context, RenderServiceLabel box) {
+    box.surface = surface;
+    box.configure(label, heading, (
+      scale: MediaQuery.textScalerOf(context),
+      direction: Directionality.of(context),
+      locale: Localizations.maybeLocaleOf(context),
+    ));
+  }
 
   @override
   RenderServiceLabel createRenderObject(BuildContext context) {
@@ -38,6 +46,13 @@ class RenderServiceLabel extends RenderBox {
   late bool _heading;
   late CellEnvironment _environment;
   bool _configured = false;
+  TgServiceLabelSurface? _surface;
+
+  set surface(TgServiceLabelSurface? value) {
+    if (_surface == value) return;
+    _surface = value;
+    markNeedsPaint();
+  }
 
   void configure(String label, bool heading, CellEnvironment environment) {
     if (!_configured || _label != label || _environment != environment) {
@@ -61,7 +76,7 @@ class RenderServiceLabel extends RenderBox {
 
   @override
   void paint(PaintingContext context, Offset offset) =>
-      _layout.paint(context.canvas, offset);
+      _layout.paint(context.canvas, this, offset, surface: _surface);
 
   @override
   void describeSemanticsConfiguration(SemanticsConfiguration config) {
@@ -93,8 +108,9 @@ class TgServiceLabelLayout {
   static const _backgroundTop = 4.0;
   static const _backgroundSide = 8.0;
   static const _radius = Radius.circular(11);
-  // 先沿用原版低性能模式的纯色底，不从壁纸截取图案。
-  final _paint = Paint()..color = const Color(0x2d000000);
+  // 渐变未就绪时使用原版低性能模式的底色。
+  static final _paint = Paint()..color = const Color(0x2d000000);
+  static final _floatingPaint = Paint()..color = const Color(0x21000000);
   final _text = TgTextLayout();
   late Offset _textOffset;
   late RRect _background;
@@ -136,18 +152,50 @@ class TgServiceLabelLayout {
     return size;
   }
 
-  void paint(Canvas canvas, Offset offset, {double opacity = 1}) {
-    final background = _background.shift(offset);
+  void paint(
+    Canvas canvas,
+    RenderObject owner,
+    Offset offset, {
+    TgServiceLabelSurface? surface,
+    double? floatingY,
+    double opacity = 1,
+  }) {
+    final floating = floatingY != null;
+    final origin = floating ? offset + Offset(0, floatingY) : offset;
+    final background = _background.shift(origin);
     if (opacity < 1) {
       canvas.saveLayer(
         background.outerRect.inflate(1),
         _fade..color = Color.fromRGBO(0, 0, 0, opacity),
       );
     }
-    canvas.drawRRect(background, _paint);
-    _text.paint(canvas, offset + _textOffset);
+    final painted =
+        surface?.paintLabel(
+          canvas,
+          owner,
+          offset,
+          background,
+          floating: floating,
+        ) ??
+        false;
+    if (!painted) {
+      canvas.drawRRect(background, floating ? _floatingPaint : _paint);
+    }
+    _text.paint(canvas, origin + _textOffset);
     if (opacity < 1) canvas.restore();
   }
 
   void dispose() => _text.dispose();
+}
+
+/// 有壁纸时由聊天页提供底色，渐变变化时只请求重绘。
+abstract interface class TgServiceLabelSurface implements Listenable {
+  /// [offset] 是绘制原点，[shape] 是画布坐标。未绘制时返回 false。
+  bool paintLabel(
+    Canvas canvas,
+    RenderObject owner,
+    Offset offset,
+    RRect shape, {
+    required bool floating,
+  });
 }

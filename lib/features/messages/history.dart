@@ -10,6 +10,7 @@ import 'bubble.dart';
 import 'controller.dart';
 import 'history_sliver.dart';
 import 'message.dart';
+import 'wallpaper.dart';
 
 /// 消息和加载提示变化时才更新列表。输入文字和发送进度不会更新列表。
 class MessageHistory extends StatefulWidget {
@@ -108,6 +109,7 @@ class _MessageHistoryState extends State<MessageHistory>
       final messages = model.messages;
       final rows = model.historyRows;
       final now = DateTime.now();
+      final surface = ChatWallpaper.labelSurfaceOf(context);
       return LoadState(
         strings: strings,
         loading: model.loading,
@@ -126,6 +128,7 @@ class _MessageHistoryState extends State<MessageHistory>
                 strings: strings,
                 now: now,
                 opacity: _dateFade,
+                surface: surface,
                 delegate: SliverChildBuilderDelegate(
                   (context, index) {
                     if (index == rows.length) {
@@ -141,26 +144,31 @@ class _MessageHistoryState extends State<MessageHistory>
                       return TgServiceLabel(
                         chatDateLabel(strings, row.date, now),
                         heading: true,
+                        surface: surface,
                         key: row.key,
                       );
                     }
-                    return MessageBubble(
+                    return RepaintBoundary(
                       key: row.key,
-                      data: message,
-                      strings: strings,
-                      group: group,
-                      joinAbove: joinsMessage(
-                        message,
-                        i + 1 < messages.length ? messages[i + 1] : null,
+                      child: MessageBubble(
+                        data: message,
+                        strings: strings,
                         group: group,
-                      ),
-                      joinBelow: joinsMessage(
-                        message,
-                        i > 0 ? messages[i - 1] : null,
-                        group: group,
+                        joinAbove: joinsMessage(
+                          message,
+                          i + 1 < messages.length ? messages[i + 1] : null,
+                          group: group,
+                        ),
+                        joinBelow: joinsMessage(
+                          message,
+                          i > 0 ? messages[i - 1] : null,
+                          group: group,
+                        ),
                       ),
                     );
                   },
+                  // 日期随位置取色，不缓存整行；消息气泡仍保留绘制边界。
+                  addRepaintBoundaries: false,
                   findChildIndexCallback: rows.indexOf,
                   childCount: rows.length + (model.hasMore ? 1 : 0),
                 ),

@@ -93,29 +93,26 @@ class _MessagePageState extends State<MessagePage> {
               ),
             ),
             Expanded(
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  ChatWallpaper(updates: _model.wallpaperUpdates),
-                  Column(
-                    children: [
-                      Expanded(
-                        child: MessageHistory(
-                          model: _model,
-                          strings: widget.strings,
-                          group: widget.peer.type == 2,
-                        ),
+              child: ChatWallpaper(
+                updates: _model.wallpaperUpdates,
+                child: Column(
+                  children: [
+                    Expanded(
+                      child: MessageHistory(
+                        model: _model,
+                        strings: widget.strings,
+                        group: widget.peer.type == 2,
                       ),
-                      TgComposer(
-                        controller: _input,
-                        sending: _model.sending,
-                        hint: widget.strings('message'),
-                        sendLabel: widget.strings('send'),
-                        onSend: _send,
-                      ),
-                    ],
-                  ),
-                ],
+                    ),
+                    TgComposer(
+                      controller: _input,
+                      sending: _model.sending,
+                      hint: widget.strings('message'),
+                      sendLabel: widget.strings('send'),
+                      onSend: _send,
+                    ),
+                  ],
+                ),
               ),
             ),
           ],
