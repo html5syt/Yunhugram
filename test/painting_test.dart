@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yunhugram/features/messages/bubble.dart';
 import 'package:yunhugram/features/messages/message.dart';
+import 'package:yunhugram/features/messages/wallpaper.dart';
 import 'package:yunhugram/l10n/strings.dart';
 import 'package:yunhugram/ui/list_cell.dart';
 
@@ -27,6 +28,31 @@ ChatMessage _message(String sender, String text, DateTime at) =>
     });
 
 void main() {
+  testWidgets('壁纸换色在半秒后停止，并遵守系统的关闭动画设置', (tester) async {
+    final updates = ValueNotifier(0);
+    addTearDown(updates.dispose);
+    Future<void> mount({required bool disableAnimations}) => tester.pumpWidget(
+      MediaQuery(
+        data: MediaQueryData(disableAnimations: disableAnimations),
+        child: ChatWallpaper(updates: updates),
+      ),
+    );
+
+    await mount(disableAnimations: false);
+    updates.value++;
+    expect(tester.binding.transientCallbackCount, 1);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 499));
+    updates.value++;
+    await tester.pump(const Duration(milliseconds: 2));
+    expect(tester.binding.transientCallbackCount, 0);
+
+    await mount(disableAnimations: true);
+    updates.value++;
+    expect(tester.binding.transientCallbackCount, 0);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('叶子对话行保留点击、长按、读屏语义和 Android 行高', (tester) async {
     final semantics = tester.ensureSemantics();
     var taps = 0, holds = 0;

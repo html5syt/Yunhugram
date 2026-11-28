@@ -20,6 +20,12 @@ class MessageController extends ChangeNotifier {
   List<ChatMessage> messages = const [];
   Map<String, int> messageIndices = const {};
   final sending = ValueNotifier(false);
+  final _wallpaperUpdates = ValueNotifier(0);
+  bool _loadedLatest = false;
+
+  /// 只有首次读取之后出现新的本人消息，才通知壁纸换色。
+  Listenable get wallpaperUpdates => _wallpaperUpdates;
+
   bool loading = false, hasMore = false;
   String? error;
   bool _disposed = false;
@@ -65,9 +71,17 @@ class MessageController extends ChangeNotifier {
       });
       if (_disposed) return;
       final byId = {for (final m in messages) m.id: m};
+      final lastSequence = messages.firstOrNull?.sequence;
+      final isLatestUpdate = !older && _loadedLatest;
+      var animateWallpaper = false;
       for (final row
           in (data['list'] as List<dynamic>).cast<Map<String, dynamic>>()) {
         final message = parseChatMessage(row);
+        animateWallpaper |=
+            isLatestUpdate &&
+            message.outgoing &&
+            (lastSequence == null || message.sequence > lastSequence) &&
+            !byId.containsKey(message.id);
         byId[message.id] = message;
       }
       final next = byId.values.toList()
@@ -83,6 +97,8 @@ class MessageController extends ChangeNotifier {
         changed |= hasMore != nextHasMore;
         hasMore = nextHasMore;
       }
+      if (!older) _loadedLatest = true;
+      if (animateWallpaper) _wallpaperUpdates.value++;
     } on ClientError catch (e) {
       error = e.message;
       _failedOlder = older;
@@ -125,6 +141,7 @@ class MessageController extends ChangeNotifier {
     _disposed = true;
     _events.cancel();
     sending.dispose();
+    _wallpaperUpdates.dispose();
     _timer?.cancel();
     super.dispose();
   }

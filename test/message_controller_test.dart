@@ -7,6 +7,8 @@ import 'package:yunhugram/features/messages/controller.dart';
 class _HistoryClient implements CoreClient {
   final requests = <String?>[];
   final older = Completer<Map<String, dynamic>>();
+  final latest = <Map<String, dynamic>>[];
+  int latestIndex = 0;
 
   @override
   Stream<Map<String, dynamic>> get updates => const Stream.empty();
@@ -19,6 +21,7 @@ class _HistoryClient implements CoreClient {
     final cursor = args['before'] as String?;
     requests.add(cursor);
     if (cursor != null) return older.future;
+    if (latest.isNotEmpty) return latest[latestIndex++];
     return _page(requests.length == 1 ? 2 : 3, more: true);
   }
 
@@ -26,7 +29,11 @@ class _HistoryClient implements CoreClient {
   void dispose() {}
 }
 
-Map<String, dynamic> _page(int id, {required bool more}) => {
+Map<String, dynamic> _page(
+  int id, {
+  required bool more,
+  bool outgoing = false,
+}) => {
   'list': [
     <String, dynamic>{
       'msgId': '$id',
@@ -34,12 +41,40 @@ Map<String, dynamic> _page(int id, {required bool more}) => {
       'sendTimestampMs': id * 1000,
       'recallTimestamp': 0,
       'contentType': 1,
+      'direction': outgoing ? 'right' : 'left',
     },
   ],
   'hasMore': more,
 };
 
 void main() {
+  test('壁纸只随最新的本人消息变化，不随旧记录、重复刷新或收到的消息变化', () async {
+    final client = _HistoryClient()
+      ..latest.addAll([
+        _page(2, more: true, outgoing: true),
+        _page(3, more: true),
+        _page(4, more: true, outgoing: true),
+        _page(4, more: true, outgoing: true),
+      ]);
+    final model = MessageController(
+      client,
+      Peer.fromJson({'chatId': 'a', 'chatType': 1, 'name': '好友'}),
+      1,
+    );
+    addTearDown(model.dispose);
+    var advances = 0;
+    model.wallpaperUpdates.addListener(() => advances++);
+    await model.load();
+    client.older.complete(_page(1, more: false, outgoing: true));
+    await model.load(older: true);
+    await model.load();
+    expect(advances, 0);
+    await model.load();
+    expect(advances, 1);
+    await model.load();
+    expect(advances, 1);
+  });
+
   test('历史翻页期间的两次刷新合并一次，保留历史末尾标记', () async {
     final client = _HistoryClient();
     final model = MessageController(

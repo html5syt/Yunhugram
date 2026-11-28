@@ -38,7 +38,7 @@ class MessageHistory extends StatelessWidget {
   Widget build(BuildContext context) => Stack(
     fit: StackFit.expand,
     children: [
-      const ChatWallpaper(),
+      ChatWallpaper(updates: model.wallpaperUpdates),
       ListenableBuilder(
         listenable: model,
         builder: (context, _) {
