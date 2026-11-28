@@ -2,9 +2,10 @@ import 'package:flutter/widgets.dart';
 import '../../l10n/strings.dart';
 import '../../ui/bar.dart';
 import '../../ui/desktop_search_field.dart';
+import '../../ui/desktop_toolbar.dart';
 import '../../ui/more_button.dart';
+import '../../ui/painting/desktop_text.dart';
 import '../../ui/platform.dart';
-import '../contacts/desktop_controls.dart';
 import '../../ui/search_field.dart';
 import '../../ui/theme.dart';
 import 'navigation.dart';
@@ -46,46 +47,66 @@ class HomeToolbar extends StatelessWidget {
     ),
   );
 
-  @override
-  Widget build(BuildContext context) {
-    // 桌面原版在列表左下显示连接状态，此处不占用搜索框的位置。
-    if (tgUsesDesktopUi && (tab == 0 || searching)) {
-      return ColoredBox(
-        color: TgTheme.of(context).desktopHeader.surface,
+  Widget _desktopToolbar(BuildContext context) {
+    // 会话保留常驻搜索，连接状态由列表左下的提示显示。
+    if (tab == 0 || searching) {
+      return TgDesktopToolbar(
+        startInset: TgDesktopToolbar.edgeInset,
+        actions: [if (tab == 0) _more()],
         child: Padding(
-          padding: const EdgeInsetsDirectional.only(start: 11, end: 11),
-          child: Row(
-            children: [
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.only(top: 9, bottom: 10),
-                  child: TgDesktopSearchField(
-                    key: const ValueKey('dialog_search'),
-                    label: strings('search'),
-                    closeLabel: strings('cancel'),
-                    active: searching,
-                    controller: searchController,
-                    focusNode: searchFocus,
-                    onOpen: onSearch,
-                    onClose: onBack,
-                    onChanged: onQuery,
-                  ),
-                ),
-              ),
-              if (tab == 0) SizedBox(height: 54, child: _more()),
-            ],
+          padding: const EdgeInsets.only(top: 9, bottom: 10),
+          child: TgDesktopSearchField(
+            key: const ValueKey('dialog_search'),
+            label: strings('search'),
+            closeLabel: strings('cancel'),
+            active: searching,
+            controller: searchController,
+            focusNode: searchFocus,
+            onOpen: onSearch,
+            onClose: onBack,
+            onChanged: onQuery,
           ),
         ),
       );
     }
-    if (!searching && tab == 1 && tgUsesDesktopUi) {
-      return DesktopContactToolbar(
-        strings: strings,
-        sortName: sortName,
-        onSort: onSort,
-        onSearch: onSearch,
-      );
-    }
+    final colors = TgTheme.of(context).desktopHeader;
+    return TgDesktopToolbar(
+      actions: [
+        if (tab == 1) ...[
+          TgDesktopToolbarButton(
+            icon: const AssetImage('assets/telegram/info_search.png'),
+            label: strings('search'),
+            onTap: onSearch,
+          ),
+          TgDesktopToolbarButton(
+            icon: AssetImage(
+              'assets/telegram/${sortName ? 'contacts_online' : 'contacts_alphabet'}.png',
+            ),
+            label: strings(sortName ? 'sortDefault' : 'sortName'),
+            onTap: onSort,
+          ),
+        ],
+        if (tab == 4) ...[
+          TgDesktopToolbarButton(
+            icon: const AssetImage('assets/telegram/msg_settings.webp'),
+            label: strings('settings'),
+            onTap: onSettings,
+          ),
+          _more(),
+        ],
+      ],
+      child: Text(
+        strings(homeTabs[tab]),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: tgDesktopText(16, colors.title, semibold: true),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (tgUsesDesktopUi) return _desktopToolbar(context);
     return ColoredBox(
       color: TgTheme.of(context).bar.surface,
       child: Column(

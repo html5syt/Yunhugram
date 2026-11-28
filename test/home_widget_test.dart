@@ -13,6 +13,7 @@ import 'package:yunhugram/features/messages/wallpaper.dart';
 import 'package:yunhugram/ui/composer.dart';
 import 'package:yunhugram/ui/desktop_connection_badge.dart';
 import 'package:yunhugram/ui/desktop_icon_button.dart';
+import 'package:yunhugram/ui/desktop_toolbar.dart';
 import 'package:yunhugram/ui/glass_surface.dart';
 import 'package:yunhugram/ui/peer_heading.dart';
 import 'package:yunhugram/ui/section_row.dart';
@@ -225,7 +226,11 @@ void main() {
         of: search,
         matching: find.byType(EditableText),
       );
-      final before = tester.widget<EditableText>(field).controller;
+      final toolbar = find.byType(TgDesktopToolbar);
+      final barRect = tester.getRect(toolbar);
+      final editing = tester.widget<EditableText>(field);
+      expect(editing.style.fontFamily, 'Microsoft YaHei UI');
+      final before = editing.controller;
       final scroll = find.descendant(
         of: find.byKey(const PageStorageKey('chats')),
         matching: find.byType(Scrollable),
@@ -271,6 +276,13 @@ void main() {
       expect(before.text, isEmpty);
       expect(tester.state<ScrollableState>(scroll).position, same(position));
       expect(position.pixels, pixels);
+      for (final tab in ['contacts', 'community', 'discover', 'profile']) {
+        await tester.tap(find.byKey(ValueKey('nav_$tab')));
+        await tester.pumpAndSettle();
+        final title = find.descendant(of: toolbar, matching: find.byType(Text));
+        expect(tester.getRect(toolbar), barRect);
+        expect(tester.getTopLeft(title).dx, barRect.left + 24);
+      }
       await tester.pumpWidget(const SizedBox());
       c.dispose();
     },
