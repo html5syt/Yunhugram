@@ -1,6 +1,8 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/widgets.dart';
 
-import '../../ui/service_label.dart';
+import 'wallpaper_edge_fade.dart';
 import 'wallpaper_gradient.dart';
 import 'wallpaper_pattern.dart';
 
@@ -10,7 +12,7 @@ class ChatWallpaper extends StatefulWidget {
   final Listenable updates;
   final Widget child;
 
-  static TgServiceLabelSurface? labelSurfaceOf(BuildContext context) =>
+  static WallpaperGradient? gradientOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<_WallpaperScope>()?.gradient;
 
   @override
@@ -36,12 +38,18 @@ class _ChatWallpaperState extends State<ChatWallpaper>
   void initState() {
     super.initState();
     widget.updates.addListener(_advance);
+    _loadFade();
+  }
+
+  Future<void> _loadFade() async {
+    final program = await ui.FragmentProgram.fromAsset(WallpaperEdgeFade.asset);
+    if (mounted) _gradient.setEdgeFadeProgram(program);
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    // 键盘和窗口大小变化只移动裁切位置，不重新绘制矢量原件。
+    // 键盘不改变壁纸大小，窗口缩放时复用已生成的图案遮罩。
     if (_stream == null) {
       final width = View.of(context).display.size.shortestSide.round();
       _loadPattern(width);

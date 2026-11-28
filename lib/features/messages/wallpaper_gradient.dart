@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/widgets.dart';
 
 import '../../ui/service_label.dart';
+import 'wallpaper_edge_fade.dart';
 import 'wallpaper_pattern.dart';
 
 /// 壁纸和日期共用渐变图、裁切位置与换色进度。日期不采样壁纸图案。
@@ -16,13 +17,14 @@ class WallpaperGradient extends ChangeNotifier
   final RenderBox Function() _wallpaperBox;
   final _WallpaperMotion _motion;
   ImageInfo? _image;
+  WallpaperEdgeFade? _edgeFade;
   Size? _size;
   late Rect _crop;
   final _bitmap = Paint()..filterQuality = FilterQuality.low;
   static final _fallback = Paint()..color = const Color(0xffb3c498);
   static final _shade = Paint()..color = const Color(0x15000000);
   static final _floatingShade = Paint()..color = const Color(0x0f000000);
-  static const _tile = Size(60, 80);
+  static const _tile = WallpaperEdgeFade.frameSize;
   static const _floatingAlpha = 191;
   static final _frames = List<Offset>.generate(
     _WallpaperMotion.frameCount,
@@ -68,7 +70,39 @@ class WallpaperGradient extends ChangeNotifier
     notifyListeners();
   }
 
+  void setEdgeFadeProgram(ui.FragmentProgram program) {
+    _edgeFade = WallpaperEdgeFade(program);
+    notifyListeners();
+  }
+
   void advance() => _motion.advance();
+
+  /// 渐隐和日期使用同一纯渐变，均不含壁纸图案。
+  void paintBottomFade(
+    Canvas canvas,
+    RenderBox owner,
+    Offset offset,
+    Size size,
+  ) {
+    final image = _image?.image;
+    final fade = _edgeFade;
+    if (image == null || fade == null || size.isEmpty) return;
+    final frame = _motion.frame;
+    final index = frame.floor();
+    fade.paint(canvas, offset & size, _boundsFor(owner, offset), image, (
+      _frames[index],
+      _frames[(index + 1) % _frames.length],
+      _frameMix(frame) / 255,
+    ));
+  }
+
+  Rect _boundsFor(RenderObject owner, Offset offset) {
+    final wallpaper = _wallpaperBox();
+    final position = MatrixUtils.getAsTranslation(
+      owner.getTransformTo(wallpaper),
+    )!;
+    return (offset - position) & wallpaper.size;
+  }
 
   void paint(Canvas canvas, Rect rect, WallpaperPattern? pattern) {
     final image = _image?.image;
@@ -102,11 +136,7 @@ class WallpaperGradient extends ChangeNotifier
   }) {
     final image = _image?.image;
     if (image == null) return false;
-    final wallpaper = _wallpaperBox();
-    final position = MatrixUtils.getAsTranslation(
-      owner.getTransformTo(wallpaper),
-    )!;
-    final bounds = (offset - position) & wallpaper.size;
+    final bounds = _boundsFor(owner, offset);
     final frame = _motion.frame;
     final alpha = floating ? _floatingAlpha : 255;
 
@@ -165,6 +195,7 @@ class WallpaperGradient extends ChangeNotifier
   @override
   void dispose() {
     _motion.dispose();
+    _edgeFade?.dispose();
     _image?.dispose();
     super.dispose();
   }

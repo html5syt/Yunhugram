@@ -76,7 +76,7 @@ class _TgComposerState extends State<TgComposer> {
       TargetPlatform.windows => true,
       _ => false,
     };
-    // 桌面用回车发送，移动端接物理键盘时用 Ctrl+回车。
+    // 桌面用回车发送；移动端使用外接键盘时用 Ctrl+回车。
     if (keyboard.isShiftPressed ||
         keyboard.isAltPressed ||
         keyboard.isMetaPressed ||
@@ -109,7 +109,7 @@ class _TgComposerState extends State<TgComposer> {
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
           Expanded(
-            // 文本模式没有原版表情和附件入口，不为未接入的功能保留空槽。
+            // 表情和附件入口尚未实现，文字区暂不为它们留空。
             child: Padding(
               padding: const EdgeInsetsDirectional.only(start: 16),
               child: RepaintBoundary(

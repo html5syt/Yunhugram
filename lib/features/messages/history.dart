@@ -18,11 +18,13 @@ class MessageHistory extends StatefulWidget {
     required this.model,
     required this.strings,
     required this.group,
+    this.input,
     super.key,
   });
   final MessageController model;
   final Strings strings;
   final bool group;
+  final Widget? input;
 
   @override
   State<MessageHistory> createState() => _MessageHistoryState();
@@ -32,10 +34,15 @@ class _MessageHistoryState extends State<MessageHistory>
     with SingleTickerProviderStateMixin {
   static const _fadeDuration = Duration(milliseconds: 150);
   static const _hideDelay = Duration(milliseconds: 500);
-  late final _dateFade = AnimationController(vsync: this)
-    ..duration = _fadeDuration;
+  late final AnimationController _dateFade;
   Timer? _hideDate;
   late bool _disableAnimations;
+
+  @override
+  void initState() {
+    super.initState();
+    _dateFade = AnimationController(vsync: this, duration: _fadeDuration);
+  }
 
   @override
   void didChangeDependencies() {
@@ -109,13 +116,13 @@ class _MessageHistoryState extends State<MessageHistory>
       final messages = model.messages;
       final rows = model.historyRows;
       final now = DateTime.now();
-      final surface = ChatWallpaper.labelSurfaceOf(context);
+      final surface = ChatWallpaper.gradientOf(context);
       return LoadState(
         strings: strings,
         loading: model.loading,
-        error: model.error,
+        error: messages.isEmpty ? null : model.error,
         emptyLabel: 'emptyMessages',
-        isEmpty: messages.isEmpty,
+        isEmpty: false,
         onRetry: model.retry,
         child: NotificationListener<ScrollNotification>(
           onNotification: _onScroll,
@@ -123,56 +130,73 @@ class _MessageHistoryState extends State<MessageHistory>
             reverse: true,
             semanticChildCount: rows.length + (model.hasMore ? 1 : 0),
             slivers: [
-              HistorySliver(
-                rows: rows,
-                strings: strings,
-                now: now,
-                opacity: _dateFade,
-                surface: surface,
-                delegate: SliverChildBuilderDelegate(
-                  (context, index) {
-                    if (index == rows.length) {
-                      return TgTextButton(
-                        strings('older'),
-                        onPressed: () => model.load(older: true),
-                      );
-                    }
-                    final row = rows[index];
-                    final i = row.messageIndex;
-                    final message = messages[i];
-                    if (row.isDate) {
-                      return TgServiceLabel(
-                        chatDateLabel(strings, row.date, now),
-                        heading: true,
-                        surface: surface,
+              // 倒序列表把首段固定在底边，历史消息可以从它后方滚过。
+              if (widget.input case final input?)
+                PinnedHeaderSliver(child: input),
+              if (messages.isEmpty)
+                SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: LoadState(
+                    strings: strings,
+                    loading: model.loading,
+                    error: model.error,
+                    emptyLabel: 'emptyMessages',
+                    isEmpty: true,
+                    onRetry: model.retry,
+                    child: const SizedBox.shrink(),
+                  ),
+                )
+              else
+                HistorySliver(
+                  rows: rows,
+                  strings: strings,
+                  now: now,
+                  opacity: _dateFade,
+                  surface: surface,
+                  delegate: SliverChildBuilderDelegate(
+                    (context, index) {
+                      if (index == rows.length) {
+                        return TgTextButton(
+                          strings('older'),
+                          onPressed: () => model.load(older: true),
+                        );
+                      }
+                      final row = rows[index];
+                      final i = row.messageIndex;
+                      final message = messages[i];
+                      if (row.isDate) {
+                        return TgServiceLabel(
+                          chatDateLabel(strings, row.date, now),
+                          heading: true,
+                          surface: surface,
+                          key: row.key,
+                        );
+                      }
+                      return RepaintBoundary(
                         key: row.key,
+                        child: MessageBubble(
+                          data: message,
+                          strings: strings,
+                          group: group,
+                          joinAbove: joinsMessage(
+                            message,
+                            i + 1 < messages.length ? messages[i + 1] : null,
+                            group: group,
+                          ),
+                          joinBelow: joinsMessage(
+                            message,
+                            i > 0 ? messages[i - 1] : null,
+                            group: group,
+                          ),
+                        ),
                       );
-                    }
-                    return RepaintBoundary(
-                      key: row.key,
-                      child: MessageBubble(
-                        data: message,
-                        strings: strings,
-                        group: group,
-                        joinAbove: joinsMessage(
-                          message,
-                          i + 1 < messages.length ? messages[i + 1] : null,
-                          group: group,
-                        ),
-                        joinBelow: joinsMessage(
-                          message,
-                          i > 0 ? messages[i - 1] : null,
-                          group: group,
-                        ),
-                      ),
-                    );
-                  },
-                  // 日期随位置取色，不缓存整行；消息气泡仍保留绘制边界。
-                  addRepaintBoundaries: false,
-                  findChildIndexCallback: rows.indexOf,
-                  childCount: rows.length + (model.hasMore ? 1 : 0),
+                    },
+                    // 日期随位置取色，不缓存整行；消息气泡仍保留绘制边界。
+                    addRepaintBoundaries: false,
+                    findChildIndexCallback: rows.indexOf,
+                    childCount: rows.length + (model.hasMore ? 1 : 0),
+                  ),
                 ),
-              ),
             ],
           ),
         ),

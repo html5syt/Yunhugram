@@ -7,6 +7,7 @@ import '../../ui/composer.dart';
 import '../../ui/theme.dart';
 import '../home/models.dart';
 import 'controller.dart';
+import 'input_edge.dart';
 import 'history.dart';
 import 'wallpaper.dart';
 
@@ -57,66 +58,63 @@ class _MessagePageState extends State<MessagePage> {
   Widget build(BuildContext context) => ColoredBox(
     color: Tg.grouped,
     child: SafeArea(
-      child: Padding(
-        padding: EdgeInsets.only(
-          bottom: MediaQuery.viewInsetsOf(context).bottom,
-        ),
-        child: Column(
-          children: [
-            TgBar(
-              leading: widget.onBack == null
-                  ? null
-                  : TgBarButton(
-                      'ic_ab_back',
-                      width: 56,
-                      label: widget.strings('back'),
-                      onTap: widget.onBack!,
-                    ),
-              title: Row(
-                children: [
-                  TgAvatar(
-                    id: widget.peer.key,
-                    name: widget.peer.title,
-                    url: widget.peer.avatar,
-                    size: 42,
+      bottom: false,
+      child: Column(
+        children: [
+          TgBar(
+            leading: widget.onBack == null
+                ? null
+                : TgBarButton(
+                    'ic_ab_back',
+                    width: 56,
+                    label: widget.strings('back'),
+                    onTap: widget.onBack!,
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      widget.peer.title,
-                      style: Tg.text(18, weight: FontWeight.w500),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
+            title: Row(
+              children: [
+                TgAvatar(
+                  id: widget.peer.key,
+                  name: widget.peer.title,
+                  url: widget.peer.avatar,
+                  size: 42,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    widget.peer.title,
+                    style: Tg.text(18, weight: FontWeight.w500),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
-            Expanded(
-              child: ChatWallpaper(
-                updates: _model.wallpaperUpdates,
-                child: Column(
-                  children: [
-                    Expanded(
-                      child: MessageHistory(
-                        model: _model,
-                        strings: widget.strings,
-                        group: widget.peer.type == 2,
-                      ),
-                    ),
-                    TgComposer(
+          ),
+          Expanded(
+            child: ChatWallpaper(
+              updates: _model.wallpaperUpdates,
+              child: Padding(
+                padding: EdgeInsets.only(
+                  bottom: MediaQuery.viewInsetsOf(context).bottom,
+                ),
+                child: MessageHistory(
+                  model: _model,
+                  strings: widget.strings,
+                  group: widget.peer.type == 2,
+                  input: ChatInputEdge(
+                    child: TgComposer(
                       controller: _input,
                       sending: _model.sending,
                       hint: widget.strings('message'),
                       sendLabel: widget.strings('send'),
                       onSend: _send,
                     ),
-                  ],
+                  ),
                 ),
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     ),
   );

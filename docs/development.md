@@ -65,6 +65,7 @@ Windows 的安全存储插件需要 Visual Studio ATL。本机已仅补齐该组
 ```sh
 flutter analyze --no-pub
 flutter test --no-pub test/painting_test.dart test/home_widget_test.dart test/auth_test.dart test/home_model_test.dart test/contacts_test.dart test/message_controller_test.dart test/message_history_widget_test.dart
+flutter test --no-pub test/message_composer_test.dart
 flutter test --no-pub --enable-impeller test/wallpaper_pattern_test.dart
 ```
 
@@ -74,7 +75,9 @@ Android 会话列表按原版规则显示时刻、星期、月日或短日期，
 
 聊天壁纸使用原版矢量图案。按新版 Android 的快速绘制方式，渐变和图案一起居中裁切，用图案透明度混合 34% 强度的黑色柔光。打开聊天时生成一次遮罩，换色时复用遮罩和预先处理的渐变图；不为图案另建全屏图层。日期条仍按原版单独采样纯渐变。旧版 Android 的壁纸着色尚未单独适配。
 
-聊天输入栏使用原版纸飞机，直接绘制提示、发送圆钮和发送进度。输入字号为 18dp，最多显示六行；更长的草稿在编辑器内滚动。发送等候期间可以输入下一条，不会被上一条的发送结果清空。输入栏复用现有玻璃面，当前只从壁纸取样；未实现原版的消息取样和键盘上缘渐隐，也未接入表情面板、附件和录音。
+聊天输入栏使用原版纸飞机，直接绘制提示、发送圆钮和发送进度。输入字号为 18dp，最多显示六行；更长的草稿在编辑器内滚动。发送等候期间可以输入下一条，不会被上一条的发送结果清空。输入栏复用现有玻璃面，尚未区分原版的壁纸与消息取样模式，也未添加表情面板、附件和录音。
+
+聊天历史可以滚动到输入栏下方。输入栏上方预留 7dp，从预留区域开始用原版的 48dp 透明度曲线绘制纯壁纸渐变，不含图案，不截取列表。键盘和多行草稿只改变列表可用空间与渐隐位置，不重新裁切壁纸。顶栏渐隐与系统键盘动画仍待原版对照。
 
 登录、注册和图形验证码共用同一描边输入框。外框、缺口和标签直接绘制，保留系统输入和辅助朗读；焦点和空白状态变化只更新绘制，不重建输入框。短信页使用原版 64dp 插画和标题间距，并在说明中显示接收号码。验证码仍使用单个输入框，未套用 Telegram 固定位数的样式。
 
