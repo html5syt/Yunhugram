@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 import '../../l10n/calendar.dart';
 import '../../l10n/strings.dart';
@@ -6,10 +8,11 @@ import '../../ui/load_state.dart';
 import '../../ui/service_label.dart';
 import 'bubble.dart';
 import 'controller.dart';
+import 'history_sliver.dart';
 import 'message.dart';
 
 /// 消息和加载提示变化时才更新列表。输入文字和发送进度不会更新列表。
-class MessageHistory extends StatelessWidget {
+class MessageHistory extends StatefulWidget {
   const MessageHistory({
     required this.model,
     required this.strings,
@@ -20,25 +23,88 @@ class MessageHistory extends StatelessWidget {
   final Strings strings;
   final bool group;
 
+  @override
+  State<MessageHistory> createState() => _MessageHistoryState();
+}
+
+class _MessageHistoryState extends State<MessageHistory>
+    with SingleTickerProviderStateMixin {
+  static const _fadeDuration = Duration(milliseconds: 150);
+  static const _hideDelay = Duration(milliseconds: 500);
+  late final _dateFade = AnimationController(vsync: this)
+    ..duration = _fadeDuration;
+  Timer? _hideDate;
+  late bool _disableAnimations;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _disableAnimations = MediaQuery.disableAnimationsOf(context);
+  }
+
   bool _onScroll(ScrollNotification event) {
-    if (event.depth == 0 &&
-        event is ScrollUpdateNotification &&
-        (event.scrollDelta ?? 0) > 0 &&
+    if (event.depth != 0) return false;
+    if (event is ScrollEndNotification &&
+        (_dateFade.value > 0 || _dateFade.isAnimating)) {
+      _hideDate?.cancel();
+      _hideDate = Timer(_hideDelay, () {
+        _hideDate = null;
+        _setDateVisible(false);
+      });
+    }
+    final delta = event is ScrollUpdateNotification
+        ? event.scrollDelta ?? 0.0
+        : 0.0;
+    if (delta == 0) return false;
+    _hideDate?.cancel();
+    _hideDate = null;
+    _setDateVisible(true);
+
+    final model = widget.model;
+    if (delta > 0 &&
         event.metrics.extentAfter < 180 &&
         model.hasMore &&
         !model.loading &&
         model.error == null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (model.hasMore && model.error == null) model.load(older: true);
+        if (mounted &&
+            identical(widget.model, model) &&
+            model.hasMore &&
+            model.error == null) {
+          model.load(older: true);
+        }
       });
     }
     return false;
   }
 
+  void _setDateVisible(bool visible) {
+    final target = visible ? 1.0 : 0.0;
+    if (_disableAnimations) {
+      _dateFade.value = target;
+    } else if (visible) {
+      if (_dateFade.value < 1 && _dateFade.status != AnimationStatus.forward) {
+        _dateFade.animateTo(target, curve: Curves.easeInOutSine);
+      }
+    } else {
+      _dateFade.animateBack(target, curve: Curves.easeInOutSine);
+    }
+  }
+
+  @override
+  void dispose() {
+    _hideDate?.cancel();
+    _dateFade.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: model,
+    listenable: widget.model,
     builder: (context, _) {
+      final model = widget.model;
+      final strings = widget.strings;
+      final group = widget.group;
       final messages = model.messages;
       final rows = model.historyRows;
       final now = DateTime.now();
@@ -51,44 +117,55 @@ class MessageHistory extends StatelessWidget {
         onRetry: model.retry,
         child: NotificationListener<ScrollNotification>(
           onNotification: _onScroll,
-          child: ListView.builder(
+          child: CustomScrollView(
             reverse: true,
-            findChildIndexCallback: rows.indexOf,
-            itemCount: rows.length + (model.hasMore ? 1 : 0),
-            itemBuilder: (context, index) {
-              if (index == rows.length) {
-                return TgTextButton(
-                  strings('older'),
-                  onPressed: () => model.load(older: true),
-                );
-              }
-              final row = rows[index];
-              final i = row.messageIndex;
-              final message = messages[i];
-              if (row.isDate) {
-                return TgServiceLabel(
-                  chatDateLabel(strings, message.sentAt, now),
-                  heading: true,
-                  key: row.key,
-                );
-              }
-              return MessageBubble(
-                key: row.key,
-                data: message,
+            semanticChildCount: rows.length + (model.hasMore ? 1 : 0),
+            slivers: [
+              HistorySliver(
+                rows: rows,
                 strings: strings,
-                group: group,
-                joinAbove: joinsMessage(
-                  message,
-                  i + 1 < messages.length ? messages[i + 1] : null,
-                  group: group,
+                now: now,
+                opacity: _dateFade,
+                delegate: SliverChildBuilderDelegate(
+                  (context, index) {
+                    if (index == rows.length) {
+                      return TgTextButton(
+                        strings('older'),
+                        onPressed: () => model.load(older: true),
+                      );
+                    }
+                    final row = rows[index];
+                    final i = row.messageIndex;
+                    final message = messages[i];
+                    if (row.isDate) {
+                      return TgServiceLabel(
+                        chatDateLabel(strings, row.date, now),
+                        heading: true,
+                        key: row.key,
+                      );
+                    }
+                    return MessageBubble(
+                      key: row.key,
+                      data: message,
+                      strings: strings,
+                      group: group,
+                      joinAbove: joinsMessage(
+                        message,
+                        i + 1 < messages.length ? messages[i + 1] : null,
+                        group: group,
+                      ),
+                      joinBelow: joinsMessage(
+                        message,
+                        i > 0 ? messages[i - 1] : null,
+                        group: group,
+                      ),
+                    );
+                  },
+                  findChildIndexCallback: rows.indexOf,
+                  childCount: rows.length + (model.hasMore ? 1 : 0),
                 ),
-                joinBelow: joinsMessage(
-                  message,
-                  i > 0 ? messages[i - 1] : null,
-                  group: group,
-                ),
-              );
-            },
+              ),
+            ],
           ),
         ),
       );

@@ -33,25 +33,11 @@ class TgServiceLabel extends LeafRenderObjectWidget {
 
 /// 缓存文字排版与底色边界，滚动时直接绘制。
 class RenderServiceLabel extends RenderBox {
-  static final _style = Tg.text(
-    14,
-    color: Tg.background,
-    weight: FontWeight.w500,
-  );
-  static const _sideInset = 15.0;
-  static const _textTop = 7.0;
-  static const _backgroundTop = 4.0;
-  static const _backgroundSide = 8.0;
-  static const _radius = Radius.circular(11);
-  // 先沿用原版低性能模式的纯色底，不从壁纸截取图案。
-  final _paint = Paint()..color = const Color(0x2d000000);
-  final _text = TgTextLayout();
+  final _layout = TgServiceLabelLayout();
   late String _label;
   late bool _heading;
   late CellEnvironment _environment;
   bool _configured = false;
-  late Offset _textOffset;
-  late RRect _background;
 
   void configure(String label, bool heading, CellEnvironment environment) {
     if (!_configured || _label != label || _environment != environment) {
@@ -70,15 +56,66 @@ class RenderServiceLabel extends RenderBox {
   }
 
   @override
-  void performLayout() {
+  void performLayout() =>
+      size = _layout.layout(_label, _environment, constraints);
+
+  @override
+  void paint(PaintingContext context, Offset offset) =>
+      _layout.paint(context.canvas, offset);
+
+  @override
+  void describeSemanticsConfiguration(SemanticsConfiguration config) {
+    super.describeSemanticsConfiguration(config);
+    config
+      ..isSemanticBoundary = true
+      ..isHeader = _heading
+      ..headingLevel = _heading ? 2 : 0
+      ..label = _label
+      ..textDirection = _environment.direction;
+  }
+
+  @override
+  void dispose() {
+    _layout.dispose();
+    super.dispose();
+  }
+}
+
+/// 日期行与浮动日期共用文字排版和圆角底色。
+class TgServiceLabelLayout {
+  static final _style = Tg.text(
+    14,
+    color: Tg.background,
+    weight: FontWeight.w500,
+  );
+  static const _sideInset = 15.0;
+  static const _textTop = 7.0;
+  static const _backgroundTop = 4.0;
+  static const _backgroundSide = 8.0;
+  static const _radius = Radius.circular(11);
+  // 先沿用原版低性能模式的纯色底，不从壁纸截取图案。
+  final _paint = Paint()..color = const Color(0x2d000000);
+  final _text = TgTextLayout();
+  late Offset _textOffset;
+  late RRect _background;
+  final _fade = Paint();
+
+  /// 浮动日期的底色与列表顶边对齐。
+  static const floatingOffset = -_backgroundTop;
+
+  Size layout(
+    String label,
+    CellEnvironment environment,
+    BoxConstraints constraints,
+  ) {
     _text.layout(
-      _label,
+      label,
       _style,
-      _environment,
+      environment,
       constraints.maxWidth - _sideInset * 2,
     );
     final textHeight = _text.height.ceilToDouble();
-    size = constraints.constrain(
+    final size = constraints.constrain(
       Size(
         constraints.hasBoundedWidth
             ? constraints.maxWidth
@@ -96,29 +133,21 @@ class RenderServiceLabel extends RenderBox {
       ),
       _radius,
     );
+    return size;
   }
 
-  @override
-  void paint(PaintingContext context, Offset offset) {
-    final canvas = context.canvas;
-    canvas.drawRRect(_background.shift(offset), _paint);
+  void paint(Canvas canvas, Offset offset, {double opacity = 1}) {
+    final background = _background.shift(offset);
+    if (opacity < 1) {
+      canvas.saveLayer(
+        background.outerRect.inflate(1),
+        _fade..color = Color.fromRGBO(0, 0, 0, opacity),
+      );
+    }
+    canvas.drawRRect(background, _paint);
     _text.paint(canvas, offset + _textOffset);
+    if (opacity < 1) canvas.restore();
   }
 
-  @override
-  void describeSemanticsConfiguration(SemanticsConfiguration config) {
-    super.describeSemanticsConfiguration(config);
-    config
-      ..isSemanticBoundary = true
-      ..isHeader = _heading
-      ..headingLevel = _heading ? 2 : 0
-      ..label = _label
-      ..textDirection = _environment.direction;
-  }
-
-  @override
-  void dispose() {
-    _text.dispose();
-    super.dispose();
-  }
+  void dispose() => _text.dispose();
 }

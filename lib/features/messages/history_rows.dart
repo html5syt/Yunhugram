@@ -1,7 +1,12 @@
 import 'package:flutter/foundation.dart';
 import 'message.dart';
 
-typedef HistoryRow = ({int messageIndex, LocalKey key, bool isDate});
+typedef HistoryRow = ({
+  int messageIndex,
+  LocalKey key,
+  bool isDate,
+  DateTime date,
+});
 
 /// 消息或日期的位置只在历史记录变化时更新，不在滚动时计算。
 class HistoryRows {
@@ -12,10 +17,22 @@ class HistoryRows {
     }
     for (var i = 0; i < messages.length; i++) {
       final message = messages[i];
-      _add((messageIndex: i, key: ValueKey(message.id), isDate: false));
-      if (i == oldestByDay[message.day]) {
+      final oldest = oldestByDay[message.day]!;
+      final date = messages[oldest].sentAt;
+      _add((
+        messageIndex: i,
+        key: ValueKey(message.id),
+        isDate: false,
+        date: date,
+      ));
+      if (i == oldest) {
         // 列表从底部向上排列，日期放在当天最早一条消息之后。
-        _add((messageIndex: i, key: ValueKey(message.day), isDate: true));
+        _add((
+          messageIndex: i,
+          key: ValueKey(message.day),
+          isDate: true,
+          date: date,
+        ));
       }
     }
   }
