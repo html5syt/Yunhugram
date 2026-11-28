@@ -10,8 +10,9 @@ import '../../l10n/strings.dart';
 Future<T?> openProfilePage<T>(
   BuildContext context,
   AppController app,
-  WidgetBuilder builder,
-) {
+  WidgetBuilder builder, {
+  TgPageTransition? motion,
+}) {
   final generation = app.generation;
   return pushTgPage<T>(
     context,
@@ -28,6 +29,7 @@ Future<T?> openProfilePage<T>(
         return const SizedBox.shrink();
       },
     ),
+    motion: motion,
   );
 }
 

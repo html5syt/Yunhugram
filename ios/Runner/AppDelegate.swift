@@ -1,4 +1,5 @@
 import Flutter
+import Photos
 import UIKit
 
 @main
@@ -11,6 +12,22 @@ import UIKit
   }
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
-    GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+    let registry = engineBridge.pluginRegistry
+    GeneratedPluginRegistrant.register(with: registry)
+    guard let registrar = registry.registrar(forPlugin: "YunhugramGallery") else { return }
+    FlutterMethodChannel(name: "yunhugram/gallery", binaryMessenger: registrar.messenger())
+      .setMethodCallHandler { call, result in
+        guard call.method == "savePng", let png = call.arguments as? FlutterStandardTypedData else {
+          result(FlutterMethodNotImplemented)
+          return
+        }
+        PHPhotoLibrary.shared().performChanges({
+          PHAssetCreationRequest.forAsset().addResource(with: .photo, data: png.data, options: nil)
+        }) { saved, _ in
+          DispatchQueue.main.async {
+            result(saved ? nil : FlutterError(code: "save", message: nil, details: nil))
+          }
+        }
+      }
   }
 }

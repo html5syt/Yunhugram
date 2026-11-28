@@ -1,19 +1,33 @@
 import 'package:flutter/widgets.dart';
 
+typedef TgPageTransition = ({
+  Duration enter,
+  Duration exit,
+  RouteTransitionsBuilder build,
+});
+
 const tgPageDuration = Duration(milliseconds: 150);
 
 /// 打开独立页面，使用与聊天详情相同的平移和淡入动画。
-Future<T?> pushTgPage<T>(BuildContext context, WidgetBuilder builder) {
-  final duration = MediaQuery.disableAnimationsOf(context)
-      ? Duration.zero
-      : tgPageDuration;
+Future<T?> pushTgPage<T>(
+  BuildContext context,
+  WidgetBuilder builder, {
+  TgPageTransition? motion,
+}) {
+  final reduce = MediaQuery.disableAnimationsOf(context);
   return Navigator.of(context).push<T>(
     PageRouteBuilder<T>(
-      transitionDuration: duration,
-      reverseTransitionDuration: duration,
+      transitionDuration: reduce
+          ? Duration.zero
+          : (motion?.enter ?? tgPageDuration),
+      reverseTransitionDuration: reduce
+          ? Duration.zero
+          : (motion?.exit ?? tgPageDuration),
       pageBuilder: (context, _, _) => builder(context),
-      transitionsBuilder: (_, animation, _, child) =>
-          TgPageMotion(animation: animation, child: child),
+      transitionsBuilder:
+          motion?.build ??
+          (_, animation, _, child) =>
+              TgPageMotion(animation: animation, child: child),
     ),
   );
 }

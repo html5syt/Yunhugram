@@ -1,11 +1,36 @@
 import 'dart:ui' as ui;
 
 import 'package:file_selector/file_selector.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:qr/qr.dart';
+import 'package:yunhugram/features/profile/qr_art.dart';
 import 'package:yunhugram/features/profile/qr_image_reader.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  test('日夜模式导出的圆角二维码可被重新识别', () async {
+    final plane = await loadQrPlane();
+    for (final (brightness, keyLength, width) in [
+      (Brightness.light, 24, 320.0),
+      (Brightness.dark, 128, 390.0),
+    ]) {
+      final link =
+          'https://yhfx.jwznb.com/share?key=${'a' * keyLength}&ts=1754730310';
+      final png = await renderQrPng(
+        QrArtwork(
+          link: link,
+          name: '云湖好友',
+          brightness: brightness,
+          plane: plane,
+        ),
+        Size(width, 844),
+        TextDirection.ltr,
+      );
+      expect(await readShareQr(XFile.fromData(png)), link);
+    }
+  });
+
   test('识别带透明留白的本地分享码', () async {
     const link = 'https://yhfx.jwznb.com/share?key=demo&ts=1754730310';
     final qr = QrImage(

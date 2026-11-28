@@ -183,16 +183,7 @@ class _ProfileViewState extends State<ProfileView> {
           s('profileQr'),
           onPressed: () {
             Navigator.pop(panel);
-            openProfilePage<void>(
-              context,
-              _app,
-              (_) => ProfileQrPage(
-                app: _app,
-                strings: s,
-                user: _user,
-                onContactAdded: widget.onContactsChanged,
-              ),
-            );
+            openProfileQr(context, _app, s, _user, widget.onContactsChanged);
           },
         ),
       ],

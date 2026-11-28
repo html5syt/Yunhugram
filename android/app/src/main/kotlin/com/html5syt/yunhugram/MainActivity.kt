@@ -1,14 +1,19 @@
 package com.html5syt.yunhugram
 
+import android.content.ContentValues
 import android.content.Intent
+import android.os.Build
+import android.provider.MediaStore
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import io.flutter.plugin.common.StandardMethodCodec
 
-/** 仅负责系统分享，不处理账号凭据或聊天业务。 */
+/** 仅负责系统分享和图片保存，不处理账号凭据或聊天业务。 */
 class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        registerGallery(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "yunhugram/sharing")
             .setMethodCallHandler { call, result ->
                 val target = when (call.argument<String>("target")) {
@@ -46,6 +51,40 @@ class MainActivity : FlutterActivity() {
                     }
                 } catch (_: Exception) {
                     result.error("share", "无法打开分享", null)
+                }
+            }
+    }
+
+    private fun registerGallery(engine: FlutterEngine) {
+        val messenger = engine.dartExecutor.binaryMessenger
+        MethodChannel(messenger, "yunhugram/gallery", StandardMethodCodec.INSTANCE, messenger.makeBackgroundTaskQueue())
+            .setMethodCallHandler { call, result ->
+                if (call.method != "savePng" || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                    result.notImplemented()
+                    return@setMethodCallHandler
+                }
+                val data = call.arguments as ByteArray
+                try {
+                    val images = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+                    val values = ContentValues().apply {
+                        put(MediaStore.Images.Media.DISPLAY_NAME, "Yunhugram-QR.png")
+                        put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                        put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Yunhugram")
+                        put(MediaStore.Images.Media.IS_PENDING, 1)
+                    }
+                    val uri = checkNotNull(contentResolver.insert(images, values))
+                    try {
+                        checkNotNull(contentResolver.openOutputStream(uri)).use { it.write(data) }
+                        values.clear()
+                        values.put(MediaStore.Images.Media.IS_PENDING, 0)
+                        contentResolver.update(uri, values, null, null)
+                    } catch (error: Exception) {
+                        contentResolver.delete(uri, null, null)
+                        throw error
+                    }
+                    result.success(null)
+                } catch (_: Exception) {
+                    result.error("save", "无法保存二维码图片", null)
                 }
             }
     }

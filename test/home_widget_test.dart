@@ -172,7 +172,8 @@ void main() {
     expect(tester.getCenter(qr).dx, lessThan(tester.getCenter(settings).dx));
     await tester.tap(qr);
     await tester.pumpAndSettle();
-    expect(find.text('复制分享链接'), findsOneWidget);
+    expect(find.bySemanticsLabel('分享二维码图片'), findsOneWidget);
+    expect(find.bySemanticsLabel('保存二维码图片'), findsOneWidget);
     await tester.tap(find.bySemanticsLabel('扫描二维码'));
     await tester.pumpAndSettle();
     expect(find.bySemanticsLabel('从图片识别'), findsOneWidget);

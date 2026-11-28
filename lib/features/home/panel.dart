@@ -24,7 +24,6 @@ import '../../ui/dialogs.dart';
 import '../contacts/invitations.dart';
 import '../profile/page.dart';
 import '../profile/qr_page.dart';
-import '../profile/subpage.dart';
 
 /// 把底栏和渐隐叠在当前页上。列表分别加载数据并保存滚动位置。
 class HomePanel extends StatelessWidget {
@@ -160,15 +159,12 @@ class HomePanel extends StatelessWidget {
     onSearch: onSearch,
     onMenu: onMenu,
     onSettings: onSettings,
-    onProfileQr: (anchor) => openProfilePage<void>(
+    onProfileQr: (anchor) => openProfileQr(
       anchor,
       app,
-      (_) => ProfileQrPage(
-        app: app,
-        strings: strings,
-        user: app.user!,
-        onContactAdded: () => home.refresh(force: true),
-      ),
+      strings,
+      app.user!,
+      () => home.refresh(force: true),
     ),
     searching: activeSearch,
     searchController: input,
