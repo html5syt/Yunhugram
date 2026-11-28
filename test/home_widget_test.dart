@@ -42,6 +42,9 @@ class HomeFake implements CoreClient {
     if (type == 'createShare') {
       return {'url': 'https://example.test/share?key=test'};
     }
+    if (type == 'getCoinTasks') {
+      return {'avatarEditNumber': 1, 'nicknameEditNumber': 0};
+    }
     if (type == 'saveProfile') {
       return {
         'user': {'id': '1', 'name': args['name'], 'avatarUrl': ''},
@@ -211,6 +214,11 @@ void main() {
         matching: find.byType(Scrollable),
       ),
     );
+    await tester.tap(find.bySemanticsLabel('任务中心'));
+    await tester.pumpAndSettle();
+    expect(find.bySemanticsLabel('更换头像'), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel('返回').hitTestable());
+    await tester.pumpAndSettle();
     await tester.tap(edit);
     await tester.pumpAndSettle();
     final editor = find.byType(EditableText).hitTestable().first;

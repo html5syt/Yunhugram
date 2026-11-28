@@ -99,14 +99,13 @@ impl Network {
         method: Method,
         body: Value,
     ) -> Result<Value> {
+        let body = if method == Method::GET && body.is_null() {
+            Vec::new()
+        } else {
+            body.to_string().into_bytes()
+        };
         let bytes = self
-            .bytes(
-                path,
-                token,
-                method,
-                body.to_string().into_bytes(),
-                "application/json",
-            )
+            .bytes(path, token, method, body, "application/json")
             .await?;
         let value: Value = serde_json::from_slice(&bytes)
             .map_err(|_| CoreError::new("protocol", "服务器没有返回有效数据"))?;

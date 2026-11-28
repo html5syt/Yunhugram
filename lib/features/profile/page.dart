@@ -13,6 +13,7 @@ import '../../ui/progress.dart';
 import '../../ui/section_row.dart';
 import '../../ui/theme.dart';
 import '../contacts/invitations.dart';
+import 'activity_page.dart';
 import 'birthday.dart';
 import 'bot_console.dart';
 import 'edit_page.dart';
@@ -199,7 +200,11 @@ class _ProfileViewState extends State<ProfileView> {
     label: s('profileInvite'),
   );
 
-  void _comingLater() => noticeTg(context, s, s('notReady'));
+  void _openActivity(ProfileActivity activity) => openProfilePage<void>(
+    context,
+    _app,
+    (_) => ProfileActivityPage(app: _app, strings: s, activity: activity),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -306,19 +311,18 @@ class _ProfileViewState extends State<ProfileView> {
           if (_error case final error?)
             TgDetailRow(title: error, subtitle: s('retry'), onTap: _load),
           TgSectionRow(title: s('profileActivities')),
-          // TODO(活动)：会员、金币商城和任务页面可用后替换说明。
           TgDetailRow(
             title: s('membership'),
             subtitle: s('membershipHint'),
             leading: TgIcon('msg_premium_prolfilestar', color: iconColor),
-            onTap: _comingLater,
+            onTap: () => _openActivity(ProfileActivity.membership),
             divider: true,
           ),
           TgDetailRow(
             title: s('coinStore'),
             subtitle: s('coinStoreHint'),
             leading: TgIcon('menu_shop', color: iconColor),
-            onTap: _comingLater,
+            onTap: () => _openActivity(ProfileActivity.coinStore),
             divider: true,
           ),
           TgDetailRow(
@@ -332,7 +336,7 @@ class _ProfileViewState extends State<ProfileView> {
             title: s('taskCenter'),
             subtitle: s('taskCenterHint'),
             leading: TgIcon('menu_gift', color: iconColor),
-            onTap: _comingLater,
+            onTap: () => _openActivity(ProfileActivity.taskCenter),
           ),
           const SizedBox(height: 10),
           TgDetailRow(

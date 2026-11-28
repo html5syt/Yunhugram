@@ -7,6 +7,7 @@ mod home;
 mod messages;
 mod network;
 mod profile;
+mod profile_activity;
 mod profile_photo;
 mod protocol;
 mod session;

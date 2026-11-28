@@ -103,6 +103,10 @@ impl Engine {
                 self.require_session()?;
                 self.profile_command(kind, args).await
             }
+            "getMembership" | "getCoinStore" | "getCoinTasks" => {
+                self.require_session()?;
+                self.profile_activity(kind).await
+            }
             _ => {
                 self.require_session()?;
                 self.home_command(kind, args).await
