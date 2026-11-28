@@ -28,7 +28,7 @@ typedef PeerCellData = ({
 /// 分开处理行的测量、图片和绘制。列表移除该行时停止监听图片。
 class RenderPeerCell extends TgCellBox implements MouseTrackerAnnotation {
   PeerCellData? _data;
-  TgPalette? _contactPalette;
+  TgPalette _palette = TgTheme.day;
   late PeerCellStyle _style;
   late CellEnvironment _env;
   late ImageConfiguration _configuration;
@@ -67,10 +67,10 @@ class RenderPeerCell extends TgCellBox implements MouseTrackerAnnotation {
     if (_desktopDialog && !_data!.selected) markNeedsPaint();
   }
 
-  /// 换色只重绘联系人行，沿用原来的尺寸和文字位置。
-  void setContactPalette(TgPalette? palette) {
-    if (_contactPalette == palette) return;
-    _contactPalette = palette;
+  /// 主题改变只重绘，保留行高、文字位置和图片监听。
+  void setPalette(TgPalette palette) {
+    if (_palette == palette) return;
+    _palette = palette;
     markNeedsPaint();
   }
 
@@ -243,21 +243,19 @@ class RenderPeerCell extends TgCellBox implements MouseTrackerAnnotation {
     canvas.save();
     canvas.translate(offset.dx, offset.dy);
     canvas.clipRect(Offset.zero & size);
-    final palette = !_desktopDialog
-        ? null
-        : data.selected
-        ? DesktopDialogPalette.active
-        : _hovered
-        ? DesktopDialogPalette.hover
-        : DesktopDialogPalette.normal;
+    final palette = _desktopDialog
+        ? DesktopDialogPalette.resolve(
+            _palette.brightness,
+            selected: data.selected,
+            hovered: _hovered,
+          )
+        : null;
+    final isDialog = style == PeerCellStyle.dialog;
+    final dialog = _palette.dialogRow;
     if (palette != null || data.selected) {
       canvas.drawRect(
         Offset.zero & size,
-        _paint
-          ..color =
-              palette?.background ??
-              _contactPalette?.selectedRow ??
-              Tg.selected,
+        _paint..color = palette?.background ?? _palette.selectedRow,
       );
     }
     final rect = Rect.fromLTWH(
@@ -292,12 +290,14 @@ class RenderPeerCell extends TgCellBox implements MouseTrackerAnnotation {
     _title.paint(
       canvas,
       Offset(_x(titleStart, _title.width), titleY),
-      color: palette?.title ?? _contactPalette?.primaryText,
+      color: palette?.title ?? (isDialog ? dialog.title : _palette.primaryText),
     );
     _subtitle.paint(
       canvas,
       Offset(_x(style.textX, _subtitle.width), style.subtitleY + extra),
-      color: palette?.detail ?? _contactPalette?.secondaryText,
+      color:
+          palette?.detail ??
+          (isDialog ? dialog.preview : _palette.secondaryText),
     );
     _time.paint(
       canvas,
@@ -305,7 +305,7 @@ class RenderPeerCell extends TgCellBox implements MouseTrackerAnnotation {
         _x(size.width - style.trailing - _time.width, _time.width),
         _dateTop,
       ),
-      color: palette?.detail,
+      color: palette?.date ?? dialog.date,
     );
     if (palette == null && data.muted) {
       _mute.paint(
@@ -316,7 +316,7 @@ class RenderPeerCell extends TgCellBox implements MouseTrackerAnnotation {
           14,
           14,
         ),
-        tint: Tg.date,
+        tint: dialog.muteIcon,
       );
     }
     _badges.paint(
@@ -324,7 +324,8 @@ class RenderPeerCell extends TgCellBox implements MouseTrackerAnnotation {
       _paint,
       rowWidth: size.width,
       muted: data.muted,
-      palette: palette,
+      desktop: palette,
+      dialog: dialog,
     );
     if (style.dividerX != 0) {
       final pixel = 1 / (_configuration.devicePixelRatio ?? 1);
@@ -336,7 +337,7 @@ class RenderPeerCell extends TgCellBox implements MouseTrackerAnnotation {
           width,
           pixel,
         ),
-        _paint..color = _contactPalette?.divider ?? Tg.divider,
+        _paint..color = _palette.divider,
       );
     }
     canvas.restore();

@@ -1,3 +1,5 @@
+import 'dart:ui' show Brightness;
+
 import 'package:flutter/painting.dart';
 
 /// 会话行标题旁的群聊和机器人标记，尺寸与偏移来自桌面原版。
@@ -21,26 +23,103 @@ enum DesktopDialogKind {
   double get space => _asset == null ? 0 : leading + iconWidth + gap;
 }
 
-/// 桌面原版浅色主题的会话配色，活动会话在悬停时保持活动配色。
+const _white = Color(0xffffffff);
+const _dayAccent = Color(0xff40a7e3);
+const _nightAccent = Color(0xff4082bc);
+const _nightMention = Color(0xff6ab3f3);
+
+/// 桌面版浅色和夜间会话配色。活动状态优先于悬停状态。
 enum DesktopDialogPalette {
-  normal(Color(0xffffffff), Color(0xff222222), Color(0xff999999)),
-  hover(Color(0xfff1f1f1), Color(0xff222222), Color(0xff919191)),
-  active(Color(0xff419fd9), Color(0xffffffff), Color(0xffffffff));
+  normal(
+    background: _white,
+    title: Color(0xff222222),
+    detail: Color(0xff999999),
+    date: Color(0xff999999),
+    unread: _dayAccent,
+    mutedUnread: Color(0xffbbbbbb),
+    badgeText: _white,
+    mention: _dayAccent,
+  ),
+  hover(
+    background: Color(0xfff1f1f1),
+    title: Color(0xff222222),
+    detail: Color(0xff919191),
+    date: Color(0xff919191),
+    unread: _dayAccent,
+    mutedUnread: Color(0xffbbbbbb),
+    badgeText: _white,
+    mention: _dayAccent,
+  ),
+  active(
+    background: Color(0xff419fd9),
+    title: _white,
+    detail: _white,
+    date: _white,
+    unread: _white,
+    mutedUnread: Color(0xffc6e1f7),
+    badgeText: Color(0xff419fd9),
+    mention: _white,
+  ),
+  night(
+    background: Color(0xff17212b),
+    title: Color(0xfff5f5f5),
+    detail: Color(0xff7f91a4),
+    date: Color(0xff8696a8),
+    unread: _nightAccent,
+    mutedUnread: Color(0xff3e546a),
+    badgeText: _white,
+    mention: _nightMention,
+  ),
+  nightHover(
+    background: Color(0xff202b36),
+    title: Color(0xffe9e9e9),
+    detail: Color(0xff91a3b5),
+    date: Color(0xff8495a9),
+    unread: _nightAccent,
+    mutedUnread: Color(0xff4d5762),
+    badgeText: _white,
+    mention: _nightMention,
+  ),
+  nightActive(
+    background: Color(0xff2b5278),
+    title: _white,
+    detail: _white,
+    date: _white,
+    unread: _white,
+    mutedUnread: Color(0xff7aa3ca),
+    badgeText: Color(0xff2a5378),
+    mention: _white,
+  );
 
-  const DesktopDialogPalette(this.background, this.title, this.detail);
+  const DesktopDialogPalette({
+    required this.background,
+    required this.title,
+    required this.detail,
+    required this.date,
+    required this.unread,
+    required this.mutedUnread,
+    required this.badgeText,
+    required this.mention,
+  });
 
-  static const blue = Color(0xff40a7e3);
+  final Color background,
+      title,
+      detail,
+      date,
+      unread,
+      mutedUnread,
+      badgeText,
+      mention;
 
-  final Color background, title, detail;
+  Color badge(bool muted) => muted ? mutedUnread : unread;
 
-  Color get badgeText => this == active ? background : const Color(0xffffffff);
-  Color get mention => this == active ? title : blue;
-
-  Color badge(bool muted) => switch ((this == active, muted)) {
-    (true, true) => const Color(0xffc6e1f7),
-    (true, false) => const Color(0xffffffff),
-    (false, true) => const Color(0xffbbbbbb),
-    (false, false) => blue,
+  static DesktopDialogPalette resolve(
+    Brightness brightness, {
+    bool selected = false,
+    bool hovered = false,
+  }) => switch (brightness) {
+    Brightness.light => selected ? active : (hovered ? hover : normal),
+    Brightness.dark => selected ? nightActive : (hovered ? nightHover : night),
   };
 }
 

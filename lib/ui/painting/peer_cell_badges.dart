@@ -83,7 +83,8 @@ class PeerCellBadges {
     Paint paint, {
     required double rowWidth,
     required bool muted,
-    required DesktopDialogPalette? palette,
+    required DesktopDialogPalette? desktop,
+    required TgDialogRowColors dialog,
   }) {
     if (_reserved == 0) return;
     final y = _edgeTop;
@@ -94,12 +95,14 @@ class PeerCellBadges {
       canvas.drawRRect(
         RRect.fromRectAndRadius(rect, Radius.circular(_height / 2)),
         paint
-          ..color = palette?.badge(muted) ?? (muted ? Tg.unreadMuted : Tg.blue),
+          ..color =
+              desktop?.badge(muted) ??
+              (muted ? dialog.mutedUnread : dialog.unread),
       );
       _count.paint(
         canvas,
         Offset(rect.center.dx - _count.width / 2, rect.top + _countTextTop),
-        color: palette?.badgeText,
+        color: desktop?.badgeText,
       );
       right -= _gap;
     }
@@ -111,13 +114,13 @@ class PeerCellBadges {
       _mentionSize,
       _mentionSize,
     );
-    if (palette != null) {
+    if (desktop != null) {
       canvas.save();
       canvas.translate(rect.left, rect.top);
-      canvas.drawPath(desktopMentionPath, paint..color = palette.mention);
+      canvas.drawPath(desktopMentionPath, paint..color = desktop.mention);
       canvas.restore();
     } else {
-      canvas.drawCircle(rect.center, _height / 2, paint..color = Tg.blue);
+      canvas.drawCircle(rect.center, _height / 2, paint..color = dialog.unread);
       mentionImage.paint(
         canvas,
         Rect.fromCenter(center: rect.center, width: 16, height: 16),

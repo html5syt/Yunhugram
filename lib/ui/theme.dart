@@ -60,8 +60,20 @@ typedef TgPanelColors = ({
   Color recessed,
 });
 
+/// Android 会话行的名称、摘要、日期、静音图标和未读配色。
+typedef TgDialogRowColors = ({
+  Color title,
+  Color preview,
+  Color date,
+  Color muteIcon,
+  Color unread,
+  Color mutedUnread,
+});
+
 /// 按用途提供颜色，页面可在局部覆盖，不影响其他页面的绘制。
 typedef TgPalette = ({
+  Brightness brightness,
+  TgDialogRowColors dialogRow,
   Color surface,
   Color groupedSurface,
   Color primaryText,
@@ -87,6 +99,15 @@ class TgTheme extends InheritedTheme {
   final TgPalette palette;
 
   static const TgPalette day = (
+    brightness: Brightness.light,
+    dialogRow: (
+      title: Tg.foreground,
+      preview: Tg.muted,
+      date: Tg.date,
+      muteIcon: Color(0xffbdc1c4),
+      unread: Tg.blue,
+      mutedUnread: Tg.unreadMuted,
+    ),
     surface: Tg.background,
     groupedSurface: Tg.windowGray,
     primaryText: Tg.foreground,
@@ -118,6 +139,15 @@ class TgTheme extends InheritedTheme {
     ),
   );
   static const TgPalette night = (
+    brightness: Brightness.dark,
+    dialogRow: (
+      title: Color(0xfff1f1f1),
+      preview: Color(0xff828282),
+      date: Color(0xff787878),
+      muteIcon: Color(0xff555555),
+      unread: Color(0xff399ef3),
+      mutedUnread: Color(0xff454545),
+    ),
     surface: Color(0xff181819),
     groupedSurface: Color(0xff000000),
     primaryText: Color(0xffffffff),

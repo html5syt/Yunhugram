@@ -280,6 +280,12 @@ void main() {
     final before = tester.state<ScrollableState>(scroll).position;
     final pixels = before.pixels;
     expect(pixels, greaterThan(0));
+    final platform = tester.binding.platformDispatcher;
+    addTearDown(platform.clearPlatformBrightnessTestValue);
+    platform.platformBrightnessTestValue = Brightness.dark;
+    await tester.pumpAndSettle();
+    expect(tester.state<ScrollableState>(scroll).position, same(before));
+    expect(before.pixels, pixels);
     await tester.tapAt(const Offset(150, 240));
     await tester.pumpAndSettle();
     await tester.tap(find.bySemanticsLabel('返回'));

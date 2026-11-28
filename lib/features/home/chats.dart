@@ -5,9 +5,23 @@ import '../../l10n/desktop_calendar.dart';
 import '../../l10n/strings.dart';
 import '../../ui/list_cell.dart';
 import '../../ui/load_state.dart';
+import '../../ui/painting/desktop_dialog_style.dart';
+import '../../ui/theme.dart';
 import 'controller.dart';
 import 'models.dart';
 import 'navigation.dart';
+
+/// 列表和底边渐隐共用底色；桌面会话使用桌面版配色。
+Color chatsSurface(TgPalette palette) => _desktop
+    ? DesktopDialogPalette.resolve(palette.brightness).background
+    : palette.surface;
+
+bool get _desktop => switch (defaultTargetPlatform) {
+  TargetPlatform.linux ||
+  TargetPlatform.macOS ||
+  TargetPlatform.windows => true,
+  _ => false,
+};
 
 /// 按滚动位置创建所需的对话行。`PageStorageKey` 用于恢复滚动位置。
 class ChatsView extends StatefulWidget {
@@ -72,7 +86,8 @@ class _ChatsViewState extends State<ChatsView> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     final controller = widget.controller;
     final strings = widget.strings;
-    return AnimatedBuilder(
+    final palette = TgTheme.of(context);
+    final list = AnimatedBuilder(
       animation: Listenable.merge([
         controller.conversations,
         controller.chatLoading,
@@ -82,13 +97,7 @@ class _ChatsViewState extends State<ChatsView> with WidgetsBindingObserver {
         final rows = controller.conversations.value;
         final platform = defaultTargetPlatform;
         final android = platform == TargetPlatform.android;
-        final desktop = switch (platform) {
-          TargetPlatform.linux ||
-          TargetPlatform.macOS ||
-          TargetPlatform.windows => true,
-          _ => false,
-        };
-        final calendar = desktop && rows.isNotEmpty
+        final calendar = _desktop && rows.isNotEmpty
             ? _calendar ??= DesktopShortCalendar(
                 platform,
                 WidgetsBinding.instance.platformDispatcher.locale,
@@ -97,6 +106,7 @@ class _ChatsViewState extends State<ChatsView> with WidgetsBindingObserver {
         final use24h = android && MediaQuery.alwaysUse24HourFormatOf(context);
         final now = DateTime.now();
         return LoadState(
+          palette: palette,
           strings: strings,
           loading: controller.chatLoading.value,
           error: controller.chatError.value,
@@ -152,5 +162,6 @@ class _ChatsViewState extends State<ChatsView> with WidgetsBindingObserver {
         );
       },
     );
+    return ColoredBox(color: chatsSurface(palette), child: list);
   }
 }

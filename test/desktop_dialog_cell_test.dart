@@ -12,13 +12,14 @@ void main() {
       final key = GlobalKey();
       Future<void> mount({
         bool selected = false,
+        Brightness brightness = Brightness.light,
         bool muted = true,
         DesktopDialogKind kind = DesktopDialogKind.person,
       }) => tester.pumpWidget(
         Directionality(
           textDirection: TextDirection.ltr,
           child: MediaQuery(
-            data: const MediaQueryData(),
+            data: MediaQueryData(platformBrightness: brightness),
             child: Align(
               alignment: Alignment.topLeft,
               child: SizedBox(
@@ -54,15 +55,16 @@ void main() {
       final boundary = tester.renderObject<RenderRepaintBoundary>(
         find.byKey(key),
       );
-      Future<void> expectColors(int background, int badge) async {
+      Future<void> expectColors(
+        int background,
+        int badge, {
+        int mentionInk = 0xff40a7e3,
+      }) async {
         final (colors, mention) = (await tester.runAsync(
           () => _sample(boundary),
         ))!;
         expect(colors, [background, badge, background]);
-        expect(
-          mention,
-          contains(background == 0xff419fd9 ? 0xffffffff : 0xff40a7e3),
-        );
+        expect(mention, contains(mentionInk));
       }
 
       await expectColors(0xffffffff, 0xffbbbbbb);
@@ -76,15 +78,22 @@ void main() {
       await expectColors(0xfff1f1f1, 0xffbbbbbb);
 
       await mount(selected: true);
-      await expectColors(0xff419fd9, 0xffc6e1f7);
+      await expectColors(0xff419fd9, 0xffc6e1f7, mentionInk: 0xffffffff);
       await mount(selected: true, muted: false);
-      await expectColors(0xff419fd9, 0xffffffff);
+      await expectColors(0xff419fd9, 0xffffffff, mentionInk: 0xffffffff);
 
       await mount(muted: false);
       await expectColors(0xfff1f1f1, 0xff40a7e3);
       await pointer.moveTo(const Offset(500, 1));
       await tester.pump();
       await expectColors(0xffffffff, 0xff40a7e3);
+      await mount(brightness: Brightness.dark);
+      await expectColors(0xff17212b, 0xff3e546a, mentionInk: 0xff6ab3f3);
+      await pointer.moveTo(const Offset(200, 10));
+      await tester.pump();
+      await expectColors(0xff202b36, 0xff4d5762, mentionInk: 0xff6ab3f3);
+      await mount(brightness: Brightness.dark, selected: true);
+      await expectColors(0xff2b5278, 0xff7aa3ca, mentionInk: 0xffffffff);
       await pointer.removePointer();
 
       for (final (kind, asset) in [

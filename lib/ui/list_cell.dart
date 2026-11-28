@@ -64,7 +64,7 @@ class TgListCell extends LeafRenderObjectWidget {
         ),
         createLocalImageConfiguration(context),
       )
-      ..setContactPalette(contact ? TgTheme.of(context) : null)
+      ..setPalette(TgTheme.of(context))
       ..setActions(onTap, onLongPress);
   }
 

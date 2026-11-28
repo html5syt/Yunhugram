@@ -29,7 +29,7 @@
 
 Android 以 [DrKLO/Telegram 的固定提交](https://github.com/DrKLO/Telegram/tree/21f7d109da6ab3506c9e9577f98c6a38771ab335) 为准，并参考[用户提供的 DeepWiki 对话](https://deepwiki.com/search/287db254-eb52-4f6d-b78c-625eeb4c346a)。DeepWiki 用于定位；明确的尺寸、颜色、动画时间和原件以代码与资源为准。
 
-- `DialogCell` 和 `UserCell`：Android 对话行 70dp、联系人行 58dp。`ThemeColors`：白色顶部栏，主色 `#229AF0`，文字 `#1A1D21`。
+- `DialogCell` 和 `UserCell`：Android 对话行 70dp、联系人行 58dp。`ThemeColors`：白色顶部栏，主色 `#229AF0`，文字 `#1A1D21`。 Android 夜间会话行使用 `assets/night.attheme` 的 `chats_name`、`chats_message`、`chats_date`、`chats_muteIcon`、`chats_unreadCounter` 和 `chats_unreadCounterMuted`。
 - `MainTabsLayout`、`GlassTabView`、`FragmentSearchField`：底栏和搜索的尺寸、图标和呈现方式。社区和发现没有对应的云湖业务页面，按需求保留占位。
 - `MainTabsActivity`、`BlurredBackgroundWithFadeDrawable`：底边渐隐的颜色、高度、透明度和个人资料页偏移。
 - `BlurredBackgroundProviderImpl.mainTabs`、`GlassRimRenderer`、`liquid_glass_shader.agsl`：底栏的着色、亮暗边和折射公式。`DownscaleScrollableNoiseSuppressor`：原版给底层画面降采样、模糊并调节饱和度。
@@ -65,3 +65,5 @@ Android 以 [DrKLO/Telegram 的固定提交](https://github.com/DrKLO/Telegram/t
 桌面会话行以 `telegramdesktop/tdesktop@fca0d08b6852df2195e11db91f7a4e3be2cbc4a4` 为准。`Telegram/Resources/icons/dialogs/` 下的 `dialogs_chatlist_mention.svg`、`dialogs_chat*.png` 和 `dialogs_bot*.png` 已用该提交的 Git 对象摘要核对。提及图标在绘制时使用由原始路径等比转换的 18 像素路径。群聊和机器人图标原件保存在 [assets/telegram/source](../assets/telegram/source)；准备脚本按原版规则将灰度值转为透明度，保留三个尺寸。`OpenSans-Regular.ttf` 和 `OpenSans-SemiBold.ttf` 来自该提交指定的 `desktop-app/lib_ui@b635328ff739f38c495601b5fc5e03688210143d` 的 `fonts/`，未作改动。
 
 桌面会话日期参考同一提交的 `Ui::FormatDialogsDate`、`langDayOfWeek` 和 `lng_weekday1` 至 `lng_weekday7`。Windows 短日期与时间参考 Qt 6.8.3 的 `qlocale_win.cpp`；Linux 地区选择顺序参考同版本的 `qlocale_unix.cpp`。
+
+桌面夜间会话行使用同一固定提交的 `Telegram/Resources/night.tdesktop-theme`（Git 对象 `96f788d13efeb7264f40f86ea39f1cb573a4dc12`），取包内 `colors.tdesktop-theme` 中会话的普通、悬停、活动配色；日期与摘要分别取色。
