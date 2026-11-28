@@ -2,8 +2,9 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import '../../core/client.dart';
 import '../home/models.dart';
+import 'message.dart';
 
-/// 历史记录只来自真实响应，按消息 ID 合并翻页、编辑与推送后的刷新。
+/// 按消息编号合并历史记录。刷新时更新已有消息，不重复添加。
 class MessageController extends ChangeNotifier {
   MessageController(this.client, this.peer, this.generation) {
     _events = client.updates.listen((e) {
@@ -16,46 +17,89 @@ class MessageController extends ChangeNotifier {
   final CoreClient client;
   final Peer peer;
   final int generation;
-  List<Map<String, dynamic>> messages = [];
-  bool loading = false, sending = false, hasMore = false;
+  List<ChatMessage> messages = const [];
+  Map<String, int> messageIndices = const {};
+  final sending = ValueNotifier(false);
+  bool loading = false, hasMore = false;
   String? error;
   bool _disposed = false;
+  bool _failedOlder = false, _refreshQueued = false;
+  Future<void>? _pendingLoad;
   late final StreamSubscription<Map<String, dynamic>> _events;
   Timer? _timer;
-  Future<void> load({bool older = false}) async {
-    if (_disposed || loading) return;
+  Future<void> retry() => load(older: _failedOlder);
+
+  Future<void> load({bool older = false}) {
+    if (_disposed) return Future<void>.value();
+    if (_pendingLoad case final active?) {
+      // 当前读取结束后再刷新。等待期间重复收到的刷新请求合并为一次。
+      if (!older) _refreshQueued = true;
+      return active;
+    }
+    return _pendingLoad = Future<void>.microtask(() async {
+      try {
+        if (_disposed) return;
+        await _loadPage(older: older);
+        while (_refreshQueued && !_disposed) {
+          _refreshQueued = false;
+          await _loadPage(older: false);
+        }
+      } finally {
+        _pendingLoad = null;
+      }
+    });
+  }
+
+  Future<void> _loadPage({required bool older}) async {
     loading = true;
+    final hadError = error != null;
     error = null;
-    notifyListeners();
+    if (messages.isEmpty || hadError) notifyListeners();
+    final wasEmpty = messages.isEmpty;
+    var changed = false;
     try {
       final data = await client.request('getMessages', {
         'chatId': peer.id,
         'chatType': peer.type,
-        if (older && messages.isNotEmpty) 'before': messages.last['msgId'],
+        if (older && messages.isNotEmpty) 'before': messages.last.id,
       });
       if (_disposed) return;
-      final byId = {
-        for (final m in messages) m['msgId'] as String: m,
-        for (final m
-            in (data['list'] as List<dynamic>).cast<Map<String, dynamic>>())
-          m['msgId'] as String: m,
-      };
-      messages = byId.values.toList()
-        ..sort((a, b) => (b['msgSeq'] as num).compareTo(a['msgSeq'] as num));
-      hasMore = data['hasMore'] == true;
+      final byId = {for (final m in messages) m.id: m};
+      for (final row
+          in (data['list'] as List<dynamic>).cast<Map<String, dynamic>>()) {
+        final message = parseChatMessage(row);
+        byId[message.id] = message;
+      }
+      final next = byId.values.toList()
+        ..sort((a, b) => b.sequence.compareTo(a.sequence));
+      if (!listEquals(next, messages)) {
+        changed = true;
+        messages = next;
+        messageIndices = {for (var i = 0; i < next.length; i++) next[i].id: i};
+      }
+      // 已到历史末尾时，刷新新消息不会重新启用历史翻页。
+      if (older || wasEmpty) {
+        final nextHasMore = data['hasMore'] == true;
+        changed |= hasMore != nextHasMore;
+        hasMore = nextHasMore;
+      }
     } on ClientError catch (e) {
       error = e.message;
+      _failedOlder = older;
+      changed = true;
     } finally {
       loading = false;
-      if (!_disposed) notifyListeners();
+      if (!_disposed && (changed || wasEmpty)) notifyListeners();
     }
   }
 
   Future<bool> send(String text) async {
-    if (sending || text.trim().isEmpty) return false;
-    sending = true;
-    error = null;
-    notifyListeners();
+    if (_disposed || sending.value || text.trim().isEmpty) return false;
+    sending.value = true;
+    if (error != null) {
+      error = null;
+      notifyListeners();
+    }
     try {
       await client.request('sendMessage', {
         'chatId': peer.id,
@@ -65,11 +109,14 @@ class MessageController extends ChangeNotifier {
       await load();
       return true;
     } on ClientError catch (e) {
-      error = e.message;
+      if (!_disposed) {
+        error = e.message;
+        _failedOlder = false;
+        notifyListeners();
+      }
       return false;
     } finally {
-      sending = false;
-      if (!_disposed) notifyListeners();
+      if (!_disposed) sending.value = false;
     }
   }
 
@@ -77,6 +124,7 @@ class MessageController extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _events.cancel();
+    sending.dispose();
     _timer?.cancel();
     super.dispose();
   }

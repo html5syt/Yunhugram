@@ -2,13 +2,14 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import '../../core/client.dart';
 import '../../l10n/strings.dart';
+import '../../ui/avatar.dart';
+import '../../ui/bar.dart';
 import '../../ui/button.dart';
-import '../../ui/load_state.dart';
 import '../../ui/progress.dart';
 import '../../ui/theme.dart';
 import '../home/models.dart';
-import 'bubble.dart';
 import 'controller.dart';
+import 'history.dart';
 
 /// 移动端完整页面、桌面右侧详情共用同一聊天实现。
 class MessagePage extends StatefulWidget {
@@ -63,64 +64,40 @@ class _MessagePageState extends State<MessagePage> {
         ),
         child: Column(
           children: [
-            ColoredBox(
-              color: Tg.background,
-              child: SizedBox(
-                height: 56,
-                child: Row(
-                  children: [
-                    if (widget.onBack != null)
-                      TgButton(
-                        onPressed: widget.onBack,
-                        label: widget.strings('cancel'),
-                        padding: const EdgeInsets.all(16),
-                        child: const TgIcon('ic_ab_back'),
-                      )
-                    else
-                      const SizedBox(width: 16),
-                    Expanded(
-                      child: Text(
-                        widget.peer.title,
-                        style: Tg.text(20, weight: FontWeight.w600),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
+            TgBar(
+              leading: widget.onBack == null
+                  ? null
+                  : TgBarButton(
+                      'ic_ab_back',
+                      width: 56,
+                      label: widget.strings('back'),
+                      onTap: widget.onBack!,
                     ),
-                  ],
-                ),
+              title: Row(
+                children: [
+                  TgAvatar(
+                    id: widget.peer.key,
+                    name: widget.peer.title,
+                    url: widget.peer.avatar,
+                    size: 42,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      widget.peer.title,
+                      style: Tg.text(18, weight: FontWeight.w500),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
               ),
             ),
             Expanded(
-              child: AnimatedBuilder(
-                animation: _model,
-                builder: (context, _) => LoadState(
-                  strings: widget.strings,
-                  loading: _model.loading,
-                  error: _model.error,
-                  emptyLabel: 'emptyMessages',
-                  isEmpty: _model.messages.isEmpty,
-                  onRetry: _model.load,
-                  child: ListView.builder(
-                    reverse: true,
-                    itemCount:
-                        _model.messages.length + (_model.hasMore ? 1 : 0),
-                    itemBuilder: (context, i) {
-                      if (i == _model.messages.length) {
-                        return TgTextButton(
-                          widget.strings('older'),
-                          onPressed: () => _model.load(older: true),
-                        );
-                      }
-                      final m = _model.messages[i];
-                      return MessageBubble(
-                        key: ValueKey(m['msgId']),
-                        data: m,
-                        strings: widget.strings,
-                        group: widget.peer.type == 2,
-                      );
-                    },
-                  ),
-                ),
+              child: MessageHistory(
+                model: _model,
+                strings: widget.strings,
+                group: widget.peer.type == 2,
               ),
             ),
             ColoredBox(
@@ -142,13 +119,13 @@ class _MessagePageState extends State<MessagePage> {
                         keyboardType: TextInputType.multiline,
                       ),
                     ),
-                    AnimatedBuilder(
-                      animation: _model,
-                      builder: (context, _) => TgButton(
-                        onPressed: _model.sending ? null : _send,
+                    ValueListenableBuilder<bool>(
+                      valueListenable: _model.sending,
+                      builder: (context, sending, _) => TgButton(
+                        onPressed: sending ? null : _send,
                         label: widget.strings('send'),
                         padding: const EdgeInsets.all(16),
-                        child: _model.sending
+                        child: sending
                             ? const TgProgress()
                             : const TgIcon('msg_send', color: Tg.blue),
                       ),

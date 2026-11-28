@@ -1,74 +1,55 @@
 import 'package:flutter/widgets.dart';
 import '../../l10n/strings.dart';
-import '../../ui/theme.dart';
+import 'message.dart';
+import 'render_bubble.dart';
 
-/// 基础文本消息；媒体和交互消息在后续聊天模块实现，不隐藏其存在。
-class MessageBubble extends StatelessWidget {
+/// 同一个绘制对象负责文字、时间和气泡，不为它们创建子控件。
+class MessageBubble extends LeafRenderObjectWidget {
   const MessageBubble({
     required this.data,
     required this.strings,
     required this.group,
+    this.joinAbove = false,
+    this.joinBelow = false,
     super.key,
   });
-  final Map<String, dynamic> data;
+
+  final ChatMessage data;
   final Strings strings;
-  final bool group;
+  final bool group, joinAbove, joinBelow;
+
+  void _configure(BuildContext context, RenderMessageBubble box) =>
+      box.configure(
+        (
+          body: data.recalled
+              ? strings('recalled')
+              : !data.supported
+              ? strings('messageUnsupported')
+              : data.text,
+          sender: group && !data.outgoing && !joinAbove ? data.sender : '',
+          time: data.time,
+          outgoing: data.outgoing,
+          dimmed: data.recalled || !data.supported,
+          joinAbove: joinAbove,
+          joinBelow: joinBelow,
+        ),
+        (
+          scale: MediaQuery.textScalerOf(context),
+          direction: Directionality.of(context),
+          locale: Localizations.maybeLocaleOf(context),
+        ),
+      );
+
   @override
-  Widget build(BuildContext context) {
-    final outgoing = data['direction'] == 'right';
-    final supported = data['contentType'] == 1;
-    final recalled = (data['recallTimestamp'] as num) > 0;
-    final content = data['content'] as Map<String, dynamic>?;
-    final text = recalled
-        ? strings('recalled')
-        : supported
-        ? (content?['text'] as String? ?? '')
-        : strings('messageUnsupported');
-    final date = DateTime.fromMillisecondsSinceEpoch(
-      (data['sendTimestampMs'] as num).toInt(),
-    );
-    final sender = data['sender'] as Map<String, dynamic>?;
-    return Align(
-      alignment: outgoing ? Alignment.centerRight : Alignment.centerLeft,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxWidth: MediaQuery.sizeOf(context).width.clamp(200, 520) * .75,
-        ),
-        child: Container(
-          margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
-          padding: const EdgeInsets.fromLTRB(12, 8, 10, 6),
-          decoration: BoxDecoration(
-            color: outgoing ? const Color(0xffefffde) : Tg.background,
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (group && !outgoing && sender != null)
-                Text(
-                  sender['name'] as String,
-                  style: Tg.text(
-                    14,
-                    color: Tg.blueText,
-                    weight: FontWeight.w500,
-                  ),
-                ),
-              Text(
-                text,
-                style: Tg.text(16, color: recalled ? Tg.muted : Tg.foreground),
-              ),
-              Align(
-                alignment: Alignment.centerRight,
-                child: Text(
-                  '${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}',
-                  style: Tg.text(11, color: Tg.date),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
+  RenderMessageBubble createRenderObject(BuildContext context) {
+    final box = RenderMessageBubble();
+    _configure(context, box);
+    return box;
   }
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    RenderMessageBubble renderObject,
+  ) => _configure(context, renderObject);
 }
