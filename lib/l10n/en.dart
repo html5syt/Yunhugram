@@ -64,6 +64,7 @@ const enStrings = {
   'searchHint': 'Search',
   'emptyChats': 'No chats yet',
   'emptyContacts': 'No contacts yet',
+  'globalSearchResults': 'Global search results',
   'noResults': 'No results found',
   'friends': 'Friends',
   'joined': 'Joined chats',

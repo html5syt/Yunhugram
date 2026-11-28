@@ -1,0 +1,33 @@
+import 'package:flutter/widgets.dart';
+
+import '../../ui/list_cell.dart';
+import 'models.dart';
+
+/// 会话列表和搜索结果共用头像、群聊标记和未读状态的绘制。
+TgListCell homeConversationCell(
+  Conversation conversation, {
+  required String time,
+  required VoidCallback onTap,
+  bool selected = false,
+  VoidCallback? onLongPress,
+}) => TgListCell(
+  key: ValueKey(conversation.peer.key),
+  id: conversation.peer.key,
+  title: conversation.peer.title,
+  subtitle: conversation.preview,
+  avatar: conversation.peer.avatar,
+  time: time,
+  unread: conversation.unread,
+  muted: conversation.muted,
+  mentioned: conversation.mentioned,
+  desktopKind: desktopKindOf(conversation.peer),
+  selected: selected,
+  onTap: onTap,
+  onLongPress: onLongPress,
+);
+
+DesktopDialogKind desktopKindOf(Peer peer) => switch (peer.type) {
+  2 => DesktopDialogKind.group,
+  3 => DesktopDialogKind.bot,
+  _ => DesktopDialogKind.person,
+};

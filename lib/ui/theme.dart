@@ -81,6 +81,19 @@ typedef TgBarColors = ({
   Color selector,
 });
 typedef TgSearchColors = ({Color fill, Color ink, Color cursor});
+
+/// 桌面搜索框的日夜配色，输入区和弹出菜单分别取色。
+typedef TgDesktopSearchColors = ({
+  Color fill,
+  Color focusedFill,
+  Color outline,
+  Color ink,
+  Color hint,
+  Color focusedHint,
+  Color selection,
+  Color sectionFill,
+  Color sectionInk,
+});
 typedef TgMenuColors = ({Color fill, Color ink, Color icon, Color selector});
 
 /// 桌面弹出菜单的底色，以及操作行选中前后的文字和图标配色。
@@ -132,6 +145,7 @@ typedef TgPalette = ({
   TgPanelColors panel,
   TgBarColors bar,
   TgSearchColors search,
+  TgDesktopSearchColors desktopSearch,
   TgMenuColors menu,
   TgDesktopMenuColors desktopMenu,
   TgGlassColors mainGlass,
@@ -146,6 +160,17 @@ class TgTheme extends InheritedTheme {
 
   static const TgPalette day = (
     brightness: Brightness.light,
+    desktopSearch: (
+      fill: Color(0xfff1f1f1),
+      focusedFill: Color(0xffffffff),
+      outline: Color(0xffe5e5e5),
+      ink: Color(0xff000000),
+      hint: Color(0xff999999),
+      focusedHint: Color(0xffaaaaaa),
+      selection: Color(0xffcce2ff),
+      sectionFill: Color(0xfff1f1f1),
+      sectionInk: Color(0xff919191),
+    ),
     desktopMenu: (
       fill: Color(0xffffffff),
       ink: Color(0xff000000),
@@ -235,6 +260,17 @@ class TgTheme extends InheritedTheme {
   );
   static const TgPalette night = (
     brightness: Brightness.dark,
+    desktopSearch: (
+      fill: Color(0xff242f3d),
+      focusedFill: Color(0xff242f3d),
+      outline: Color(0xff24303d),
+      ink: Color(0xfff5f5f5),
+      hint: Color(0xff6d7883),
+      focusedHint: Color(0xff4f5b67),
+      selection: Color(0xff2b5278),
+      sectionFill: Color(0xff202b38),
+      sectionInk: Color(0xff8c98a4),
+    ),
     desktopMenu: (
       fill: Color(0xff17212b),
       ink: Color(0xfff5f5f5),

@@ -11,6 +11,7 @@ import 'package:yunhugram/ui/composer.dart';
 import 'package:yunhugram/ui/desktop_icon_button.dart';
 import 'package:yunhugram/ui/glass_surface.dart';
 import 'package:yunhugram/ui/peer_heading.dart';
+import 'package:yunhugram/ui/section_row.dart';
 
 class HomeFake implements CoreClient {
   HomeFake({this.conversations = 0, this.messages = 0});
@@ -29,6 +30,13 @@ class HomeFake implements CoreClient {
         if (type == 'getConversations')
           for (var i = 0; i < conversations; i++)
             {'chatId': '$i', 'chatType': 1, 'name': '好友 $i'},
+        if (type == 'search' && args['word'] == '好友 11')
+          {
+            'list': [
+              {'friendId': '11', 'friendType': 1, 'nickname': '好友 11'},
+              {'friendId': '100', 'friendType': 1, 'nickname': '远程好友 11'},
+            ],
+          },
         if (type == 'getMessages')
           for (var i = messages; i > 0; i--)
             {
@@ -191,6 +199,66 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     c.dispose();
   });
+
+  testWidgets(
+    '桌面搜索常驻顶栏，退出时保留会话滚动位置',
+    (tester) async {
+      final c = AppController()
+        ..phase = AppPhase.home
+        ..client = HomeFake(conversations: 30)
+        ..user = {'id': '1', 'name': '测试', 'avatarUrl': ''}
+        ..generation = 1;
+      await tester.pumpWidget(YunhugramApp(controller: c));
+      await tester.pumpAndSettle();
+      final search = find.byKey(const ValueKey('dialog_search'));
+      expect(tester.getRect(search).topLeft, const Offset(11, 9));
+      expect(tester.getSize(search).height, 35);
+      final field = find.descendant(
+        of: search,
+        matching: find.byType(EditableText),
+      );
+      final before = tester.widget<EditableText>(field).controller;
+      final scroll = find.descendant(
+        of: find.byKey(const PageStorageKey('chats')),
+        matching: find.byType(Scrollable),
+      );
+      await tester.drag(scroll, const Offset(0, -300));
+      await tester.pumpAndSettle();
+      final position = tester.state<ScrollableState>(scroll).position;
+      final pixels = position.pixels;
+      expect(pixels, greaterThan(0));
+
+      await tester.tap(field);
+      await tester.pumpAndSettle();
+      await tester.enterText(field, '好友 11');
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('1:11')), findsOneWidget);
+      expect(find.byKey(const ValueKey('1:12')), findsNothing);
+      expect(find.byKey(const ValueKey('1:100')), findsOneWidget);
+      final section = find.byType(TgSectionRow);
+      expect(tester.widget<TgSectionRow>(section).title, '全局搜索结果');
+      expect(tester.getSize(section).height, 28);
+      final platform = tester.binding.platformDispatcher;
+      addTearDown(platform.clearPlatformBrightnessTestValue);
+      platform.platformBrightnessTestValue = Brightness.dark;
+      await tester.pumpAndSettle();
+      final after = tester.widget<EditableText>(field);
+      expect(after.controller, same(before));
+      expect(after.controller.text, '好友 11');
+      expect(after.style.color, const Color(0xfff5f5f5));
+      expect(after.focusNode.hasFocus, isTrue);
+      await tester.tap(find.bySemanticsLabel('取消'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<EditableText>(field).controller, same(before));
+      expect(before.text, isEmpty);
+      expect(tester.state<ScrollableState>(scroll).position, same(position));
+      expect(position.pixels, pixels);
+      await tester.pumpWidget(const SizedBox());
+      c.dispose();
+    },
+    variant: const TargetPlatformVariant({TargetPlatform.windows}),
+  );
 
   testWidgets('底栏避开系统导航区，渐隐延伸到窗口底边', (tester) async {
     tester.view.physicalSize = const Size(360, 720);
@@ -380,8 +448,11 @@ void main() {
         paints..rect(color: const Color(0xffffffff)),
       );
 
-      final editor = find.byType(EditableText);
       final composer = find.byType(TgComposer);
+      final editor = find.descendant(
+        of: composer,
+        matching: find.byType(EditableText),
+      );
       final wallpaper = find.byType(DesktopChatWallpaper);
       final wallpaperRect = tester.getRect(wallpaper);
       expect(wallpaperRect.top, tester.getRect(header).top);

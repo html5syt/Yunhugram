@@ -63,6 +63,7 @@ const zhStrings = {
   'searchHint': '搜索',
   'emptyChats': '暂无聊天',
   'emptyContacts': '暂无联系人',
+  'globalSearchResults': '全局搜索结果',
   'noResults': '没有找到结果',
   'friends': '好友',
   'joined': '我加入的聊天',

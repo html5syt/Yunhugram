@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import '../../app/controller.dart';
 import '../../core/client.dart';
 import '../../l10n/strings.dart';
+import '../../ui/platform.dart';
 import '../../ui/dialogs.dart';
 import '../../ui/theme.dart';
 import '../messages/page.dart';
@@ -64,10 +65,13 @@ class _HomePageState extends State<HomePage> {
 
   void _startSearch() {
     if (_selected != null && !_wide) return;
-    setState(() {
-      _settingsOpen = false;
-      _searching = true;
-    });
+    if (!_searching) {
+      setState(() {
+        _settingsOpen = false;
+        _searching = true;
+      });
+    }
+    if (tgUsesDesktopUi && !_focus.hasFocus) _focus.requestFocus();
   }
 
   void _openSettings() {

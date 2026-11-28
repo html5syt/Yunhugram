@@ -15,7 +15,7 @@ import '../contacts/add_panel.dart';
 import '../../ui/dialogs.dart';
 import '../contacts/invitations.dart';
 
-/// 把底栏和渐隐叠在当前页上。列表独立加载数据和保存滚动位置。
+/// 把底栏和渐隐叠在当前页上。列表分别加载数据并保存滚动位置。
 class HomePanel extends StatelessWidget {
   const HomePanel({
     required this.app,
@@ -86,8 +86,16 @@ class HomePanel extends StatelessWidget {
           onBack: onBack,
         ),
         Expanded(
-          child: searching
-              ? SafeArea(
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              Visibility(
+                visible: !searching,
+                maintainState: true,
+                child: _browse(context, palette, user, inset, bottomPadding),
+              ),
+              if (searching)
+                SafeArea(
                   top: false,
                   child: ValueListenableBuilder<List<Conversation>>(
                     valueListenable: home.conversations,
@@ -96,83 +104,83 @@ class HomePanel extends StatelessWidget {
                       strings: strings,
                       onOpen: onOpen,
                       local: rows,
+                      selected: selected,
                     ),
                   ),
-                )
-              : Stack(
-                  children: [
-                    Positioned.fill(
-                      child: IndexedStack(
-                        index: tab,
-                        children: [
-                          ChatsView(
-                            controller: home,
-                            strings: strings,
-                            onOpen: onOpen,
-                            onDelete: onDelete,
-                            bottomPadding: bottomPadding,
-                            selected: selected,
-                          ),
-                          ContactsView(
-                            home: home,
-                            strings: strings,
-                            sortName: sortName,
-                            bottomPadding: bottomPadding,
-                            onOpen: onOpen,
-                            onInvite: (target) => inviteFriend(
-                              context,
-                              app.client!,
-                              target,
-                              strings,
-                            ),
-                            selected: selected,
-                            onAdd: () async {
-                              final added = await showTgPanel<bool>(
-                                context,
-                                (_) => AddContactPanel(
-                                  client: app.client!,
-                                  strings: strings,
-                                ),
-                                label: strings('addContact'),
-                              );
-                              if (added == true && context.mounted) {
-                                await noticeTg(
-                                  context,
-                                  strings,
-                                  strings('added'),
-                                );
-                                await home.refresh(force: true);
-                              }
-                            },
-                          ),
-                          _placeholder(palette),
-                          _placeholder(palette),
-                          // 资料页设计尚未确定，先保留入口和顶栏操作。
-                          _placeholder(palette),
-                        ],
-                      ),
-                    ),
-                    HomeBottomFade(position: tab.toDouble(), inset: inset),
-                    Positioned(
-                      left: 0,
-                      right: 0,
-                      bottom: inset + HomeNavigation.margin,
-                      child: HomeNavigation(
-                        index: tab,
-                        onChanged: onTab,
-                        strings: strings,
-                        profile: TgAvatar(
-                          id: user['id'] as String,
-                          name: user['name'] as String,
-                          url: user['avatarUrl'] as String,
-                          size: 22,
-                        ),
-                      ),
-                    ),
-                  ],
                 ),
+            ],
+          ),
         ),
       ],
     );
   }
+
+  /// 搜索期间隐藏但不销毁列表，保留折叠状态和当前滚动位置。
+  Widget _browse(
+    BuildContext context,
+    TgPalette palette,
+    Map<String, dynamic> user,
+    double inset,
+    double bottomPadding,
+  ) => Stack(
+    children: [
+      Positioned.fill(
+        child: IndexedStack(
+          index: tab,
+          children: [
+            ChatsView(
+              controller: home,
+              strings: strings,
+              onOpen: onOpen,
+              onDelete: onDelete,
+              bottomPadding: bottomPadding,
+              selected: selected,
+            ),
+            ContactsView(
+              home: home,
+              strings: strings,
+              sortName: sortName,
+              bottomPadding: bottomPadding,
+              onOpen: onOpen,
+              onInvite: (target) =>
+                  inviteFriend(context, app.client!, target, strings),
+              selected: selected,
+              onAdd: () async {
+                final added = await showTgPanel<bool>(
+                  context,
+                  (_) => AddContactPanel(client: app.client!, strings: strings),
+                  label: strings('addContact'),
+                );
+                if (added == true && context.mounted) {
+                  await noticeTg(context, strings, strings('added'));
+                  await home.refresh(force: true);
+                }
+              },
+            ),
+            _placeholder(palette),
+            _placeholder(palette),
+            // 资料页设计尚未确定，先保留入口和顶栏操作。
+            _placeholder(palette),
+          ],
+        ),
+      ),
+      HomeBottomFade(position: tab.toDouble(), inset: inset),
+      Positioned(
+        left: 0,
+        right: 0,
+        bottom: inset + HomeNavigation.margin,
+        child: HomeNavigation(
+          index: tab,
+          onChanged: onTab,
+          strings: strings,
+          profile: TgAvatar(
+            id: user['id'] as String,
+            name: user['name'] as String,
+            url: user['avatarUrl'] as String,
+            size: 22,
+          ),
+        ),
+      ),
+    ],
+  );
 }

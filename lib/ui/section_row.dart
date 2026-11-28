@@ -16,6 +16,8 @@ const _fontSize = 14.0;
 const _arrowSize = 20.0;
 const _gap = 8.0;
 
+enum TgSectionStyle { android, desktopContacts, desktopSearch }
+
 /// 原版灰色分区行；支持折叠和行尾补充文字，占满列表提供的宽度。
 class TgSectionRow extends StatefulWidget {
   const TgSectionRow({
@@ -23,7 +25,7 @@ class TgSectionRow extends StatefulWidget {
     this.trailing,
     this.expanded,
     this.onTap,
-    this.desktop = false,
+    this.style = TgSectionStyle.android,
     super.key,
   }) : assert((expanded == null) == (onTap == null));
 
@@ -31,7 +33,7 @@ class TgSectionRow extends StatefulWidget {
   final String? trailing;
   final bool? expanded;
   final VoidCallback? onTap;
-  final bool desktop;
+  final TgSectionStyle style;
 
   @override
   State<TgSectionRow> createState() => _TgSectionRowState();
@@ -56,7 +58,7 @@ class _TgSectionRowState extends State<TgSectionRow>
     widget.expanded == null
         ? null
         : AssetImage(
-            widget.desktop
+            widget.style == TgSectionStyle.desktopContacts
                 ? 'assets/telegram/expand_arrow_small.png'
                 : 'assets/telegram/msg_arrowright.webp',
           ),
@@ -74,7 +76,7 @@ class _TgSectionRowState extends State<TgSectionRow>
   @override
   void didUpdateWidget(covariant TgSectionRow oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.desktop != widget.desktop) _bindArrow();
+    if (oldWidget.style != widget.style) _bindArrow();
     if (oldWidget.expanded == widget.expanded) return;
     if ((oldWidget.expanded == null) != (widget.expanded == null)) {
       _bindArrow();
@@ -99,7 +101,7 @@ class _TgSectionRowState extends State<TgSectionRow>
     final surface = CustomPaint(
       painter: _SectionPainter(
         labels: (widget.title, widget.trailing),
-        desktop: widget.desktop,
+        style: widget.style,
         env: (
           scale: scale,
           direction: Directionality.of(context),
@@ -112,12 +114,14 @@ class _TgSectionRowState extends State<TgSectionRow>
         highlight: _highlight,
         repaint: _repaint,
       ),
-      size: Size(
-        double.infinity,
-        widget.desktop
-            ? math.max(29, scale.scale(13) + 12)
-            : math.max(_height, scale.scale(_fontSize) + 12),
-      ),
+      size: Size(double.infinity, switch (widget.style) {
+        TgSectionStyle.desktopContacts => math.max(29, scale.scale(13) + 12),
+        TgSectionStyle.desktopSearch => math.max(28, scale.scale(13) + 10),
+        TgSectionStyle.android => math.max(
+          _height,
+          scale.scale(_fontSize) + 12,
+        ),
+      }),
     );
     final onTap = widget.onTap;
     return onTap == null
@@ -152,7 +156,7 @@ class _TgSectionRowState extends State<TgSectionRow>
 class _SectionPainter extends CustomPainter {
   _SectionPainter({
     required this.labels,
-    required this.desktop,
+    required this.style,
     required this.env,
     required this.palette,
     required this.layouts,
@@ -163,10 +167,19 @@ class _SectionPainter extends CustomPainter {
   }) : super(repaint: repaint);
 
   late final desktopColors = DesktopContactColors.resolve(palette.brightness);
-  late final _titleStyle = desktop
-      ? tgDesktopText(13, desktopColors.section)
-      : Tg.text(_fontSize, color: palette.sectionText, weight: FontWeight.w500);
-  late final _trailingStyle = desktop
+  late final _titleStyle = switch (style) {
+    TgSectionStyle.desktopContacts => tgDesktopText(13, desktopColors.section),
+    TgSectionStyle.desktopSearch => tgDesktopText(
+      13,
+      palette.desktopSearch.sectionInk,
+    ),
+    TgSectionStyle.android => Tg.text(
+      _fontSize,
+      color: palette.sectionText,
+      weight: FontWeight.w500,
+    ),
+  };
+  late final _trailingStyle = style != TgSectionStyle.android
       ? _titleStyle
       : Tg.text(_fontSize, color: palette.sectionText);
 
@@ -177,7 +190,8 @@ class _SectionPainter extends CustomPainter {
   final TgCellImage? arrow;
   final Animation<double> rotation;
   final ValueListenable<bool> highlight;
-  final bool desktop;
+  final TgSectionStyle style;
+  bool get desktopContact => style == TgSectionStyle.desktopContacts;
   final _paint = Paint();
 
   @override
@@ -186,20 +200,25 @@ class _SectionPainter extends CustomPainter {
     canvas.drawRect(
       bounds,
       _paint
-        ..color = desktop
-            ? desktopColors.row(highlight.value)
-            : palette.sectionBackground,
+        ..color = switch (style) {
+          TgSectionStyle.desktopContacts => desktopColors.row(highlight.value),
+          TgSectionStyle.desktopSearch => palette.desktopSearch.sectionFill,
+          TgSectionStyle.android => palette.sectionBackground,
+        },
     );
-    if (!desktop && highlight.value) {
+    if (style == TgSectionStyle.android && highlight.value) {
       canvas.drawRect(bounds, _paint..color = palette.rowHighlight);
     }
     final ltr = env.direction == TextDirection.ltr;
     double x(double start, double width) =>
         ltr ? start : size.width - start - width;
-    final inset = math.min(_inset, size.width / 4);
+    final inset = math.min(
+      style == TgSectionStyle.desktopSearch ? 14.0 : _inset,
+      size.width / 4,
+    );
     final available = size.width - inset * 2;
     var leading = 0.0;
-    final arrowSize = desktop ? 24.0 : _arrowSize;
+    final arrowSize = desktopContact ? 24.0 : _arrowSize;
     if (arrow != null && available >= arrowSize) {
       final center = Offset(
         x(inset, arrowSize) + arrowSize / 2,
@@ -208,8 +227,11 @@ class _SectionPainter extends CustomPainter {
       canvas.save();
       canvas.translate(center.dx, center.dy);
       canvas.rotate(
-        (ltr ? 1 : -1) * (rotation.value - (desktop ? 1 : 0)) * math.pi / 2 +
-            (!ltr && !desktop ? math.pi : 0),
+        (ltr ? 1 : -1) *
+                (rotation.value - (desktopContact ? 1 : 0)) *
+                math.pi /
+                2 +
+            (!ltr && !desktopContact ? math.pi : 0),
       );
       arrow!.paint(
         canvas,
@@ -218,7 +240,7 @@ class _SectionPainter extends CustomPainter {
           width: arrowSize,
           height: arrowSize,
         ),
-        tint: desktop ? desktopColors.section : palette.sectionText,
+        tint: desktopContact ? desktopColors.section : palette.sectionText,
       );
       canvas.restore();
       leading = arrowSize + _gap;
@@ -251,5 +273,5 @@ class _SectionPainter extends CustomPainter {
       env != oldDelegate.env ||
       palette != oldDelegate.palette ||
       arrow != oldDelegate.arrow ||
-      desktop != oldDelegate.desktop;
+      style != oldDelegate.style;
 }

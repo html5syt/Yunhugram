@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import '../../l10n/strings.dart';
 import '../../ui/bar.dart';
+import '../../ui/desktop_search_field.dart';
 import '../../ui/more_button.dart';
 import '../../ui/platform.dart';
 import '../contacts/desktop_controls.dart';
@@ -37,8 +38,46 @@ class HomeToolbar extends StatelessWidget {
   final ValueChanged<String> onQuery;
   Widget _icon(String asset, String key, String label, VoidCallback pressed) =>
       TgBarButton(asset, key: ValueKey(key), label: label, onTap: pressed);
+  Widget _more() => Builder(
+    builder: (anchor) => TgMoreButton(
+      key: const ValueKey('more'),
+      label: strings('more'),
+      onTap: () => onMenu(anchor),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
+    // 桌面原版在列表左下显示连接状态，此处不占用搜索框的位置。
+    if (tgUsesDesktopUi && (tab == 0 || searching)) {
+      return ColoredBox(
+        color: TgTheme.of(context).desktopHeader.surface,
+        child: Padding(
+          padding: const EdgeInsetsDirectional.only(start: 11, end: 11),
+          child: Row(
+            children: [
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 9, bottom: 10),
+                  child: TgDesktopSearchField(
+                    key: const ValueKey('dialog_search'),
+                    label: strings('search'),
+                    closeLabel: strings('cancel'),
+                    active: searching,
+                    controller: searchController,
+                    focusNode: searchFocus,
+                    onOpen: onSearch,
+                    onClose: onBack,
+                    onChanged: onQuery,
+                  ),
+                ),
+              ),
+              if (tab == 0) SizedBox(height: 54, child: _more()),
+            ],
+          ),
+        ),
+      );
+    }
     if (!searching && tab == 1 && tgUsesDesktopUi) {
       return DesktopContactToolbar(
         strings: strings,
@@ -72,21 +111,16 @@ class HomeToolbar extends StatelessWidget {
                     strings('settings'),
                     onSettings,
                   ),
-                if (tab == 0 || tab == 1 || tab == 4)
+                if (tab == 1)
                   Builder(
-                    builder: (anchor) => tab == 1
-                        ? _icon(
-                            'msg_contacts_name',
-                            'more',
-                            strings('more'),
-                            () => onMenu(anchor),
-                          )
-                        : TgMoreButton(
-                            key: const ValueKey('more'),
-                            label: strings('more'),
-                            onTap: () => onMenu(anchor),
-                          ),
+                    builder: (anchor) => _icon(
+                      'msg_contacts_name',
+                      'more',
+                      strings('more'),
+                      () => onMenu(anchor),
+                    ),
                   ),
+                if (tab == 0 || tab == 4) _more(),
               ],
             ),
           if (tab == 0 || searching)

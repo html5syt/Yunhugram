@@ -9,6 +9,7 @@ import '../../ui/painting/desktop_dialog_style.dart';
 import '../../ui/theme.dart';
 import 'controller.dart';
 import 'models.dart';
+import 'conversation_cell.dart';
 import 'navigation.dart';
 
 /// 列表和底边渐隐共用底色；桌面会话使用桌面版配色。
@@ -121,12 +122,8 @@ class _ChatsViewState extends State<ChatsView> with WidgetsBindingObserver {
             itemCount: rows.length,
             itemBuilder: (context, i) {
               final c = rows[i];
-              return TgListCell(
-                key: ValueKey(c.peer.key),
-                id: c.peer.key,
-                title: c.peer.title,
-                subtitle: c.preview,
-                avatar: c.peer.avatar,
+              return homeConversationCell(
+                c,
                 time: android
                     ? androidDialogDateLabel(
                         strings,
@@ -143,14 +140,6 @@ class _ChatsViewState extends State<ChatsView> with WidgetsBindingObserver {
                         shortDate: calendar.date,
                       )
                     : _otherPlatformTime(c.sentAt, now),
-                unread: c.unread,
-                muted: c.muted,
-                mentioned: c.mentioned,
-                desktopKind: switch (c.peer.type) {
-                  2 => DesktopDialogKind.group,
-                  3 => DesktopDialogKind.bot,
-                  _ => DesktopDialogKind.person,
-                },
                 selected: widget.selected == c.peer.key,
                 onTap: () => widget.onOpen(c.peer),
                 onLongPress: widget.onDelete == null

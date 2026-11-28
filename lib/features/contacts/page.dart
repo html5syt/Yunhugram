@@ -201,7 +201,9 @@ class _ContactsViewState extends State<ContactsView> {
                       return TgSectionRow(
                         key: _key(row),
                         title: s(g.titleKey),
-                        desktop: desktop != null,
+                        style: desktop != null
+                            ? TgSectionStyle.desktopContacts
+                            : TgSectionStyle.android,
                         trailing: widget.home.contactLoading.value
                             ? null
                             : '${g.peers.length}',
