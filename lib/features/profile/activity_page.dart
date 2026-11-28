@@ -152,7 +152,9 @@ class _ProfileActivityPageState extends State<ProfileActivityPage> {
                 : (error == null ? null : s('failed')),
             emptyLabel: 'noActivity',
             isEmpty: rows.isEmpty,
-            onRetry: () => setState(() => _data = _load()),
+            onRetry: () => setState(() {
+              _data = _load();
+            }),
             palette: palette,
             child: ListView.builder(
               itemCount:

@@ -85,7 +85,9 @@ class _ProfileQrPageState extends State<ProfileQrPage> {
                 : (error == null ? null : s('shareFailure')),
             emptyLabel: 'shareFailure',
             isEmpty: data == null,
-            onRetry: () => setState(() => _data = _load()),
+            onRetry: () => setState(() {
+              _data = _load();
+            }),
             palette: palette,
             child: data == null
                 ? const SizedBox.shrink()
