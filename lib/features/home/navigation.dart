@@ -1,11 +1,12 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
 
 import '../../l10n/strings.dart';
 import '../../ui/glass_surface.dart';
 import '../../ui/theme.dart';
-import 'tab_icon.dart';
+import 'mobile_tabs.dart';
 import 'tab_item.dart';
 
 const homeTabs = ['chats', 'contacts', 'community', 'discover', 'profile'];
@@ -17,6 +18,7 @@ class HomeNavigation extends StatefulWidget {
     required this.onChanged,
     required this.strings,
     required this.profile,
+    this.motion,
     super.key,
   });
 
@@ -27,6 +29,7 @@ class HomeNavigation extends StatefulWidget {
   final ValueChanged<int> onChanged;
   final Strings strings;
   final Widget profile;
+  final ValueListenable<HomeTabFrame>? motion;
 
   @override
   State<HomeNavigation> createState() => _HomeNavigationState();
@@ -80,20 +83,15 @@ class _HomeNavigationState extends State<HomeNavigation> {
                         width: widths[i],
                         height: HomeNavigation.height - 2 * inset,
                         child: HomeTabItem(
+                          index: i,
                           id: homeTabs[i],
                           label: _labels[i],
                           fontSize: fontSize,
                           selected: widget.index == i,
+                          motion: widget.motion,
                           animate: !reduced,
                           onPressed: () => widget.onChanged(i),
-                          avatar: i == 4,
-                          icon: i == 4
-                              ? widget.profile
-                              : HomeTabIcon(
-                                  index: i,
-                                  selected: widget.index == i,
-                                  animate: !reduced,
-                                ),
+                          avatar: i == 4 ? widget.profile : null,
                         ),
                       ),
                   ],

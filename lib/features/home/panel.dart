@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart'
+    show ValueListenable, defaultTargetPlatform;
 import 'package:flutter/widgets.dart';
 import '../../app/controller.dart';
 import '../../core/client.dart';
@@ -11,6 +13,7 @@ import '../../ui/avatar.dart';
 import 'bottom_fade.dart';
 import 'chats.dart';
 import 'controller.dart';
+import 'mobile_tabs.dart';
 import 'models.dart';
 import 'navigation.dart';
 import 'search.dart';
@@ -73,126 +76,165 @@ class HomePanel extends StatelessWidget {
     final user = app.user!;
     final inset = MediaQuery.paddingOf(context).bottom;
     final bottomPadding = HomeNavigation.clearance + inset;
-    return Column(
-      children: [
-        Focus(
-          canRequestFocus: false,
-          skipTraversal: true,
-          onKeyEvent: (_, event) =>
-              tgUsesDesktopUi &&
-                  searching &&
-                  focus.hasFocus &&
-                  !(input.value.isComposingRangeValid &&
-                      !input.value.composing.isCollapsed)
-              ? search.handleDesktopKey(event)
-              : KeyEventResult.ignored,
-          child: HomeToolbar(
-            tab: tab,
-            sortName: sortName,
-            onSort: onSort,
-            strings: strings,
-            connection: home.connection,
-            onSearch: onSearch,
-            onMenu: onMenu,
-            onSettings: onSettings,
-            searching: searching,
-            searchController: input,
-            searchFocus: focus,
-            onQuery: search.change,
-            onBack: onBack,
-          ),
+    final pages = _pages(context, palette, bottomPadding);
+    final searchView = SafeArea(
+      top: false,
+      child: ValueListenableBuilder<List<Conversation>>(
+        valueListenable: home.conversations,
+        builder: (context, rows, _) => SearchView(
+          search: search,
+          strings: strings,
+          onOpen: onOpen,
+          local: rows,
+          selected: selected,
         ),
-        Expanded(
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              Visibility(
-                visible: !searching,
-                maintainState: true,
-                child: _browse(context, palette, user, inset, bottomPadding),
+      ),
+    );
+    if (defaultTargetPlatform != TargetPlatform.android) {
+      return Column(
+        children: [
+          Focus(
+            canRequestFocus: false,
+            skipTraversal: true,
+            onKeyEvent: (_, event) =>
+                tgUsesDesktopUi &&
+                    searching &&
+                    focus.hasFocus &&
+                    !(input.value.isComposingRangeValid &&
+                        !input.value.composing.isCollapsed)
+                ? search.handleDesktopKey(event)
+                : KeyEventResult.ignored,
+            child: _toolbar(tab, searching),
+          ),
+          Expanded(
+            child: _searchOverlay(
+              _browse(
+                IndexedStack(index: tab, children: pages),
+                user,
+                inset,
+                onTab,
               ),
-              if (searching)
-                SafeArea(
-                  top: false,
-                  child: ValueListenableBuilder<List<Conversation>>(
-                    valueListenable: home.conversations,
-                    builder: (context, rows, _) => SearchView(
-                      search: search,
-                      strings: strings,
-                      onOpen: onOpen,
-                      local: rows,
-                      selected: selected,
-                    ),
-                  ),
-                ),
-            ],
+              searchView,
+            ),
           ),
-        ),
-      ],
+        ],
+      );
+    }
+    return _searchOverlay(
+      HomeMobileTabs(
+        index: tab,
+        onChanged: onTab,
+        pages: [
+          for (var i = 0; i < pages.length; i++)
+            Column(
+              children: [
+                HomeTabDragRegion(child: _toolbar(i, false)),
+                // 单文件夹的会话列表保留自己的横滑，顶栏仍可切页。
+                Expanded(
+                  child: i == 0 ? pages[i] : HomeTabDragRegion(child: pages[i]),
+                ),
+              ],
+            ),
+        ],
+        layer: (viewport, motion, onTap) =>
+            _browse(viewport, user, inset, onTap, motion),
+      ),
+      Column(
+        children: [
+          _toolbar(tab, true),
+          Expanded(child: searchView),
+        ],
+      ),
     );
   }
 
+  HomeToolbar _toolbar(int index, bool activeSearch) => HomeToolbar(
+    tab: index,
+    sortName: sortName,
+    onSort: onSort,
+    strings: strings,
+    connection: home.connection,
+    onSearch: onSearch,
+    onMenu: onMenu,
+    onSettings: onSettings,
+    searching: activeSearch,
+    searchController: input,
+    searchFocus: focus,
+    onQuery: search.change,
+    onBack: onBack,
+  );
+
   /// 搜索期间隐藏但不销毁列表，保留折叠状态和当前滚动位置。
-  Widget _browse(
+  Widget _searchOverlay(Widget pages, Widget results) => Stack(
+    fit: StackFit.expand,
+    children: [
+      // 页面需要继续布局，但不接收手势、键盘焦点或语义操作。
+      Offstage(
+        offstage: searching,
+        child: TickerMode(
+          enabled: !searching,
+          child: ExcludeFocus(excluding: searching, child: pages),
+        ),
+      ),
+      if (searching) results,
+    ],
+  );
+
+  List<Widget> _pages(
     BuildContext context,
     TgPalette palette,
+    double bottomPadding,
+  ) => [
+    ChatsView(
+      controller: home,
+      strings: strings,
+      onOpen: onOpen,
+      onDelete: onDelete,
+      bottomPadding: bottomPadding,
+      selected: selected,
+    ),
+    ContactsView(
+      home: home,
+      strings: strings,
+      sortName: sortName,
+      bottomPadding: bottomPadding,
+      onOpen: onOpen,
+      onInvite: (target) => inviteFriend(context, app.client!, target, strings),
+      selected: selected,
+      onAdd: () async {
+        final added = await showTgPanel<bool>(
+          context,
+          (_) => AddContactPanel(client: app.client!, strings: strings),
+          label: strings('addContact'),
+        );
+        if (added == true && context.mounted) {
+          await noticeTg(context, strings, strings('added'));
+          await home.refresh(force: true);
+        }
+      },
+    ),
+    _placeholder(palette),
+    _placeholder(palette),
+    // 资料页设计尚未确定，先保留入口和顶栏操作。
+    _placeholder(palette),
+  ];
+
+  Widget _browse(
+    Widget pages,
     Map<String, dynamic> user,
     double inset,
-    double bottomPadding,
-  ) => TgGlassScene(
+    ValueChanged<int> onTap, [
+    ValueListenable<HomeTabFrame>? motion,
+  ]) => TgGlassScene(
     child: Stack(
       children: [
-        Positioned.fill(
-          child: TgGlassBoxSource(
-            child: IndexedStack(
-              index: tab,
-              children: [
-                ChatsView(
-                  controller: home,
-                  strings: strings,
-                  onOpen: onOpen,
-                  onDelete: onDelete,
-                  bottomPadding: bottomPadding,
-                  selected: selected,
-                ),
-                ContactsView(
-                  home: home,
-                  strings: strings,
-                  sortName: sortName,
-                  bottomPadding: bottomPadding,
-                  onOpen: onOpen,
-                  onInvite: (target) =>
-                      inviteFriend(context, app.client!, target, strings),
-                  selected: selected,
-                  onAdd: () async {
-                    final added = await showTgPanel<bool>(
-                      context,
-                      (_) => AddContactPanel(
-                        client: app.client!,
-                        strings: strings,
-                      ),
-                      label: strings('addContact'),
-                    );
-                    if (added == true && context.mounted) {
-                      await noticeTg(context, strings, strings('added'));
-                      await home.refresh(force: true);
-                    }
-                  },
-                ),
-                _placeholder(palette),
-                _placeholder(palette),
-                // 资料页设计尚未确定，先保留入口和顶栏操作。
-                _placeholder(palette),
-              ],
-            ),
-          ),
-        ),
-        HomeBottomFade(position: tab.toDouble(), inset: inset),
+        Positioned.fill(child: TgGlassBoxSource(child: pages)),
+        HomeBottomFade(position: tab.toDouble(), inset: inset, motion: motion),
         if (tab == 0 && tgUsesDesktopUi)
           PositionedDirectional(
             start: 0,
             end: 0,
-            bottom: bottomPadding,
+            bottom: HomeNavigation.clearance + inset,
             child: Align(
               alignment: AlignmentDirectional.centerStart,
               child: ValueListenableBuilder<ConnectionStatus?>(
@@ -222,7 +264,8 @@ class HomePanel extends StatelessWidget {
           bottom: inset + HomeNavigation.margin,
           child: HomeNavigation(
             index: tab,
-            onChanged: onTab,
+            motion: motion,
+            onChanged: onTap,
             strings: strings,
             profile: TgAvatar(
               id: user['id'] as String,

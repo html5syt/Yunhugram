@@ -1,10 +1,13 @@
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
 
 import '../../ui/animated_tint.dart';
 import '../../ui/button.dart';
 import '../../ui/theme.dart';
+import 'mobile_tabs.dart';
+import 'tab_icon.dart';
 
 TextStyle homeTabLabel(
   double size, {
@@ -20,22 +23,25 @@ TextStyle homeTabLabel(
 /// 绘制单个入口的选中背景，并保留按钮的键盘和触摸操作。
 class HomeTabItem extends StatefulWidget {
   const HomeTabItem({
+    required this.index,
     required this.id,
     required this.label,
     required this.fontSize,
     required this.selected,
     required this.animate,
     required this.onPressed,
-    required this.avatar,
-    required this.icon,
+    this.avatar,
+    this.motion,
     super.key,
   });
 
+  final int index;
   final String id, label;
   final double fontSize;
-  final bool selected, animate, avatar;
+  final bool selected, animate;
   final VoidCallback onPressed;
-  final Widget icon;
+  final Widget? avatar;
+  final ValueListenable<HomeTabFrame>? motion;
 
   @override
   State<HomeTabItem> createState() => _HomeTabItemState();
@@ -44,6 +50,7 @@ class HomeTabItem extends StatefulWidget {
 class _HomeTabItemState extends State<HomeTabItem>
     with SingleTickerProviderStateMixin {
   static const _decelerate = _TabDeceleration();
+  late bool _selected;
   late final _selection = AnimationController(
     vsync: this,
     value: widget.selected ? 1 : 0,
@@ -51,14 +58,40 @@ class _HomeTabItemState extends State<HomeTabItem>
   );
 
   @override
+  void initState() {
+    super.initState();
+    _selected = widget.selected;
+    widget.motion?.addListener(_updateDrag);
+  }
+
+  // 绘制跟随手势，仅在越过半页时更新标签和图标。
+  void _updateDrag() {
+    final frame = widget.motion!.value;
+    if (!frame.byDrag) return;
+    final position = frame.position;
+    final progress = 1 - (position - widget.index).abs().clamp(0.0, 1.0);
+    if (_selection.value != progress || _selection.isAnimating) {
+      _selection.value = progress;
+    }
+    final selected = position.round() == widget.index;
+    if (selected != _selected) setState(() => _selected = selected);
+  }
+
+  @override
   void didUpdateWidget(covariant HomeTabItem oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.selected == oldWidget.selected &&
-        widget.animate == oldWidget.animate) {
+    if (widget.motion != oldWidget.motion) {
+      oldWidget.motion?.removeListener(_updateDrag);
+      widget.motion?.addListener(_updateDrag);
+    }
+    if (widget.motion?.value.byDrag == true ||
+        (widget.selected == oldWidget.selected &&
+            widget.animate == oldWidget.animate)) {
       return;
     }
-    final target = widget.selected ? 1.0 : 0.0;
-    if (widget.animate) {
+    _selected = widget.selected;
+    final target = _selected ? 1.0 : 0.0;
+    if (widget.animate && _selection.value != target) {
       _selection.animateTo(
         target,
         duration: _selection.duration,
@@ -72,9 +105,9 @@ class _HomeTabItemState extends State<HomeTabItem>
   @override
   Widget build(BuildContext context) {
     final colors = TgTheme.of(context).navigation;
-    final labelColor = widget.selected ? colors.label : colors.idle;
+    final labelColor = _selected ? colors.label : colors.idle;
     return Semantics(
-      selected: widget.selected,
+      selected: _selected,
       child: TgButton(
         key: ValueKey('nav_${widget.id}'),
         onPressed: widget.onPressed,
@@ -88,15 +121,19 @@ class _HomeTabItemState extends State<HomeTabItem>
               alignment: Alignment.topCenter,
               children: [
                 Positioned(
-                  top: widget.avatar ? 5 : 4,
-                  child: widget.avatar
-                      ? widget.icon
-                      : TgAnimatedTint(
-                          progress: _selection,
-                          from: colors.idle,
-                          to: colors.icon,
-                          child: widget.icon,
+                  top: widget.avatar == null ? 4 : 5,
+                  child:
+                      widget.avatar ??
+                      TgAnimatedTint(
+                        progress: _selection,
+                        from: colors.idle,
+                        to: colors.icon,
+                        child: HomeTabIcon(
+                          index: widget.index,
+                          selected: _selected,
+                          animate: widget.animate,
                         ),
+                      ),
                 ),
                 Positioned(
                   top: 28.33,
@@ -114,7 +151,7 @@ class _HomeTabItemState extends State<HomeTabItem>
                       overflow: TextOverflow.ellipsis,
                       style: homeTabLabel(
                         widget.fontSize,
-                        selected: widget.selected,
+                        selected: _selected,
                         color: labelColor,
                       ),
                     ),
@@ -130,6 +167,7 @@ class _HomeTabItemState extends State<HomeTabItem>
 
   @override
   void dispose() {
+    widget.motion?.removeListener(_updateDrag);
     _selection.dispose();
     super.dispose();
   }

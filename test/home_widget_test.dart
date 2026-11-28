@@ -138,9 +138,9 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('nav_profile')));
     await tester.pumpAndSettle();
     final settings = find.byKey(const ValueKey('settings'));
-    final more = find.byKey(const ValueKey('more'));
+    final more = find.byKey(const ValueKey('more')).hitTestable();
     expect(find.text('个人资料'), findsWidgets);
-    expect(find.text('此功能尚未开放'), findsOneWidget);
+    expect(find.text('此功能尚未开放').hitTestable(), findsOneWidget);
     expect(find.bySemanticsLabel(RegExp(name)), findsNothing);
     expect(
       find.bySemanticsLabel(RegExp('13800000000|user@example.test')),
@@ -172,7 +172,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('settings_back')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('nav_profile')), findsOneWidget);
-    expect(find.text('此功能尚未开放'), findsOneWidget);
+    expect(find.text('此功能尚未开放').hitTestable(), findsOneWidget);
     semantics.dispose();
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
@@ -384,7 +384,7 @@ void main() {
     final fade = find.byKey(const ValueKey('home_bottom_fade'));
     final profile = find.byKey(const ValueKey('nav_profile'));
     expect(tester.getRect(list).bottom, 720);
-    expect(tester.getRect(fade), const Rect.fromLTRB(0, 600, 360, 720));
+    expect(fade, paints..rect(rect: const Rect.fromLTWH(0, 0, 360, 120)));
     expect(tester.getRect(profile).bottom, 660);
     platform.platformBrightnessTestValue = Brightness.dark;
     await tester.pumpAndSettle();
@@ -394,13 +394,48 @@ void main() {
     expect(overlay?.statusBarIconBrightness, Brightness.light);
     expect(tester.getRect(profile).bottom, 660);
 
+    Finder nav(String tab) => find.byKey(ValueKey('nav_$tab'));
+    Semantics selection(String tab) => tester.widget<Semantics>(
+      find.ancestor(
+        of: nav(tab),
+        matching: find.byWidgetPredicate(
+          (widget) => widget is Semantics && widget.properties.selected != null,
+        ),
+      ),
+    );
+    expect(selection('chats').properties.selected, isTrue);
+    await tester.dragFrom(const Offset(300, 200), const Offset(-240, 0));
+    await tester.pumpAndSettle();
+    expect(selection('chats').properties.selected, isTrue);
+    await tester.dragFrom(const Offset(300, 24), const Offset(-240, 0));
+    await tester.pumpAndSettle();
+    expect(selection('contacts').properties.selected, isTrue);
+    await tester.dragFrom(const Offset(55, 500), const Offset(240, 0));
+    await tester.pumpAndSettle();
+    expect(selection('chats').properties.selected, isTrue);
+
+    await tester.tap(nav('discover'));
+    await tester.pumpAndSettle();
+    final drag = await tester.startGesture(const Offset(300, 24));
+    await drag.moveBy(const Offset(-90, 0));
+    await tester.pump();
+    expect(fade, paints..rect(rect: const Rect.fromLTWH(0, 0, 360, 108)));
+    expect(selection('discover').properties.selected, isTrue);
+    await drag.moveBy(const Offset(-135, 0));
+    await tester.pump();
+    expect(selection('profile').properties.selected, isTrue);
+    await drag.cancel();
+    await tester.pumpAndSettle();
+    expect(selection('discover').properties.selected, isTrue);
+    expect(fade, paints..rect(rect: const Rect.fromLTWH(0, 0, 360, 120)));
+
     await tester.tap(profile);
     await tester.pumpAndSettle();
-    expect(tester.getRect(fade), const Rect.fromLTRB(0, 648, 360, 720));
+    expect(fade, paints..rect(rect: const Rect.fromLTWH(0, 0, 360, 72)));
     tester.view.padding = const FakeViewPadding(bottom: 24);
     tester.view.viewPadding = const FakeViewPadding(bottom: 24);
     await tester.pumpAndSettle();
-    expect(fade, findsNothing);
+    expect(fade, paintsNothing);
     expect(tester.getRect(profile).bottom, 684);
     await tester.pumpWidget(const SizedBox());
     c.dispose();
