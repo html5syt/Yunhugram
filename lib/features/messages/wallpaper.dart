@@ -2,6 +2,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
 
+import '../../ui/glass_sampling.dart';
 import '../../ui/theme.dart';
 import 'wallpaper_edge_fade.dart';
 import 'wallpaper_gradient.dart';
@@ -104,7 +105,7 @@ class _ChatWallpaperState extends State<ChatWallpaper>
     alignment: Alignment.topLeft,
     fit: StackFit.expand,
     children: [
-      RepaintBoundary(
+      TgGlassBoxSource(
         child: CustomPaint(
           painter: _WallpaperPainter(_gradient, _pattern),
           isComplex: true,

@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:yunhugram/ui/glass_sampling.dart';
 import 'package:yunhugram/ui/glass_surface.dart';
 
 void main() {
@@ -21,24 +22,19 @@ void main() {
       );
       final shader = program.fragmentShader()
         ..setImageSampler(0, source)
-        ..setFloat(0, 32)
-        ..setFloat(1, 32)
-        ..setFloat(2, 32)
-        ..setFloat(3, 32)
+        ..setFloat(2, 1 / side)
+        ..setFloat(3, 1 / side)
         ..setFloat(4, 16)
         ..setFloat(5, 16)
-        ..setFloat(6, 16)
-        ..setFloat(7, 16)
-        ..setFloat(8, 0)
-        ..setFloat(9, 4);
-      for (var i = 10; i < 16; i++) {
-        shader.setFloat(i, 1);
-      }
+        ..setFloat(6, 0)
+        ..setFloat(7, 4)
+        ..setFloat(8, 1)
+        ..setFloat(10, 1);
       addTearDown(source.dispose);
       addTearDown(shader.dispose);
 
       Future<List<int>> sample({required bool lens}) async {
-        shader.setFloat(2, lens ? 32 : 64);
+        shader.setFloat(7, lens ? 4 : .1);
         final image = _image(side, (canvas) {
           canvas.drawRect(
             const ui.Rect.fromLTWH(0, 0, 32, 32),
@@ -54,81 +50,99 @@ void main() {
         }
       }
 
+      expect(await sample(lens: false), [217, 255]);
       expect(await sample(lens: true), [255, 255]);
-      final [edge, middle] = await sample(lens: false);
-      expect(edge, inInclusiveRange(193, 195));
-      expect(middle, 255);
-      for (var i = 10; i < 16; i++) {
-        shader.setFloat(i, 37 / 255);
-      }
-      expect(await sample(lens: true), everyElement(inInclusiveRange(69, 71)));
-      expect((await sample(lens: false)).first, inInclusiveRange(27, 29));
     });
   });
-  testWidgets('液态玻璃用窗口坐标折射底层内容', (tester) async {
+  testWidgets('玻璃忽略渐隐，倒序历史在滚动后更新区域取样', (tester) async {
     tester.view.physicalSize = const Size(160, 144);
     tester.view.devicePixelRatio = 2;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
+    final scroll = ScrollController();
+    addTearDown(scroll.dispose);
     const scene = ValueKey('scene');
     await tester.runAsync(
       () => ui.FragmentProgram.fromAsset('shaders/liquid_glass.frag'),
     );
     await tester.pumpWidget(
-      const Directionality(
+      Directionality(
         textDirection: TextDirection.ltr,
         child: RepaintBoundary(
           key: scene,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              ColoredBox(color: Color(0xff00ff00)),
-              Positioned(
-                left: 0,
-                right: 0,
-                top: 14,
-                height: 7,
-                child: ColoredBox(color: Color(0xffff0000)),
-              ),
-              Positioned(
-                left: 14,
-                top: 17,
-                width: 48,
-                height: 28,
-                child: TgGlassSurface(radius: 14, child: SizedBox.expand()),
-              ),
-            ],
+          child: TgGlassScene(
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                const TgGlassBoxSource(
+                  child: ColoredBox(color: Color(0xffffffff)),
+                ),
+                CustomScrollView(
+                  controller: scroll,
+                  reverse: true,
+                  slivers: const [
+                    PinnedHeaderSliver(child: SizedBox(height: 10)),
+                    TgGlassSliverSource(
+                      sliver: SliverToBoxAdapter(
+                        child: Column(
+                          children: [
+                            SizedBox(
+                              height: 70,
+                              child: ColoredBox(
+                                color: Color(0xff0000ff),
+                                child: SizedBox.expand(),
+                              ),
+                            ),
+                            SizedBox(
+                              height: 80,
+                              child: ColoredBox(
+                                color: Color(0xff00ff00),
+                                child: SizedBox.expand(),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const ColoredBox(color: Color(0xffff0000)),
+                const Positioned(
+                  left: 14,
+                  top: 26,
+                  width: 48,
+                  height: 28,
+                  child: TgGlassSurface(radius: 14, child: SizedBox.expand()),
+                ),
+              ],
+            ),
           ),
         ),
       ),
     );
     await tester.pumpAndSettle();
-    final layer = tester.layers.whereType<BackdropFilterLayer>().single;
-    expect(layer.filter!.debugShortDescription, 'shader');
     final boundary = tester.renderObject<RenderRepaintBoundary>(
       find.byKey(scene),
     );
-    final channels = await tester.runAsync(() async {
+    Future<List<int>> center() async => (await tester.runAsync(() async {
       final image = await boundary.toImage(pixelRatio: 2);
       try {
-        final pixels = (await image.toByteData())!;
-        return [
-          for (final y in [31, 36, 66])
-            [
-              for (final channel in [0, 1, 2])
-                pixels.getUint8((y * image.width + 76) * 4 + channel),
-            ],
-        ];
+        final bytes = (await image.toByteData())!;
+        final offset = (80 * image.width + 76) * 4;
+        return [bytes.getUint8(offset + 1), bytes.getUint8(offset + 2)];
       } finally {
         image.dispose();
       }
-    });
-    expect(channels![0][0], greaterThan(245));
-    expect(channels[0].skip(1), [0, 0]);
-    expect(channels[1][1], 255);
-    expect(channels[1][0], inInclusiveRange(215, 218));
-    expect(channels[2][0], inInclusiveRange(215, 218));
-  }, skip: !ui.ImageFilter.isShaderFilterSupported);
+    }))!;
+
+    final green = await center();
+    expect(green[0] - green[1], greaterThan(30));
+    scroll.jumpTo(76);
+    await tester.pumpAndSettle();
+    final blue = await center();
+    expect(blue[1] - blue[0], greaterThan(30));
+    expect(tester.binding.hasScheduledFrame, isFalse);
+  });
 }
 
 ui.Image _image(int side, void Function(ui.Canvas) draw) {

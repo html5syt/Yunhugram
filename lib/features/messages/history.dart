@@ -4,6 +4,7 @@ import '../../l10n/calendar.dart';
 import '../../l10n/desktop_calendar.dart';
 import '../../l10n/strings.dart';
 import '../../ui/button.dart';
+import '../../ui/glass_sampling.dart';
 import '../../ui/load_state.dart';
 import '../../ui/service_label.dart';
 import '../../ui/theme.dart';
@@ -105,6 +106,9 @@ class _MessageHistoryState extends State<MessageHistory>
     super.dispose();
   }
 
+  Widget _sampleContent(Widget sliver) =>
+      widget.desktop ? sliver : TgGlassSliverSource(sliver: sliver);
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: widget.model,
@@ -150,73 +154,77 @@ class _MessageHistoryState extends State<MessageHistory>
                 if (widget.input case final input?)
                   PinnedHeaderSliver(child: input),
                 if (messages.isEmpty)
-                  SliverFillRemaining(
-                    hasScrollBody: false,
-                    child: LoadState(
-                      strings: strings,
-                      loading: model.loading,
-                      error: model.error,
-                      emptyLabel: 'emptyMessages',
-                      isEmpty: true,
-                      onRetry: model.retry,
-                      child: const SizedBox.shrink(),
+                  _sampleContent(
+                    SliverFillRemaining(
+                      hasScrollBody: false,
+                      child: LoadState(
+                        strings: strings,
+                        loading: model.loading,
+                        error: model.error,
+                        emptyLabel: 'emptyMessages',
+                        isEmpty: true,
+                        onRetry: model.retry,
+                        child: const SizedBox.shrink(),
+                      ),
                     ),
                   )
                 else
-                  HistorySliver(
-                    rows: rows,
-                    group: group,
-                    strings: strings,
-                    now: now,
-                    desktop: desktop,
-                    floatingDate: _floatingDate,
-                    surface: surface,
-                    topObstruction: widget.topObstruction,
-                    delegate: SliverChildBuilderDelegate(
-                      (context, index) {
-                        if (index == rows.length) {
-                          return TgTextButton(
-                            strings('older'),
-                            onPressed: () => model.load(older: true),
-                          );
-                        }
-                        final row = rows[index];
-                        if (row.isDate) {
-                          return TgServiceLabel(
-                            dateLabel(strings, row.date, now),
-                            desktopBackground: desktopDateBackground,
-                            heading: true,
-                            surface: surface,
+                  _sampleContent(
+                    HistorySliver(
+                      rows: rows,
+                      group: group,
+                      strings: strings,
+                      now: now,
+                      desktop: desktop,
+                      floatingDate: _floatingDate,
+                      surface: surface,
+                      topObstruction: widget.topObstruction,
+                      delegate: SliverChildBuilderDelegate(
+                        (context, index) {
+                          if (index == rows.length) {
+                            return TgTextButton(
+                              strings('older'),
+                              onPressed: () => model.load(older: true),
+                            );
+                          }
+                          final row = rows[index];
+                          if (row.isDate) {
+                            return TgServiceLabel(
+                              dateLabel(strings, row.date, now),
+                              desktopBackground: desktopDateBackground,
+                              heading: true,
+                              surface: surface,
+                              key: row.key,
+                            );
+                          }
+                          final message = rows.messageAt(row);
+                          return MessageBubble(
                             key: row.key,
+                            data: message,
+                            strings: strings,
+                            group: group,
+                            desktop: desktop,
+                            desktopTime: calendar?.time(message.sentAt),
+                            tail: desktop ? _tail : null,
+                            joinAbove: rows.joinsNeighbor(
+                              row,
+                              1,
+                              group: group,
+                              desktop: desktop,
+                            ),
+                            joinBelow: rows.joinsNeighbor(
+                              row,
+                              -1,
+                              group: group,
+                              desktop: desktop,
+                            ),
                           );
-                        }
-                        final message = rows.messageAt(row);
-                        return MessageBubble(
-                          key: row.key,
-                          data: message,
-                          strings: strings,
-                          group: group,
-                          desktop: desktop,
-                          desktopTime: calendar?.time(message.sentAt),
-                          tail: desktop ? _tail : null,
-                          joinAbove: rows.joinsNeighbor(
-                            row,
-                            1,
-                            group: group,
-                            desktop: desktop,
-                          ),
-                          joinBelow: rows.joinsNeighbor(
-                            row,
-                            -1,
-                            group: group,
-                            desktop: desktop,
-                          ),
-                        );
-                      },
-                      // 日期和渐变气泡按位置取色，只缓存固定配色的气泡。
-                      addRepaintBoundaries: false,
-                      findChildIndexCallback: rows.indexOf,
-                      childCount: rows.length + (model.hasMore ? 1 : 0),
+                        },
+                        // 日期和渐变气泡按位置取色，只缓存固定配色的气泡。
+                        addRepaintBoundaries: false,
+                        findChildIndexCallback: rows.indexOf,
+                        childCount: rows.length + (model.hasMore ? 1 : 0),
+                      ),
                     ),
                   ),
                 // 留白跟随历史滚动，不裁掉顶栏背后的消息。

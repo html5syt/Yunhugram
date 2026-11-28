@@ -4,15 +4,8 @@ import 'dart:ui' as ui;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
+import 'glass_sampling.dart';
 import 'theme.dart';
-
-// 原版磨砂半径为 40dp。Flutter 的模糊滤镜接收标准差。
-final _frostSigma = Shadow.convertRadiusToSigma(40);
-final _blur = ui.ImageFilter.blur(
-  sigmaX: _frostSigma,
-  sigmaY: _frostSigma,
-  tileMode: TileMode.clamp,
-);
 
 /// 可按主题取色的玻璃面。只在圆角区域内处理背后的画面，不对内容应用滤镜。
 class TgGlassSurface extends StatefulWidget {
@@ -32,8 +25,7 @@ class TgGlassSurface extends StatefulWidget {
 
   /// 减少动态效果或启用辅助导航时，统一退回实色。
   static bool prefersSolidOf(BuildContext context) =>
-      MediaQuery.disableAnimationsOf(context) ||
-      MediaQuery.accessibleNavigationOf(context);
+      TgGlassScene.prefersSolidOf(context);
 
   @override
   State<TgGlassSurface> createState() => _TgGlassSurfaceState();
@@ -55,173 +47,171 @@ class _TgGlassSurfaceState extends State<TgGlassSurface> {
   }
 
   @override
-  Widget build(BuildContext context) => CustomPaint(
-    foregroundPainter: _rim,
-    child: ClipRRect(
-      borderRadius: BorderRadius.circular(widget.radius),
-      child: FutureBuilder<ui.FragmentProgram>(
-        future: !widget.solid && ui.ImageFilter.isShaderFilterSupported
-            ? _program ??= ui.FragmentProgram.fromAsset(
-                'shaders/liquid_glass.frag',
-              )
-            : null,
-        builder: (_, snapshot) => _GlassBackdrop(
-          program: snapshot.data,
-          radius: widget.radius,
-          solid: widget.solid,
-          colors: _colors,
-          child: widget.child,
+  Widget build(BuildContext context) {
+    final sampler = widget.solid ? null : TgGlassScene.of(context);
+    return CustomPaint(
+      foregroundPainter: _rim,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(widget.radius),
+        child: FutureBuilder<ui.FragmentProgram>(
+          future: sampler == null
+              ? null
+              : _program ??= ui.FragmentProgram.fromAsset(
+                  'shaders/liquid_glass.frag',
+                ),
+          builder: (_, snapshot) => _GlassBackdrop(
+            program: sampler == null ? null : snapshot.data,
+            sampler: sampler,
+            radius: widget.radius,
+            colors: _colors,
+            child: widget.child,
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _GlassBackdrop extends SingleChildRenderObjectWidget {
   const _GlassBackdrop({
     required this.program,
+    required this.sampler,
     required this.radius,
-    required this.solid,
     required this.colors,
     required super.child,
   });
 
   final ui.FragmentProgram? program;
+  final TgGlassSampler? sampler;
   final double radius;
-  final bool solid;
   final TgGlassColors colors;
 
   @override
   _RenderGlassBackdrop createRenderObject(BuildContext context) =>
-      _RenderGlassBackdrop(program, radius, solid, colors);
+      _RenderGlassBackdrop()..update(program, sampler, radius, colors);
 
   @override
   void updateRenderObject(
     BuildContext context,
     _RenderGlassBackdrop renderObject,
-  ) {
-    renderObject.update(program, radius, solid, colors);
-  }
+  ) => renderObject.update(program, sampler, radius, colors);
 }
 
-/// 使用绘制后端的背板纹理，不把列表转成图片。
+/// 控件内容不进入取样，也不受折射影响。
 class _RenderGlassBackdrop extends RenderProxyBox {
-  _RenderGlassBackdrop(this._program, this._radius, this._solid, this._colors);
-
+  TgGlassSampler? _sampler;
+  TgGlassSample? _sample;
+  late final _request = TgGlassRequest(this, _receive);
+  VoidCallback? _unwatch;
   ui.FragmentProgram? _program;
-  double _radius;
-  bool _solid;
-  TgGlassColors _colors;
   ui.FragmentShader? _shader;
-  ui.ImageFilter? _filter;
-  (Size, Rect, double, double)? _geometry;
-  final Paint _tint = Paint();
+  double _radius = 0;
+  TgGlassColors _colors = TgTheme.day.mainGlass;
+  final _paint = Paint();
 
   @override
-  bool get alwaysNeedsCompositing => !_solid && child != null;
+  bool get isRepaintBoundary => true;
 
   void update(
     ui.FragmentProgram? program,
+    TgGlassSampler? sampler,
     double radius,
-    bool solid,
     TgGlassColors colors,
   ) {
-    if (_program == program &&
-        _radius == radius &&
-        _solid == solid &&
-        _colors == colors) {
+    if (program == null) sampler = null;
+    final changed = _sampler != sampler;
+    if (changed) {
+      _sampler?.forget(_request);
+      _sample = null;
+      _sampler = sampler;
+    }
+    if (_program != program) {
+      _program = program;
+      _shader?.dispose();
+      _shader = program?.fragmentShader();
+      _paint.shader = null;
+    } else if (!changed && _radius == radius && _colors == colors) {
       return;
     }
-    if (_program != program || _radius != radius || _colors != colors) {
-      _geometry = null;
-    }
-    _colors = colors;
-    _program = program;
     _radius = radius;
-    if (_solid != solid) {
-      _solid = solid;
-      markNeedsCompositingBitsUpdate();
-    }
+    _colors = colors;
     markNeedsPaint();
+  }
+
+  void _receive(TgGlassSample? sample) {
+    if (_sample == sample) return;
+    _sample = sample;
+    if (attached) markNeedsPaint();
+  }
+
+  @override
+  OffsetLayer updateCompositedLayer({required OffsetLayer? oldLayer}) {
+    if (oldLayer != null) return oldLayer;
+    final layer = OffsetLayer();
+    _unwatch = layer.addCompositionCallback(
+      (layer) => _sampler?.watch(_request, layer),
+    );
+    return layer;
   }
 
   @override
   void paint(PaintingContext context, Offset offset) {
-    if (size.isEmpty || child == null) {
-      layer = null;
-      return;
-    }
-    if (_solid) {
-      layer = null;
-      _tint.color = _colors.solid;
-      _paintTinted(context, offset);
-      return;
-    }
-
-    final liquid = _resolveLiquid();
-    layer ??= BackdropFilterLayer();
-    final backdrop = layer! as BackdropFilterLayer;
-    backdrop.filter = liquid ?? _blur;
-    _tint.color = _colors.frostTint;
-    context.pushLayer(
-      backdrop,
-      liquid == null ? _paintTinted : super.paint,
-      offset,
-    );
-  }
-
-  ui.ImageFilter? _resolveLiquid() {
-    final program = _program;
-    final root = owner?.rootNode;
-    if (program == null || root is! RenderView) return null;
-    // 先取窗口逻辑坐标，再换算为背板纹素坐标。
-    final position = MatrixUtils.getAsTranslation(getTransformTo(null));
-    if (position == null) return null;
-
-    final density = root.configuration.devicePixelRatio;
-    final viewport = root.configuration.toPhysicalSize(root.size);
-    final rect = (position * density) & (size * density);
-    final radius = math.min(_radius * density, rect.shortestSide / 2);
-    // 玻璃厚度按物理像素取整，和 `BlurredBackgroundDrawable` 一致。
-    final thickness = math
-        .max(
-          1,
-          math.min((11 * density).ceil(), (rect.shortestSide / 5).floor()),
-        )
-        .toDouble();
-    final geometry = (viewport, rect, radius, thickness);
-    if (_geometry != geometry) {
-      _geometry = geometry;
-      _shader?.dispose();
-      final shader = _shader = program.fragmentShader();
-      // 前两个值由绘制后端填写，其余值只在几何位置或配色变化时更新。
+    if (size.isEmpty) return;
+    final canvas = context.canvas;
+    final sample = _sample;
+    final shader = _shader;
+    if (sample == null || shader == null) {
+      _paint
+        ..shader = null
+        ..color = _colors.solid;
+      canvas.drawRect(offset & size, _paint);
+    } else {
+      final density = sample.scale * 4;
+      final radius = math.min(_radius, size.shortestSide / 2);
+      final thickness =
+          math.max(
+            1,
+            math.min(
+              (11 * density).ceil(),
+              (size.shortestSide * density / 5).floor(),
+            ),
+          ) /
+          density;
       shader
-        ..setFloat(2, viewport.width)
-        ..setFloat(3, viewport.height)
-        ..setFloat(4, rect.center.dx)
-        ..setFloat(5, rect.center.dy)
-        ..setFloat(6, rect.width / 2)
-        ..setFloat(7, rect.height / 2)
-        ..setFloat(8, radius)
-        ..setFloat(9, thickness)
-        ..setFloat(10, _colors.frostTint.r)
-        ..setFloat(11, _colors.frostTint.g)
-        ..setFloat(12, _colors.frostTint.b)
-        ..setFloat(13, _colors.liquidTint.r)
-        ..setFloat(14, _colors.liquidTint.g)
-        ..setFloat(15, _colors.liquidTint.b);
-      _filter = ui.ImageFilter.shader(shader);
+        ..setFloat(0, sample.origin.dx)
+        ..setFloat(1, sample.origin.dy)
+        ..setFloat(2, sample.scale / sample.image.width)
+        ..setFloat(3, sample.scale / sample.image.height)
+        ..setFloat(4, size.width / 2)
+        ..setFloat(5, size.height / 2)
+        ..setFloat(6, radius)
+        ..setFloat(7, thickness)
+        ..setFloat(8, 1 / density)
+        ..setFloat(9, _colors.liquidTint.r)
+        ..setFloat(10, _colors.liquidTint.g)
+        ..setFloat(11, _colors.liquidTint.b)
+        ..setImageSampler(0, sample.image, filterQuality: FilterQuality.low);
+      _paint
+        ..color = const Color(0xffffffff)
+        ..shader = shader;
+      canvas.save();
+      canvas.translate(offset.dx, offset.dy);
+      canvas.drawRect(Offset.zero & size, _paint);
+      canvas.restore();
     }
-    return _filter;
-  }
-
-  void _paintTinted(PaintingContext context, Offset offset) {
-    context.canvas.drawRect(offset & size, _tint);
     super.paint(context, offset);
   }
 
   @override
+  void detach() {
+    _sampler?.forget(_request);
+    _sample = null;
+    super.detach();
+  }
+
+  @override
   void dispose() {
+    _unwatch?.call();
     _shader?.dispose();
     super.dispose();
   }

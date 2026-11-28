@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import '../../app/controller.dart';
 import '../../l10n/strings.dart';
+import '../../ui/glass_sampling.dart';
 import '../../ui/theme.dart';
 import '../../ui/avatar.dart';
 import 'bottom_fade.dart';
@@ -122,65 +123,72 @@ class HomePanel extends StatelessWidget {
     Map<String, dynamic> user,
     double inset,
     double bottomPadding,
-  ) => Stack(
-    children: [
-      Positioned.fill(
-        child: IndexedStack(
-          index: tab,
-          children: [
-            ChatsView(
-              controller: home,
-              strings: strings,
-              onOpen: onOpen,
-              onDelete: onDelete,
-              bottomPadding: bottomPadding,
-              selected: selected,
+  ) => TgGlassScene(
+    child: Stack(
+      children: [
+        Positioned.fill(
+          child: TgGlassBoxSource(
+            child: IndexedStack(
+              index: tab,
+              children: [
+                ChatsView(
+                  controller: home,
+                  strings: strings,
+                  onOpen: onOpen,
+                  onDelete: onDelete,
+                  bottomPadding: bottomPadding,
+                  selected: selected,
+                ),
+                ContactsView(
+                  home: home,
+                  strings: strings,
+                  sortName: sortName,
+                  bottomPadding: bottomPadding,
+                  onOpen: onOpen,
+                  onInvite: (target) =>
+                      inviteFriend(context, app.client!, target, strings),
+                  selected: selected,
+                  onAdd: () async {
+                    final added = await showTgPanel<bool>(
+                      context,
+                      (_) => AddContactPanel(
+                        client: app.client!,
+                        strings: strings,
+                      ),
+                      label: strings('addContact'),
+                    );
+                    if (added == true && context.mounted) {
+                      await noticeTg(context, strings, strings('added'));
+                      await home.refresh(force: true);
+                    }
+                  },
+                ),
+                _placeholder(palette),
+                _placeholder(palette),
+                // 资料页设计尚未确定，先保留入口和顶栏操作。
+                _placeholder(palette),
+              ],
             ),
-            ContactsView(
-              home: home,
-              strings: strings,
-              sortName: sortName,
-              bottomPadding: bottomPadding,
-              onOpen: onOpen,
-              onInvite: (target) =>
-                  inviteFriend(context, app.client!, target, strings),
-              selected: selected,
-              onAdd: () async {
-                final added = await showTgPanel<bool>(
-                  context,
-                  (_) => AddContactPanel(client: app.client!, strings: strings),
-                  label: strings('addContact'),
-                );
-                if (added == true && context.mounted) {
-                  await noticeTg(context, strings, strings('added'));
-                  await home.refresh(force: true);
-                }
-              },
-            ),
-            _placeholder(palette),
-            _placeholder(palette),
-            // 资料页设计尚未确定，先保留入口和顶栏操作。
-            _placeholder(palette),
-          ],
-        ),
-      ),
-      HomeBottomFade(position: tab.toDouble(), inset: inset),
-      Positioned(
-        left: 0,
-        right: 0,
-        bottom: inset + HomeNavigation.margin,
-        child: HomeNavigation(
-          index: tab,
-          onChanged: onTab,
-          strings: strings,
-          profile: TgAvatar(
-            id: user['id'] as String,
-            name: user['name'] as String,
-            url: user['avatarUrl'] as String,
-            size: 22,
           ),
         ),
-      ),
-    ],
+        HomeBottomFade(position: tab.toDouble(), inset: inset),
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: inset + HomeNavigation.margin,
+          child: HomeNavigation(
+            index: tab,
+            onChanged: onTab,
+            strings: strings,
+            profile: TgAvatar(
+              id: user['id'] as String,
+              name: user['name'] as String,
+              url: user['avatarUrl'] as String,
+              size: 22,
+            ),
+          ),
+        ),
+      ],
+    ),
   );
 }

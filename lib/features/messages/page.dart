@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import '../../core/client.dart';
 import '../../l10n/strings.dart';
 import '../../ui/composer.dart';
+import '../../ui/glass_sampling.dart';
 import '../../ui/theme.dart';
 import '../home/models.dart';
 import 'android_header.dart';
@@ -133,27 +134,29 @@ class _MessagePageState extends State<MessagePage> {
             );
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: bars,
-      child: ChatWallpaper(
-        updates: _model.wallpaperUpdates,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            _androidHistory(context, statusBar + height),
-            Positioned(
-              left: 0,
-              right: 0,
-              top: 0,
-              child: Padding(
-                padding: EdgeInsets.only(top: statusBar),
-                child: ChatAndroidHeader(
-                  height: height,
-                  peer: widget.peer,
-                  backLabel: widget.strings('back'),
-                  onBack: widget.onBack,
+      child: TgGlassScene(
+        child: ChatWallpaper(
+          updates: _model.wallpaperUpdates,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              _androidHistory(context, statusBar + height),
+              Positioned(
+                left: 0,
+                right: 0,
+                top: 0,
+                child: Padding(
+                  padding: EdgeInsets.only(top: statusBar),
+                  child: ChatAndroidHeader(
+                    height: height,
+                    peer: widget.peer,
+                    backLabel: widget.strings('back'),
+                    onBack: widget.onBack,
+                  ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
