@@ -55,7 +55,7 @@ class Conversation {
   });
   factory Conversation.fromJson(Map<String, dynamic> v) => Conversation(
     peer: Peer.fromJson(v),
-    preview: (v['chatContent'] ?? '') as String,
+    preview: ((v['chatContent'] ?? '') as String).replaceAll(_lineBreak, ' '),
     sentAt: DateTime.fromMillisecondsSinceEpoch(
       ((v['sendTimestamp'] ?? 0) as num).toInt() * 1000,
     ),
@@ -63,6 +63,8 @@ class Conversation {
     muted: v['doNotDisturb'] == true,
     mentioned: v['at'] == true,
   );
+  static final _lineBreak = RegExp(r'\r?\n');
+
   final Peer peer;
   final String preview;
   final DateTime sentAt;

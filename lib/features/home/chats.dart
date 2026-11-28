@@ -1,4 +1,6 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
+import '../../l10n/calendar.dart';
 import '../../l10n/strings.dart';
 import '../../ui/list_cell.dart';
 import '../../ui/load_state.dart';
@@ -23,9 +25,10 @@ class ChatsView extends StatelessWidget {
   final ValueChanged<Conversation>? onDelete;
   final String? selected;
   final double bottomPadding;
-  String _time(DateTime d) {
+
+  // 桌面和其他平台暂保留当天时刻、其他日期月日的格式。
+  String _otherPlatformTime(DateTime d, DateTime now) {
     if (d.millisecondsSinceEpoch <= 0) return '';
-    final now = DateTime.now();
     if (d.year == now.year && d.month == now.month && d.day == now.day) {
       return '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
     }
@@ -41,9 +44,9 @@ class ChatsView extends StatelessWidget {
     ]),
     builder: (context, _) {
       final rows = controller.conversations.value;
-      final indices = {
-        for (var i = 0; i < rows.length; i++) ValueKey(rows[i].peer.key): i,
-      };
+      final android = defaultTargetPlatform == TargetPlatform.android;
+      final use24h = android && MediaQuery.alwaysUse24HourFormatOf(context);
+      final now = DateTime.now();
       return LoadState(
         strings: strings,
         loading: controller.chatLoading.value,
@@ -55,7 +58,7 @@ class ChatsView extends StatelessWidget {
           key: const PageStorageKey('chats'),
           padding: EdgeInsets.only(bottom: bottomPadding),
           itemExtent: TgListCell.extent(context),
-          findChildIndexCallback: (key) => indices[key],
+          findChildIndexCallback: controller.conversationIndex,
           itemCount: rows.length,
           itemBuilder: (context, i) {
             final c = rows[i];
@@ -65,7 +68,14 @@ class ChatsView extends StatelessWidget {
               title: c.peer.title,
               subtitle: c.preview,
               avatar: c.peer.avatar,
-              time: _time(c.sentAt),
+              time: android
+                  ? androidDialogDateLabel(
+                      strings,
+                      c.sentAt,
+                      now,
+                      use24h: use24h,
+                    )
+                  : _otherPlatformTime(c.sentAt, now),
               unread: c.unread,
               muted: c.muted,
               mentioned: c.mentioned,

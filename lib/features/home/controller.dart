@@ -19,7 +19,11 @@ class HomeController {
   }
   final CoreClient client;
   final int generation;
-  final conversations = ValueNotifier<List<Conversation>>([]);
+  final _conversations = ValueNotifier<List<Conversation>>(const []);
+  ValueListenable<List<Conversation>> get conversations => _conversations;
+  Map<String, int> _conversationIndices = const {};
+  int? conversationIndex(Key key) =>
+      key is ValueKey<String> ? _conversationIndices[key.value] : null;
   final contacts = ValueNotifier<List<ContactGroup>>(ContactGroup.parse([]));
   final chatError = ValueNotifier<String?>(null),
       contactError = ValueNotifier<String?>(null);
@@ -47,7 +51,13 @@ class HomeController {
             .cast<Map<String, dynamic>>()
             .map(Conversation.fromJson)
             .toList(growable: false);
-        if (!listEquals(next, conversations.value)) conversations.value = next;
+        if (!listEquals(next, _conversations.value)) {
+          // 只在数据变化时更新位置，加载提示不需要遍历列表。
+          _conversationIndices = {
+            for (var i = 0; i < next.length; i++) next[i].peer.key: i,
+          };
+          _conversations.value = next;
+        }
       }
     } on ClientError catch (e) {
       if (!_disposed) chatError.value = e.message;
@@ -73,7 +83,7 @@ class HomeController {
     _events.cancel();
     _refreshTimer?.cancel();
     for (final n in [
-      conversations,
+      _conversations,
       contacts,
       chatError,
       contactError,

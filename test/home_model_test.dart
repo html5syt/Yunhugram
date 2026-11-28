@@ -8,12 +8,13 @@ void main() {
       'chatType': 2,
       'remark': '备注',
       'name': '群名',
-      'chatContent': '消息',
+      'chatContent': '消息一\n消息二',
       'sendTimestamp': 1700000000,
       'timestampMs': 1,
       'unreadMsg': 3,
     });
     expect(c.peer.title, '备注');
+    expect(c.preview, '消息一 消息二');
     expect(c.sentAt.millisecondsSinceEpoch, 1700000000000);
     expect(c.unread, 3);
   });

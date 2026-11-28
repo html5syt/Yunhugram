@@ -67,6 +67,8 @@ flutter analyze --no-pub
 flutter test --no-pub test/painting_test.dart test/home_widget_test.dart test/auth_test.dart test/home_model_test.dart test/contacts_test.dart test/message_controller_test.dart test/message_history_widget_test.dart
 ```
 
+Android 会话列表按原版规则显示时刻、星期、月日或短日期，时刻跟随系统的 12 或 24 小时制。预览文字中的换行替换为空格。列表只在数据变化时更新会话位置。桌面和其他平台暂保留当天时刻、其他日期月日的格式。
+
 聊天按本地日期分组，分隔条会随同日历史翻页移到更早的消息上方。普通日期行按原版尺寸直接绘制。目前使用原版低性能模式的半透明底色，暂未实现原版从不含图案的壁纸渐变取色，以及滚动时的顶部浮动日期。后续可复用壁纸的渐变和换色进度，不逐帧截取聊天画面。
 
 登录、注册和图形验证码共用同一描边输入框。外框、缺口和标签直接绘制，保留系统输入和辅助朗读；焦点和空白状态变化只更新绘制，不重建输入框。短信页使用原版 64dp 插画和标题间距，并在说明中显示接收号码。验证码仍使用单个输入框，未套用 Telegram 固定位数的样式。
