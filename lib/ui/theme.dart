@@ -70,6 +70,16 @@ typedef TgDialogRowColors = ({
   Color mutedUnread,
 });
 
+/// 顶栏、搜索和弹出菜单对照原版分别取色。
+typedef TgBarColors = ({
+  Color surface,
+  Color title,
+  Color icon,
+  Color selector,
+});
+typedef TgSearchColors = ({Color fill, Color ink, Color cursor});
+typedef TgMenuColors = ({Color fill, Color ink, Color icon, Color selector});
+
 /// 按用途提供颜色，页面可在局部覆盖，不影响其他页面的绘制。
 typedef TgPalette = ({
   Brightness brightness,
@@ -90,6 +100,9 @@ typedef TgPalette = ({
   TgOutlineColors outlineField,
   TgFloatingColors floating,
   TgPanelColors panel,
+  TgBarColors bar,
+  TgSearchColors search,
+  TgMenuColors menu,
 });
 
 /// 未指定主题时跟随系统。自绘组件在构建时取色，不在绘制时访问上下文。
@@ -100,6 +113,23 @@ class TgTheme extends InheritedTheme {
 
   static const TgPalette day = (
     brightness: Brightness.light,
+    bar: (
+      surface: Tg.background,
+      title: Tg.foreground,
+      icon: Tg.foreground,
+      selector: Color(0x121a1d21),
+    ),
+    search: (
+      fill: Color(0x0d1a1d21),
+      ink: Tg.foreground,
+      cursor: Color(0xff52a3db),
+    ),
+    menu: (
+      fill: Tg.background,
+      ink: Tg.foreground,
+      icon: Tg.foreground,
+      selector: Color(0x0f000000),
+    ),
     dialogRow: (
       title: Tg.foreground,
       preview: Tg.muted,
@@ -140,6 +170,23 @@ class TgTheme extends InheritedTheme {
   );
   static const TgPalette night = (
     brightness: Brightness.dark,
+    bar: (
+      surface: Color(0xff232326),
+      title: Tg.background,
+      icon: Tg.background,
+      selector: Color(0x16ffffff),
+    ),
+    search: (
+      fill: Color(0x12ffffff),
+      ink: Tg.background,
+      cursor: Color(0xff64b5ef),
+    ),
+    menu: (
+      fill: Color(0xff282829),
+      ink: Tg.background,
+      icon: Tg.background,
+      selector: Color(0x19ffffff),
+    ),
     dialogRow: (
       title: Color(0xfff1f1f1),
       preview: Color(0xff828282),

@@ -8,6 +8,8 @@ class TgButton extends StatefulWidget {
     this.onPressed,
     this.label,
     this.filled = false,
+    this.highlightColor,
+    this.radius,
     this.padding = const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
     super.key,
   });
@@ -16,6 +18,8 @@ class TgButton extends StatefulWidget {
   final String? label;
   final bool filled;
   final EdgeInsets padding;
+  final Color? highlightColor;
+  final double? radius;
   @override
   State<TgButton> createState() => _TgButtonState();
 }
@@ -59,8 +63,12 @@ class _TgButtonState extends State<TgButton> {
                   ? palette.floating.fill.withValues(
                       alpha: enabled ? (_pressed ? .8 : 1) : .4,
                     )
-                  : (_pressed || _focused ? palette.actionHighlight : null),
-              borderRadius: BorderRadius.circular(widget.filled ? 8 : 4),
+                  : (_pressed || _focused
+                        ? widget.highlightColor ?? palette.actionHighlight
+                        : null),
+              borderRadius: BorderRadius.circular(
+                widget.radius ?? (widget.filled ? 8 : 4),
+              ),
               border: _focused
                   ? Border.all(color: palette.floating.fill)
                   : null,

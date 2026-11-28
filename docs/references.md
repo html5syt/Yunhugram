@@ -33,7 +33,8 @@ Android 以 [DrKLO/Telegram 的固定提交](https://github.com/DrKLO/Telegram/t
 - `MainTabsLayout`、`GlassTabView`、`FragmentSearchField`：底栏和搜索的尺寸、图标和呈现方式。社区和发现没有对应的云湖业务页面，按需求保留占位。
 - `MainTabsActivity`、`BlurredBackgroundWithFadeDrawable`：底边渐隐的颜色、高度、透明度和个人资料页偏移。
 - `BlurredBackgroundProviderImpl.mainTabs`、`GlassRimRenderer`、`liquid_glass_shader.agsl`：底栏的着色、亮暗边和折射公式。`DownscaleScrollableNoiseSuppressor`：原版给底层画面降采样、模糊并调节饱和度。
-- `ActionBarMenuItem`、`ActionBarMenuSubItem` 和 `ActionBarPopupWindow`：菜单最小内容宽度 196dp、行高 48dp、边缘 8dp、原始九宫格底图与逐行出现方式。设置单行样式来自 `SettingsActivity.SettingCell`；仅展示云湖已支持的操作。
+- `ActionBar`、`FragmentSearchField`：顶栏的底色、标题和图标取自 `actionBarDefault` 一组颜色。搜索框底色使用正文色的 5%（日间）或 7%（夜间）透明度，图标用 60%，占位文字用 50%。
+- `ActionBarMenuItem`、`ActionBarMenuSubItem` 和 `ActionBarPopupWindow`：菜单最小内容宽度 196dp、行高 48dp、边缘 8dp、原始九宫格底图与逐行出现方式。日夜配色使用 `actionBarDefaultSubmenu*` 与 `dialogButtonSelector`；底图按原版乘色，不替换透明度。设置单行样式来自 `SettingsActivity.SettingCell`；仅展示云湖已支持的操作。
 - `ChatActivityEnterView`、`ChatInputViewsContainer`：文本输入尺寸、发送按钮的尺寸和动画、输入栏的圆角与边距。
 - `ChatActivity.processNewMessages`、`MotionBackgroundDrawable` 与 `jni/image.cpp`：本人消息触发默认壁纸换色、渐变采样。`Theme.createDefaultWallpaper`、`SvgHelper`、`MotionBackgroundPaint` 与 `wallpaper_pos_intensity.agsl`：默认图案按屏幕短边生成遮罩；快速绘制使用同一覆盖矩形采样渐变和遮罩，按遮罩透明度混合原色和柔光色。
 - `ChatActivity.checkUi_topFade`、`updateChatListViewTopPadding`、`ChatActivityFadeView`：聊天顶栏渐隐范围、历史顶部留白，以及上下渐隐的方向。`ActionBar.getCurrentActionBarHeight`：手机竖屏 56dp、横屏 48dp，平板 58dp。

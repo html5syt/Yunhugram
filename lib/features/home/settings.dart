@@ -55,7 +55,7 @@ class SettingsView extends StatelessWidget {
         child: Focus(
           autofocus: true,
           child: ColoredBox(
-            color: Tg.background,
+            color: TgTheme.of(context).surface,
             child: Column(
               children: [
                 TgBar(
@@ -187,7 +187,7 @@ class _LanguageRow extends StatelessWidget {
           Expanded(
             child: Text(
               title,
-              style: Tg.text(16),
+              style: Tg.text(16, color: TgTheme.of(context).primaryText),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
@@ -196,7 +196,7 @@ class _LanguageRow extends StatelessWidget {
           Flexible(
             child: Text(
               nativeName,
-              style: Tg.text(16, color: Tg.blueText),
+              style: Tg.text(16, color: TgTheme.of(context).accentText),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),

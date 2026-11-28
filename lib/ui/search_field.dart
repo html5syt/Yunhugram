@@ -25,100 +25,114 @@ class TgSearchField extends StatelessWidget {
   final bool active;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
-    child: SizedBox(
-      height: 40,
-      child: DecoratedBox(
-        decoration: const BoxDecoration(
-          color: Tg.grouped,
-          borderRadius: BorderRadius.all(Radius.circular(20)),
-        ),
-        child: active
-            ? Row(
-                children: [
-                  const Padding(
-                    padding: EdgeInsetsDirectional.only(start: 12, end: 12),
-                    child: _SearchIcon(),
-                  ),
-                  Expanded(
-                    child: ListenableBuilder(
-                      listenable: controller,
-                      builder: (context, child) => Stack(
-                        alignment: AlignmentDirectional.centerStart,
-                        children: [
-                          if (controller.text.isEmpty)
-                            IgnorePointer(
-                              child: ExcludeSemantics(
-                                child: Text(
-                                  label,
-                                  style: Tg.text(15, color: Tg.muted),
+  Widget build(BuildContext context) {
+    final palette = TgTheme.of(context);
+    final colors = palette.search;
+    final hintStyle = Tg.text(15, color: colors.ink.withValues(alpha: .5));
+    final icon = _SearchIcon(colors.ink.withValues(alpha: .6));
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
+      child: SizedBox(
+        height: 40,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: colors.fill,
+            borderRadius: const BorderRadius.all(Radius.circular(20)),
+          ),
+          child: active
+              ? Row(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsetsDirectional.only(
+                        start: 12,
+                        end: 12,
+                      ),
+                      child: icon,
+                    ),
+                    Expanded(
+                      child: ListenableBuilder(
+                        listenable: controller,
+                        builder: (context, child) => Stack(
+                          alignment: AlignmentDirectional.centerStart,
+                          children: [
+                            if (controller.text.isEmpty)
+                              IgnorePointer(
+                                child: ExcludeSemantics(
+                                  child: Text(label, style: hintStyle),
                                 ),
                               ),
-                            ),
-                          child!,
-                        ],
-                      ),
-                      child: Semantics(
-                        textField: true,
-                        label: label,
-                        child: EditableText(
-                          controller: controller,
-                          focusNode: focusNode,
-                          autofocus: true,
-                          style: Tg.text(15),
-                          cursorWidth: 1.5,
-                          cursorColor: Tg.blue,
-                          backgroundCursorColor: Tg.divider,
-                          selectionColor: Tg.selected,
-                          textInputAction: TextInputAction.search,
-                          onChanged: onChanged,
-                          onSubmitted: (_) => focusNode.unfocus(),
+                            child!,
+                          ],
+                        ),
+                        child: Semantics(
+                          textField: true,
+                          label: label,
+                          child: EditableText(
+                            controller: controller,
+                            focusNode: focusNode,
+                            autofocus: true,
+                            style: Tg.text(15, color: colors.ink),
+                            cursorWidth: 1.5,
+                            cursorColor: colors.cursor,
+                            backgroundCursorColor: palette.divider,
+                            selectionColor: palette.outlineField.selection,
+                            textInputAction: TextInputAction.search,
+                            onChanged: onChanged,
+                            onSubmitted: (_) => focusNode.unfocus(),
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                  TgButton(
-                    label: closeLabel,
-                    onPressed: onClose,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 8,
-                    ),
-                    child: const TgIcon('miniplayer_close', color: Tg.muted),
-                  ),
-                ],
-              )
-            : TgButton(
-                onPressed: onOpen,
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                child: Row(
-                  children: [
-                    const _SearchIcon(),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Tg.text(15, color: Tg.muted),
+                    TgButton(
+                      label: closeLabel,
+                      onPressed: onClose,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      radius: 20,
+                      highlightColor: palette.rowHighlight,
+                      child: TgIcon(
+                        'miniplayer_close',
+                        color: colors.ink.withValues(alpha: .6),
                       ),
                     ),
                   ],
+                )
+              : TgButton(
+                  onPressed: onOpen,
+                  radius: 20,
+                  highlightColor: palette.rowHighlight,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: Row(
+                    children: [
+                      icon,
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: hintStyle,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _SearchIcon extends StatelessWidget {
-  const _SearchIcon();
+  const _SearchIcon(this.color);
+  final Color color;
   @override
-  Widget build(BuildContext context) => const VectorGraphic(
-    loader: AssetBytesLoader('assets/telegram/outline_search_1_24.vec'),
+  Widget build(BuildContext context) => VectorGraphic(
+    loader: const AssetBytesLoader('assets/telegram/outline_search_1_24.vec'),
     height: 24,
     width: 24,
-    colorFilter: ColorFilter.mode(Tg.muted, BlendMode.srcIn),
+    colorFilter: ColorFilter.mode(color, BlendMode.srcIn),
   );
 }

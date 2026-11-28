@@ -119,7 +119,11 @@ void main() {
     expect(tester.getCenter(settings).dx, lessThan(tester.getCenter(more).dx));
     await tester.tap(more);
     await tester.pumpAndSettle();
-    expect(find.text('退出登录'), findsOneWidget);
+    final logout = find.text('退出登录');
+    expect(tester.widget<Text>(logout).style!.color, const Color(0xff1a1d21));
+    platform.platformBrightnessTestValue = Brightness.dark;
+    await tester.pumpAndSettle();
+    expect(tester.widget<Text>(logout).style!.color, const Color(0xffffffff));
     await tester.tapAt(const Offset(8, 680));
     await tester.pumpAndSettle();
     await tester.tap(settings);
@@ -143,6 +147,41 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     c.dispose();
   });
+  testWidgets('主页换色保留搜索草稿、选区和焦点', (tester) async {
+    final platform = tester.binding.platformDispatcher;
+    platform.platformBrightnessTestValue = Brightness.light;
+    addTearDown(platform.clearPlatformBrightnessTestValue);
+    final c = AppController()
+      ..phase = AppPhase.home
+      ..client = HomeFake()
+      ..user = {'id': '1', 'name': '测试', 'avatarUrl': ''}
+      ..generation = 1;
+    await tester.pumpWidget(YunhugramApp(controller: c));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('dialog_search')));
+    final field = find.byType(EditableText);
+    await tester.pumpAndSettle();
+    await tester.enterText(field, '好友');
+    final before = tester.widget<EditableText>(field);
+    before.controller.selection = const TextSelection(
+      baseOffset: 0,
+      extentOffset: 2,
+    );
+    platform.platformBrightnessTestValue = Brightness.dark;
+    await tester.pumpAndSettle();
+    final after = tester.widget<EditableText>(field);
+    expect(after.style.color, const Color(0xffffffff));
+    expect(after.controller, same(before.controller));
+    expect(after.controller.text, '好友');
+    expect(
+      after.controller.selection,
+      const TextSelection(baseOffset: 0, extentOffset: 2),
+    );
+    expect(after.focusNode.hasFocus, isTrue);
+    await tester.pumpWidget(const SizedBox());
+    c.dispose();
+  });
+
   testWidgets('底栏避开系统导航区，渐隐延伸到窗口底边', (tester) async {
     tester.view.physicalSize = const Size(360, 720);
     tester.view.devicePixelRatio = 1;

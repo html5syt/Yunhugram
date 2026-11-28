@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import '../../l10n/strings.dart';
 import '../../ui/bar.dart';
 import '../../ui/search_field.dart';
+import '../../ui/theme.dart';
 import 'navigation.dart';
 
 /// 显示各入口的顶部操作；搜索时改为输入栏。
@@ -32,51 +33,55 @@ class HomeToolbar extends StatelessWidget {
   Widget _icon(String asset, String key, String label, VoidCallback pressed) =>
       TgBarButton(asset, key: ValueKey(key), label: label, onTap: pressed);
   @override
-  Widget build(BuildContext context) => Column(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      if (!searching)
-        TgBar(
-          title: tab == 0
-              ? ValueListenableBuilder<String>(
-                  valueListenable: connection,
-                  builder: (context, value, _) =>
-                      TgBarTitle(strings(value == 'online' ? 'chats' : value)),
-                )
-              : TgBarTitle(strings(homeTabs[tab])),
-          actions: [
-            if (tab == 1)
-              _icon('msg_search', 'search', strings('search'), onSearch),
-            if (tab == 4)
-              _icon(
-                'msg_settings',
-                'settings',
-                strings('settings'),
-                onSettings,
-              ),
-            if (tab == 0 || tab == 1 || tab == 4)
-              Builder(
-                builder: (anchor) => _icon(
-                  tab == 1 ? 'msg_contacts_name' : 'ic_ab_other',
-                  'more',
-                  strings('more'),
-                  () => onMenu(anchor),
+  Widget build(BuildContext context) => ColoredBox(
+    color: TgTheme.of(context).bar.surface,
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (!searching)
+          TgBar.transparent(
+            title: tab == 0
+                ? ValueListenableBuilder<String>(
+                    valueListenable: connection,
+                    builder: (context, value, _) => TgBarTitle(
+                      strings(value == 'online' ? 'chats' : value),
+                    ),
+                  )
+                : TgBarTitle(strings(homeTabs[tab])),
+            actions: [
+              if (tab == 1)
+                _icon('msg_search', 'search', strings('search'), onSearch),
+              if (tab == 4)
+                _icon(
+                  'msg_settings',
+                  'settings',
+                  strings('settings'),
+                  onSettings,
                 ),
-              ),
-          ],
-        ),
-      if (tab == 0 || searching)
-        TgSearchField(
-          key: const ValueKey('dialog_search'),
-          label: strings('search'),
-          closeLabel: strings('cancel'),
-          active: searching,
-          controller: searchController,
-          focusNode: searchFocus,
-          onOpen: onSearch,
-          onClose: onBack,
-          onChanged: onQuery,
-        ),
-    ],
+              if (tab == 0 || tab == 1 || tab == 4)
+                Builder(
+                  builder: (anchor) => _icon(
+                    tab == 1 ? 'msg_contacts_name' : 'ic_ab_other',
+                    'more',
+                    strings('more'),
+                    () => onMenu(anchor),
+                  ),
+                ),
+            ],
+          ),
+        if (tab == 0 || searching)
+          TgSearchField(
+            key: const ValueKey('dialog_search'),
+            label: strings('search'),
+            closeLabel: strings('cancel'),
+            active: searching,
+            controller: searchController,
+            focusNode: searchFocus,
+            onOpen: onSearch,
+            onClose: onBack,
+            onChanged: onQuery,
+          ),
+      ],
+    ),
   );
 }

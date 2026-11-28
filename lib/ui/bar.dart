@@ -8,14 +8,26 @@ class TgBar extends StatelessWidget {
     required this.title,
     this.leading,
     this.actions = const [],
-    this.color = Tg.background,
+    this.color,
     this.height = Tg.barHeight,
     super.key,
-  });
+  }) : _transparent = false;
+
+  /// 用于壁纸或玻璃延伸到顶栏后的页面。
+  const TgBar.transparent({
+    required this.title,
+    this.leading,
+    this.actions = const [],
+    this.height = Tg.barHeight,
+    super.key,
+  }) : color = null,
+       _transparent = true;
+
   final Widget title;
   final Widget? leading;
   final List<Widget> actions;
   final Color? color;
+  final bool _transparent;
   final double height;
 
   @override
@@ -31,7 +43,12 @@ class TgBar extends StatelessWidget {
         ],
       ),
     );
-    return color == null ? bar : ColoredBox(color: color!, child: bar);
+    return _transparent
+        ? bar
+        : ColoredBox(
+            color: color ?? TgTheme.of(context).bar.surface,
+            child: bar,
+          );
   }
 }
 
@@ -44,7 +61,11 @@ class TgBarTitle extends StatelessWidget {
     value,
     maxLines: 1,
     overflow: TextOverflow.ellipsis,
-    style: Tg.text(20, weight: FontWeight.w500),
+    style: Tg.text(
+      20,
+      color: TgTheme.of(context).bar.title,
+      weight: FontWeight.w500,
+    ),
   );
 }
 
@@ -55,8 +76,10 @@ class TgBarButton extends StatelessWidget {
     required this.onTap,
     this.width = 48,
     this.height = Tg.barHeight,
+    this.iconColor,
     super.key,
   });
+  final Color? iconColor;
   final String icon, label;
   final VoidCallback onTap;
   final double width, height;
@@ -69,7 +92,10 @@ class TgBarButton extends StatelessWidget {
       label: label,
       onPressed: onTap,
       padding: EdgeInsets.zero,
-      child: Center(child: TgIcon(icon)),
+      highlightColor: TgTheme.of(context).bar.selector,
+      child: Center(
+        child: TgIcon(icon, color: iconColor ?? TgTheme.of(context).bar.icon),
+      ),
     ),
   );
 }

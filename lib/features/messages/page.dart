@@ -66,19 +66,24 @@ class _MessagePageState extends State<MessagePage> {
     }
   }
 
-  Widget _header(double height, {Color? color = Tg.background}) => TgBar(
-    height: height,
-    color: color,
-    leading: widget.onBack == null
+  Widget _header(
+    BuildContext context,
+    double height, {
+    bool onWallpaper = false,
+  }) {
+    // 透明栏仍使用与现有浅色壁纸匹配的文字和图标。
+    final colors = onWallpaper ? TgTheme.day.bar : TgTheme.of(context).bar;
+    final leading = widget.onBack == null
         ? null
         : TgBarButton(
             'ic_ab_back',
             width: 56,
             height: height,
             label: widget.strings('back'),
+            iconColor: colors.icon,
             onTap: widget.onBack!,
-          ),
-    title: Row(
+          );
+    final title = Row(
       children: [
         TgAvatar(
           id: widget.peer.key,
@@ -90,14 +95,17 @@ class _MessagePageState extends State<MessagePage> {
         Expanded(
           child: Text(
             widget.peer.title,
-            style: Tg.text(18, weight: FontWeight.w500),
+            style: Tg.text(18, color: colors.title, weight: FontWeight.w500),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
         ),
       ],
-    ),
-  );
+    );
+    return onWallpaper
+        ? TgBar.transparent(height: height, leading: leading, title: title)
+        : TgBar(height: height, leading: leading, title: title);
+  }
 
   Widget _history(BuildContext context, {double topObstruction = 0}) => Padding(
     padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
@@ -143,7 +151,7 @@ class _MessagePageState extends State<MessagePage> {
                 edge: WallpaperFadeEdge.top,
                 child: Padding(
                   padding: EdgeInsets.only(top: statusBar, bottom: 1),
-                  child: _header(height, color: null),
+                  child: _header(context, height, onWallpaper: true),
                 ),
               ),
             ),
@@ -157,12 +165,12 @@ class _MessagePageState extends State<MessagePage> {
   Widget build(BuildContext context) => MessagePage.usesWindowInsets
       ? _androidChat(context)
       : ColoredBox(
-          color: Tg.grouped,
+          color: TgTheme.of(context).groupedSurface,
           child: SafeArea(
             bottom: false,
             child: Column(
               children: [
-                _header(Tg.barHeight),
+                _header(context, Tg.barHeight),
                 Expanded(
                   child: ChatWallpaper(
                     updates: _model.wallpaperUpdates,
