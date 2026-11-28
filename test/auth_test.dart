@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:ui' show SemanticsAction;
+import 'dart:ui' show PointerDeviceKind, SemanticsAction;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,10 +9,12 @@ import 'package:yunhugram/app/controller.dart';
 import 'package:yunhugram/core/client.dart';
 import 'package:yunhugram/features/auth/controller.dart';
 import 'package:yunhugram/features/auth/page.dart';
+import 'package:yunhugram/features/auth/slider_puzzle.dart';
 import 'package:yunhugram/features/auth/sms_header.dart';
 import 'package:yunhugram/features/auth/challenge.dart';
 import 'package:yunhugram/l10n/strings.dart';
 import 'package:yunhugram/ui/outline_field.dart';
+import 'package:yunhugram/ui/theme.dart';
 
 class FakeClient implements CoreClient {
   final calls = <String>[];
@@ -155,9 +157,54 @@ void main() {
       'tile_size': {'width': 67, 'height': 67},
       'tile_y': 120,
     }, false);
-    expect(c.rawX(50, 150), 100);
+    expect(c.rawX(50, 150), closeTo(233 / 3, .001));
     expect(c.rawX(300, 150), 233);
     expect(c.rawX(-5, 150), 0);
+  });
+  testWidgets('验证码抓住滑块哪一点，移动时就保留哪一点', (tester) async {
+    const png =
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII=';
+    final challenge = Challenge({
+      'id': 'x',
+      'master_image': png,
+      'tile_image': png,
+      'master_size': {'width': 300, 'height': 220},
+      'tile_size': {'width': 67, 'height': 67},
+      'tile_y': 120,
+    }, false);
+    double x = 0;
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Center(
+          child: SizedBox(
+            width: 288,
+            child: StatefulBuilder(
+              builder: (_, setState) => SliderPuzzle(
+                challenge: challenge,
+                x: x,
+                strings: s,
+                onChanged: (value) => setState(() => x = value),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    final thumb = find.byType(TgIcon);
+    final origin = tester.getCenter(thumb) + const Offset(13, 0);
+    final mouse = await tester.startGesture(
+      origin,
+      kind: PointerDeviceKind.mouse,
+    );
+    await mouse.moveBy(const Offset(100, 0));
+    await tester.pump();
+    expect(tester.getCenter(thumb).dx, closeTo(origin.dx + 100 - 13, .01));
+    expect(x, closeTo(233 * 100 / 240, .01));
+    await mouse.moveBy(const Offset(160, 0));
+    await tester.pump();
+    expect(x, 233);
+    await mouse.up();
   });
   test('注册必须有昵称，成功后回到真实登录而非伪造会话', () async {
     final fake = FakeClient();
@@ -380,17 +427,32 @@ void main() {
     variant: const TargetPlatformVariant({TargetPlatform.android}),
   );
 
-  testWidgets('手机号步骤在可用高度居中，未显示邮箱插画', (tester) async {
-    const size = Size(360, 720);
-    await tester.binding.setSurfaceSize(size);
-    addTearDown(() => tester.binding.setSurfaceSize(null));
-    await showAuth(tester, FakeClient(), const MediaQueryData(size: size));
-    final title = tester.getTopLeft(find.text(s('phoneLogin'))).dy;
-    final field = tester.getTopLeft(find.byType(TgOutlineField)).dy;
-    expect(title, greaterThan(200));
-    expect(field, inInclusiveRange(290, 370));
-    expect(find.byType(LottieBuilder), findsNothing);
-  });
+  testWidgets(
+    'Windows 手机号和邮箱登录同样播放插画，且共用尺寸与顶边位置',
+    (tester) async {
+      const size = Size(960, 540);
+      await tester.binding.setSurfaceSize(size);
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      const phoneAsset = 'assets/telegram/phone_flash_call.json';
+      final composition = await tester.runAsync(
+        () => AssetLottie(phoneAsset).load(),
+      );
+      expect(composition?.duration, greaterThan(Duration.zero));
+      await showAuth(tester, FakeClient(), const MediaQueryData(size: size));
+      final art = find.byType(LottieBuilder);
+      final phone = tester.widget<LottieBuilder>(art);
+      expect((phone.lottie as AssetLottie).assetName, phoneAsset);
+      expect(phone.animate, isTrue);
+      expect(tester.getSize(art), const Size.square(120));
+      final origin = tester.getTopLeft(art);
+      await tester.tap(find.text(s('useEmail')));
+      await tester.pumpAndSettle();
+      expect(tester.widget<LottieBuilder>(art).animate, isTrue);
+      expect(tester.getSize(art), const Size.square(120));
+      expect(tester.getTopLeft(art), origin);
+    },
+    variant: const TargetPlatformVariant({TargetPlatform.windows}),
+  );
   testWidgets('短信页沿用原版插画尺寸，读屏能找到接收短信的号码', (tester) async {
     final semantics = tester.ensureSemantics();
     await tester.pumpWidget(

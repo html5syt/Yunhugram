@@ -4,6 +4,7 @@ import '../../l10n/strings.dart';
 import '../../ui/button.dart';
 import '../../ui/dialogs.dart';
 import '../../ui/floating_button.dart';
+import '../../ui/platform.dart';
 import '../../ui/theme.dart';
 import 'captcha_panel.dart';
 import 'controller.dart';
@@ -77,7 +78,7 @@ class _AuthPageState extends State<AuthPage> {
 
   @override
   Widget build(BuildContext context) {
-    final allowMailIllustration = showAuthEmailIllustration(context);
+    final showIllustration = showAuthEntryIllustration(context);
     return SafeArea(
       child: Padding(
         padding: EdgeInsets.only(
@@ -86,7 +87,7 @@ class _AuthPageState extends State<AuthPage> {
         child: ListenableBuilder(
           listenable: _auth,
           builder: (context, _) =>
-              _buildStep(allowMailIllustration, TgTheme.of(context)),
+              _buildStep(showIllustration, TgTheme.of(context)),
         ),
       ),
     );
@@ -100,7 +101,7 @@ class _AuthPageState extends State<AuthPage> {
     return _codeStage ? AuthStep.phoneCode : AuthStep.phone;
   }
 
-  Widget _buildStep(bool allowMailIllustration, TgPalette palette) {
+  Widget _buildStep(bool showIllustration, TgPalette palette) {
     final s = widget.strings;
     final step = _step;
     final busy = _auth.busy || _auth.sending;
@@ -112,7 +113,7 @@ class _AuthPageState extends State<AuthPage> {
       form: (page, interactive) => _buildForm(
         page,
         palette: palette,
-        showMail: page == AuthStep.email && allowMailIllustration,
+        showIllustration: !page.code && showIllustration,
         interactive: interactive,
         busy: busy,
       ),
@@ -134,16 +135,16 @@ class _AuthPageState extends State<AuthPage> {
   Widget _buildForm(
     AuthStep step, {
     required TgPalette palette,
-    required bool showMail,
+    required bool showIllustration,
     required bool interactive,
     required bool busy,
   }) => AuthFormViewport(
-    centered: step.phoneEntry,
-    topMargin: step.code ? 56 : (showMail ? 30 : 46),
+    centered: step.phoneEntry && !tgUsesDesktopUi,
+    topMargin: step.code ? 56 : (showIllustration ? 30 : 46),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _buildHeader(step, showMail: showMail),
+        _buildHeader(step, showIllustration: showIllustration),
         SizedBox(height: step.code ? 32 : 24),
         AuthFields(
           form: _form,
@@ -167,21 +168,24 @@ class _AuthPageState extends State<AuthPage> {
     child: Text(text, style: Tg.text(14, color: color)),
   );
 
-  Widget _buildHeader(AuthStep step, {required bool showMail}) {
+  Widget _buildHeader(AuthStep step, {required bool showIllustration}) {
     final s = widget.strings;
     if (step.code) {
       return AuthSmsHeader(strings: s, phone: _form.mobile.text.trim());
     }
     return AuthStepHeader(
-      illustration: showMail
-          ? const AuthStepIllustration('tsv_setup_mail', 120)
+      illustration: showIllustration
+          ? AuthStepIllustration(
+              step.phoneEntry ? 'phone_flash_call' : 'tsv_setup_mail',
+              120,
+            )
           : null,
       title: s(
         step.registering
             ? 'register'
             : (step.phoneEntry ? 'phoneLogin' : 'emailLogin'),
       ),
-      titleGap: showMail ? 16 : 0,
+      titleGap: showIllustration ? 16 : 0,
       textInset: 16,
       description: TextSpan(
         text: s(step.phoneEntry ? 'phoneIntro' : 'emailIntro'),

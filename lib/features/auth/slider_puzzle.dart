@@ -1,10 +1,11 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import '../../l10n/strings.dart';
 import '../../ui/theme.dart';
 import 'challenge.dart';
 
 /// 自绘图像拼图的缩放布局；提交和键盘调整都使用同一实际位移。
-class SliderPuzzle extends StatelessWidget {
+class SliderPuzzle extends StatefulWidget {
   const SliderPuzzle({
     required this.challenge,
     required this.x,
@@ -16,14 +17,32 @@ class SliderPuzzle extends StatelessWidget {
   final double x;
   final ValueChanged<double> onChanged;
   final Strings strings;
+
+  @override
+  State<SliderPuzzle> createState() => _SliderPuzzleState();
+}
+
+class _SliderPuzzleState extends State<SliderPuzzle> {
+  static const _thumbExtent = 48.0;
+  double? _grabOffset;
+
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
       final palette = TgTheme.of(context);
-      final c = challenge;
+      final c = widget.challenge;
+      final x = widget.x;
+      final onChanged = widget.onChanged;
+      final strings = widget.strings;
       final width = constraints.maxWidth;
       final scale = width / c.width;
       final maximum = c.width - c.tileWidth;
+      final travel = width - _thumbExtent;
+      final thumbLeft = travel > 0 && maximum > 0 ? x / maximum * travel : 0.0;
+      final next = (x + maximum * .05).clamp(0.0, maximum);
+      final previous = (x - maximum * .05).clamp(0.0, maximum);
+      String percent(double value) =>
+          '${maximum > 0 ? (value / maximum * 100).round() : 0}%';
       return Column(
         children: [
           SizedBox(
@@ -56,14 +75,29 @@ class SliderPuzzle extends StatelessWidget {
           Semantics(
             label: strings('slide'),
             slider: true,
-            value: '${(x / maximum * 100).round()}%',
-            onIncrease: () => onChanged((x + 1).clamp(0, maximum)),
-            onDecrease: () => onChanged((x - 1).clamp(0, maximum)),
+            value: percent(x),
+            increasedValue: x < maximum ? percent(next) : null,
+            decreasedValue: x > 0 ? percent(previous) : null,
+            onIncrease: x < maximum ? () => onChanged(next) : null,
+            onDecrease: x > 0 ? () => onChanged(previous) : null,
             child: GestureDetector(
-              onHorizontalDragUpdate: (event) =>
-                  onChanged(c.rawX(x * scale + event.delta.dx, width)),
+              dragStartBehavior: DragStartBehavior.down,
+              onHorizontalDragDown: (event) {
+                final offset = event.localPosition.dx - thumbLeft;
+                _grabOffset = offset >= 0 && offset <= _thumbExtent
+                    ? offset
+                    : null;
+              },
+              onHorizontalDragUpdate: (event) {
+                if (_grabOffset case final grab? when travel > 0) {
+                  // 指针相对滑轨取坐标；滑块的行程和拼图的行程不同。
+                  onChanged(c.rawX(event.localPosition.dx - grab, travel));
+                }
+              },
+              onHorizontalDragEnd: (_) => _grabOffset = null,
+              onHorizontalDragCancel: () => _grabOffset = null,
               child: SizedBox(
-                height: 48,
+                height: _thumbExtent,
                 width: width,
                 child: Stack(
                   children: [
@@ -82,9 +116,9 @@ class SliderPuzzle extends StatelessWidget {
                       ),
                     ),
                     Positioned(
-                      left: x / maximum * (width - 48),
+                      left: thumbLeft,
                       child: SizedBox.square(
-                        dimension: 48,
+                        dimension: _thumbExtent,
                         child: DecoratedBox(
                           decoration: BoxDecoration(
                             color: palette.floating.fill,

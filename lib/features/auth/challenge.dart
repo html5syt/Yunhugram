@@ -19,8 +19,10 @@ class Challenge {
   final Uint8List background;
   final Uint8List? tile;
   final double width, height, tileWidth, tileHeight, tileY;
-  double rawX(double displayX, double displayWidth) =>
-      (displayX * width / displayWidth).clamp(0, width - tileWidth);
+
+  /// 把滑块左缘在轨道上的行程换算成服务器图片中的拼块位移。
+  double rawX(double thumbLeft, double thumbTravel) =>
+      (thumbLeft / thumbTravel).clamp(0.0, 1.0) * (width - tileWidth);
   static Uint8List _decode(String value) => base64Decode(
     value.contains(',')
         ? value.substring(value.indexOf(',') + 1).trim()
