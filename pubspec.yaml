@@ -33,6 +33,11 @@ flutter:
     - shaders/chat_wallpaper.frag
     - shaders/chat_wallpaper_fade.frag
   fonts:
+    - family: TelegramDesktop
+      fonts:
+        - asset: assets/telegram/OpenSans-Regular.ttf
+        - asset: assets/telegram/OpenSans-SemiBold.ttf
+          weight: 600
     - family: TelegramMedium
       fonts:
         - asset: assets/telegram/rmedium.ttf

@@ -55,3 +55,5 @@ Android 以 [DrKLO/Telegram 的固定提交](https://github.com/DrKLO/Telegram/t
 | `assets/fonts/` | `rmedium.ttf`、`rextrabold.ttf` |
 
 原件及运行时文件保存在 [assets/telegram](../assets/telegram)。在依赖安装后，执行 `python scripts/prepare_telegram_assets.py`（需要 Pillow）可重新生成 Flutter 矢量文件及移除 Android 标记边后的九宫格底图；执行 `python scripts/generate_chat_gradient.py` 可重新生成聊天壁纸的 24 格渐变图，每格有效尺寸为 60×80 像素，图集下半部保存相同相位的柔光取样。两个脚本均不参与应用运行。云湖图标只供应用安装图标使用；素材权利及公开发布声明另行处理。
+
+桌面会话行以 `telegramdesktop/tdesktop@fca0d08b6852df2195e11db91f7a4e3be2cbc4a4` 为准。`Telegram/Resources/icons/dialogs/` 下的 `dialogs_chatlist_mention.svg`、`dialogs_chat*.png` 和 `dialogs_bot*.png` 已用该提交的 Git 对象摘要核对。提及图标在绘制时使用由原始路径等比转换的 18 像素路径。群聊和机器人图标原件保存在 [assets/telegram/source](../assets/telegram/source)；准备脚本按原版规则将灰度值转为透明度，保留三个尺寸。`OpenSans-Regular.ttf` 和 `OpenSans-SemiBold.ttf` 来自该提交指定的 `desktop-app/lib_ui@b635328ff739f38c495601b5fc5e03688210143d` 的 `fonts/`，未作改动。

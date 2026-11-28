@@ -79,6 +79,11 @@ class ChatsView extends StatelessWidget {
               unread: c.unread,
               muted: c.muted,
               mentioned: c.mentioned,
+              desktopKind: switch (c.peer.type) {
+                2 => DesktopDialogKind.group,
+                3 => DesktopDialogKind.bot,
+                _ => DesktopDialogKind.person,
+              },
               selected: selected == c.peer.key,
               onTap: () => onOpen(c.peer),
               onLongPress: onDelete == null ? null : () => onDelete!(c),

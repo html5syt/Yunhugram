@@ -1,9 +1,12 @@
 import 'dart:math' as math;
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import '../theme.dart';
 import 'avatar_layout.dart';
 import 'cell_box.dart';
 import 'cell_image.dart';
+import 'desktop_dialog_style.dart';
+import 'peer_cell_badges.dart';
 import 'peer_cell_style.dart';
 import 'text_layout.dart';
 
@@ -19,24 +22,49 @@ typedef PeerCellData = ({
   bool selected,
   bool muted,
   bool mentioned,
+  DesktopDialogKind desktopKind,
 });
 
 /// 分开处理行的测量、图片和绘制。列表移除该行时停止监听图片。
-class RenderPeerCell extends TgCellBox {
+class RenderPeerCell extends TgCellBox implements MouseTrackerAnnotation {
   PeerCellData? _data;
   late PeerCellStyle _style;
   late CellEnvironment _env;
   late ImageConfiguration _configuration;
   final _title = TgTextLayout(),
       _subtitle = TgTextLayout(),
-      _time = TgTextLayout(),
-      _unread = TgTextLayout();
+      _time = TgTextLayout();
   final _avatar = AvatarLayout();
   final _paint = Paint();
   late final _image = TgCellImage(markNeedsPaint),
       _mute = TgCellImage(markNeedsPaint),
-      _mention = TgCellImage(markNeedsPaint);
-  double _countWidth = 0, _countHeight = 0;
+      _typeIcon = TgCellImage(markNeedsPaint);
+  late final _badges = PeerCellBadges(markNeedsPaint);
+  double _dateTop = 0;
+  bool _hovered = false;
+
+  bool get _desktopDialog => _style == PeerCellStyle.desktopDialog;
+
+  @override
+  bool get validForMouseTracker => attached && _desktopDialog;
+
+  @override
+  MouseCursor get cursor => MouseCursor.defer;
+
+  @override
+  PointerEnterEventListener get onEnter => _handleEnter;
+
+  @override
+  PointerExitEventListener get onExit => _handleExit;
+
+  void _handleEnter(PointerEnterEvent event) => _setHovered(true);
+  void _handleExit(PointerExitEvent event) => _setHovered(false);
+
+  void _setHovered(bool value) {
+    if (_hovered == value) return;
+    _hovered = value;
+    if (_desktopDialog && !_data!.selected) markNeedsPaint();
+  }
 
   void configure(
     PeerCellData data,
@@ -51,9 +79,11 @@ class RenderPeerCell extends TgCellBox {
         _style != style ||
         _configuration != configuration ||
         old.avatar != data.avatar ||
-        old.muted != data.muted ||
-        old.mentioned != data.mentioned;
+        (style == PeerCellStyle.desktopDialog
+            ? old.desktopKind != data.desktopKind
+            : old.muted != data.muted || old.mentioned != data.mentioned);
     if (!changed && old == data && !imagesChanged) return;
+    if (old != null && _style != style) _hovered = false;
     _data = data;
     _style = style;
     _env = env;
@@ -65,8 +95,10 @@ class RenderPeerCell extends TgCellBox {
         old.subtitle != data.subtitle ||
         old.time != data.time ||
         old.unread != data.unread ||
-        old.muted != data.muted ||
-        old.mentioned != data.mentioned) {
+        old.mentioned != data.mentioned ||
+        (_desktopDialog
+            ? old.desktopKind != data.desktopKind
+            : old.muted != data.muted)) {
       markNeedsLayout();
     }
     markNeedsPaint();
@@ -95,13 +127,19 @@ class RenderPeerCell extends TgCellBox {
       _configuration,
     );
     _mute.bind(
-      data.muted ? const AssetImage('assets/telegram/msg_mute.webp') : null,
+      !_desktopDialog && data.muted
+          ? const AssetImage('assets/telegram/msg_mute.webp')
+          : null,
       _configuration,
     );
-    _mention.bind(
-      data.mentioned
+    _badges.mentionImage.bind(
+      !_desktopDialog && data.mentioned
           ? const AssetImage('assets/telegram/msg_mention.webp')
           : null,
+      _configuration,
+    );
+    _typeIcon.bind(
+      _desktopDialog ? data.desktopKind.image : null,
       _configuration,
     );
   }
@@ -116,7 +154,9 @@ class RenderPeerCell extends TgCellBox {
   void detach() {
     _image.unbind();
     _mute.unbind();
-    _mention.unbind();
+    _badges.mentionImage.unbind();
+    _typeIcon.unbind();
+    _hovered = false;
     super.detach();
   }
 
@@ -131,21 +171,24 @@ class RenderPeerCell extends TgCellBox {
     final data = _data!, style = _style;
     final width = size.width - style.textX - style.trailing;
     _avatar.layout(data.id, data.title, style.avatarSize, _env);
-    _time.layout(data.time, Tg.text(13, color: Tg.date), _env, width);
-    _unread.layout(
-      data.unread == 0 ? '' : '${data.unread}',
-      Tg.text(
-        style == PeerCellStyle.desktop ? 12 : 13,
-        color: Tg.background,
-        weight: FontWeight.w500,
-      ),
-      _env,
-      width,
+    _badges.layout(
+      unread: data.unread,
+      mentioned: data.mentioned,
+      style: style,
+      env: _env,
+      availableWidth: width,
     );
-    _countHeight = math.max(style.badgeHeight, _unread.height + 3);
-    _countWidth = data.unread > 0
-        ? math.max(8, _unread.width.ceilToDouble()) + style.badgePadding * 2
-        : 0;
+    if (_desktopDialog) {
+      _layoutDesktopDialog(data, width);
+    } else {
+      _layoutOtherRow(data, width);
+    }
+  }
+
+  void _layoutOtherRow(PeerCellData data, double width) {
+    final style = _style;
+    _dateTop = style.timeY;
+    _time.layout(data.time, Tg.text(13, color: Tg.date), _env, width);
     _title.layout(
       data.title,
       Tg.text(style.titleSize, weight: FontWeight.w500),
@@ -156,10 +199,30 @@ class RenderPeerCell extends TgCellBox {
       data.subtitle,
       Tg.text(style.subtitleSize, color: Tg.muted),
       _env,
-      width -
-          (_countWidth > 0 ? _countWidth + 7 : 0) -
-          (data.mentioned ? _countHeight + 5 : 0),
+      width - _badges.reservedWidth,
     );
+  }
+
+  void _layoutDesktopDialog(PeerCellData data, double width) {
+    final style = _style;
+    const palette = DesktopDialogPalette.normal;
+    _time.layout(data.time, desktopDialogText(13, palette.detail), _env, width);
+    _title.layout(
+      data.title,
+      desktopDialogText(style.titleSize, palette.title, semibold: true),
+      _env,
+      width - (_time.width > 0 ? _time.width + 5 : 0) - data.desktopKind.space,
+    );
+    _subtitle.layout(
+      data.subtitle,
+      desktopDialogText(style.subtitleSize, palette.detail),
+      _env,
+      width - _badges.reservedWidth,
+    );
+    _badges.alignToSubtitle(_subtitle.alphabeticBaseline);
+    // 标题和日期共用基线。
+    _dateTop =
+        style.timeY + _title.alphabeticBaseline - _time.alphabeticBaseline;
   }
 
   double _x(double start, double width) =>
@@ -172,8 +235,18 @@ class RenderPeerCell extends TgCellBox {
     canvas.save();
     canvas.translate(offset.dx, offset.dy);
     canvas.clipRect(Offset.zero & size);
-    if (data.selected) {
-      canvas.drawRect(Offset.zero & size, _paint..color = Tg.selected);
+    final palette = !_desktopDialog
+        ? null
+        : data.selected
+        ? DesktopDialogPalette.active
+        : _hovered
+        ? DesktopDialogPalette.hover
+        : DesktopDialogPalette.normal;
+    if (palette != null || data.selected) {
+      canvas.drawRect(
+        Offset.zero & size,
+        _paint..color = palette?.background ?? Tg.selected,
+      );
     }
     final rect = Rect.fromLTWH(
       _x(style.avatarX, style.avatarSize),
@@ -187,19 +260,42 @@ class RenderPeerCell extends TgCellBox {
     final titleY = style == PeerCellStyle.contact && data.subtitle.isEmpty
         ? 19 + extra
         : style.titleY;
-    _title.paint(canvas, Offset(_x(style.textX, _title.width), titleY));
+    final kind = _desktopDialog ? data.desktopKind : DesktopDialogKind.person;
+    final titleStart = style.textX + kind.space;
+    if (kind != DesktopDialogKind.person) {
+      _typeIcon.paint(
+        canvas,
+        Rect.fromLTWH(
+          _x(
+            style.textX + DesktopDialogKind.leading,
+            DesktopDialogKind.iconWidth,
+          ),
+          titleY + kind.top,
+          DesktopDialogKind.iconWidth,
+          kind.height,
+        ),
+        tint: palette!.title,
+      );
+    }
+    _title.paint(
+      canvas,
+      Offset(_x(titleStart, _title.width), titleY),
+      color: palette?.title,
+    );
     _subtitle.paint(
       canvas,
       Offset(_x(style.textX, _subtitle.width), style.subtitleY + extra),
+      color: palette?.detail,
     );
     _time.paint(
       canvas,
       Offset(
         _x(size.width - style.trailing - _time.width, _time.width),
-        style.timeY,
+        _dateTop,
       ),
+      color: palette?.detail,
     );
-    if (data.muted) {
+    if (palette == null && data.muted) {
       _mute.paint(
         canvas,
         Rect.fromLTWH(
@@ -211,7 +307,13 @@ class RenderPeerCell extends TgCellBox {
         tint: Tg.date,
       );
     }
-    _paintBadges(canvas, data, style.badgeY + extra);
+    _badges.paint(
+      canvas,
+      _paint,
+      rowWidth: size.width,
+      muted: data.muted,
+      palette: palette,
+    );
     if (style.dividerX != 0) {
       final pixel = 1 / (_configuration.devicePixelRatio ?? 1);
       final width = math.max(0.0, size.width - style.dividerX);
@@ -226,42 +328,6 @@ class RenderPeerCell extends TgCellBox {
       );
     }
     canvas.restore();
-  }
-
-  void _paintBadges(Canvas canvas, PeerCellData data, double y) {
-    var edge = size.width - _style.trailing;
-    if (data.unread > 0) {
-      edge -= _countWidth;
-      final rect = Rect.fromLTWH(
-        _x(edge, _countWidth),
-        y,
-        _countWidth,
-        _countHeight,
-      );
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(rect, Radius.circular(_countHeight / 2)),
-        _paint..color = data.muted ? Tg.unreadMuted : Tg.blue,
-      );
-      _unread.paint(
-        canvas,
-        rect.center - Offset(_unread.width / 2, _unread.height / 2),
-      );
-      edge -= 5;
-    }
-    if (data.mentioned) {
-      final rect = Rect.fromLTWH(
-        _x(edge - _countHeight, _countHeight),
-        y,
-        _countHeight,
-        _countHeight,
-      );
-      canvas.drawCircle(rect.center, _countHeight / 2, _paint..color = Tg.blue);
-      _mention.paint(
-        canvas,
-        Rect.fromCenter(center: rect.center, width: 16, height: 16),
-        tint: Tg.background,
-      );
-    }
   }
 
   @override
@@ -284,7 +350,7 @@ class RenderPeerCell extends TgCellBox {
     _title.dispose();
     _subtitle.dispose();
     _time.dispose();
-    _unread.dispose();
+    _badges.dispose();
     super.dispose();
   }
 }

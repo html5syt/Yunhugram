@@ -1,6 +1,9 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
+import 'painting/desktop_dialog_style.dart';
 import 'painting/peer_cell_box.dart';
+
+export 'painting/desktop_dialog_style.dart' show DesktopDialogKind;
 
 /// 对话、联系人和搜索结果共用同一种行。头像与文字直接绘制，不创建子控件。
 class TgListCell extends LeafRenderObjectWidget {
@@ -16,6 +19,7 @@ class TgListCell extends LeafRenderObjectWidget {
     this.muted = false,
     this.mentioned = false,
     this.contact = false,
+    this.desktopKind = DesktopDialogKind.person,
     this.onLongPress,
     super.key,
   });
@@ -23,6 +27,7 @@ class TgListCell extends LeafRenderObjectWidget {
   final String id, title, subtitle, avatar, time;
   final int unread;
   final bool selected, muted, mentioned, contact;
+  final DesktopDialogKind desktopKind;
   final VoidCallback onTap;
   final VoidCallback? onLongPress;
 
@@ -30,9 +35,8 @@ class TgListCell extends LeafRenderObjectWidget {
       _style(contact).extent(MediaQuery.textScalerOf(context));
 
   static PeerCellStyle _style(bool contact) => switch (defaultTargetPlatform) {
-    TargetPlatform.windows ||
-    TargetPlatform.linux ||
-    TargetPlatform.macOS => PeerCellStyle.desktop,
+    TargetPlatform.windows || TargetPlatform.linux || TargetPlatform.macOS =>
+      contact ? PeerCellStyle.desktopPeer : PeerCellStyle.desktopDialog,
     _ => contact ? PeerCellStyle.contact : PeerCellStyle.dialog,
   };
 
@@ -49,6 +53,7 @@ class TgListCell extends LeafRenderObjectWidget {
           selected: selected,
           muted: muted,
           mentioned: mentioned,
+          desktopKind: desktopKind,
         ),
         _style(contact),
         (

@@ -5,7 +5,8 @@ import 'package:flutter/painting.dart';
 enum PeerCellStyle {
   dialog(70, 11, 9, 52, 76, 14, 39, 16, 17, 16, 38, 20.666, 15.666, 6.333, 72),
   contact(58, 7, 6, 46, 64, 10, 32, 16, 16, 15, 38, 20.666, 15.666, 6.333, 68),
-  desktop(62, 10, 8, 46, 68, 10, 34, 10, 14, 13, 34, 19, 10, 5, 0);
+  desktopDialog(62, 10, 8, 46, 68, 10, 34, 10, 13, 13, 34, 19, 10, 5, 0),
+  desktopPeer(62, 10, 8, 46, 68, 10, 34, 10, 14, 13, 34, 19, 10, 5, 0);
 
   const PeerCellStyle(
     this.height,
