@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:lottie/lottie.dart';
 
 import '../../ui/theme.dart';
+import 'qr_bloom.dart';
 import 'qr_modules.dart';
 
 const _white = Color(0xffffffff);
@@ -71,6 +72,8 @@ void paintQrBackdrop(Canvas canvas, Size size, Brightness brightness) {
   canvas.drawRect(Offset.zero & size, Paint()..shader = shader);
 }
 
+const qrIntroDuration = Duration(milliseconds: 860);
+
 /// 屏幕和导出的白卡共用同一套画法；动效不改变用来分享的标志帧。
 class QrArtwork {
   QrArtwork({
@@ -97,7 +100,7 @@ class QrArtwork {
     Canvas canvas,
     Rect card,
     TextDirection direction, {
-    double mark = 1,
+    double intro = 1,
   }) {
     if (card.isEmpty) return;
     final ink = qrColors(brightness).ink;
@@ -118,16 +121,14 @@ class QrArtwork {
       side,
     );
     _paint.color = ink;
-    _modules.paint(canvas, code, _paint);
+    _modules.paint(canvas, code, _paint, qrBloomProgress(intro));
     final radius = _modules.logoRadius(side);
     canvas.drawCircle(code.center, radius, _paint);
-    final frames = _plane.composition.durationFrames;
-    _plane.setProgress((mark * 33 / frames).clamp(0.0, 1.0));
-    _plane.draw(
-      canvas,
-      Rect.fromCircle(center: code.center, radius: radius),
-      fit: BoxFit.contain,
+    final planeTime = math.min(
+      1.0,
+      intro * qrIntroDuration.inMilliseconds / 500,
     );
+    if (planeTime > 0) _paintPlane(canvas, code.center, radius, planeTime);
     _layoutCaption(card.width, direction, ink);
     _caption.paint(
       canvas,
@@ -136,6 +137,37 @@ class QrArtwork {
         (code.bottom + card.bottom - _caption.height) / 2 - 4,
       ),
     );
+  }
+
+  void _paintPlane(Canvas canvas, Offset center, double radius, double time) {
+    final bounds = Rect.fromCircle(center: center, radius: radius);
+    final frames = _plane.composition.durationFrames;
+    _plane.setProgress((time * 33 / frames).clamp(0.0, 1.0));
+    if (time == 1) {
+      _plane.draw(canvas, bounds, fit: BoxFit.contain);
+      return;
+    }
+    final left = 1 - time;
+    final ease =
+        1 - left * left * left + .015 * math.sin(math.pi * time) * time;
+    final shift = (1 - math.min(1.0, ease)) * radius * .55;
+    final size = radius * (.5 + .5 * ease);
+    final alpha = math.min(1.0, 2 * time);
+    canvas.save();
+    canvas.clipRRect(RRect.fromRectAndRadius(bounds, Radius.circular(radius)));
+    if (alpha < 1) {
+      canvas.saveLayer(
+        bounds,
+        Paint()..color = _white.withValues(alpha: alpha),
+      );
+    }
+    _plane.draw(
+      canvas,
+      Rect.fromCircle(center: center + Offset(-shift, shift), radius: size),
+      fit: BoxFit.contain,
+    );
+    if (alpha < 1) canvas.restore();
+    canvas.restore();
   }
 
   void _layoutCaption(double width, TextDirection direction, Color ink) {
@@ -152,7 +184,12 @@ class QrArtwork {
     }
   }
 
-  void dispose() => _caption.dispose();
+  void finishIntro() => _modules.finishIntro();
+
+  void dispose() {
+    finishIntro();
+    _caption.dispose();
+  }
 }
 
 /// 导出原版的 1.92 最大高宽比，裁去场景控件，不截取正在播放的画面。

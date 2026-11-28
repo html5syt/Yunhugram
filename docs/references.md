@@ -89,8 +89,8 @@ Android 以 [DrKLO/Telegram 的固定提交](https://github.com/DrKLO/Telegram/t
 
 桌面搜索框参考同一固定提交的 `dialogsFilter`、`dialogsCancelSearch`、`Widget::updateCancelSearch` 和 `lib_ui` 的 `defaultInputField`；搜索结果参考 `InnerWidget::paintPeerSearchResult` 与 `searchedBarHeight`。云湖首页搜索只接入对象结果，不假造 Telegram 用户名或消息结果。桌面连接提示位置参考 `ConnectionState::createWidget`。
 
-本人资料参考同一 Telegram Android 固定提交的 `ProfileActivity`、`TextCell`、`TextDetailCell` 和 `ActionIntroActivity`。左侧二维码图标来自 `outline_header_qr_24.xml`；相机按钮使用 `camera_outline.json` 并停在原版第 85 帧；手机号说明使用 `utyan_change_number.json`。生日滚轮和资料行跟随日夜配色，活动名称及个人二维码内容来自云湖。
+本人资料参考同一 Telegram Android 固定提交的 `ProfileActivity`、`TextCell`、`TextDetailCell` 和 `ActionIntroActivity`。左侧二维码图标来自 `outline_header_qr_24.xml`；相机按钮使用 `camera_outline.json` 并停在原版第 85 帧；手机号说明使用 `utyan_change_number.json`。移动端抬头的收拢位置参考 `ProfileActivity` 的头像缩放与文字排版。生日滚轮和资料行跟随日夜配色，活动名称及个人二维码内容来自云湖。
 
 扫码遮罩参照同一提交的 `CameraScanActivity.updateNormalBounds`；相册和闪光灯采用原版 `qr_gallery` 与 `qr_flashlight`。
 
-本人二维码场景参考同一提交的 `QrShareView`、`QrCodeLayer` 和 `TelegramQRCodeWriter`，复用 `plane_logo_plain.json`、`msg_qr_scan`、`msg_share`、`msg_download`。不接入依赖 Telegram 服务的付费消息、主题和临时码；Linux 分享和旧版 Android 保存分别由文件选择器和系统分享面板提供。
+本人二维码场景参考同一提交的 `QrShareView`、`QrCodeLayer` 和 `TelegramQRCodeWriter`，码点从中心向外展开，动画结束后释放绘制用的图像。复用 `plane_logo_plain.json`、`msg_qr_scan`、`msg_share`、`msg_download`。不接入依赖 Telegram 服务的付费消息、主题和临时码；Linux 分享和旧版 Android 保存分别由文件选择器和系统分享面板提供。

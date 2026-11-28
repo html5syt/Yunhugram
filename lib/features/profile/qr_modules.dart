@@ -3,6 +3,8 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 import 'package:qr/qr.dart';
 
+import 'qr_bloom.dart';
+
 /// 预计算 Telegram 式连角码点与定位框，绘制时只缩放已经生成的路径。
 class QrModules {
   QrModules(String link) {
@@ -59,6 +61,15 @@ class QrModules {
           ),
         );
     }
+    _makeBloom = () => QrBloom(
+      side: n,
+      first: first,
+      last: last,
+      seed: link,
+      isDark: image.isDark,
+      inFinder: finder,
+      path: _path,
+    );
     // 白卡实际留白超过四格；这个内边距对应原稿码图的 16px 边距。
     _center = n * .5;
     _grid = n + 2 * math.max(1.85, 4 - n * .12 / .70);
@@ -67,16 +78,27 @@ class QrModules {
 
   final _path = Path()..fillType = PathFillType.evenOdd;
   late final double _grid, _logoFraction, _center;
+  late final QrBloom Function() _makeBloom;
+  QrBloom? _bloom;
 
   double logoRadius(double side) => side * _logoFraction * .5;
 
-  void paint(Canvas canvas, Rect rect, Paint paint) {
+  void paint(Canvas canvas, Rect rect, Paint paint, double progress) {
     final unit = rect.width / _grid;
     canvas.save();
     canvas.translate(rect.center.dx, rect.center.dy);
     canvas.scale(unit);
     canvas.translate(-_center, -_center);
-    canvas.drawPath(_path, paint);
+    if (progress >= 1) {
+      canvas.drawPath(_path, paint);
+    } else if (progress > 0) {
+      (_bloom ??= _makeBloom()).paint(canvas, progress, paint.color);
+    }
     canvas.restore();
+  }
+
+  void finishIntro() {
+    _bloom?.dispose();
+    _bloom = null;
   }
 }

@@ -95,19 +95,20 @@ class HomePanel extends StatelessWidget {
     if (defaultTargetPlatform != TargetPlatform.android) {
       return Column(
         children: [
-          Focus(
-            canRequestFocus: false,
-            skipTraversal: true,
-            onKeyEvent: (_, event) =>
-                tgUsesDesktopUi &&
-                    searching &&
-                    focus.hasFocus &&
-                    !(input.value.isComposingRangeValid &&
-                        !input.value.composing.isCollapsed)
-                ? search.handleDesktopKey(event)
-                : KeyEventResult.ignored,
-            child: _toolbar(tab, searching),
-          ),
+          if (tgUsesDesktopUi || tab != 4 || searching)
+            Focus(
+              canRequestFocus: false,
+              skipTraversal: true,
+              onKeyEvent: (_, event) =>
+                  tgUsesDesktopUi &&
+                      searching &&
+                      focus.hasFocus &&
+                      !(input.value.isComposingRangeValid &&
+                          !input.value.composing.isCollapsed)
+                  ? search.handleDesktopKey(event)
+                  : KeyEventResult.ignored,
+              child: _toolbar(tab, searching),
+            ),
           Expanded(
             child: _searchOverlay(
               _browse(
@@ -128,15 +129,20 @@ class HomePanel extends StatelessWidget {
         onChanged: onTab,
         pages: [
           for (var i = 0; i < pages.length; i++)
-            Column(
-              children: [
-                HomeTabDragRegion(child: _toolbar(i, false)),
-                // 单文件夹的会话列表保留自己的横滑，顶栏仍可切页。
-                Expanded(
-                  child: i == 0 ? pages[i] : HomeTabDragRegion(child: pages[i]),
-                ),
-              ],
-            ),
+            if (i == 4)
+              HomeTabDragRegion(child: pages[i])
+            else
+              Column(
+                children: [
+                  HomeTabDragRegion(child: _toolbar(i, false)),
+                  // 单文件夹的会话列表保留自己的横滑，顶栏仍可切页。
+                  Expanded(
+                    child: i == 0
+                        ? pages[i]
+                        : HomeTabDragRegion(child: pages[i]),
+                  ),
+                ],
+              ),
         ],
         layer: (viewport, motion, onTap) =>
             _browse(viewport, user, inset, onTap, motion),
@@ -220,6 +226,7 @@ class HomePanel extends StatelessWidget {
       strings: strings,
       active: tab == 4 && !searching,
       bottomPadding: bottomPadding,
+      toolbar: tgUsesDesktopUi ? null : _toolbar(4, false),
       onAddContact: () => _addContact(context),
       onContactsChanged: () => home.refresh(force: true),
     ),

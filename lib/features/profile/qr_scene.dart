@@ -9,7 +9,7 @@ class _QrScene extends StatelessWidget {
     required this.art,
     required this.hasError,
     required this.exporting,
-    required this.logoMotion,
+    required this.introMotion,
     required this.shareKey,
     required this.saveKey,
     required this.onRetry,
@@ -22,7 +22,7 @@ class _QrScene extends StatelessWidget {
   final String name;
   final QrArtwork? art;
   final bool hasError, exporting;
-  final Animation<double> logoMotion;
+  final Animation<double> introMotion;
   final GlobalKey shareKey, saveKey;
   final VoidCallback onRetry, onScan;
   final void Function(QrArtwork, Size, Rect, {required bool save}) onExport;
@@ -101,7 +101,7 @@ class _QrScene extends StatelessWidget {
                           painter: _CardLayer(
                             art,
                             Directionality.of(context),
-                            logoMotion,
+                            introMotion,
                           ),
                         ),
                       ),
@@ -177,7 +177,7 @@ class _CardLayer extends CustomPainter {
     canvas,
     (Offset.zero & size).deflate(24),
     direction,
-    mark: motion.value,
+    intro: motion.value,
   );
 
   @override

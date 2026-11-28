@@ -61,10 +61,11 @@ class _ProfileQrPage extends StatefulWidget {
 
 class _ProfileQrPageState extends State<_ProfileQrPage>
     with SingleTickerProviderStateMixin {
-  late final _logoMotion = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 500),
-  );
+  late final _introMotion =
+      AnimationController(vsync: this, duration: qrIntroDuration)
+        ..addStatusListener((status) {
+          if (status == AnimationStatus.completed) _art?.finishIntro();
+        });
   late Future<(String, LottieComposition)> _data = _load();
   QrArtwork? _art;
   String? _renderedLink;
@@ -82,7 +83,7 @@ class _ProfileQrPageState extends State<_ProfileQrPage>
 
   @override
   void dispose() {
-    _logoMotion.dispose();
+    _introMotion.dispose();
     _art?.dispose();
     super.dispose();
   }
@@ -108,9 +109,9 @@ class _ProfileQrPageState extends State<_ProfileQrPage>
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted) return;
           if (MediaQuery.disableAnimationsOf(context)) {
-            _logoMotion.value = 1;
+            _introMotion.value = 1;
           } else {
-            _logoMotion.forward(from: 0);
+            _introMotion.forward(from: 0);
           }
         });
       }
@@ -166,7 +167,7 @@ class _ProfileQrPageState extends State<_ProfileQrPage>
         brightness: brightness,
         art: _artwork(snapshot.data, brightness),
         hasError: snapshot.hasError,
-        logoMotion: _logoMotion,
+        introMotion: _introMotion,
         exporting: _exporting,
         shareKey: _shareKey,
         saveKey: _saveKey,

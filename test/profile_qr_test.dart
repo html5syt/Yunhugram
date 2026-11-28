@@ -31,6 +31,39 @@ void main() {
     }
   });
 
+  test('码点由空白逐步展开，最终绘制静态码图', () async {
+    const card = Rect.fromLTWH(0, 0, 300, 321);
+    final art = QrArtwork(
+      link: 'https://yhfx.jwznb.com/share?key=demo&ts=1754730310',
+      name: '云湖好友',
+      brightness: Brightness.light,
+      plane: await loadQrPlane(),
+    );
+    addTearDown(art.dispose);
+    Future<int> ink(double time) async {
+      final recorder = ui.PictureRecorder();
+      art.paint(ui.Canvas(recorder), card, TextDirection.ltr, intro: time);
+      final picture = recorder.endRecording();
+      final image = await picture.toImage(300, 321);
+      picture.dispose();
+      final pixels = (await image.toByteData())!.buffer.asUint8List();
+      image.dispose();
+      var count = 0;
+      for (var y = 44; y < 239; y++) {
+        for (var x = 49; x < 251; x++) {
+          if ((x - 150).abs() < 22 && (y - 141).abs() < 22) continue;
+          if (pixels[4 * (y * 300 + x)] < 180) count++;
+        }
+      }
+      return count;
+    }
+
+    expect(await ink(0), 0);
+    final mid = await ink(.38);
+    expect(mid, greaterThan(0));
+    expect(await ink(1), greaterThan(mid));
+  });
+
   test('识别带透明留白的本地分享码', () async {
     const link = 'https://yhfx.jwznb.com/share?key=demo&ts=1754730310';
     final qr = QrImage(

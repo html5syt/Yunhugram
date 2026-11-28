@@ -138,7 +138,9 @@ class HomeToolbar extends StatelessWidget {
   Widget build(BuildContext context) {
     if (tgUsesDesktopUi) return _desktopToolbar(context);
     return ColoredBox(
-      color: TgTheme.of(context).bar.surface,
+      color: tab == 4 && !searching
+          ? const Color(0x00000000)
+          : TgTheme.of(context).bar.surface,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [

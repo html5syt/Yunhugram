@@ -170,6 +170,19 @@ void main() {
     expect(find.bySemanticsLabel('设置照片'), findsOneWidget);
     final qr = find.byKey(const ValueKey('profile_qr'));
     expect(tester.getCenter(qr).dx, lessThan(tester.getCenter(settings).dx));
+    final startY = tester.getCenter(nameWidget).dy;
+    final profile = find.byKey(const PageStorageKey('self_profile'));
+    await tester.dragFrom(const Offset(175, 400), const Offset(0, -240));
+    await tester.pumpAndSettle();
+    expect(tester.getCenter(nameWidget).dy, lessThan(56));
+    expect(qr.hitTestable(), findsOneWidget);
+    final scrollable = find.descendant(
+      of: profile,
+      matching: find.byType(Scrollable),
+    );
+    tester.state<ScrollableState>(scrollable).position.jumpTo(0);
+    await tester.pump();
+    expect(tester.getCenter(nameWidget).dy, startY);
     await tester.tap(qr);
     await tester.pumpAndSettle();
     expect(find.bySemanticsLabel('分享二维码图片'), findsOneWidget);

@@ -19,6 +19,7 @@ import 'bot_console.dart';
 import 'edit_page.dart';
 import 'heading.dart';
 import 'phone_page.dart';
+import 'photo_icon.dart';
 import 'qr_page.dart';
 import 'subpage.dart';
 
@@ -31,6 +32,7 @@ class ProfileView extends StatefulWidget {
     required this.bottomPadding,
     required this.onAddContact,
     required this.onContactsChanged,
+    this.toolbar,
     super.key,
   });
   final AppController app;
@@ -38,12 +40,14 @@ class ProfileView extends StatefulWidget {
   final bool active;
   final double bottomPadding;
   final VoidCallback onAddContact, onContactsChanged;
+  final Widget? toolbar;
 
   @override
   State<ProfileView> createState() => _ProfileViewState();
 }
 
 class _ProfileViewState extends State<ProfileView> {
+  final _scroll = ScrollController();
   Map<String, dynamic>? _details, _stats;
   String? _error;
   bool _loading = false, _photoBusy = false;
@@ -65,6 +69,12 @@ class _ProfileViewState extends State<ProfileView> {
   void didUpdateWidget(covariant ProfileView oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.active && !oldWidget.active && _details == null) _load();
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
   }
 
   Future<bool> _load() async {
@@ -213,13 +223,20 @@ class _ProfileViewState extends State<ProfileView> {
       (s('onlineDays'), _stats?['onlineDay']),
       (s('accountCoins'), _user['coin']),
     ];
-    return ColoredBox(
+    final toolbar = widget.toolbar;
+    final list = ColoredBox(
       color: palette.groupedSurface,
       child: ListView(
         key: const PageStorageKey('self_profile'),
+        controller: _scroll,
         padding: EdgeInsets.only(bottom: widget.bottomPadding),
         children: [
-          ProfileHeading(user: _user, strings: s),
+          if (toolbar == null)
+            ProfileHeading(user: _user, strings: s)
+          else
+            const SizedBox(
+              height: Tg.barHeight + ProfileHeading.expandedHeight,
+            ),
           if (stats.any((item) => item.$2 is num))
             ColoredBox(
               color: palette.surface,
@@ -362,6 +379,21 @@ class _ProfileViewState extends State<ProfileView> {
           ),
         ],
       ),
+    );
+    if (toolbar == null) return list;
+    return Stack(
+      children: [
+        Positioned.fill(child: list),
+        Positioned(
+          left: 0,
+          right: 0,
+          top: 0,
+          child: RepaintBoundary(
+            child: ProfileHeading(user: _user, strings: s, scroll: _scroll),
+          ),
+        ),
+        Positioned(left: 0, right: 0, top: 0, child: toolbar),
+      ],
     );
   }
 }
