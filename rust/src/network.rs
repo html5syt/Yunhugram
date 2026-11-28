@@ -90,11 +90,20 @@ impl Network {
             .map_err(|_| CoreError::new("network", "响应读取失败，请重试"))
     }
     pub async fn json(&self, path: &str, token: &str, body: Value) -> Result<Value> {
+        self.json_with_method(path, token, Method::POST, body).await
+    }
+    pub async fn json_with_method(
+        &self,
+        path: &str,
+        token: &str,
+        method: Method,
+        body: Value,
+    ) -> Result<Value> {
         let bytes = self
             .bytes(
                 path,
                 token,
-                Method::POST,
+                method,
                 body.to_string().into_bytes(),
                 "application/json",
             )
@@ -103,6 +112,31 @@ impl Network {
             .map_err(|_| CoreError::new("protocol", "服务器没有返回有效数据"))?;
         check_json(&value)?;
         Ok(value.get("data").cloned().unwrap_or_else(|| json!({})))
+    }
+    /// 上传图片时不携带云湖登录凭据，不把存储服务的响应原文交给界面。
+    pub async fn upload_form(
+        &self,
+        url: reqwest::Url,
+        content_type: String,
+        body: Vec<u8>,
+    ) -> Result<Value> {
+        let failed = || CoreError::new("upload", "照片上传失败，请稍后重试");
+        Client::builder()
+            .timeout(Duration::from_secs(60))
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .map_err(|_| failed())?
+            .post(url)
+            .header("Content-Type", content_type)
+            .body(body)
+            .send()
+            .await
+            .map_err(|_| failed())?
+            .error_for_status()
+            .map_err(|_| failed())?
+            .json()
+            .await
+            .map_err(|_| failed())
     }
     pub async fn protobuf<T: Message + Default>(
         &self,

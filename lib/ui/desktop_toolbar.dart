@@ -7,6 +7,7 @@ import 'theme.dart';
 class TgDesktopToolbar extends StatelessWidget {
   const TgDesktopToolbar({
     required this.child,
+    this.leading,
     this.actions = const [],
     this.startInset = 24,
     super.key,
@@ -16,6 +17,7 @@ class TgDesktopToolbar extends StatelessWidget {
   static const edgeInset = 11.0;
 
   final Widget child;
+  final Widget? leading;
   final List<Widget> actions;
   final double startInset;
 
@@ -28,6 +30,8 @@ class TgDesktopToolbar extends StatelessWidget {
         constraints: const BoxConstraints(minHeight: height),
         child: Row(
           children: [
+            if (leading case final button?)
+              SizedBox(height: height, child: button),
             Expanded(child: child),
             for (final action in actions)
               SizedBox(height: height, child: action),

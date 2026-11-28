@@ -34,6 +34,19 @@ class HomeFake implements CoreClient {
     String type, [
     Map<String, dynamic> args = const {},
   ]) async {
+    if (type == 'getProfile') {
+      return {
+        'details': {'introduction': '资料简介'},
+      };
+    }
+    if (type == 'createShare') {
+      return {'url': 'https://example.test/share?key=test'};
+    }
+    if (type == 'saveProfile') {
+      return {
+        'user': {'id': '1', 'name': args['name'], 'avatarUrl': ''},
+      };
+    }
     if (type == 'sendMessage') lastSentText = args['text'] as String;
     if (type == 'retryConnection') {
       retriedGeneration = args['generation'] as int;
@@ -75,7 +88,7 @@ class HomeFake implements CoreClient {
 }
 
 void main() {
-  testWidgets('主页有五个规定入口，资料为占位页且设置在更多按钮左边', (tester) async {
+  testWidgets('主页有五个规定入口，显示资料且设置在更多按钮左边', (tester) async {
     tester.view.physicalSize = const Size(360, 720);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -139,13 +152,23 @@ void main() {
     await tester.pumpAndSettle();
     final settings = find.byKey(const ValueKey('settings'));
     final more = find.byKey(const ValueKey('more')).hitTestable();
-    expect(find.text('个人资料'), findsWidgets);
-    expect(find.text('此功能尚未开放').hitTestable(), findsOneWidget);
-    expect(find.bySemanticsLabel(RegExp(name)), findsNothing);
-    expect(
-      find.bySemanticsLabel(RegExp('13800000000|user@example.test')),
-      findsNothing,
-    );
+    final nameWidget = find.byKey(const ValueKey('profile_name'));
+    expect(tester.widget<Text>(nameWidget).data, name);
+    expect(find.bySemanticsLabel('设置照片'), findsOneWidget);
+    final qr = find.byKey(const ValueKey('profile_qr'));
+    expect(tester.getCenter(qr).dx, lessThan(tester.getCenter(settings).dx));
+    await tester.tap(qr);
+    await tester.pumpAndSettle();
+    expect(find.text('复制分享链接'), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel('返回').hitTestable());
+    await tester.pumpAndSettle();
+    await tester.tap(find.bySemanticsLabel('13800000000'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('下一步'));
+    await tester.pumpAndSettle();
+    expect(find.text('获取验证码'), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel('返回').hitTestable());
+    await tester.pumpAndSettle();
     expect(tester.getCenter(settings).dy, tester.getCenter(more).dy);
     expect(tester.getCenter(settings).dx, lessThan(tester.getCenter(more).dx));
     await tester.tap(more);
@@ -172,7 +195,24 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('settings_back')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('nav_profile')), findsOneWidget);
-    expect(find.text('此功能尚未开放').hitTestable(), findsOneWidget);
+    expect(nameWidget, findsOneWidget);
+    final edit = find.byKey(const ValueKey('edit_self_profile'));
+    final profileList = find.byKey(const PageStorageKey('self_profile'));
+    await tester.scrollUntilVisible(
+      edit,
+      150,
+      scrollable: find.descendant(
+        of: profileList,
+        matching: find.byType(Scrollable),
+      ),
+    );
+    await tester.tap(edit);
+    await tester.pumpAndSettle();
+    final editor = find.byType(EditableText).hitTestable().first;
+    await tester.enterText(editor, '更新后的昵称');
+    await tester.tap(find.bySemanticsLabel('保存资料'));
+    await tester.pumpAndSettle();
+    expect(c.user!['name'], '更新后的昵称');
     semantics.dispose();
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
@@ -329,7 +369,15 @@ void main() {
         await tester.pumpAndSettle();
         final title = find.descendant(of: toolbar, matching: find.byType(Text));
         expect(tester.getRect(toolbar), barRect);
-        expect(tester.getTopLeft(title).dx, barRect.left + 24);
+        if (tab == 'profile') {
+          final qr = find.byKey(const ValueKey('profile_qr'));
+          expect(
+            tester.getTopLeft(title).dx,
+            greaterThanOrEqualTo(tester.getTopRight(qr).dx),
+          );
+        } else {
+          expect(tester.getTopLeft(title).dx, barRect.left + 24);
+        }
       }
       await tester.pumpWidget(const SizedBox());
       c.dispose();

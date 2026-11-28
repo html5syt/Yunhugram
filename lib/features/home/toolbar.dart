@@ -1,3 +1,5 @@
+import 'package:vector_graphics/vector_graphics.dart';
+import '../../ui/button.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
 import '../../core/connection_status.dart';
@@ -23,6 +25,7 @@ class HomeToolbar extends StatelessWidget {
     required this.onSearch,
     required this.onMenu,
     required this.onSettings,
+    required this.onProfileQr,
     required this.searching,
     required this.searchController,
     required this.searchFocus,
@@ -34,7 +37,7 @@ class HomeToolbar extends StatelessWidget {
   final Strings strings;
   final ValueListenable<ConnectionStatus?> connection;
   final VoidCallback onSearch, onSettings, onBack, onSort;
-  final ValueChanged<BuildContext> onMenu;
+  final ValueChanged<BuildContext> onMenu, onProfileQr;
   final bool searching, sortName;
   final TextEditingController searchController;
   final FocusNode searchFocus;
@@ -46,6 +49,29 @@ class HomeToolbar extends StatelessWidget {
       key: const ValueKey('more'),
       label: strings('more'),
       onTap: () => onMenu(anchor),
+    ),
+  );
+
+  Widget _profileQr({required Color color}) => Builder(
+    builder: (anchor) => SizedBox(
+      width: 48,
+      child: TgButton(
+        key: const ValueKey('profile_qr'),
+        label: strings('profileQr'),
+        padding: EdgeInsets.zero,
+        highlightColor: TgTheme.of(anchor).bar.selector,
+        onPressed: () => onProfileQr(anchor),
+        child: Center(
+          child: VectorGraphic(
+            loader: const AssetBytesLoader(
+              'assets/telegram/outline_header_qr_24.vec',
+            ),
+            width: 24,
+            height: 24,
+            colorFilter: ColorFilter.mode(color, BlendMode.srcIn),
+          ),
+        ),
+      ),
     ),
   );
 
@@ -73,6 +99,8 @@ class HomeToolbar extends StatelessWidget {
     }
     final colors = TgTheme.of(context).desktopHeader;
     return TgDesktopToolbar(
+      leading: tab == 4 ? _profileQr(color: colors.back) : null,
+      startInset: tab == 4 ? TgDesktopToolbar.edgeInset : 24,
       actions: [
         if (tab == 1) ...[
           TgDesktopToolbarButton(
@@ -116,6 +144,12 @@ class HomeToolbar extends StatelessWidget {
         children: [
           if (!searching)
             TgBar.transparent(
+              leading: tab == 4
+                  ? SizedBox(
+                      height: Tg.barHeight,
+                      child: _profileQr(color: TgTheme.of(context).bar.icon),
+                    )
+                  : null,
               title: tab == 0
                   ? ValueListenableBuilder<ConnectionStatus?>(
                       valueListenable: connection,
@@ -127,7 +161,7 @@ class HomeToolbar extends StatelessWidget {
                         ),
                       ),
                     )
-                  : TgBarTitle(strings(homeTabs[tab])),
+                  : TgBarTitle(tab == 4 ? '' : strings(homeTabs[tab])),
               actions: [
                 if (tab == 1)
                   _icon('msg_search', 'search', strings('search'), onSearch),

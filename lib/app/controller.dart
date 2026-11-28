@@ -114,6 +114,15 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 同步成功保存的头像或昵称，忽略上一账号迟到的响应。
+  void applyProfileUser(Map<String, dynamic> value, int sourceGeneration) {
+    if (_disposed || phase != AppPhase.home || generation != sourceGeneration) {
+      return;
+    }
+    user = value;
+    notifyListeners();
+  }
+
   void toggleLanguage() {
     locale = Locale(locale.languageCode == 'zh' ? 'en' : 'zh');
     notifyListeners();

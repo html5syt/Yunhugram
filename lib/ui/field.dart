@@ -12,11 +12,13 @@ class TgField extends StatefulWidget {
     this.onSubmitted,
     this.autofillHints,
     this.enabled = true,
+    this.maxLines = 1,
     super.key,
   });
   final TextEditingController controller;
   final String label;
   final bool password;
+  final int maxLines;
   final TextInputType keyboardType;
   final ValueChanged<String>? onSubmitted;
   final Iterable<String>? autofillHints;
@@ -71,7 +73,9 @@ class _TgFieldState extends State<TgField> {
               readOnly: !widget.enabled,
               obscureText: widget.password,
               keyboardType: widget.keyboardType,
-              textInputAction: widget.onSubmitted == null
+              textInputAction: widget.maxLines > 1
+                  ? TextInputAction.newline
+                  : widget.onSubmitted == null
                   ? TextInputAction.next
                   : TextInputAction.done,
               style: Tg.text(17, color: panel.ink),
@@ -83,7 +87,7 @@ class _TgFieldState extends State<TgField> {
               autofillHints: widget.autofillHints,
               onSubmitted: widget.onSubmitted,
               minLines: 1,
-              maxLines: 1,
+              maxLines: widget.maxLines,
             ),
           ),
           const SizedBox(height: 8),

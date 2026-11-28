@@ -98,6 +98,11 @@ impl Engine {
                 self.clear_session();
                 Ok(json!({}))
             }
+            "getProfile" | "saveProfile" | "setProfilePhoto" | "setProfilePhone"
+            | "getOwnedBots" => {
+                self.require_session()?;
+                self.profile_command(kind, args).await
+            }
             _ => {
                 self.require_session()?;
                 self.home_command(kind, args).await

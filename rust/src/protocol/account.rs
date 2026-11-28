@@ -36,4 +36,37 @@ pub struct User {
     pub phone: String,
     #[prost(string, tag = "7")]
     pub email: String,
+    #[prost(double, optional, tag = "8")]
+    pub coin: Option<f64>,
+    #[prost(bool, tag = "9")]
+    pub is_vip: bool,
+}
+
+#[derive(Clone, PartialEq, Message)]
+pub struct ProfileUserRequest {
+    #[prost(string, tag = "2")]
+    pub id: String,
+}
+#[derive(Clone, PartialEq, Message)]
+pub struct ProfileUserResponse {
+    #[prost(message, optional, tag = "2")]
+    pub data: Option<ProfileStats>,
+}
+#[derive(Clone, PartialEq, Message, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProfileStats {
+    #[prost(int32, optional, tag = "11")]
+    pub online_day: Option<i32>,
+    #[prost(int32, optional, tag = "12")]
+    pub continuous_online_day: Option<i32>,
+}
+#[derive(Clone, PartialEq, Message)]
+pub struct EditNicknameRequest {
+    #[prost(string, tag = "3")]
+    pub name: String,
+}
+#[derive(Clone, PartialEq, Message)]
+pub struct EditAvatarRequest {
+    #[prost(string, tag = "2")]
+    pub url: String,
 }

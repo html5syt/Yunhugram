@@ -9,6 +9,7 @@ description = "YunhuLib: 云湖客户端核心库"
 crate-type = ["cdylib", "staticlib", "rlib"]
 
 [dependencies]
+base64 = "0.22"
 futures-util = "0.3"
 prost = "0.14"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }

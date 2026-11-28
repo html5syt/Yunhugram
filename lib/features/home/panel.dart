@@ -22,6 +22,9 @@ import '../contacts/page.dart';
 import '../contacts/add_panel.dart';
 import '../../ui/dialogs.dart';
 import '../contacts/invitations.dart';
+import '../profile/page.dart';
+import '../profile/qr_page.dart';
+import '../profile/subpage.dart';
 
 /// 把底栏和渐隐叠在当前页上。列表分别加载数据并保存滚动位置。
 class HomePanel extends StatelessWidget {
@@ -157,6 +160,12 @@ class HomePanel extends StatelessWidget {
     onSearch: onSearch,
     onMenu: onMenu,
     onSettings: onSettings,
+    onProfileQr: (anchor) => openProfilePage<void>(
+      anchor,
+      app,
+      (_) =>
+          ProfileQrPage(client: app.client!, strings: strings, user: app.user!),
+    ),
     searching: activeSearch,
     searchController: input,
     searchFocus: focus,
@@ -201,23 +210,33 @@ class HomePanel extends StatelessWidget {
       onOpen: onOpen,
       onInvite: (target) => inviteFriend(context, app.client!, target, strings),
       selected: selected,
-      onAdd: () async {
-        final added = await showTgPanel<bool>(
-          context,
-          (_) => AddContactPanel(client: app.client!, strings: strings),
-          label: strings('addContact'),
-        );
-        if (added == true && context.mounted) {
-          await noticeTg(context, strings, strings('added'));
-          await home.refresh(force: true);
-        }
-      },
+      onAdd: () => _addContact(context),
     ),
     _placeholder(palette),
     _placeholder(palette),
-    // 资料页设计尚未确定，先保留入口和顶栏操作。
-    _placeholder(palette),
+    ProfileView(
+      key: ValueKey(app.generation),
+      app: app,
+      strings: strings,
+      active: tab == 4 && !searching,
+      bottomPadding: bottomPadding,
+      onAddContact: () => _addContact(context),
+      onBotCreated: () => home.refresh(force: true),
+    ),
   ];
+
+  /// 联系人与资料页共用添加好友的弹层和列表刷新。
+  Future<void> _addContact(BuildContext context) async {
+    final added = await showTgPanel<bool>(
+      context,
+      (_) => AddContactPanel(client: app.client!, strings: strings),
+      label: strings('addContact'),
+    );
+    if (added == true && context.mounted) {
+      await noticeTg(context, strings, strings('added'));
+      await home.refresh(force: true);
+    }
+  }
 
   Widget _browse(
     Widget pages,
