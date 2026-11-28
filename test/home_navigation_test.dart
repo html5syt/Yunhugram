@@ -54,7 +54,6 @@ void main() {
     addTearDown(index.dispose);
     await show(tester, index);
     final before = tester.getRect(button('chats'));
-    expect(tester.layers.whereType<BackdropFilterLayer>(), hasLength(1));
     await tester.tap(button('profile'));
     await tester.pump();
     final caption = find.text('个人资料');
@@ -71,7 +70,7 @@ void main() {
     expect(paintSelection(tester, 'profile'), paints..rrect());
   });
 
-  testWidgets('关闭动画时直接切换选中状态和纯色底面', (tester) async {
+  testWidgets('关闭动画时直接切换选中状态', (tester) async {
     final index = ValueNotifier(0);
     addTearDown(index.dispose);
     final platform = tester.binding.platformDispatcher;
@@ -80,7 +79,6 @@ void main() {
     await show(tester, index, reduce: true);
     await tester.tap(button('profile'));
     await tester.pump();
-    expect(tester.layers.whereType<BackdropFilterLayer>(), isEmpty);
     expect(find.byType(TgButton), findsNWidgets(5));
     expect(paintSelection(tester, 'chats'), paintsNothing);
     expect(

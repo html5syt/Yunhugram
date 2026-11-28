@@ -6,7 +6,7 @@ import 'package:flutter/widgets.dart';
 
 part 'glass_source.dart';
 
-/// 同一页面的玻璃共用取样。先登记底图，再登记可选的滚动内容。
+/// 同一页面的玻璃共用取样。底图与列表必须排在玻璃之前合成。
 class TgGlassScene extends StatefulWidget {
   const TgGlassScene({required this.child, super.key});
 
@@ -30,13 +30,48 @@ class _TgGlassSceneState extends State<TgGlassScene> {
   @override
   Widget build(BuildContext context) => _GlassScope(
     sampler: TgGlassScene.prefersSolidOf(context) ? null : _sampler,
-    child: widget.child,
+    child: _GlassSceneLayerHost(sampler: _sampler, child: widget.child),
   );
 
   @override
   void dispose() {
     _sampler._dispose();
     super.dispose();
+  }
+}
+
+class _GlassSceneLayerHost extends SingleChildRenderObjectWidget {
+  const _GlassSceneLayerHost({required this.sampler, required super.child});
+
+  final TgGlassSampler sampler;
+
+  @override
+  RenderProxyBox createRenderObject(BuildContext context) =>
+      _RenderGlassScene(sampler);
+}
+
+class _RenderGlassScene extends RenderProxyBox {
+  _RenderGlassScene(this.sampler);
+
+  final TgGlassSampler sampler;
+
+  @override
+  bool get isRepaintBoundary => true;
+
+  @override
+  OffsetLayer updateCompositedLayer({required OffsetLayer? oldLayer}) =>
+      oldLayer ?? _GlassSceneLayer(sampler);
+}
+
+class _GlassSceneLayer extends OffsetLayer {
+  _GlassSceneLayer(this.sampler);
+
+  final TgGlassSampler sampler;
+
+  @override
+  void addToScene(ui.SceneBuilder builder) {
+    sampler._prepared = false;
+    super.addToScene(builder);
   }
 }
 
@@ -58,7 +93,7 @@ typedef _Source = ({
   Rect clip,
 });
 
-/// 在合成后从已有图层取样，不重新布局或在 Dart 读取像素。
+/// 合成玻璃时从已有图层取样，不重新布局或在 Dart 读取像素。
 class TgGlassSampler {
   TgGlassSampler._();
 
@@ -95,36 +130,30 @@ class TgGlassSampler {
 
   _RenderGlassBoxSource? _base;
   final _slivers = <_RenderGlassSliverSource>{};
-  final _requests = <TgGlassRequest, Layer>{};
+  final _requests = <RenderBox, Layer>{};
+  final _samples = <RenderBox, TgGlassSample>{};
   var _cache = <Rect, _GlassImage>{};
-  bool _pending = false, _disposed = false;
+  bool _prepared = false;
 
-  /// 只登记实际合成的玻璃，隐藏或移除后释放不再使用的纹理。
-  void watch(TgGlassRequest request, Layer layer) {
-    _requests[request] = layer;
-    _schedule();
+  void watch(RenderBox box, Layer layer) => _requests[box] = layer;
+
+  void forget(RenderBox box) {
+    _requests.remove(box);
+    _samples.remove(box);
+    if (_requests.isEmpty) _clearCache();
   }
 
-  void forget(TgGlassRequest request) {
-    _requests.remove(request);
-    _schedule();
-  }
-
-  void _schedule() {
-    if (_pending || _disposed) return;
-    _pending = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _pending = false;
-      if (!_disposed) _refresh();
-    });
+  /// 先合成底图和列表，再为同一页的玻璃一次取样。
+  TgGlassSample? sampleFor(RenderBox box) {
+    if (!_prepared) {
+      _prepared = true;
+      _refresh();
+    }
+    return _samples[box];
   }
 
   void _refresh() {
-    _requests.removeWhere((request, layer) {
-      if (layer.attached) return false;
-      request.receive(null);
-      return true;
-    });
+    _samples.clear();
     final base = _base;
     final baseLayer = base?.sourceLayer;
     final fresh = <Rect, _GlassImage>{};
@@ -144,20 +173,18 @@ class TgGlassSampler {
         for (final sliver in _slivers) ?sliver.sourceRelativeTo(base),
       ];
       final regions = <_GlassRegion>[];
-      for (final request in _requests.keys) {
-        final box = request.box;
+      for (final entry in _requests.entries) {
+        if (!entry.value.attached) continue;
+        final box = entry.key;
         final at = box.attached && box.hasSize
             ? MatrixUtils.getAsTranslation(box.getTransformTo(base))
             : null;
         final region = at == null
             ? Rect.zero
             : _aligned((at & box.size).inflate(_padding)).intersect(bounds);
-        if (at == null || region.isEmpty || !region.isFinite) {
-          request.receive(null);
-          continue;
-        }
+        if (at == null || region.isEmpty || !region.isFinite) continue;
         // 相邻玻璃共用同一张纹理，远离的顶栏和输入栏各自取样。
-        final group = _GlassRegion(region, [(request, at)]);
+        final group = _GlassRegion(region, [(box, at)]);
         for (var i = regions.length - 1; i >= 0; i--) {
           if (regions[i].bounds.overlaps(group.bounds)) {
             final previous = regions.removeAt(i);
@@ -181,17 +208,13 @@ class TgGlassSampler {
                 listEquals(old.sources, sources)
             ? old
             : _GlassImage(_capture(rect, scale, sources), scale, sources);
-        for (final (request, at) in region.requests) {
-          request.receive((
+        for (final (box, at) in region.requests) {
+          _samples[box] = (
             image: current.image,
             origin: at - rect.topLeft,
             scale: scale,
-          ));
+          );
         }
-      }
-    } else {
-      for (final request in _requests.keys) {
-        request.receive(null);
       }
     }
     for (final entry in _cache.entries) {
@@ -234,7 +257,12 @@ class TgGlassSampler {
   );
 
   void _dispose() {
-    _disposed = true;
+    _requests.clear();
+    _samples.clear();
+    _clearCache();
+  }
+
+  void _clearCache() {
     for (final entry in _cache.values) {
       entry.image.dispose();
     }
@@ -242,19 +270,11 @@ class TgGlassSampler {
   }
 }
 
-/// 玻璃的局部坐标和纹理更新入口，由绘制对象持有。
-class TgGlassRequest {
-  TgGlassRequest(this.box, this.receive);
-
-  final RenderBox box;
-  final ValueChanged<TgGlassSample?> receive;
-}
-
 class _GlassRegion {
   _GlassRegion(this.bounds, this.requests);
 
   Rect bounds;
-  final List<(TgGlassRequest, Offset)> requests;
+  final List<(RenderBox, Offset)> requests;
 }
 
 class _GlassImage {

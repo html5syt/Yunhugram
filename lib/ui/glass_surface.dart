@@ -100,9 +100,7 @@ class _GlassBackdrop extends SingleChildRenderObjectWidget {
 /// 控件内容不进入取样，也不受折射影响。
 class _RenderGlassBackdrop extends RenderProxyBox {
   TgGlassSampler? _sampler;
-  TgGlassSample? _sample;
-  late final _request = TgGlassRequest(this, _receive);
-  VoidCallback? _unwatch;
+  final _effect = LayerHandle<_GlassBackdropLayer>();
   ui.FragmentProgram? _program;
   ui.FragmentShader? _shader;
   double _radius = 0;
@@ -121,8 +119,8 @@ class _RenderGlassBackdrop extends RenderProxyBox {
     if (program == null) sampler = null;
     final changed = _sampler != sampler;
     if (changed) {
-      _sampler?.forget(_request);
-      _sample = null;
+      _sampler?.forget(this);
+      _effect.layer = null;
       _sampler = sampler;
     }
     if (_program != program) {
@@ -135,30 +133,29 @@ class _RenderGlassBackdrop extends RenderProxyBox {
     }
     _radius = radius;
     _colors = colors;
+    _effect.layer?.invalidate();
     markNeedsPaint();
-  }
-
-  void _receive(TgGlassSample? sample) {
-    if (_sample == sample) return;
-    _sample = sample;
-    if (attached) markNeedsPaint();
-  }
-
-  @override
-  OffsetLayer updateCompositedLayer({required OffsetLayer? oldLayer}) {
-    if (oldLayer != null) return oldLayer;
-    final layer = OffsetLayer();
-    _unwatch = layer.addCompositionCallback(
-      (layer) => _sampler?.watch(_request, layer),
-    );
-    return layer;
   }
 
   @override
   void paint(PaintingContext context, Offset offset) {
     if (size.isEmpty) return;
-    final canvas = context.canvas;
-    final sample = _sample;
+    final sampler = _sampler;
+    if (sampler == null) {
+      _draw(context.canvas, offset, size, null);
+    } else {
+      final effect = _effect.layer ??= _GlassBackdropLayer(
+        sample: () => sampler.sampleFor(this),
+        draw: _draw,
+      );
+      effect.update(offset, size);
+      sampler.watch(this, effect);
+      context.addLayer(effect);
+    }
+    super.paint(context, offset);
+  }
+
+  void _draw(Canvas canvas, Offset offset, Size size, TgGlassSample? sample) {
     final shader = _shader;
     if (sample == null || shader == null) {
       _paint
@@ -199,20 +196,71 @@ class _RenderGlassBackdrop extends RenderProxyBox {
       canvas.drawRect(Offset.zero & size, _paint);
       canvas.restore();
     }
-    super.paint(context, offset);
+  }
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    if (_effect.layer case final effect?) _sampler?.watch(this, effect);
   }
 
   @override
   void detach() {
-    _sampler?.forget(_request);
-    _sample = null;
+    _sampler?.forget(this);
     super.detach();
   }
 
   @override
   void dispose() {
-    _unwatch?.call();
+    _effect.layer = null;
     _shader?.dispose();
+    super.dispose();
+  }
+}
+
+/// 在底图之后合成玻璃，只有取样或尺寸变化才重录折射。
+class _GlassBackdropLayer extends Layer {
+  _GlassBackdropLayer({required this.sample, required this.draw});
+
+  final TgGlassSample? Function() sample;
+  final void Function(Canvas, Offset, Size, TgGlassSample?) draw;
+  Offset _offset = Offset.zero;
+  Size _size = Size.zero;
+  TgGlassSample? _last;
+  ui.Picture? _picture;
+
+  @override
+  bool get alwaysNeedsAddToScene => true;
+
+  void update(Offset offset, Size size) {
+    _offset = offset;
+    if (_size == size) return;
+    _size = size;
+    invalidate();
+  }
+
+  void invalidate() {
+    _picture?.dispose();
+    _picture = null;
+    _last = null;
+  }
+
+  @override
+  void addToScene(ui.SceneBuilder builder) {
+    final current = sample();
+    if (_picture == null || current != _last) {
+      invalidate();
+      _last = current;
+      final recorder = ui.PictureRecorder();
+      draw(Canvas(recorder), Offset.zero, _size, current);
+      _picture = recorder.endRecording();
+    }
+    builder.addPicture(_offset, _picture!, isComplexHint: true);
+  }
+
+  @override
+  void dispose() {
+    invalidate();
     super.dispose();
   }
 }

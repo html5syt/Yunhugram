@@ -138,9 +138,10 @@ void main() {
     final green = await center();
     expect(green[0] - green[1], greaterThan(30));
     scroll.jumpTo(76);
-    await tester.pumpAndSettle();
+    await tester.pump();
     final blue = await center();
     expect(blue[1] - blue[0], greaterThan(30));
+    await tester.pumpAndSettle();
     expect(tester.binding.hasScheduledFrame, isFalse);
   });
 }
