@@ -20,6 +20,20 @@ const _months = [
 /// 聊天日期遵循 Telegram 的语言格式，不足 365 天时不显示年份。
 String chatDateLabel(Strings strings, DateTime date, DateTime now) {
   final showYear = now.difference(date).abs() >= _recentDateCutoff;
+  return _formatChatDate(strings, date, showYear);
+}
+
+/// 桌面版在跨年且相隔超过三个月时显示年份。
+String desktopChatDateLabel(Strings strings, DateTime date, DateTime now) {
+  final months = (now.year - date.year) * 12 + now.month - date.month;
+  return _formatChatDate(
+    strings,
+    date,
+    now.year != date.year && months.abs() > 3,
+  );
+}
+
+String _formatChatDate(Strings strings, DateTime date, bool showYear) {
   if (strings.locale.languageCode == 'en') {
     final day = '${_months[date.month - 1]} ${date.day}';
     return showYear ? '$day, ${date.year}' : day;

@@ -62,12 +62,17 @@ class _MessagePageState extends State<MessagePage> {
     }
   }
 
-  Widget _history({Widget? input, double topObstruction = 0}) => MessageHistory(
+  Widget _history({
+    Widget? input,
+    double topObstruction = 0,
+    bool desktop = false,
+  }) => MessageHistory(
     model: _model,
     strings: widget.strings,
     group: widget.peer.type == 2,
     topObstruction: topObstruction,
     input: input,
+    desktop: desktop,
   );
 
   Widget _androidHistory(BuildContext context, double topObstruction) =>
@@ -94,7 +99,7 @@ class _MessagePageState extends State<MessagePage> {
     child: LayoutBuilder(
       builder: (context, constraints) => Column(
         children: [
-          Expanded(child: _history()),
+          Expanded(child: _history(desktop: true)),
           TgComposer.desktop(
             availableHeight: constraints.maxHeight,
             controller: _input,

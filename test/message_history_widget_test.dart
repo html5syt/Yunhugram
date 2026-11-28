@@ -10,6 +10,7 @@ import 'package:yunhugram/features/messages/history_top_layer.dart';
 import 'package:yunhugram/features/messages/wallpaper.dart';
 import 'package:yunhugram/features/messages/wallpaper_edge_fade.dart';
 import 'package:yunhugram/l10n/strings.dart';
+import 'package:yunhugram/ui/theme.dart';
 
 class _PagedHistory implements CoreClient {
   @override
@@ -206,6 +207,89 @@ void main() {
         ..drawImageRect(destination: floatingRect)
         ..drawImageRect(destination: floatingRect),
     );
+  });
+
+  testWidgets('桌面浮动日期区分滚动方向，切换日夜不移动历史', (tester) async {
+    final model = MessageController(
+      _LongHistory(),
+      Peer.fromJson({'chatId': 'a', 'chatType': 1, 'name': '好友'}),
+      1,
+    );
+    addTearDown(model.dispose);
+    await model.load();
+    Future<void> show(TgPalette palette) => tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: MediaQuery(
+          data: const MediaQueryData(),
+          child: TgTheme(
+            palette: palette,
+            child: Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(
+                width: 320,
+                height: 240,
+                child: MessageHistory(
+                  model: model,
+                  strings: const Strings(Locale('zh')),
+                  group: false,
+                  desktop: true,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await show(TgTheme.day);
+    final position = tester
+        .state<ScrollableState>(find.byType(Scrollable))
+        .position;
+    final layer = tester.renderObject(find.byType(HistoryTopLayer));
+    PaintPattern pill(Color color) => paints
+      ..something(
+        (method, arguments) =>
+            method == #drawRRect &&
+            (arguments[0] as RRect).top == 10 &&
+            (arguments[1] as Paint).color.toARGB32() == color.toARGB32(),
+      );
+    final day = pill(TgTheme.day.desktopDateBackground);
+    final night = pill(TgTheme.night.desktopDateBackground);
+    Future<void> move(double pixels) async {
+      position.jumpTo(pixels);
+      await tester.pump();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+
+    expect(layer, isNot(day));
+    await move(40);
+    expect(layer, day);
+    await show(TgTheme.night);
+    expect(layer, night);
+    expect(position.pixels, 40);
+    await tester.pump(const Duration(milliseconds: 800));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(layer, isNot(night));
+    await move(20);
+    expect(layer, isNot(night));
+
+    final dateRow = find.byKey(const ValueKey(20200121));
+    final rowHeight = tester.getSize(find.byKey(const ValueKey('35'))).height;
+    await move(rowHeight * 13);
+    final crossing = position.pixels - tester.getTopLeft(dateRow).dy;
+    final dateHeight = tester.getSize(dateRow).height;
+    expect(tester.renderObject(dateRow), night);
+    await move(crossing + 55);
+    await move(crossing - dateHeight - 40);
+    expect(layer, night);
+    await tester.pump(const Duration(milliseconds: 2700));
+    expect(layer, night);
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(layer, isNot(night));
   });
 
   for (final top in [0.0, 80.0]) {

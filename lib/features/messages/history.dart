@@ -1,13 +1,13 @@
-import 'dart:async';
-
 import 'package:flutter/widgets.dart';
 import '../../l10n/calendar.dart';
 import '../../l10n/strings.dart';
 import '../../ui/button.dart';
 import '../../ui/load_state.dart';
 import '../../ui/service_label.dart';
+import '../../ui/theme.dart';
 import 'bubble.dart';
 import 'controller.dart';
+import 'history_date_visibility.dart';
 import 'history_sliver.dart';
 import 'history_top_layer.dart';
 import 'message.dart';
@@ -21,6 +21,7 @@ class MessageHistory extends StatefulWidget {
     required this.group,
     this.input,
     this.topObstruction = 0,
+    this.desktop = false,
     super.key,
   });
   final MessageController model;
@@ -28,6 +29,7 @@ class MessageHistory extends StatefulWidget {
   final bool group;
   final Widget? input;
   final double topObstruction;
+  final bool desktop;
 
   @override
   State<MessageHistory> createState() => _MessageHistoryState();
@@ -35,42 +37,28 @@ class MessageHistory extends StatefulWidget {
 
 class _MessageHistoryState extends State<MessageHistory>
     with SingleTickerProviderStateMixin {
-  static const _fadeDuration = Duration(milliseconds: 150);
-  static const _hideDelay = Duration(milliseconds: 500);
-  late final AnimationController _dateFade;
   final _floatingDate = HistoryFloatingDate();
-  Timer? _hideDate;
-  late bool _disableAnimations;
-
-  @override
-  void initState() {
-    super.initState();
-    _dateFade = AnimationController(vsync: this, duration: _fadeDuration);
-  }
+  late final _dateVisibility = HistoryDateVisibility(vsync: this);
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _disableAnimations = MediaQuery.disableAnimationsOf(context);
+    _dateVisibility.disableAnimations = MediaQuery.disableAnimationsOf(context);
   }
 
   bool _onScroll(ScrollNotification event) {
     if (event.depth != 0) return false;
-    if (event is ScrollEndNotification &&
-        (_dateFade.value > 0 || _dateFade.isAnimating)) {
-      _hideDate?.cancel();
-      _hideDate = Timer(_hideDelay, () {
-        _hideDate = null;
-        _setDateVisible(false);
-      });
-    }
     final delta = event is ScrollUpdateNotification
         ? event.scrollDelta ?? 0.0
         : 0.0;
+    if (widget.desktop) {
+      if (delta != 0) _dateVisibility.scrollDesktop(delta, _floatingDate);
+    } else if (delta != 0) {
+      _dateVisibility.scrollAndroid();
+    } else if (event is ScrollEndNotification) {
+      _dateVisibility.stopAndroid();
+    }
     if (delta == 0) return false;
-    _hideDate?.cancel();
-    _hideDate = null;
-    _setDateVisible(true);
 
     final model = widget.model;
     if (delta > 0 &&
@@ -90,23 +78,9 @@ class _MessageHistoryState extends State<MessageHistory>
     return false;
   }
 
-  void _setDateVisible(bool visible) {
-    final target = visible ? 1.0 : 0.0;
-    if (_disableAnimations) {
-      _dateFade.value = target;
-    } else if (visible) {
-      if (_dateFade.value < 1 && _dateFade.status != AnimationStatus.forward) {
-        _dateFade.animateTo(target, curve: Curves.easeInOutSine);
-      }
-    } else {
-      _dateFade.animateBack(target, curve: Curves.easeInOutSine);
-    }
-  }
-
   @override
   void dispose() {
-    _hideDate?.cancel();
-    _dateFade.dispose();
+    _dateVisibility.dispose();
     _floatingDate.dispose();
     super.dispose();
   }
@@ -121,7 +95,12 @@ class _MessageHistoryState extends State<MessageHistory>
       final messages = model.messages;
       final rows = model.historyRows;
       final now = DateTime.now();
-      final surface = ChatWallpaper.gradientOf(context);
+      final desktop = widget.desktop;
+      final surface = desktop ? null : ChatWallpaper.gradientOf(context);
+      final desktopDateBackground = desktop
+          ? TgTheme.of(context).desktopDateBackground
+          : null;
+      final dateLabel = desktop ? desktopChatDateLabel : chatDateLabel;
       return LoadState(
         strings: strings,
         loading: model.loading,
@@ -133,7 +112,8 @@ class _MessageHistoryState extends State<MessageHistory>
           onNotification: _onScroll,
           child: HistoryTopLayer(
             date: messages.isEmpty ? null : _floatingDate,
-            opacity: _dateFade,
+            opacity: _dateVisibility.opacity,
+            desktopDateBackground: desktopDateBackground,
             surface: surface,
             topObstruction: widget.topObstruction,
             child: CustomScrollView(
@@ -161,6 +141,7 @@ class _MessageHistoryState extends State<MessageHistory>
                     rows: rows,
                     strings: strings,
                     now: now,
+                    desktop: desktop,
                     floatingDate: _floatingDate,
                     surface: surface,
                     topObstruction: widget.topObstruction,
@@ -177,7 +158,8 @@ class _MessageHistoryState extends State<MessageHistory>
                         final message = messages[i];
                         if (row.isDate) {
                           return TgServiceLabel(
-                            chatDateLabel(strings, row.date, now),
+                            dateLabel(strings, row.date, now),
+                            desktopBackground: desktopDateBackground,
                             heading: true,
                             surface: surface,
                             key: row.key,

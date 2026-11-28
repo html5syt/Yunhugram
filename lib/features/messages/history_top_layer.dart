@@ -13,10 +13,21 @@ class HistoryFloatingDate extends ValueNotifier<HistoryDatePlacement?> {
   HistoryFloatingDate() : super(null);
 
   final _label = TgServiceLabelLayout();
+  DateTime? topDay;
 
-  double layout(String text, CellEnvironment environment, double width) {
+  double layout(
+    String text,
+    CellEnvironment environment,
+    double width, {
+    required bool desktop,
+  }) {
     final height = _label
-        .layout(text, environment, BoxConstraints.tightFor(width: width))
+        .layout(
+          text,
+          environment,
+          BoxConstraints.tightFor(width: width),
+          desktop: desktop,
+        )
         .height;
     // 跨日时位置可能不变，但文字已换成另一天。
     notifyListeners();
@@ -37,6 +48,7 @@ class HistoryTopLayer extends SingleChildRenderObjectWidget {
     required this.opacity,
     required this.surface,
     required this.topObstruction,
+    this.desktopDateBackground,
     required super.child,
     super.key,
   });
@@ -45,17 +57,29 @@ class HistoryTopLayer extends SingleChildRenderObjectWidget {
   final Animation<double> opacity;
   final WallpaperGradient? surface;
   final double topObstruction;
+  final Color? desktopDateBackground;
 
   @override
   RenderHistoryTopLayer createRenderObject(BuildContext context) =>
-      RenderHistoryTopLayer()
-        ..configure(date, opacity, surface, topObstruction);
+      RenderHistoryTopLayer()..configure(
+        date,
+        opacity,
+        surface,
+        topObstruction,
+        desktopDateBackground,
+      );
 
   @override
   void updateRenderObject(
     BuildContext context,
     RenderHistoryTopLayer renderObject,
-  ) => renderObject.configure(date, opacity, surface, topObstruction);
+  ) => renderObject.configure(
+    date,
+    opacity,
+    surface,
+    topObstruction,
+    desktopDateBackground,
+  );
 }
 
 class RenderHistoryTopLayer extends RenderProxyBox {
@@ -63,6 +87,7 @@ class RenderHistoryTopLayer extends RenderProxyBox {
   Animation<double>? _opacity;
   WallpaperGradient? _surface;
   double _topObstruction = 0;
+  Color? _desktopDateBackground;
   Listenable? _repaint;
 
   void configure(
@@ -70,6 +95,7 @@ class RenderHistoryTopLayer extends RenderProxyBox {
     Animation<double> opacity,
     WallpaperGradient? surface,
     double topObstruction,
+    Color? desktopDateBackground,
   ) {
     if (_date != date || _opacity != opacity || _surface != surface) {
       if (attached) _repaint?.removeListener(markNeedsPaint);
@@ -80,7 +106,9 @@ class RenderHistoryTopLayer extends RenderProxyBox {
       if (attached) _repaint?.addListener(markNeedsPaint);
       markNeedsPaint();
     }
-    if (_topObstruction != topObstruction) {
+    if (_topObstruction != topObstruction ||
+        _desktopDateBackground != desktopDateBackground) {
+      _desktopDateBackground = desktopDateBackground;
       _topObstruction = topObstruction;
       markNeedsPaint();
     }
@@ -138,6 +166,7 @@ class RenderHistoryTopLayer extends RenderProxyBox {
       offset,
       surface: surface,
       floatingY: _topObstruction + placement.shift,
+      desktopBackground: _desktopDateBackground,
       opacity: opacity,
     );
     if (placement.shift < 0) canvas.restore();

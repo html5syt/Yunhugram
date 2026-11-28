@@ -2,6 +2,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import '../../l10n/calendar.dart';
 import '../../l10n/strings.dart';
+import '../../ui/desktop_chat_metrics.dart';
 import '../../ui/painting/text_layout.dart';
 import '../../ui/service_label.dart';
 import 'history_top_layer.dart';
@@ -16,6 +17,7 @@ class HistorySliver extends SliverList {
     required this.floatingDate,
     required this.surface,
     required this.topObstruction,
+    required this.desktop,
     required super.delegate,
     super.key,
   });
@@ -26,9 +28,10 @@ class HistorySliver extends SliverList {
   final HistoryFloatingDate floatingDate;
   final TgServiceLabelSurface? surface;
   final double topObstruction;
+  final bool desktop;
 
   void _configure(BuildContext context, RenderHistorySliver sliver) =>
-      sliver.configure(rows, strings, now, topObstruction, (
+      sliver.configure(rows, strings, now, topObstruction, desktop, (
         scale: MediaQuery.textScalerOf(context),
         direction: Directionality.of(context),
         locale: Localizations.maybeLocaleOf(context),
@@ -71,6 +74,7 @@ class RenderHistorySliver extends RenderSliverList {
   double _topObstruction = 0;
   double _dateClipTop = 0;
   RenderBox? _coveredDate;
+  bool _desktop = false;
 
   set floatingDate(HistoryFloatingDate value) {
     if (_floatingDate == value) return;
@@ -92,15 +96,18 @@ class RenderHistorySliver extends RenderSliverList {
     Strings strings,
     DateTime now,
     double topObstruction,
+    bool desktop,
     CellEnvironment environment,
   ) {
     if (_environment == environment &&
         _rows == rows &&
+        _desktop == desktop &&
         _topObstruction == topObstruction &&
         _strings.locale == strings.locale) {
       return;
     }
     _rows = rows;
+    _desktop = desktop;
     _strings = strings;
     _now = now;
     _topObstruction = topObstruction;
@@ -131,9 +138,10 @@ class RenderHistorySliver extends RenderSliverList {
     _date = date;
     _labelWidth = width;
     _labelHeight = _floatingDate.layout(
-      chatDateLabel(_strings, date, _now),
+      (_desktop ? desktopChatDateLabel : chatDateLabel)(_strings, date, _now),
       _environment!,
       width,
+      desktop: _desktop,
     );
   }
 
@@ -145,6 +153,7 @@ class RenderHistorySliver extends RenderSliverList {
     final extent = geometry!.paintExtent;
     _dateClipTop =
         _topObstruction - (constraints.remainingPaintExtent - extent);
+    _floatingDate.topDay = null;
     _floatingDate.value = _placeDate(extent);
   }
 
@@ -159,7 +168,9 @@ class RenderHistorySliver extends RenderSliverList {
     final row = _rows[indexOf(child)];
     final top = _bottom(child) - child.size.height;
     if (top > anchor) return null;
+    _floatingDate.topDay = row.date;
     _layoutLabel(row.date);
+    if (_desktop) return _placeDesktopDate(child, row, anchor, top);
     if (row.isDate) {
       _coveredDate = child;
       return (shift: 0, replacesRow: true);
@@ -182,9 +193,40 @@ class RenderHistorySliver extends RenderSliverList {
     return (shift: 0, replacesRow: false);
   }
 
+  /// 日期不能盖住下一天。只查找与标签高度相交的下方消息。
+  HistoryDatePlacement? _placeDesktopDate(
+    RenderBox child,
+    HistoryRow row,
+    double anchor,
+    double top,
+  ) {
+    const bottomMargin = TgServiceLabelLayout.desktopMarginBottom;
+    final limit =
+        anchor +
+        _labelHeight -
+        bottomMargin +
+        TgDesktopChatMetrics.messageBottom;
+    var bottom = _bottom(child);
+    var next = childBefore(child);
+    while (bottom < limit &&
+        next != null &&
+        _rows[indexOf(next)].date == row.date) {
+      bottom = _bottom(next);
+      next = childBefore(next);
+    }
+    final shift = bottom < limit ? bottom - limit : 0.0;
+    if (row.isDate) _coveredDate = child;
+    final pillHeight =
+        _labelHeight - TgServiceLabelLayout.desktopMarginTop - bottomMargin;
+    return (
+      shift: shift,
+      replacesRow: row.isDate && anchor + shift < top + pillHeight,
+    );
+  }
+
   @override
   void paint(PaintingContext context, Offset offset) {
-    if (_coveredDate == null && _dateClipTop <= 0) {
+    if (_coveredDate == null && (_desktop || _dateClipTop <= 0)) {
       super.paint(context, offset);
       return;
     }

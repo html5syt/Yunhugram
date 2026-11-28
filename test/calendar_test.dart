@@ -70,6 +70,22 @@ void main() {
     expect(uk.date(at), '07/08/2026');
   });
 
+  test('桌面聊天日期跨年且相隔超过三个月才显示年份', () {
+    final january = DateTime(2026, 1, 2);
+    expect(
+      desktopChatDateLabel(en, DateTime(2025, 10, 1), january),
+      'October 1',
+    );
+    expect(
+      desktopChatDateLabel(zh, DateTime(2025, 9, 30), january),
+      '2025年9月30日',
+    );
+    expect(
+      desktopChatDateLabel(en, DateTime(2026, 12, 1), january),
+      'December 1',
+    );
+  });
+
   test('聊天日期距今天不足 365 天时不显示年份', () {
     expect(
       chatDateLabel(en, DateTime.utc(2025, 11, 28, 4), now),

@@ -102,6 +102,7 @@ typedef TgPalette = ({
   TgChatColors chat,
   TgDesktopHeaderColors desktopHeader,
   TgDesktopComposerColors desktopComposer,
+  Color desktopDateBackground,
   Color surface,
   Color groupedSurface,
   Color primaryText,
@@ -135,6 +136,7 @@ class TgTheme extends InheritedTheme {
     brightness: Brightness.light,
     chat: _dayChat,
     desktopComposer: _dayDesktopComposer,
+    desktopDateBackground: Color(0x7f517c41),
     desktopHeader: (
       surface: Color(0xffffffff),
       title: Color(0xff222222),
@@ -215,6 +217,7 @@ class TgTheme extends InheritedTheme {
     brightness: Brightness.dark,
     chat: _nightChat,
     desktopComposer: _nightDesktopComposer,
+    desktopDateBackground: Color(0xd5213040),
     desktopHeader: (
       surface: Color(0xff17212b),
       title: Color(0xfff5f5f5),
