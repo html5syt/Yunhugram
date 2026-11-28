@@ -7,6 +7,7 @@ import 'avatar_layout.dart';
 import 'cell_box.dart';
 import 'cell_image.dart';
 import 'desktop_dialog_style.dart';
+import 'desktop_text.dart';
 import 'peer_cell_badges.dart';
 import 'peer_cell_style.dart';
 import 'text_layout.dart';
@@ -204,16 +205,16 @@ class RenderPeerCell extends TgCellBox implements MouseTrackerAnnotation {
   void _layoutDesktopDialog(PeerCellData data, double width) {
     final style = _style;
     const palette = DesktopDialogPalette.normal;
-    _time.layout(data.time, desktopDialogText(13, palette.detail), _env, width);
+    _time.layout(data.time, tgDesktopText(13, palette.detail), _env, width);
     _title.layout(
       data.title,
-      desktopDialogText(style.titleSize, palette.title, semibold: true),
+      tgDesktopText(style.titleSize, palette.title, semibold: true),
       _env,
       width - (_time.width > 0 ? _time.width + 5 : 0) - data.desktopKind.space,
     );
     _subtitle.layout(
       data.subtitle,
-      desktopDialogText(style.subtitleSize, palette.detail),
+      tgDesktopText(style.subtitleSize, palette.detail),
       _env,
       width - _badges.reservedWidth,
     );

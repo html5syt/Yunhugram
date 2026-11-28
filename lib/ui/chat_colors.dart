@@ -26,6 +26,16 @@ typedef TgChatColors = ({
   TgGlassColors header,
 });
 
+/// Telegram Desktop 的聊天顶栏与返回键配色。
+typedef TgDesktopHeaderColors = ({
+  Color surface,
+  Color title,
+  Color back,
+  Color backHover,
+  Color backPressed,
+  Color shadow,
+});
+
 const TgChatColors _dayChat = (
   header: (
     solid: Tg.background,

@@ -70,3 +70,5 @@ Android 以 [DrKLO/Telegram 的固定提交](https://github.com/DrKLO/Telegram/t
 桌面会话日期参考同一提交的 `Ui::FormatDialogsDate`、`langDayOfWeek` 和 `lng_weekday1` 至 `lng_weekday7`。Windows 短日期与时间参考 Qt 6.8.3 的 `qlocale_win.cpp`；Linux 地区选择顺序参考同版本的 `qlocale_unix.cpp`。
 
 桌面夜间会话行使用同一固定提交的 `Telegram/Resources/night.tdesktop-theme`（Git 对象 `96f788d13efeb7264f40f86ea39f1cb573a4dc12`），取包内 `colors.tdesktop-theme` 中会话的普通、悬停、活动配色；日期与摘要分别取色。
+
+桌面聊天顶栏沿用同一固定提交的 `TopBarWidget::paintTopBar`、`updateControlsGeometry`、`updateControlsVisibility` 和 `updateInfoButtonVisibility`，尺寸取 `info.style`，字体取 `chat.style` 和 `lib_ui` 的 `basic.style`。`Telegram/Resources/icons/info/info_back*.png` 的三份原件已核对 Git 对象摘要，保存在 [assets/telegram/source](../assets/telegram/source)；准备脚本以与会话图标相同的方式转换透明度。顶栏下沿的细影取自 `HistoryWidget::updateControlsGeometry` 和 `Ui::PlainShadow`。返回按钮的图标着色、波纹范围和时间参考 `IconButton` 和 `RippleAnimation`；日夜颜色分别取默认色表和夜间色表。

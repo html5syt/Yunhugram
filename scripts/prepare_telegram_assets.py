@@ -58,9 +58,9 @@ def convert_dialog_mention():
         "\n".join(lines) + ";\n", encoding="utf-8")
 
 
-def convert_dialog_type_icons():
+def convert_desktop_masks():
     # 桌面原版以灰度值表示图标的不透明度，Flutter 使用透明度通道。
-    for name in ("dialogs_chat", "dialogs_bot"):
+    for name in ("dialogs_chat", "dialogs_bot", "info_back"):
         for scale in (1, 2, 3):
             suffix = "" if scale == 1 else f"@{scale}x"
             target = ASSETS if scale == 1 else ASSETS / f"{scale}.0x"
@@ -84,7 +84,7 @@ def compile_svg(source, output):
 
 if __name__ == "__main__":
     convert_dialog_mention()
-    convert_dialog_type_icons()
+    convert_desktop_masks()
     with tempfile.TemporaryDirectory() as directory:
         for name in ("outline_search_1_24", "settings_invite", "settings_language", "send_plane_24"):
             svg = Path(directory) / f"{name}.svg"

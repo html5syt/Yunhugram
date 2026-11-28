@@ -122,14 +122,3 @@ enum DesktopDialogPalette {
     Brightness.dark => selected ? nightActive : (hovered ? nightHover : night),
   };
 }
-
-TextStyle desktopDialogText(
-  double size,
-  Color color, {
-  bool semibold = false,
-}) => TextStyle(
-  fontFamily: 'TelegramDesktop',
-  fontSize: size,
-  fontWeight: semibold ? FontWeight.w600 : FontWeight.normal,
-  color: color,
-);

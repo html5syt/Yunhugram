@@ -4,9 +4,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:yunhugram/app/app.dart';
 import 'package:yunhugram/app/controller.dart';
 import 'package:yunhugram/core/client.dart';
+import 'package:yunhugram/features/messages/desktop_header.dart';
 import 'package:yunhugram/features/messages/wallpaper.dart';
 import 'package:yunhugram/ui/composer.dart';
+import 'package:yunhugram/ui/desktop_icon_button.dart';
 import 'package:yunhugram/ui/glass_surface.dart';
+import 'package:yunhugram/ui/peer_heading.dart';
 
 class HomeFake implements CoreClient {
   HomeFake({this.conversations = 0, this.messages = 0});
@@ -332,6 +335,76 @@ void main() {
       controller.dispose();
     },
     variant: const TargetPlatformVariant({TargetPlatform.android}),
+  );
+  testWidgets(
+    '桌面聊天按栏数绘制头像和返回键，日夜切换保留草稿',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(800, 600);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final platform = tester.binding.platformDispatcher;
+      platform.platformBrightnessTestValue = Brightness.light;
+      addTearDown(platform.clearPlatformBrightnessTestValue);
+      final controller = AppController()
+        ..phase = AppPhase.home
+        ..client = HomeFake(conversations: 1)
+        ..user = {'id': '1', 'name': '测试', 'avatarUrl': ''}
+        ..generation = 1;
+      await tester.pumpWidget(YunhugramApp(controller: controller));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('1:0')));
+      await tester.pumpAndSettle();
+
+      final header = find.byType(ChatDesktopHeader);
+      final heading = find.byType(TgPeerHeading);
+      final back = find.byType(TgDesktopIconButton);
+      expect(tester.getSize(header).height, 54);
+      expect(back, findsNothing);
+      expect(
+        tester.widget<TgPeerHeading>(heading).style,
+        TgPeerHeadingStyle.desktopSplit,
+      );
+      expect(
+        tester.renderObject(heading),
+        paints..rect(color: const Color(0xffffffff)),
+      );
+
+      final editor = find.byType(EditableText);
+      await tester.enterText(editor, '保留草稿');
+      final draft = tester.widget<EditableText>(editor).controller;
+      platform.platformBrightnessTestValue = Brightness.dark;
+      await tester.pumpAndSettle();
+      expect(
+        tester.renderObject(heading),
+        paints..rect(color: const Color(0xff17212b)),
+      );
+      expect(tester.widget<EditableText>(editor).controller, same(draft));
+      expect(draft.text, '保留草稿');
+
+      tester.view.physicalSize = const Size(600, 600);
+      await tester.pumpAndSettle();
+      expect(tester.getRect(back), const Rect.fromLTWH(0, 0, 52, 54));
+      expect(
+        tester.widget<TgPeerHeading>(heading).style,
+        TgPeerHeadingStyle.desktopSingle,
+      );
+      final press = await tester.startGesture(const Offset(34, 13));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(
+        tester.renderObject(back),
+        paints..something((method, _) => method == #drawCircle),
+      );
+      await press.cancel();
+      await tester.pumpAndSettle();
+      await tester.tap(back);
+      await tester.pumpAndSettle();
+      expect(header, findsNothing);
+      await tester.pumpWidget(const SizedBox());
+      controller.dispose();
+    },
+    variant: const TargetPlatformVariant({TargetPlatform.windows}),
   );
   testWidgets('窄屏打开聊天不销毁对话列表和滚动位置', (tester) async {
     tester.view.physicalSize = const Size(360, 720);

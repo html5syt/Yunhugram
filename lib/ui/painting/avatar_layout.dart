@@ -1,12 +1,13 @@
 import 'package:flutter/widgets.dart';
 import '../theme.dart';
+import 'desktop_text.dart';
 import 'text_layout.dart';
 
 /// 按 `AvatarDrawable` 绘制渐变底色和首字。非数字账号编号也始终对应同一组颜色。
 class AvatarLayout {
   final _text = TgTextLayout();
   Shader? _gradient;
-  (String, String, double, CellEnvironment)? _key;
+  (String, String, double, CellEnvironment, bool)? _key;
   static final _space = RegExp(r'\s+');
   static const _colors = [
     (0xffff845e, 0xffd45246),
@@ -18,8 +19,14 @@ class AvatarLayout {
     (0xffff8aac, 0xffd95574),
   ];
 
-  void layout(String id, String title, double size, CellEnvironment env) {
-    final key = (id, title, size, env);
+  void layout(
+    String id,
+    String title,
+    double size,
+    CellEnvironment env, {
+    bool desktop = false,
+  }) {
+    final key = (id, title, size, env, desktop);
     if (_key == key) return;
     _key = key;
     final raw = id.split(':').last;
@@ -44,7 +51,13 @@ class AvatarLayout {
         : initial(words.first) + (words.length > 1 ? initial(words.last) : '');
     _text.layout(
       initials,
-      Tg.text(size * .42, color: Tg.background, weight: FontWeight.w500),
+      desktop
+          ? tgDesktopText(
+              (size * 13 / 33).floorToDouble(),
+              Tg.background,
+              semibold: true,
+            )
+          : Tg.text(size * .42, color: Tg.background, weight: FontWeight.w500),
       (
         scale: TextScaler.noScaling,
         direction: env.direction,

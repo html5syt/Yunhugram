@@ -3,13 +3,12 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import '../../core/client.dart';
 import '../../l10n/strings.dart';
-import '../../ui/avatar.dart';
-import '../../ui/bar.dart';
 import '../../ui/composer.dart';
 import '../../ui/theme.dart';
 import '../home/models.dart';
 import 'android_header.dart';
 import 'controller.dart';
+import 'desktop_header.dart';
 import 'history.dart';
 import 'input_edge.dart';
 import 'wallpaper.dart';
@@ -60,40 +59,6 @@ class _MessagePageState extends State<MessagePage> {
       if (_input.text == draft) _input.clear();
       widget.onSent?.call();
     }
-  }
-
-  Widget _desktopHeader(BuildContext context, double height) {
-    final colors = TgTheme.of(context).bar;
-    final leading = widget.onBack == null
-        ? null
-        : TgBarButton(
-            'ic_ab_back',
-            width: 56,
-            height: height,
-            label: widget.strings('back'),
-            iconColor: colors.icon,
-            onTap: widget.onBack!,
-          );
-    final title = Row(
-      children: [
-        TgAvatar(
-          id: widget.peer.key,
-          name: widget.peer.title,
-          url: widget.peer.avatar,
-          size: 42,
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Text(
-            widget.peer.title,
-            style: Tg.text(18, color: colors.title, weight: FontWeight.w500),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ),
-      ],
-    );
-    return TgBar(height: height, leading: leading, title: title);
   }
 
   Widget _history(BuildContext context, {double topObstruction = 0}) => Padding(
@@ -161,16 +126,22 @@ class _MessagePageState extends State<MessagePage> {
     );
   }
 
-  @override
-  Widget build(BuildContext context) => MessagePage.usesWindowInsets
-      ? _androidChat(context)
-      : ColoredBox(
-          color: TgTheme.of(context).groupedSurface,
-          child: SafeArea(
-            bottom: false,
-            child: Column(
+  Widget _desktopChat(BuildContext context) {
+    final palette = TgTheme.of(context);
+    return ColoredBox(
+      color: palette.groupedSurface,
+      child: SafeArea(
+        bottom: false,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            Column(
               children: [
-                _desktopHeader(context, Tg.barHeight),
+                ChatDesktopHeader(
+                  peer: widget.peer,
+                  backLabel: widget.strings('back'),
+                  onBack: widget.onBack,
+                ),
                 Expanded(
                   child: ChatWallpaper(
                     updates: _model.wallpaperUpdates,
@@ -179,6 +150,24 @@ class _MessagePageState extends State<MessagePage> {
                 ),
               ],
             ),
-          ),
-        );
+            // 细线压在历史上，不占用历史或顶栏的高度。
+            PositionedDirectional(
+              start: widget.onBack == null ? 1 : 0,
+              end: 0,
+              top: ChatDesktopHeader.height,
+              height: 1,
+              child: IgnorePointer(
+                child: ColoredBox(color: palette.desktopHeader.shadow),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => MessagePage.usesWindowInsets
+      ? _androidChat(context)
+      : _desktopChat(context);
 }

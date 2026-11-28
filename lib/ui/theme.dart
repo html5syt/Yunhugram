@@ -100,6 +100,7 @@ typedef TgPalette = ({
   Brightness brightness,
   TgDialogRowColors dialogRow,
   TgChatColors chat,
+  TgDesktopHeaderColors desktopHeader,
   Color surface,
   Color groupedSurface,
   Color primaryText,
@@ -132,6 +133,14 @@ class TgTheme extends InheritedTheme {
   static const TgPalette day = (
     brightness: Brightness.light,
     chat: _dayChat,
+    desktopHeader: (
+      surface: Color(0xffffffff),
+      title: Color(0xff222222),
+      back: Color(0xff999999),
+      backHover: Color(0xff8a8a8a),
+      backPressed: Color(0xfff1f1f1),
+      shadow: Color(0x18000000),
+    ),
     mainGlass: (
       solid: Tg.background,
       frostTint: Color(0xc2ffffff),
@@ -203,6 +212,14 @@ class TgTheme extends InheritedTheme {
   static const TgPalette night = (
     brightness: Brightness.dark,
     chat: _nightChat,
+    desktopHeader: (
+      surface: Color(0xff17212b),
+      title: Color(0xfff5f5f5),
+      back: Color(0xff737e87),
+      backHover: Color(0xffdcdcdc),
+      backPressed: Color(0xff232e3c),
+      shadow: Color(0x5604080e),
+    ),
     mainGlass: (
       solid: Color(0xff232324),
       // 将玻璃叠在 #181819 上时，反算出能得到目标底色的着色值。

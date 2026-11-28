@@ -5,6 +5,7 @@ import 'package:flutter/painting.dart';
 import '../theme.dart';
 import 'cell_image.dart';
 import 'desktop_dialog_style.dart';
+import 'desktop_text.dart';
 import 'desktop_mention_path.dart';
 import 'peer_cell_style.dart';
 import 'text_layout.dart';
@@ -39,7 +40,7 @@ class PeerCellBadges {
     _count.layout(
       unread > 0 ? '$unread' : '',
       desktop
-          ? desktopDialogText(
+          ? tgDesktopText(
               12,
               DesktopDialogPalette.normal.badgeText,
               semibold: true,
