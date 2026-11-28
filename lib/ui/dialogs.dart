@@ -74,6 +74,7 @@ Future<bool> confirmTg(
   String title,
   String message, {
   String action = 'confirm',
+  bool destructive = false,
 }) async =>
     await showTgPanel<bool>(
       context,
@@ -106,6 +107,7 @@ Future<bool> confirmTg(
               ),
               TgTextButton(
                 s(action),
+                textColor: destructive ? TgTheme.of(panel).errorText : null,
                 onPressed: () => Navigator.pop(panel, true),
               ),
             ],

@@ -6,6 +6,7 @@ import '../../core/client.dart';
 import '../../l10n/calendar.dart';
 import '../../l10n/desktop_calendar.dart';
 import '../../l10n/strings.dart';
+import '../../ui/dialogs.dart';
 import '../../ui/list_cell.dart';
 import '../../ui/load_state.dart';
 import '../../ui/platform.dart';
@@ -15,6 +16,7 @@ import 'conversation_cell.dart';
 import 'models.dart';
 
 part 'desktop_search.dart';
+part 'mobile_search.dart';
 
 /// 输入停止后查询；过期响应不覆盖最新关键词结果。
 class HomeSearch extends ChangeNotifier {
@@ -28,6 +30,23 @@ class HomeSearch extends ChangeNotifier {
   int _revision = 0;
   bool _disposed = false;
   KeyEventResult Function(KeyEvent)? _desktopKeys;
+  // 历史随当前账号的主页销毁，尚不写入本地缓存。
+  final _recent = <Peer>[];
+
+  void _remember(Peer peer) {
+    _recent.removeWhere((p) => p.key == peer.key);
+    _recent.insert(0, peer);
+    notifyListeners();
+  }
+
+  void _clearRecent(Set<String>? matching) {
+    if (matching == null) {
+      _recent.clear();
+    } else {
+      _recent.removeWhere((p) => matching.contains(p.key));
+    }
+    notifyListeners();
+  }
 
   KeyEventResult handleDesktopKey(KeyEvent event) =>
       _desktopKeys?.call(event) ?? KeyEventResult.ignored;
@@ -104,57 +123,12 @@ class SearchView extends StatelessWidget {
               onOpen: onOpen,
               selected: selected,
             )
-          : _results(palette),
+          : _MobileSearchView(
+              search: search,
+              strings: strings,
+              local: local,
+              onOpen: onOpen,
+            ),
     );
   }
-
-  Widget _results(TgPalette palette) => AnimatedBuilder(
-    animation: search,
-    builder: (context, _) {
-      final q = search.query.toLowerCase();
-      final byKey = <String, Peer>{
-        for (final c in local)
-          if (c.peer.title.toLowerCase().contains(q) ||
-              c.preview.toLowerCase().contains(q))
-            c.peer.key: c.peer,
-        for (final p in search.peers) p.key: p,
-      };
-      final rows = byKey.values.toList();
-      final indices = {
-        for (var i = 0; i < rows.length; i++) ValueKey(rows[i].key): i,
-      };
-      return LoadState(
-        palette: palette,
-        strings: strings,
-        loading: search.loading,
-        error: search.error,
-        emptyLabel: 'noResults',
-        isEmpty: rows.isEmpty,
-        onRetry: () => search.change(search.query),
-        child: ListView.builder(
-          findChildIndexCallback: (key) => indices[key],
-          itemCount: rows.length,
-          itemExtent: TgListCell.extent(context, contact: true),
-          itemBuilder: (context, i) {
-            final p = rows[i];
-            return TgListCell(
-              key: ValueKey(p.key),
-              id: p.key,
-              title: p.title,
-              subtitle: strings(
-                p.type == 2
-                    ? 'groups'
-                    : p.type == 3
-                    ? 'bots'
-                    : 'people',
-              ),
-              avatar: p.avatar,
-              contact: true,
-              onTap: () => onOpen(p),
-            );
-          },
-        ),
-      );
-    },
-  );
 }

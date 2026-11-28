@@ -46,7 +46,7 @@ class HomeFake implements CoreClient {
         if (type == 'search' && args['word'] == '好友 11')
           {
             'list': [
-              {'friendId': '11', 'friendType': 1, 'nickname': '好友 11'},
+              {'friendId': '11', 'friendType': 1, 'nickname': '远程重复项'},
               {'friendId': '100', 'friendType': 1, 'nickname': '远程好友 11'},
             ],
           },
@@ -178,6 +178,50 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     c.dispose();
   });
+  testWidgets('移动搜索分组去重，清除后恢复空态', (tester) async {
+    tester.view.physicalSize = const Size(360, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final c = AppController()
+      ..phase = AppPhase.home
+      ..client = HomeFake(conversations: 12)
+      ..user = {'id': '1', 'name': '测试', 'avatarUrl': ''}
+      ..generation = 1;
+    await tester.pumpWidget(YunhugramApp(controller: c));
+    await tester.pumpAndSettle();
+    final field = find.byKey(const ValueKey('dialog_search'));
+    final first = find.byKey(const ValueKey('1:11')).hitTestable();
+    final semantics = tester.ensureSemantics();
+    await tester.tap(field);
+    await tester.pumpAndSettle();
+    expect(first, findsNothing);
+    final input = find.byType(EditableText);
+    await tester.enterText(input, '好友 11');
+    await tester.pump(const Duration(milliseconds: 310));
+    await tester.pumpAndSettle();
+    expect(find.bySemanticsLabel('搜索聊天'), findsOneWidget);
+    expect(find.bySemanticsLabel('全局搜索'), findsOneWidget);
+    expect(find.bySemanticsLabel('好友 11').hitTestable(), findsOneWidget);
+    expect(find.bySemanticsLabel('远程重复项'), findsNothing);
+    await tester.tap(first);
+    await tester.pumpAndSettle();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await tester.enterText(input, '');
+    await tester.pumpAndSettle();
+    expect(find.bySemanticsLabel('最近搜索'), findsOneWidget);
+    expect(first, findsOneWidget);
+    await tester.tap(find.text('清除'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('清除').last);
+    await tester.pumpAndSettle();
+    expect(first, findsNothing);
+    semantics.dispose();
+    await tester.pumpWidget(const SizedBox());
+    c.dispose();
+  });
+
   testWidgets('主页换色保留搜索草稿、选区和焦点', (tester) async {
     final platform = tester.binding.platformDispatcher;
     platform.platformBrightnessTestValue = Brightness.light;

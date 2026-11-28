@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
 
+import 'button.dart';
 import 'painting/cell_image.dart';
 import 'painting/desktop_contact_style.dart';
 import 'painting/desktop_text.dart';
@@ -23,16 +24,23 @@ class TgSectionRow extends StatefulWidget {
   const TgSectionRow({
     required this.title,
     this.trailing,
+    this.onTrailingTap,
     this.expanded,
     this.onTap,
     this.style = TgSectionStyle.android,
     super.key,
-  }) : assert((expanded == null) == (onTap == null));
+  }) : assert((expanded == null) == (onTap == null)),
+       assert(
+         onTrailingTap == null ||
+             (trailing != null &&
+                 onTap == null &&
+                 style == TgSectionStyle.android),
+       );
 
   final String title;
   final String? trailing;
   final bool? expanded;
-  final VoidCallback? onTap;
+  final VoidCallback? onTap, onTrailingTap;
   final TgSectionStyle style;
 
   static double desktopSearchExtent(TextScaler scale) =>
@@ -101,16 +109,18 @@ class _TgSectionRowState extends State<TgSectionRow>
   @override
   Widget build(BuildContext context) {
     final scale = MediaQuery.textScalerOf(context);
+    final palette = TgTheme.of(context);
+    final trailingTap = widget.onTrailingTap;
     final surface = CustomPaint(
       painter: _SectionPainter(
-        labels: (widget.title, widget.trailing),
+        labels: (widget.title, trailingTap == null ? widget.trailing : null),
         style: widget.style,
         env: (
           scale: scale,
           direction: Directionality.of(context),
           locale: Localizations.maybeLocaleOf(context),
         ),
-        palette: TgTheme.of(context),
+        palette: palette,
         layouts: (_title, _trailing),
         arrow: widget.expanded == null ? null : _arrow,
         rotation: _rotation,
@@ -126,6 +136,33 @@ class _TgSectionRowState extends State<TgSectionRow>
         ),
       }),
     );
+    if (trailingTap != null) {
+      return ColoredBox(
+        color: palette.sectionBackground,
+        child: Row(
+          children: [
+            Expanded(
+              child: Semantics(
+                header: true,
+                label: widget.title,
+                child: surface,
+              ),
+            ),
+            TgButton(
+              padding: const EdgeInsets.symmetric(
+                horizontal: _inset,
+                vertical: 6,
+              ),
+              onPressed: trailingTap,
+              child: Text(
+                widget.trailing!,
+                style: Tg.text(_fontSize, color: palette.sectionText),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
     final onTap = widget.onTap;
     return onTap == null
         ? Semantics(
