@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lottie/lottie.dart';
 import 'package:yunhugram/app/app.dart';
 import 'package:yunhugram/app/controller.dart';
 import 'package:yunhugram/core/client.dart';
 import 'package:yunhugram/features/auth/controller.dart';
+import 'package:yunhugram/features/auth/sms_header.dart';
 import 'package:yunhugram/features/auth/challenge.dart';
 import 'package:yunhugram/l10n/strings.dart';
 import 'package:yunhugram/ui/outline_field.dart';
@@ -133,6 +135,24 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     semantics.dispose();
     controller.dispose();
+  });
+  testWidgets('短信页沿用原版插画尺寸，读屏能找到接收短信的号码', (tester) async {
+    final semantics = tester.ensureSemantics();
+    await tester.pumpWidget(
+      const Directionality(
+        textDirection: TextDirection.ltr,
+        child: MediaQuery(
+          data: MediaQueryData(disableAnimations: true),
+          child: AuthSmsHeader(strings: s, phone: '13800138000'),
+        ),
+      ),
+    );
+    final illustration = find.byType(LottieBuilder);
+    expect(tester.getSize(illustration), const Size(64, 64));
+    expect(tester.widget<LottieBuilder>(illustration).animate, isFalse);
+    expect(find.text('输入验证码'), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp('13800138000.*短信')), findsOneWidget);
+    semantics.dispose();
   });
   testWidgets('账号状态改变时页面随之切换，中文登录界面不溢出', (tester) async {
     tester.view.physicalSize = const Size(360, 720);

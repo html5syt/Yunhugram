@@ -13,7 +13,9 @@ const enStrings = {
   'admin': 'Administrator',
   'seconds': 's',
   'phoneIntro': 'Enter your phone number.',
-  'checkSms': 'Check your SMS',
+  'checkSms': 'Enter code',
+  'smsDestination':
+      'We’ve sent an SMS with a verification code to your phone {phone}.',
   'editPhone': 'Change number',
   'phoneLogin': 'Log in with phone',
   'emailLogin': 'Log in with email',

@@ -1,5 +1,4 @@
 import 'package:flutter/widgets.dart';
-import 'package:lottie/lottie.dart';
 import '../../core/client.dart';
 import '../../l10n/strings.dart';
 import '../../ui/button.dart';
@@ -9,6 +8,7 @@ import '../../ui/theme.dart';
 import 'captcha_panel.dart';
 import 'controller.dart';
 import 'form.dart';
+import 'sms_header.dart';
 
 /// 用于登录和手机号注册。宽屏限制表单宽度，键盘出现时表单仍可滚动。
 class AuthPage extends StatefulWidget {
@@ -99,7 +99,12 @@ class _AuthPageState extends State<AuthPage> {
                   children: [
                     Positioned.fill(
                       child: SingleChildScrollView(
-                        padding: const EdgeInsets.fromLTRB(34, 30, 34, 88),
+                        padding: EdgeInsets.fromLTRB(
+                          34,
+                          _codeStage ? 16 : 30,
+                          34,
+                          88,
+                        ),
                         child: Center(
                           child: ConstrainedBox(
                             constraints: const BoxConstraints(maxWidth: 360),
@@ -107,46 +112,38 @@ class _AuthPageState extends State<AuthPage> {
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
-                                  if (_codeStage)
-                                    Center(
-                                      child: ExcludeSemantics(
-                                        child: Lottie.asset(
-                                          'assets/telegram/sms_incoming_info.json',
-                                          width: 100,
-                                          height: 100,
-                                          repeat: false,
-                                          animate:
-                                              !MediaQuery.disableAnimationsOf(
-                                                context,
-                                              ),
+                                  if (_codeStage) ...[
+                                    AuthSmsHeader(
+                                      strings: s,
+                                      phone: _form.mobile.text.trim(),
+                                    ),
+                                    const SizedBox(height: 32),
+                                  ] else ...[
+                                    Text(
+                                      s(
+                                        _auth.registering
+                                            ? 'register'
+                                            : phone
+                                            ? 'phoneLogin'
+                                            : 'emailLogin',
+                                      ),
+                                      textAlign: TextAlign.center,
+                                      style: Tg.text(
+                                        18,
+                                        weight: FontWeight.w500,
+                                      ),
+                                    ),
+                                    if (phone)
+                                      Padding(
+                                        padding: const EdgeInsets.only(top: 8),
+                                        child: Text(
+                                          s('phoneIntro'),
+                                          textAlign: TextAlign.center,
+                                          style: Tg.text(14, color: Tg.muted),
                                         ),
                                       ),
-                                    ),
-                                  Text(
-                                    s(
-                                      _codeStage
-                                          ? 'checkSms'
-                                          : _auth.registering
-                                          ? 'register'
-                                          : phone
-                                          ? 'phoneLogin'
-                                          : 'emailLogin',
-                                    ),
-                                    textAlign: TextAlign.center,
-                                    style: Tg.text(18, weight: FontWeight.w500),
-                                  ),
-                                  if (phone)
-                                    Padding(
-                                      padding: const EdgeInsets.only(top: 8),
-                                      child: Text(
-                                        _codeStage
-                                            ? _form.mobile.text.trim()
-                                            : s('phoneIntro'),
-                                        textAlign: TextAlign.center,
-                                        style: Tg.text(14, color: Tg.muted),
-                                      ),
-                                    ),
-                                  const SizedBox(height: 24),
+                                    const SizedBox(height: 24),
+                                  ],
                                   AuthFields(
                                     form: _form,
                                     auth: _auth,
