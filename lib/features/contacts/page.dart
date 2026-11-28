@@ -22,6 +22,7 @@ class ContactsView extends StatefulWidget {
     required this.sortName,
     required this.onOpen,
     required this.onInvite,
+    this.bottomPadding = HomeNavigation.clearance,
     this.selected,
     this.onAdd,
     super.key,
@@ -32,6 +33,7 @@ class ContactsView extends StatefulWidget {
   final ValueChanged<Peer> onOpen;
   final ValueChanged<InviteTarget> onInvite;
   final String? selected;
+  final double bottomPadding;
   final VoidCallback? onAdd;
   @override
   State<ContactsView> createState() => _ContactsViewState();
@@ -126,9 +128,7 @@ class _ContactsViewState extends State<ContactsView> {
               Expanded(
                 child: ListView.builder(
                   key: const PageStorageKey('contacts'),
-                  padding: const EdgeInsets.only(
-                    bottom: HomeNavigation.clearance,
-                  ),
+                  padding: EdgeInsets.only(bottom: widget.bottomPadding),
                   findChildIndexCallback: (key) => indices[key],
                   itemCount: rows.length,
                   itemBuilder: (context, i) {
@@ -176,7 +176,7 @@ class _ContactsViewState extends State<ContactsView> {
           if (widget.onAdd != null)
             Positioned(
               right: 16,
-              bottom: HomeNavigation.clearance + 8,
+              bottom: widget.bottomPadding + 8,
               child: TgFloatingButton(
                 icon: 'msg_contact_add',
                 label: s('addContact'),

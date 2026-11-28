@@ -3,6 +3,7 @@ import '../../app/controller.dart';
 import '../../l10n/strings.dart';
 import '../../ui/theme.dart';
 import '../../ui/avatar.dart';
+import 'bottom_fade.dart';
 import 'chats.dart';
 import 'controller.dart';
 import 'models.dart';
@@ -15,7 +16,7 @@ import '../contacts/add_panel.dart';
 import '../../ui/dialogs.dart';
 import '../contacts/invitations.dart';
 
-/// 在同一列显示顶栏、当前页面和底栏。控制器负责加载数据。
+/// 把底栏和渐隐叠在当前页上。列表独立加载数据和保存滚动位置。
 class HomePanel extends StatelessWidget {
   const HomePanel({
     required this.app,
@@ -58,6 +59,8 @@ class HomePanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final user = app.user!;
+    final inset = MediaQuery.paddingOf(context).bottom;
+    final bottomPadding = HomeNavigation.clearance + inset;
     return Column(
       children: [
         HomeToolbar(
@@ -75,13 +78,16 @@ class HomePanel extends StatelessWidget {
         ),
         Expanded(
           child: searching
-              ? ValueListenableBuilder<List<Conversation>>(
-                  valueListenable: home.conversations,
-                  builder: (context, rows, _) => SearchView(
-                    search: search,
-                    strings: strings,
-                    onOpen: onOpen,
-                    local: rows,
+              ? SafeArea(
+                  top: false,
+                  child: ValueListenableBuilder<List<Conversation>>(
+                    valueListenable: home.conversations,
+                    builder: (context, rows, _) => SearchView(
+                      search: search,
+                      strings: strings,
+                      onOpen: onOpen,
+                      local: rows,
+                    ),
                   ),
                 )
               : Stack(
@@ -95,12 +101,14 @@ class HomePanel extends StatelessWidget {
                             strings: strings,
                             onOpen: onOpen,
                             onDelete: onDelete,
+                            bottomPadding: bottomPadding,
                             selected: selected,
                           ),
                           ContactsView(
                             home: home,
                             strings: strings,
                             sortName: sortName,
+                            bottomPadding: bottomPadding,
                             onOpen: onOpen,
                             onInvite: (target) => inviteFriend(
                               context,
@@ -133,15 +141,16 @@ class HomePanel extends StatelessWidget {
                           ProfileView(
                             app: app,
                             strings: strings,
-                            bottomPadding: HomeNavigation.clearance,
+                            bottomPadding: bottomPadding,
                           ),
                         ],
                       ),
                     ),
+                    HomeBottomFade(position: tab.toDouble(), inset: inset),
                     Positioned(
                       left: 0,
                       right: 0,
-                      bottom: HomeNavigation.margin,
+                      bottom: inset + HomeNavigation.margin,
                       child: HomeNavigation(
                         index: tab,
                         onChanged: onTab,

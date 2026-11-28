@@ -82,6 +82,44 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     c.dispose();
   });
+  testWidgets('底栏避开系统导航区，渐隐延伸到窗口底边', (tester) async {
+    tester.view.physicalSize = const Size(360, 720);
+    tester.view.devicePixelRatio = 1;
+    tester.view.padding = const FakeViewPadding(bottom: 48);
+    tester.view.viewPadding = const FakeViewPadding(bottom: 48);
+    addTearDown(tester.view.reset);
+    final c = AppController()
+      ..phase = AppPhase.home
+      ..client = HomeFake(conversations: 20)
+      ..user = {
+        'id': '1',
+        'name': '测试',
+        'avatarUrl': '',
+        'phone': '',
+        'email': '',
+      }
+      ..generation = 1;
+    await tester.pumpWidget(YunhugramApp(controller: c));
+    await tester.pumpAndSettle();
+
+    final list = find.byKey(const PageStorageKey('chats'));
+    final fade = find.byKey(const ValueKey('home_bottom_fade'));
+    final profile = find.byKey(const ValueKey('nav_profile'));
+    expect(tester.getRect(list).bottom, 720);
+    expect(tester.getRect(fade), const Rect.fromLTRB(0, 600, 360, 720));
+    expect(tester.getRect(profile).bottom, 660);
+
+    await tester.tap(profile);
+    await tester.pumpAndSettle();
+    expect(tester.getRect(fade), const Rect.fromLTRB(0, 648, 360, 720));
+    tester.view.padding = const FakeViewPadding(bottom: 24);
+    tester.view.viewPadding = const FakeViewPadding(bottom: 24);
+    await tester.pumpAndSettle();
+    expect(fade, findsNothing);
+    expect(tester.getRect(profile).bottom, 684);
+    await tester.pumpWidget(const SizedBox());
+    c.dispose();
+  });
   testWidgets('窄屏打开聊天不销毁对话列表和滚动位置', (tester) async {
     tester.view.physicalSize = const Size(360, 720);
     tester.view.devicePixelRatio = 1;

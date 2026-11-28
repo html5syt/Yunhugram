@@ -29,6 +29,7 @@ class _HomeAdaptiveState extends State<HomeAdaptive> {
   double _ratio = 5 / 14;
   @override
   Widget build(BuildContext context) => SafeArea(
+    bottom: false,
     child: Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: MediaQuery.removeViewInsets(
@@ -53,47 +54,50 @@ class _HomeAdaptiveState extends State<HomeAdaptive> {
                 if (!popped) widget.onBack();
               },
               child: wide
-                  ? Stack(
-                      children: [
-                        Row(
-                          children: [
-                            SizedBox(width: left, child: widget.left),
-                            Expanded(
-                              child: widget.selected
-                                  ? widget.details(false)
-                                  : widget.placeholder,
-                            ),
-                          ],
-                        ),
-                        Positioned(
-                          left: left - 3,
-                          top: 0,
-                          bottom: 0,
-                          width: 6,
-                          child: MouseRegion(
-                            cursor: SystemMouseCursors.resizeColumn,
-                            child: GestureDetector(
-                              behavior: HitTestBehavior.opaque,
-                              onHorizontalDragUpdate: (d) => setState(
-                                () => _ratio =
-                                    (left + d.delta.dx).clamp(
-                                      HomeAdaptive._leftMinimum,
-                                      width - HomeAdaptive._mainMinimum,
-                                    ) /
-                                    width,
+                  ? SafeArea(
+                      top: false,
+                      child: Stack(
+                        children: [
+                          Row(
+                            children: [
+                              SizedBox(width: left, child: widget.left),
+                              Expanded(
+                                child: widget.selected
+                                    ? widget.details(false)
+                                    : widget.placeholder,
                               ),
-                              child: const Align(
-                                alignment: Alignment.center,
-                                child: SizedBox(
-                                  width: 1,
-                                  height: double.infinity,
-                                  child: ColoredBox(color: Tg.divider),
+                            ],
+                          ),
+                          Positioned(
+                            left: left - 3,
+                            top: 0,
+                            bottom: 0,
+                            width: 6,
+                            child: MouseRegion(
+                              cursor: SystemMouseCursors.resizeColumn,
+                              child: GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onHorizontalDragUpdate: (d) => setState(
+                                  () => _ratio =
+                                      (left + d.delta.dx).clamp(
+                                        HomeAdaptive._leftMinimum,
+                                        width - HomeAdaptive._mainMinimum,
+                                      ) /
+                                      width,
+                                ),
+                                child: const Align(
+                                  alignment: Alignment.center,
+                                  child: SizedBox(
+                                    width: 1,
+                                    height: double.infinity,
+                                    child: ColoredBox(color: Tg.divider),
+                                  ),
                                 ),
                               ),
                             ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     )
                   : _SingleColumn(
                       list: widget.left,
@@ -144,7 +148,8 @@ class _SingleColumn extends StatelessWidget {
           ),
           transitionBuilder: (child, animation) =>
               TgPageMotion(animation: animation, child: child),
-          child: detail,
+          // 聊天和设置避开系统导航区，主页列表可绘制到窗口底边。
+          child: detail == null ? null : SafeArea(top: false, child: detail!),
         ),
       ),
     ],

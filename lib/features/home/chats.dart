@@ -12,6 +12,7 @@ class ChatsView extends StatelessWidget {
     required this.controller,
     required this.strings,
     required this.onOpen,
+    this.bottomPadding = HomeNavigation.clearance,
     this.selected,
     this.onDelete,
     super.key,
@@ -21,6 +22,7 @@ class ChatsView extends StatelessWidget {
   final ValueChanged<Peer> onOpen;
   final ValueChanged<Conversation>? onDelete;
   final String? selected;
+  final double bottomPadding;
   String _time(DateTime d) {
     if (d.millisecondsSinceEpoch <= 0) return '';
     final now = DateTime.now();
@@ -51,7 +53,7 @@ class ChatsView extends StatelessWidget {
         onRetry: () => controller.refresh(force: true),
         child: ListView.builder(
           key: const PageStorageKey('chats'),
-          padding: const EdgeInsets.only(bottom: HomeNavigation.clearance),
+          padding: EdgeInsets.only(bottom: bottomPadding),
           itemExtent: TgListCell.extent(context),
           findChildIndexCallback: (key) => indices[key],
           itemCount: rows.length,

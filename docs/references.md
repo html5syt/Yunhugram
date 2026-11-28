@@ -31,6 +31,7 @@ Android 以 [DrKLO/Telegram 的固定提交](https://github.com/DrKLO/Telegram/t
 
 - `DialogCell` 和 `UserCell`：Android 对话行 70dp、联系人行 58dp。`ThemeColors`：白色顶部栏，主色 `#229AF0`，文字 `#1A1D21`。
 - `MainTabsLayout`、`GlassTabView`、`FragmentSearchField`：底栏和搜索的尺寸、图标和呈现方式。社区和发现没有对应的云湖业务页面，按需求保留占位。
+- `MainTabsActivity`、`BlurredBackgroundWithFadeDrawable`：底边渐隐的颜色、高度、透明度和个人资料页偏移。
 - `BlurredBackgroundProviderImpl.mainTabs`、`GlassRimRenderer`、`liquid_glass_shader.agsl`：底栏的着色、亮暗边和折射公式。`DownscaleScrollableNoiseSuppressor`：原版给底层画面降采样、模糊并调节饱和度。
 - `ActionBarMenuItem`、`ActionBarMenuSubItem` 和 `ActionBarPopupWindow`：菜单最小内容宽度 196dp、行高 48dp、边缘 8dp、原始九宫格底图与逐行出现方式。设置单行样式来自 `SettingsActivity.SettingCell`；仅展示云湖已支持的操作。
 - `ChatActivity.processNewMessages`、`MotionBackgroundDrawable` 与 `jni/image.cpp`：本人消息触发默认壁纸换色、渐变采样。

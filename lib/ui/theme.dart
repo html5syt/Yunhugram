@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 /// 颜色和尺寸参考 Android 版 Telegram 的 `ThemeColors`、`DialogCell` 和 `UserCell`。
 abstract final class Tg {
   static const background = Color(0xffffffff);
+  static const windowGray = Color(0xfff1f1f3);
   static const foreground = Color(0xff1a1d21);
   static const blue = Color(0xff229af0);
   static const blueText = Color(0xff298acf);
