@@ -15,7 +15,7 @@ class TgRowInteraction extends StatefulWidget {
   final String label;
   final String? value;
   final bool? expanded;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
   final ValueNotifier<bool> highlight;
   final Widget child;
 
@@ -39,18 +39,22 @@ class _TgRowInteractionState extends State<TgRowInteraction> {
   @override
   Widget build(BuildContext context) => Semantics(
     button: true,
+    enabled: widget.onTap != null,
     header: widget.expanded != null,
     label: widget.label,
     value: widget.value,
     expanded: widget.expanded,
     onTap: widget.onTap,
     child: FocusableActionDetector(
-      mouseCursor: SystemMouseCursors.click,
+      enabled: widget.onTap != null,
+      mouseCursor: widget.onTap != null
+          ? SystemMouseCursors.click
+          : MouseCursor.defer,
       onShowFocusHighlight: _focus,
       actions: {
         ActivateIntent: CallbackAction<ActivateIntent>(
           onInvoke: (_) {
-            widget.onTap();
+            widget.onTap?.call();
             return null;
           },
         ),
@@ -59,9 +63,9 @@ class _TgRowInteractionState extends State<TgRowInteraction> {
         excludeFromSemantics: true,
         behavior: HitTestBehavior.opaque,
         onTap: widget.onTap,
-        onTapDown: (_) => _press(true),
-        onTapUp: (_) => _press(false),
-        onTapCancel: () => _press(false),
+        onTapDown: widget.onTap == null ? null : (_) => _press(true),
+        onTapUp: widget.onTap == null ? null : (_) => _press(false),
+        onTapCancel: widget.onTap == null ? null : () => _press(false),
         child: widget.child,
       ),
     ),

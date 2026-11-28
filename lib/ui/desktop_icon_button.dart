@@ -7,7 +7,7 @@ import 'package:flutter/widgets.dart';
 import 'painting/cell_image.dart';
 import 'row_interaction.dart';
 
-/// 桌面顶栏按钮；图标、悬停和按下效果只在绘制阶段更新。
+/// 桌面图标按钮。显隐、悬停和按下效果只在绘制阶段更新。
 class TgDesktopIconButton extends StatefulWidget {
   const TgDesktopIconButton({
     required this.label,
@@ -18,11 +18,13 @@ class TgDesktopIconButton extends StatefulWidget {
     required this.color,
     required this.hoverColor,
     required this.pressColor,
+    this.visible = true,
     super.key,
   });
 
   final String label;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
+  final bool visible;
   final AssetImage icon;
   final Rect iconBounds, pressBounds;
   final Color color, hoverColor, pressColor;
@@ -50,6 +52,11 @@ class _TgDesktopIconButtonState extends State<TgDesktopIconButton>
           _origin.value = null;
         }
       });
+  late final _visibility = AnimationController(
+    vsync: this,
+    value: widget.visible ? 1 : 0,
+    duration: const Duration(milliseconds: 120),
+  );
   int? _pointer;
   bool _reduceMotion = false;
 
@@ -58,13 +65,31 @@ class _TgDesktopIconButtonState extends State<TgDesktopIconButton>
     super.didChangeDependencies();
     _reduceMotion = MediaQuery.disableAnimationsOf(context);
     if (_reduceMotion) {
+      _visibility.value = widget.visible ? 1 : 0;
       _spread.value = 1;
       _fade.value = _pointer == null ? 1 : 0;
     }
   }
 
+  @override
+  void didUpdateWidget(TgDesktopIconButton oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.visible == oldWidget.visible) return;
+    final target = widget.visible ? 1.0 : 0.0;
+    if (_reduceMotion) {
+      _visibility.value = target;
+    } else {
+      _visibility.animateTo(target);
+    }
+  }
+
   void _down(PointerDownEvent event) {
-    if (_pointer != null || event.buttons != kPrimaryButton) return;
+    if (!widget.visible ||
+        widget.onTap == null ||
+        _pointer != null ||
+        event.buttons != kPrimaryButton) {
+      return;
+    }
     final point = event.localPosition;
     final rect = Directionality.of(context) == TextDirection.rtl
         ? _mirror(widget.pressBounds, context.size!.width)
@@ -95,24 +120,28 @@ class _TgDesktopIconButtonState extends State<TgDesktopIconButton>
     _hovered.dispose();
     _highlighted.dispose();
     _origin.dispose();
+    _visibility.dispose();
     _spread.dispose();
     _fade.dispose();
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) => MouseRegion(
-    onEnter: (_) => _hovered.value = true,
-    onExit: (_) => _hovered.value = false,
-    child: Listener(
-      onPointerDown: _down,
-      onPointerUp: _release,
-      onPointerCancel: _release,
-      child: TgRowInteraction(
-        label: widget.label,
-        onTap: widget.onTap,
-        highlight: _highlighted,
-        child: _IconSurface(this),
+  Widget build(BuildContext context) => ExcludeSemantics(
+    excluding: !widget.visible,
+    child: MouseRegion(
+      onEnter: (_) => _hovered.value = true,
+      onExit: (_) => _hovered.value = false,
+      child: Listener(
+        onPointerDown: _down,
+        onPointerUp: _release,
+        onPointerCancel: _release,
+        child: TgRowInteraction(
+          label: widget.label,
+          onTap: widget.visible ? widget.onTap : null,
+          highlight: _highlighted,
+          child: _IconSurface(this),
+        ),
       ),
     ),
   );
@@ -145,6 +174,7 @@ class _IconBox extends RenderBox {
     _state._origin,
     _state._spread,
     _state._fade,
+    _state._visibility,
   ]);
   final _paint = Paint();
   late final _image = TgCellImage(markNeedsPaint);
@@ -186,11 +216,13 @@ class _IconBox extends RenderBox {
 
   @override
   void paint(PaintingContext context, Offset offset) {
+    final visibility = _state._visibility.value;
+    if (visibility <= 0) return;
     final canvas = context.canvas;
     final rtl = _direction == TextDirection.rtl;
     Rect bounds(Rect rect) => rtl ? _mirror(rect, size.width) : rect;
     final origin = _state._origin.value;
-    final opacity = 1 - _state._fade.value;
+    final opacity = (1 - _state._fade.value) * visibility;
     if (origin != null && opacity > 0) {
       final mask = bounds(_button.pressBounds);
       final dx = math.max(origin.dx - mask.left, mask.right - origin.dx);
@@ -198,7 +230,9 @@ class _IconBox extends RenderBox {
       final extent = Offset(dx, dy).distance.round();
       final t = 1 - _state._spread.value;
       final radius = (extent * (1 - t * t * t * t * t)).roundToDouble();
-      _paint.color = _button.pressColor.withValues(alpha: opacity);
+      _paint.color = _button.pressColor.withValues(
+        alpha: _button.pressColor.a * opacity,
+      );
       if (radius == extent) {
         canvas.drawOval(mask.shift(offset), _paint);
       } else if (radius > 0) {
@@ -214,15 +248,25 @@ class _IconBox extends RenderBox {
         canvas.restore();
       }
     }
+    final color =
+        _state._hovered.value ||
+            _state._highlighted.value ||
+            _state._pointer != null
+        ? _button.hoverColor
+        : _button.color;
+    final icon = bounds(_button.iconBounds).shift(offset);
     _image.paint(
       canvas,
-      bounds(_button.iconBounds).shift(offset),
-      tint:
-          _state._hovered.value ||
-              _state._highlighted.value ||
-              _state._pointer != null
-          ? _button.hoverColor
-          : _button.color,
+      visibility == 1
+          ? icon
+          : Rect.fromCenter(
+              center: icon.center,
+              width: icon.width * visibility,
+              height: icon.height * visibility,
+            ),
+      tint: visibility == 1
+          ? color
+          : color.withValues(alpha: color.a * visibility),
     );
   }
 }

@@ -14,35 +14,40 @@ import 'package:yunhugram/ui/peer_heading.dart';
 class HomeFake implements CoreClient {
   HomeFake({this.conversations = 0, this.messages = 0});
   final int conversations, messages;
+  String? lastSentText;
   @override
   Stream<Map<String, dynamic>> get updates => const Stream.empty();
   @override
   Future<Map<String, dynamic>> request(
     String type, [
     Map<String, dynamic> args = const {},
-  ]) async => {
-    'list': [
-      if (type == 'getConversations')
-        for (var i = 0; i < conversations; i++)
-          {'chatId': '$i', 'chatType': 1, 'name': '好友 $i'},
-      if (type == 'getMessages')
-        for (var i = messages; i > 0; i--)
-          {
-            'msgId': '$i',
-            'msgSeq': i,
-            'sendTimestampMs': DateTime(
-              2026,
-              1,
-              2,
-              12,
-              i,
-            ).millisecondsSinceEpoch,
-            'recallTimestamp': 0,
-            'contentType': 1,
-            'content': {'text': '消息 $i'},
-          },
-    ],
-  };
+  ]) async {
+    if (type == 'sendMessage') lastSentText = args['text'] as String;
+    return {
+      'list': [
+        if (type == 'getConversations')
+          for (var i = 0; i < conversations; i++)
+            {'chatId': '$i', 'chatType': 1, 'name': '好友 $i'},
+        if (type == 'getMessages')
+          for (var i = messages; i > 0; i--)
+            {
+              'msgId': '$i',
+              'msgSeq': i,
+              'sendTimestampMs': DateTime(
+                2026,
+                1,
+                2,
+                12,
+                i,
+              ).millisecondsSinceEpoch,
+              'recallTimestamp': 0,
+              'contentType': 1,
+              'content': {'text': '消息 $i'},
+            },
+      ],
+    };
+  }
+
   @override
   void dispose() {}
 }
@@ -337,7 +342,7 @@ void main() {
     variant: const TargetPlatformVariant({TargetPlatform.android}),
   );
   testWidgets(
-    '桌面聊天按栏数绘制头像和返回键，日夜切换保留草稿',
+    '桌面聊天按栏数布局，输入区独立于历史，换色后可发送',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(800, 600);
@@ -346,9 +351,10 @@ void main() {
       final platform = tester.binding.platformDispatcher;
       platform.platformBrightnessTestValue = Brightness.light;
       addTearDown(platform.clearPlatformBrightnessTestValue);
+      final client = HomeFake(conversations: 1);
       final controller = AppController()
         ..phase = AppPhase.home
-        ..client = HomeFake(conversations: 1)
+        ..client = client
         ..user = {'id': '1', 'name': '测试', 'avatarUrl': ''}
         ..generation = 1;
       await tester.pumpWidget(YunhugramApp(controller: controller));
@@ -358,7 +364,10 @@ void main() {
 
       final header = find.byType(ChatDesktopHeader);
       final heading = find.byType(TgPeerHeading);
-      final back = find.byType(TgDesktopIconButton);
+      final back = find.descendant(
+        of: header,
+        matching: find.byType(TgDesktopIconButton),
+      );
       expect(tester.getSize(header).height, 54);
       expect(back, findsNothing);
       expect(
@@ -371,7 +380,21 @@ void main() {
       );
 
       final editor = find.byType(EditableText);
-      await tester.enterText(editor, '保留草稿');
+      final composer = find.byType(TgComposer);
+      final history = find.descendant(
+        of: find.byType(ChatWallpaper),
+        matching: find.byType(CustomScrollView),
+      );
+      expect(tester.getSize(composer).height, 46);
+      expect(tester.getRect(history).bottom, tester.getRect(composer).top);
+      expect(tester.widget<EditableText>(editor).style.fontSize, 13);
+      final send = find.bySemanticsLabel('发送');
+      expect(find.semantics.byLabel('发送'), findsNothing);
+      await tester.enterText(editor, '保留草稿\n下一行');
+      await tester.pumpAndSettle();
+      expect(tester.getSize(composer).height, greaterThan(46));
+      expect(tester.getRect(history).bottom, tester.getRect(composer).top);
+      expect(tester.getSize(send), const Size(44, 46));
       final draft = tester.widget<EditableText>(editor).controller;
       platform.platformBrightnessTestValue = Brightness.dark;
       await tester.pumpAndSettle();
@@ -380,7 +403,16 @@ void main() {
         paints..rect(color: const Color(0xff17212b)),
       );
       expect(tester.widget<EditableText>(editor).controller, same(draft));
-      expect(draft.text, '保留草稿');
+      expect(draft.text, '保留草稿\n下一行');
+      expect(
+        tester.widget<EditableText>(editor).style.color,
+        const Color(0xfff5f5f5),
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(client.lastSentText, '保留草稿\n下一行');
+      expect(draft.text, isEmpty);
+      expect(find.semantics.byLabel('发送'), findsNothing);
 
       tester.view.physicalSize = const Size(600, 600);
       await tester.pumpAndSettle();

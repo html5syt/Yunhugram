@@ -36,6 +36,37 @@ typedef TgDesktopHeaderColors = ({
   Color shadow,
 });
 
+/// 桌面编辑区使用实色底面，不依赖聊天壁纸的取样结果。
+typedef TgDesktopComposerColors = ({
+  Color surface,
+  Color ink,
+  Color hint,
+  Color focusedHint,
+  Color selection,
+  Color send,
+  Color disabledSend,
+});
+
+const TgDesktopComposerColors _dayDesktopComposer = (
+  surface: Color(0xffffffff),
+  ink: Color(0xff000000),
+  hint: Color(0xff999999),
+  focusedHint: Color(0xffaaaaaa),
+  selection: Color(0xffc2dcf2),
+  send: Color(0xff40a7e3),
+  disabledSend: Color(0xff999999),
+);
+
+const TgDesktopComposerColors _nightDesktopComposer = (
+  surface: Color(0xff17212b),
+  ink: Color(0xfff5f5f5),
+  hint: Color(0xff6d7883),
+  focusedHint: Color(0xff4f5b67),
+  selection: Color(0xff2e70a5),
+  send: Color(0xff5288c1),
+  disabledSend: Color(0xff6c7883),
+);
+
 const TgChatColors _dayChat = (
   header: (
     solid: Tg.background,

@@ -1,0 +1,99 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
+
+import 'desktop_icon_button.dart';
+import 'theme.dart';
+
+/// 桌面输入区的实色底面、编辑器范围和发送键，不管理草稿。
+class TgDesktopComposerFrame extends StatelessWidget {
+  const TgDesktopComposerFrame({
+    required this.availableHeight,
+    required this.colors,
+    required this.field,
+    required this.hasDraft,
+    required this.sending,
+    required this.sendLabel,
+    required this.onSend,
+    super.key,
+  });
+
+  final double availableHeight;
+  final TgDesktopComposerColors colors;
+  final Widget field;
+  final ValueListenable<bool> hasDraft, sending;
+  final String sendLabel;
+  final VoidCallback onSend;
+
+  static const _rowHeight = 46.0;
+  static const _buttonWidth = 44.0;
+  static const _edge = 2.0;
+  static const _fieldPadding = 9.0;
+  static const documentPadding = EdgeInsetsDirectional.all(4);
+  static const _historyMin = 49.0;
+  static const _fieldMin = _rowHeight - 2 * _fieldPadding;
+  static const _fieldMax = 224.0;
+  static const font = TextStyle(fontSize: 13, fontFamily: 'TelegramDesktop');
+
+  @override
+  Widget build(BuildContext context) {
+    final maxHeight = (availableHeight - 2 * _fieldPadding - _historyMin).clamp(
+      _fieldMin,
+      _fieldMax,
+    );
+    return ColoredBox(
+      color: colors.surface,
+      child: Padding(
+        padding: const EdgeInsetsDirectional.only(end: _edge),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Expanded(
+              // 保留原版附件和表情的间距，不提供尚未接入的操作。
+              child: Padding(
+                padding: const EdgeInsetsDirectional.fromSTEB(
+                  _edge + _buttonWidth,
+                  _fieldPadding,
+                  _buttonWidth,
+                  _fieldPadding,
+                ),
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    minHeight: _fieldMin,
+                    maxHeight: maxHeight,
+                  ),
+                  child: field,
+                ),
+              ),
+            ),
+            _desktopSend(),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _desktopSend() => SizedBox(
+    width: _buttonWidth,
+    height: _rowHeight,
+    child: TextFieldTapRegion(
+      child: ListenableBuilder(
+        listenable: Listenable.merge([hasDraft, sending]),
+        builder: (context, _) {
+          final busy = sending.value;
+          final tint = busy ? colors.disabledSend : colors.send;
+          return TgDesktopIconButton(
+            label: sendLabel,
+            onTap: hasDraft.value && !busy ? onSend : null,
+            visible: hasDraft.value || busy,
+            icon: const AssetImage('assets/telegram/input_send.png'),
+            iconBounds: const Rect.fromLTWH(10, 11, 24, 24),
+            pressBounds: const Rect.fromLTWH(2, 3, 40, 40),
+            color: tint,
+            hoverColor: tint,
+            pressColor: colors.send.withAlpha(25),
+          );
+        },
+      ),
+    ),
+  );
+}

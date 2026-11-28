@@ -61,21 +61,48 @@ class _MessagePageState extends State<MessagePage> {
     }
   }
 
-  Widget _history(BuildContext context, {double topObstruction = 0}) => Padding(
-    padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-    child: MessageHistory(
-      model: _model,
-      strings: widget.strings,
-      group: widget.peer.type == 2,
-      topObstruction: topObstruction,
-      input: ChatInputEdge(
-        child: TgComposer(
-          controller: _input,
-          sending: _model.sending,
-          hint: widget.strings('message'),
-          sendLabel: widget.strings('send'),
-          onSend: _send,
+  Widget _history({Widget? input, double topObstruction = 0}) => MessageHistory(
+    model: _model,
+    strings: widget.strings,
+    group: widget.peer.type == 2,
+    topObstruction: topObstruction,
+    input: input,
+  );
+
+  Widget _androidHistory(BuildContext context, double topObstruction) =>
+      Padding(
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.viewInsetsOf(context).bottom,
         ),
+        child: _history(
+          topObstruction: topObstruction,
+          input: ChatInputEdge(
+            child: TgComposer(
+              controller: _input,
+              sending: _model.sending,
+              hint: widget.strings('message'),
+              sendLabel: widget.strings('send'),
+              onSend: _send,
+            ),
+          ),
+        ),
+      );
+
+  Widget _desktopHistory(BuildContext context) => Padding(
+    padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+    child: LayoutBuilder(
+      builder: (context, constraints) => Column(
+        children: [
+          Expanded(child: _history()),
+          TgComposer.desktop(
+            availableHeight: constraints.maxHeight,
+            controller: _input,
+            sending: _model.sending,
+            hint: widget.strings('message'),
+            sendLabel: widget.strings('send'),
+            onSend: _send,
+          ),
+        ],
       ),
     ),
   );
@@ -105,7 +132,7 @@ class _MessagePageState extends State<MessagePage> {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            _history(context, topObstruction: statusBar + height),
+            _androidHistory(context, statusBar + height),
             Positioned(
               left: 0,
               right: 0,
@@ -145,7 +172,7 @@ class _MessagePageState extends State<MessagePage> {
                 Expanded(
                   child: ChatWallpaper(
                     updates: _model.wallpaperUpdates,
-                    child: _history(context),
+                    child: _desktopHistory(context),
                   ),
                 ),
               ],

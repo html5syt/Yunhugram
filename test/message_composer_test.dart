@@ -179,7 +179,8 @@ void main() {
       final input = find.byType(EditableText);
       final send = find.bySemanticsLabel('发送');
       final editor = tester.widget<EditableText>(input);
-      expect(editor.maxLines, 6);
+      final desktop = defaultTargetPlatform == TargetPlatform.windows;
+      expect(editor.maxLines, desktop ? null : 6);
       expect(send, findsNothing);
       await tester.enterText(input, '  ');
       expect(send, findsNothing);
@@ -187,12 +188,11 @@ void main() {
       await tester.pump();
       expect(send, findsOneWidget);
       expect(tester.widget<EditableText>(input), same(editor));
-      final desktop = defaultTargetPlatform == TargetPlatform.windows;
-      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       if (!desktop) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
         expect(client.sent, isEmpty);
-        await tester.tap(send);
       }
+      await tester.tap(send);
       expect(client.sent, ['第一条']);
       await tester.enterText(input, '下一条');
       if (desktop) {

@@ -2,6 +2,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import 'composer_desktop.dart';
+import 'composer_hint.dart';
 import 'composer_send.dart';
 import 'glass_surface.dart';
 import 'painting/text_layout.dart';
@@ -16,24 +18,35 @@ class TgComposer extends StatefulWidget {
     required this.sendLabel,
     required this.onSend,
     super.key,
-  });
+  }) : _desktopHeight = null;
+
+  /// 桌面输入区独立于历史。编辑器高度随聊天区剩余空间变化。
+  const TgComposer.desktop({
+    required this.controller,
+    required this.sending,
+    required this.hint,
+    required this.sendLabel,
+    required this.onSend,
+    required double availableHeight,
+    super.key,
+  }) : _desktopHeight = availableHeight;
 
   final TextEditingController controller;
   final ValueListenable<bool> sending;
   final String hint, sendLabel;
   final VoidCallback onSend;
+  final double? _desktopHeight;
 
   @override
   State<TgComposer> createState() => _TgComposerState();
 }
 
 class _TgComposerState extends State<TgComposer> {
-  static const _textBottom = 10.0;
-  static const _textSize = 18.0;
   final _focus = FocusNode();
   final _hintLayout = TgTextLayout();
   final _empty = ValueNotifier(true);
   final _hasDraft = ValueNotifier(false);
+  late final _desktopHintChanges = Listenable.merge([_empty, _focus]);
   String? _lastText;
 
   @override
@@ -97,116 +110,120 @@ class _TgComposerState extends State<TgComposer> {
     super.dispose();
   }
 
+  Widget _field(
+    BuildContext context, {
+    required TextStyle style,
+    required Color cursor,
+    required Color selection,
+    required Color hint,
+    required EdgeInsetsDirectional padding,
+    Color? focusedHint,
+    int? maxLines,
+  }) => RepaintBoundary(
+    child: CustomPaint(
+      painter: TgComposerHint(
+        hint: widget.hint,
+        empty: _empty,
+        layout: _hintLayout,
+        environment: (
+          scale: MediaQuery.textScalerOf(context),
+          direction: Directionality.of(context),
+          locale: Localizations.maybeLocaleOf(context),
+        ),
+        style: style,
+        padding: padding,
+        color: hint,
+        focusedColor: focusedHint,
+        focus: _focus,
+        changes: focusedHint == null ? _empty : _desktopHintChanges,
+      ),
+      child: Padding(
+        padding: padding,
+        child: Semantics(
+          label: widget.hint,
+          child: Focus(
+            canRequestFocus: false,
+            skipTraversal: true,
+            onKeyEvent: _onKey,
+            child: EditableText(
+              controller: widget.controller,
+              focusNode: _focus,
+              style: style,
+              cursorColor: cursor,
+              backgroundCursorColor: TgTheme.of(context).divider,
+              selectionColor: selection,
+              cursorWidth: focusedHint == null ? 2 : 1,
+              minLines: 1,
+              maxLines: maxLines,
+              textInputAction: TextInputAction.newline,
+              keyboardType: TextInputType.multiline,
+              textCapitalization: TextCapitalization.sentences,
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+
+  Widget _android(BuildContext context, TgComposerColors colors) => Padding(
+    padding: const EdgeInsets.fromLTRB(7, 0, 7, 9),
+    child: TgGlassSurface(
+      radius: 22,
+      colors: colors.glass,
+      rimWidth: .5,
+      solid: TgGlassSurface.prefersSolidOf(context),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Expanded(
+            // 表情和附件尚未接入，移动端不为它们留空。
+            child: Padding(
+              padding: const EdgeInsetsDirectional.only(start: 16),
+              child: _field(
+                context,
+                style: Tg.text(18, color: colors.ink),
+                cursor: colors.cursor,
+                selection: colors.selection,
+                hint: colors.hint,
+                padding: const EdgeInsetsDirectional.only(top: 9, bottom: 10),
+                maxLines: 6,
+              ),
+            ),
+          ),
+          TgComposerSend(
+            hasDraft: _hasDraft,
+            sending: widget.sending,
+            label: widget.sendLabel,
+            onSend: widget.onSend,
+            fill: colors.send,
+          ),
+        ],
+      ),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     final palette = TgTheme.of(context);
-    final colors = palette.chat.composer;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(7, 0, 7, 9),
-      child: TgGlassSurface(
-        radius: 22,
-        colors: colors.glass,
-        rimWidth: .5,
-        solid: TgGlassSurface.prefersSolidOf(context),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            Expanded(
-              // 表情和附件入口尚未实现，文字区暂不为它们留空。
-              child: Padding(
-                padding: const EdgeInsetsDirectional.only(start: 16),
-                child: RepaintBoundary(
-                  child: CustomPaint(
-                    painter: _ComposerHint(widget.hint, _empty, _hintLayout, (
-                      scale: MediaQuery.textScalerOf(context),
-                      direction: Directionality.of(context),
-                      locale: Localizations.maybeLocaleOf(context),
-                    ), colors.hint),
-                    child: Padding(
-                      padding: const EdgeInsets.only(
-                        top: 9,
-                        bottom: _textBottom,
-                      ),
-                      child: Semantics(
-                        label: widget.hint,
-                        child: Focus(
-                          canRequestFocus: false,
-                          skipTraversal: true,
-                          onKeyEvent: _onKey,
-                          child: EditableText(
-                            controller: widget.controller,
-                            focusNode: _focus,
-                            style: Tg.text(_textSize, color: colors.ink),
-                            cursorColor: colors.cursor,
-                            backgroundCursorColor: palette.divider,
-                            selectionColor: colors.selection,
-                            minLines: 1,
-                            maxLines: 6,
-                            textInputAction: TextInputAction.newline,
-                            keyboardType: TextInputType.multiline,
-                            textCapitalization: TextCapitalization.sentences,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
+    final desktop = palette.desktopComposer;
+    return widget._desktopHeight == null
+        ? _android(context, palette.chat.composer)
+        : TgDesktopComposerFrame(
+            availableHeight: widget._desktopHeight!,
+            colors: desktop,
+            hasDraft: _hasDraft,
+            sending: widget.sending,
+            sendLabel: widget.sendLabel,
+            onSend: widget.onSend,
+            field: _field(
+              context,
+              style: TgDesktopComposerFrame.font.copyWith(color: desktop.ink),
+              cursor: desktop.ink,
+              selection: desktop.selection,
+              hint: desktop.hint,
+              focusedHint: desktop.focusedHint,
+              padding: TgDesktopComposerFrame.documentPadding,
             ),
-            TgComposerSend(
-              hasDraft: _hasDraft,
-              sending: widget.sending,
-              label: widget.sendLabel,
-              onSend: widget.onSend,
-              fill: colors.send,
-            ),
-          ],
-        ),
-      ),
-    );
+          );
   }
-}
-
-class _ComposerHint extends CustomPainter {
-  _ComposerHint(
-    this.hint,
-    this.empty,
-    this.layout,
-    this.environment,
-    this.color,
-  ) : super(repaint: empty);
-
-  final String hint;
-  final ValueListenable<bool> empty;
-  final TgTextLayout layout;
-  final CellEnvironment environment;
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (!empty.value) return;
-    layout.layout(
-      hint,
-      Tg.text(_TgComposerState._textSize),
-      environment,
-      size.width,
-    );
-    layout.paint(
-      canvas,
-      Offset(
-        environment.direction == TextDirection.rtl
-            ? size.width - layout.width
-            : 0,
-        size.height - _TgComposerState._textBottom - layout.height,
-      ),
-      color: color,
-    );
-  }
-
-  @override
-  bool shouldRepaint(_ComposerHint old) =>
-      old.hint != hint ||
-      old.environment != environment ||
-      old.empty != empty ||
-      old.color != color;
 }

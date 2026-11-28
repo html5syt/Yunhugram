@@ -101,6 +101,7 @@ typedef TgPalette = ({
   TgDialogRowColors dialogRow,
   TgChatColors chat,
   TgDesktopHeaderColors desktopHeader,
+  TgDesktopComposerColors desktopComposer,
   Color surface,
   Color groupedSurface,
   Color primaryText,
@@ -133,6 +134,7 @@ class TgTheme extends InheritedTheme {
   static const TgPalette day = (
     brightness: Brightness.light,
     chat: _dayChat,
+    desktopComposer: _dayDesktopComposer,
     desktopHeader: (
       surface: Color(0xffffffff),
       title: Color(0xff222222),
@@ -212,6 +214,7 @@ class TgTheme extends InheritedTheme {
   static const TgPalette night = (
     brightness: Brightness.dark,
     chat: _nightChat,
+    desktopComposer: _nightDesktopComposer,
     desktopHeader: (
       surface: Color(0xff17212b),
       title: Color(0xfff5f5f5),
