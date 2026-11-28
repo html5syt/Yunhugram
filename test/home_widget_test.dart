@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:yunhugram/app/app.dart';
 import 'package:yunhugram/app/controller.dart';
 import 'package:yunhugram/core/client.dart';
+import 'package:yunhugram/features/home/profile_header.dart';
 
 class HomeFake implements CoreClient {
   HomeFake({this.conversations = 0});
@@ -30,15 +31,17 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
+    final semantics = tester.ensureSemantics();
+    const name = '测试资料标题测试资料标题测试资料标题';
     final c = AppController()
       ..phase = AppPhase.home
       ..client = HomeFake()
       ..user = {
         'id': '1',
-        'name': '测试',
+        'name': name,
         'avatarUrl': '',
-        'phone': '',
-        'email': '',
+        'phone': '13800000000',
+        'email': 'user@example.test',
       }
       ..generation = 1;
     await tester.pumpWidget(YunhugramApp(controller: c));
@@ -60,9 +63,38 @@ void main() {
     await tester.pumpAndSettle();
     final settings = find.byKey(const ValueKey('settings'));
     final more = find.byKey(const ValueKey('more'));
-    expect(settings, findsOneWidget);
-    expect(more, findsOneWidget);
+    final qr = find.byKey(const ValueKey('profile_qr'));
+    final profileHeader = find.byKey(const ValueKey('profile_header'));
+    final render = tester.renderObject<RenderProfileHeader>(profileHeader);
+    Rect avatar() => render.avatarBounds;
+    final profileList = find.byKey(const PageStorageKey('profile'));
+    expect(find.text('个人资料'), findsOneWidget);
+    final expanded = avatar();
+    expect(expanded.width, 96);
+    final expandedTitle = render.semanticBounds;
+    expect(find.bySemanticsLabel('$name, 云湖号: 1'), findsOneWidget);
+    expect(find.bySemanticsLabel('手机号, 13800000000'), findsOneWidget);
+    expect(find.bySemanticsLabel('邮箱, user@example.test'), findsOneWidget);
+    expect(tester.getCenter(qr).dx, lessThan(expanded.center.dx));
+    await tester.drag(profileList, const Offset(0, -220));
+    await tester.pumpAndSettle();
+    final collapsed = avatar();
+    expect(collapsed.width, closeTo(24, .01));
+    expect(collapsed.bottom, lessThanOrEqualTo(0));
+    expect(render.semanticBounds.width, lessThan(expandedTitle.width));
+    expect(render.semanticBounds.width, lessThanOrEqualTo(156));
+    expect(tester.getCenter(qr).dy, tester.getCenter(settings).dy);
     expect(tester.getCenter(settings).dx, lessThan(tester.getCenter(more).dx));
+    await tester.tap(qr);
+    await tester.pumpAndSettle();
+    expect(find.text('此功能尚未开放'), findsOneWidget);
+    await tester.tapAt(const Offset(8, 680));
+    await tester.pumpAndSettle();
+    await tester.tap(more);
+    await tester.pumpAndSettle();
+    expect(find.text('退出登录'), findsOneWidget);
+    await tester.tapAt(const Offset(8, 680));
+    await tester.pumpAndSettle();
     await tester.tap(settings);
     await tester.pumpAndSettle();
     final header = find.byKey(const ValueKey('settings_header'));
@@ -78,6 +110,12 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('settings_back')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('nav_profile')), findsOneWidget);
+    expect(avatar(), collapsed);
+    await tester.drag(profileList, const Offset(0, 220));
+    await tester.pumpAndSettle();
+    expect(avatar(), expanded);
+    expect(render.semanticBounds, expandedTitle);
+    semantics.dispose();
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
     c.dispose();

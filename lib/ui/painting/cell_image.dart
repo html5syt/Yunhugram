@@ -1,6 +1,6 @@
 import 'package:flutter/painting.dart';
 
-/// 行加入列表后才监听图片。图片可用时只重画当前行，不重新排版。
+/// 组件显示时才监听图片。图片可用时只重画，不重新排版。
 class TgCellImage {
   TgCellImage(this.repaint);
 
@@ -52,4 +52,25 @@ class TgCellImage {
     _frame?.dispose();
     _frame = null;
   }
+}
+
+/// 按最大绘制尺寸读取云湖头像；缩小时沿用同一张图。
+ImageProvider? tgAvatarProvider(
+  String url,
+  double size,
+  ImageConfiguration configuration,
+) {
+  if (url.isEmpty) return null;
+  final pixels = (size * (configuration.devicePixelRatio ?? 1)).round();
+  return ResizeImage(
+    NetworkImage(
+      url.startsWith('https://') || url.startsWith('http://')
+          ? url
+          : 'https://chat-img.jwznb.com/$url',
+      headers: const {'Referer': 'http://myapp.jwznb.com'},
+    ),
+    width: pixels,
+    height: pixels,
+    policy: ResizeImagePolicy.fit,
+  );
 }

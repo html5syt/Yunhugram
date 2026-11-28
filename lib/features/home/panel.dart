@@ -63,19 +63,19 @@ class HomePanel extends StatelessWidget {
     final bottomPadding = HomeNavigation.clearance + inset;
     return Column(
       children: [
-        HomeToolbar(
-          tab: tab,
-          strings: strings,
-          connection: home.connection,
-          onSearch: onSearch,
-          onMenu: onMenu,
-          onSettings: onSettings,
-          searching: searching,
-          searchController: input,
-          searchFocus: focus,
-          onQuery: search.change,
-          onBack: onBack,
-        ),
+        if (tab != 4 || searching)
+          HomeToolbar(
+            tab: tab,
+            strings: strings,
+            connection: home.connection,
+            onSearch: onSearch,
+            onMenu: onMenu,
+            searching: searching,
+            searchController: input,
+            searchFocus: focus,
+            onQuery: search.change,
+            onBack: onBack,
+          ),
         Expanded(
           child: searching
               ? SafeArea(
@@ -141,6 +141,8 @@ class HomePanel extends StatelessWidget {
                           ProfileView(
                             app: app,
                             strings: strings,
+                            onSettings: onSettings,
+                            onMenu: onMenu,
                             bottomPadding: bottomPadding,
                           ),
                         ],

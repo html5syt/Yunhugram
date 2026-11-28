@@ -75,23 +75,8 @@ class RenderPeerCell extends TgCellBox {
 
   void _bindImages() {
     final data = _data!;
-    final url = data.avatar;
-    final pixels = (_style.avatarSize * (_configuration.devicePixelRatio ?? 1))
-        .round();
     _image.bind(
-      url.isEmpty
-          ? null
-          : ResizeImage(
-              NetworkImage(
-                url.startsWith('https://') || url.startsWith('http://')
-                    ? url
-                    : 'https://chat-img.jwznb.com/$url',
-                headers: const {'Referer': 'http://myapp.jwznb.com'},
-              ),
-              width: pixels,
-              height: pixels,
-              policy: ResizeImagePolicy.fit,
-            ),
+      tgAvatarProvider(data.avatar, _style.avatarSize, _configuration),
       _configuration,
     );
     _mute.bind(
