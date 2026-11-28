@@ -24,7 +24,13 @@ class TgCellImage {
     if (!synchronous) repaint();
   }
 
-  bool paint(Canvas canvas, Rect rect, {bool oval = false, Color? tint}) {
+  bool paint(
+    Canvas canvas,
+    Rect rect, {
+    bool oval = false,
+    Color? tint,
+    BoxFit? fit,
+  }) {
     final frame = _frame;
     if (frame == null) return false;
     if (oval) {
@@ -37,7 +43,7 @@ class TgCellImage {
       canvas: canvas,
       rect: rect,
       image: frame.image,
-      fit: oval ? BoxFit.cover : BoxFit.contain,
+      fit: fit ?? (oval ? BoxFit.cover : BoxFit.contain),
       filterQuality: FilterQuality.low,
       colorFilter: tint == null
           ? null

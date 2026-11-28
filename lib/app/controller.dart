@@ -17,6 +17,11 @@ class AppController extends ChangeNotifier {
   String? error;
   final warning = ValueNotifier<String?>(null);
   int generation = 0;
+  ({int generation, String state})? _lastConnection;
+
+  /// 核心可能在令牌写入完成、主页挂载之前就报告连接状态。
+  String? get currentConnection =>
+      _lastConnection?.generation == generation ? _lastConnection!.state : null;
   StreamSubscription<Map<String, dynamic>>? _subscription;
   bool _disposed = false;
   bool _initializing = false;
@@ -37,6 +42,12 @@ class AppController extends ChangeNotifier {
           'cache_dir': directory.path,
         });
         _subscription = client!.updates.listen((event) {
+          if (event['@type'] == 'updateConnection') {
+            _lastConnection = (
+              generation: event['generation'] as int,
+              state: event['state'] as String,
+            );
+          }
           if (event['@type'] == 'updateWarning') {
             warning.value = event['message'] as String;
           }

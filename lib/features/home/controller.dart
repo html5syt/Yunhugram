@@ -5,7 +5,8 @@ import 'models.dart';
 
 /// 列表和连接状态独立通知，推送只触发摘要更新，不重建整个应用。
 class HomeController {
-  HomeController(this.client, this.generation) {
+  HomeController(this.client, this.generation, {String? initialConnection})
+    : connection = ValueNotifier(initialConnection) {
     _events = client.updates.listen((v) {
       if (v['generation'] != generation) return;
       if (v['@type'] == 'updateConnection') {
@@ -29,7 +30,7 @@ class HomeController {
       contactError = ValueNotifier<String?>(null);
   final chatLoading = ValueNotifier<bool>(true),
       contactLoading = ValueNotifier<bool>(true);
-  final connection = ValueNotifier<String>('connecting');
+  final ValueNotifier<String?> connection;
   late final StreamSubscription<Map<String, dynamic>> _events;
   Timer? _refreshTimer;
   bool _disposed = false;

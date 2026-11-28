@@ -27,8 +27,11 @@ class HomePage extends StatefulWidget {
 }
 
 class _HomePageState extends State<HomePage> {
-  late final _home = HomeController(widget.app.client!, widget.app.generation)
-    ..refresh();
+  late final _home = HomeController(
+    widget.app.client!,
+    widget.app.generation,
+    initialConnection: widget.app.currentConnection,
+  )..refresh();
   late final _search = HomeSearch(widget.app.client!);
   final _input = TextEditingController();
   final _focus = FocusNode();

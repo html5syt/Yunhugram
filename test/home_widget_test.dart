@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,17 +11,22 @@ import 'package:yunhugram/features/messages/desktop_wallpaper.dart';
 import 'package:yunhugram/features/messages/page.dart';
 import 'package:yunhugram/features/messages/wallpaper.dart';
 import 'package:yunhugram/ui/composer.dart';
+import 'package:yunhugram/ui/desktop_connection_badge.dart';
 import 'package:yunhugram/ui/desktop_icon_button.dart';
 import 'package:yunhugram/ui/glass_surface.dart';
 import 'package:yunhugram/ui/peer_heading.dart';
 import 'package:yunhugram/ui/section_row.dart';
 
 class HomeFake implements CoreClient {
-  HomeFake({this.conversations = 0, this.messages = 0});
+  HomeFake({
+    this.conversations = 0,
+    this.messages = 0,
+    this.updates = const Stream.empty(),
+  });
   final int conversations, messages;
   String? lastSentText;
   @override
-  Stream<Map<String, dynamic>> get updates => const Stream.empty();
+  final Stream<Map<String, dynamic>> updates;
   @override
   Future<Map<String, dynamic>> request(
     String type, [
@@ -264,6 +271,54 @@ void main() {
       expect(before.text, isEmpty);
       expect(tester.state<ScrollableState>(scroll).position, same(position));
       expect(position.pixels, pixels);
+      await tester.pumpWidget(const SizedBox());
+      c.dispose();
+    },
+    variant: const TargetPlatformVariant({TargetPlatform.windows}),
+  );
+
+  testWidgets(
+    '桌面连接提示忽略短暂重连，恢复在线后收起',
+    (tester) async {
+      final events = StreamController<Map<String, dynamic>>.broadcast();
+      addTearDown(events.close);
+      final semantics = tester.ensureSemantics();
+      final c = AppController()
+        ..phase = AppPhase.home
+        ..client = HomeFake(updates: events.stream)
+        ..user = {'id': '1', 'name': '测试', 'avatarUrl': ''}
+        ..generation = 1;
+      await tester.pumpWidget(YunhugramApp(controller: c));
+      await tester.pumpAndSettle();
+      Future<void> report(String state) async {
+        events.add({
+          '@type': 'updateConnection',
+          'state': state,
+          'generation': 1,
+        });
+        await tester.pump();
+      }
+
+      final badge = find.byType(TgDesktopConnectionBadge);
+      final status = find.bySemanticsLabel('连接中');
+      await report('connecting');
+      await tester.pump(const Duration(milliseconds: 800));
+      expect(status, findsNothing);
+      await report('online');
+      await tester.pump(const Duration(seconds: 1));
+      expect(status, findsNothing);
+      await report('connecting');
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(status, findsOneWidget);
+      expect(tester.getRect(badge).left, 0);
+      expect(tester.getSize(badge).height, 44);
+      await report('online');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 160));
+      await tester.pump();
+      expect(status, findsNothing);
+      semantics.dispose();
       await tester.pumpWidget(const SizedBox());
       c.dispose();
     },

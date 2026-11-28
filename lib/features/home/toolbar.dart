@@ -29,7 +29,7 @@ class HomeToolbar extends StatelessWidget {
   });
   final int tab;
   final Strings strings;
-  final ValueNotifier<String> connection;
+  final ValueNotifier<String?> connection;
   final VoidCallback onSearch, onSettings, onBack, onSort;
   final ValueChanged<BuildContext> onMenu;
   final bool searching, sortName;
@@ -94,10 +94,12 @@ class HomeToolbar extends StatelessWidget {
           if (!searching)
             TgBar.transparent(
               title: tab == 0
-                  ? ValueListenableBuilder<String>(
+                  ? ValueListenableBuilder<String?>(
                       valueListenable: connection,
                       builder: (context, value, _) => TgBarTitle(
-                        strings(value == 'online' ? 'chats' : value),
+                        strings(
+                          value == 'online' ? 'chats' : value ?? 'connecting',
+                        ),
                       ),
                     )
                   : TgBarTitle(strings(homeTabs[tab])),

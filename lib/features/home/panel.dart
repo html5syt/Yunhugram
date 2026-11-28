@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import '../../app/controller.dart';
 import '../../l10n/strings.dart';
 import '../../ui/glass_sampling.dart';
+import '../../ui/desktop_connection_badge.dart';
 import '../../ui/platform.dart';
 import '../../ui/theme.dart';
 import '../../ui/avatar.dart';
@@ -185,6 +186,25 @@ class HomePanel extends StatelessWidget {
           ),
         ),
         HomeBottomFade(position: tab.toDouble(), inset: inset),
+        if (tab == 0 && tgUsesDesktopUi)
+          PositionedDirectional(
+            start: 0,
+            end: 0,
+            bottom: bottomPadding,
+            child: Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: ValueListenableBuilder<String?>(
+                valueListenable: home.connection,
+                builder: (context, status, _) => TgDesktopConnectionBadge(
+                  active: status == 'connecting' || status == 'waiting',
+                  // Rust 核心暂未提供即时重试指令，不显示重试链接。
+                  label: strings(
+                    status == 'waiting' ? 'waiting' : 'connecting',
+                  ),
+                ),
+              ),
+            ),
+          ),
         Positioned(
           left: 0,
           right: 0,
