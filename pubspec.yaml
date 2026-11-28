@@ -33,6 +33,7 @@ flutter:
     - shaders/liquid_glass.frag
     - shaders/chat_wallpaper.frag
     - shaders/chat_wallpaper_fade.frag
+    - shaders/desktop_wallpaper.frag
   fonts:
     - family: TelegramDesktop
       fonts:

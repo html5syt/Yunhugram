@@ -1,6 +1,7 @@
 import 'dart:ui' as ui;
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:yunhugram/features/messages/desktop_wallpaper_pattern.dart';
 import 'package:yunhugram/features/messages/wallpaper_edge_fade.dart';
 import 'package:yunhugram/features/messages/wallpaper_pattern.dart';
 
@@ -115,6 +116,43 @@ void main() {
         } finally {
           image.dispose();
         }
+      }
+    });
+  });
+
+  testWidgets('桌面图案按高度横向重复，换相时交叉渐变', (tester) async {
+    await tester.runAsync(() async {
+      final atlas = await _raster(778, 514, (canvas) {
+        canvas.drawColor(const ui.Color(0xffb4b4b4), ui.BlendMode.src);
+        canvas.drawRect(
+          const ui.Rect.fromLTWH(580, 0, 66, 66),
+          ui.Paint()..color = const ui.Color(0xff646464),
+        );
+      });
+      addTearDown(atlas.dispose);
+      final mask = await _raster(4, 8, (canvas) {
+        canvas.drawRect(const ui.Rect.fromLTWH(0, 0, 2, 8), ui.Paint());
+      });
+      addTearDown(mask.dispose);
+      final program = await ui.FragmentProgram.fromAsset(
+        DesktopWallpaperPattern.asset,
+      );
+      final drawing = DesktopWallpaperPattern(program, atlas, mask);
+      addTearDown(drawing.dispose);
+      final image = await _raster(23, 18, (canvas) {
+        drawing.paint(canvas, const ui.Size(23, 18), 1, 1, .5);
+      });
+      addTearDown(image.dispose);
+      final pixels = (await image.toByteData())!;
+      // 8 像素宽的中间一格从 x=8 开始，左半是黑色柔光。
+      for (final (x, expected) in [
+        (1, 112),
+        (5, 140),
+        (9, 112),
+        (13, 140),
+        (17, 112),
+      ]) {
+        expect(pixels.getUint8((9 * 23 + x) * 4), closeTo(expected, 2));
       }
     });
   });

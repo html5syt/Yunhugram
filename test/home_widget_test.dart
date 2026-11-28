@@ -5,6 +5,7 @@ import 'package:yunhugram/app/app.dart';
 import 'package:yunhugram/app/controller.dart';
 import 'package:yunhugram/core/client.dart';
 import 'package:yunhugram/features/messages/desktop_header.dart';
+import 'package:yunhugram/features/messages/desktop_wallpaper.dart';
 import 'package:yunhugram/features/messages/wallpaper.dart';
 import 'package:yunhugram/ui/composer.dart';
 import 'package:yunhugram/ui/desktop_icon_button.dart';
@@ -381,8 +382,13 @@ void main() {
 
       final editor = find.byType(EditableText);
       final composer = find.byType(TgComposer);
+      final wallpaper = find.byType(DesktopChatWallpaper);
+      final wallpaperRect = tester.getRect(wallpaper);
+      expect(wallpaperRect.top, tester.getRect(header).top);
+      expect(wallpaperRect.bottom, tester.getRect(composer).bottom);
+      expect(find.byType(ChatWallpaper), findsNothing);
       final history = find.descendant(
-        of: find.byType(ChatWallpaper),
+        of: wallpaper,
         matching: find.byType(CustomScrollView),
       );
       expect(tester.getSize(composer).height, 46);
@@ -393,6 +399,7 @@ void main() {
       await tester.enterText(editor, '保留草稿\n下一行');
       await tester.pumpAndSettle();
       expect(tester.getSize(composer).height, greaterThan(46));
+      expect(tester.getRect(wallpaper), wallpaperRect);
       expect(tester.getRect(history).bottom, tester.getRect(composer).top);
       expect(tester.getSize(send), const Size(44, 46));
       final draft = tester.widget<EditableText>(editor).controller;
@@ -401,6 +408,17 @@ void main() {
       expect(
         tester.renderObject(heading),
         paints..rect(color: const Color(0xff17212b)),
+      );
+      expect(tester.getRect(wallpaper), wallpaperRect);
+      expect(
+        find.descendant(
+          of: wallpaper,
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is ColoredBox && widget.color == const Color(0xff0e1621),
+          ),
+        ),
+        findsOneWidget,
       );
       expect(tester.widget<EditableText>(editor).controller, same(draft));
       expect(draft.text, '保留草稿\n下一行');

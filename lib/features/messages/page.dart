@@ -9,6 +9,7 @@ import '../home/models.dart';
 import 'android_header.dart';
 import 'controller.dart';
 import 'desktop_header.dart';
+import 'desktop_wallpaper.dart';
 import 'history.dart';
 import 'input_edge.dart';
 import 'wallpaper.dart';
@@ -159,35 +160,33 @@ class _MessagePageState extends State<MessagePage> {
       color: palette.groupedSurface,
       child: SafeArea(
         bottom: false,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            Column(
-              children: [
-                ChatDesktopHeader(
-                  peer: widget.peer,
-                  backLabel: widget.strings('back'),
-                  onBack: widget.onBack,
-                ),
-                Expanded(
-                  child: ChatWallpaper(
-                    updates: _model.wallpaperUpdates,
-                    child: _desktopHistory(context),
+        child: DesktopChatWallpaper(
+          updates: _model.wallpaperUpdates,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              Column(
+                children: [
+                  ChatDesktopHeader(
+                    peer: widget.peer,
+                    backLabel: widget.strings('back'),
+                    onBack: widget.onBack,
                   ),
-                ),
-              ],
-            ),
-            // 细线压在历史上，不占用历史或顶栏的高度。
-            PositionedDirectional(
-              start: widget.onBack == null ? 1 : 0,
-              end: 0,
-              top: ChatDesktopHeader.height,
-              height: 1,
-              child: IgnorePointer(
-                child: ColoredBox(color: palette.desktopHeader.shadow),
+                  Expanded(child: _desktopHistory(context)),
+                ],
               ),
-            ),
-          ],
+              // 细线压在历史上，不占用历史或顶栏的高度。
+              PositionedDirectional(
+                start: widget.onBack == null ? 1 : 0,
+                end: 0,
+                top: ChatDesktopHeader.height,
+                height: 1,
+                child: IgnorePointer(
+                  child: ColoredBox(color: palette.desktopHeader.shadow),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
