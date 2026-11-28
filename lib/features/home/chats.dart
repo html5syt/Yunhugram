@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import '../../l10n/calendar.dart';
+import '../../l10n/desktop_calendar.dart';
 import '../../l10n/strings.dart';
 import '../../ui/list_cell.dart';
 import '../../ui/load_state.dart';
@@ -9,7 +10,7 @@ import 'models.dart';
 import 'navigation.dart';
 
 /// 按滚动位置创建所需的对话行。`PageStorageKey` 用于恢复滚动位置。
-class ChatsView extends StatelessWidget {
+class ChatsView extends StatefulWidget {
   const ChatsView({
     required this.controller,
     required this.strings,
@@ -26,7 +27,39 @@ class ChatsView extends StatelessWidget {
   final String? selected;
   final double bottomPadding;
 
-  // 桌面和其他平台暂保留当天时刻、其他日期月日的格式。
+  @override
+  State<ChatsView> createState() => _ChatsViewState();
+}
+
+class _ChatsViewState extends State<ChatsView> with WidgetsBindingObserver {
+  DesktopShortCalendar? _calendar;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeLocales(List<Locale>? locales) => _refreshFormats();
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _refreshFormats();
+  }
+
+  // 返回窗口时重新读取地区设置，不在滚动时反复读取。
+  void _refreshFormats() {
+    if (_calendar != null) setState(() => _calendar = null);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  // 尚未对照 iOS 及其他移动平台的会话日期规则。
   String _otherPlatformTime(DateTime d, DateTime now) {
     if (d.millisecondsSinceEpoch <= 0) return '';
     if (d.year == now.year && d.month == now.month && d.day == now.day) {
@@ -36,61 +69,88 @@ class ChatsView extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) => AnimatedBuilder(
-    animation: Listenable.merge([
-      controller.conversations,
-      controller.chatLoading,
-      controller.chatError,
-    ]),
-    builder: (context, _) {
-      final rows = controller.conversations.value;
-      final android = defaultTargetPlatform == TargetPlatform.android;
-      final use24h = android && MediaQuery.alwaysUse24HourFormatOf(context);
-      final now = DateTime.now();
-      return LoadState(
-        strings: strings,
-        loading: controller.chatLoading.value,
-        error: controller.chatError.value,
-        emptyLabel: 'emptyChats',
-        isEmpty: rows.isEmpty,
-        onRetry: () => controller.refresh(force: true),
-        child: ListView.builder(
-          key: const PageStorageKey('chats'),
-          padding: EdgeInsets.only(bottom: bottomPadding),
-          itemExtent: TgListCell.extent(context),
-          findChildIndexCallback: controller.conversationIndex,
-          itemCount: rows.length,
-          itemBuilder: (context, i) {
-            final c = rows[i];
-            return TgListCell(
-              key: ValueKey(c.peer.key),
-              id: c.peer.key,
-              title: c.peer.title,
-              subtitle: c.preview,
-              avatar: c.peer.avatar,
-              time: android
-                  ? androidDialogDateLabel(
-                      strings,
-                      c.sentAt,
-                      now,
-                      use24h: use24h,
-                    )
-                  : _otherPlatformTime(c.sentAt, now),
-              unread: c.unread,
-              muted: c.muted,
-              mentioned: c.mentioned,
-              desktopKind: switch (c.peer.type) {
-                2 => DesktopDialogKind.group,
-                3 => DesktopDialogKind.bot,
-                _ => DesktopDialogKind.person,
-              },
-              selected: selected == c.peer.key,
-              onTap: () => onOpen(c.peer),
-              onLongPress: onDelete == null ? null : () => onDelete!(c),
-            );
-          },
-        ),
-      );
-    },
-  );
+  Widget build(BuildContext context) {
+    final controller = widget.controller;
+    final strings = widget.strings;
+    return AnimatedBuilder(
+      animation: Listenable.merge([
+        controller.conversations,
+        controller.chatLoading,
+        controller.chatError,
+      ]),
+      builder: (context, _) {
+        final rows = controller.conversations.value;
+        final platform = defaultTargetPlatform;
+        final android = platform == TargetPlatform.android;
+        final desktop = switch (platform) {
+          TargetPlatform.linux ||
+          TargetPlatform.macOS ||
+          TargetPlatform.windows => true,
+          _ => false,
+        };
+        final calendar = desktop && rows.isNotEmpty
+            ? _calendar ??= DesktopShortCalendar(
+                platform,
+                WidgetsBinding.instance.platformDispatcher.locale,
+              )
+            : null;
+        final use24h = android && MediaQuery.alwaysUse24HourFormatOf(context);
+        final now = DateTime.now();
+        return LoadState(
+          strings: strings,
+          loading: controller.chatLoading.value,
+          error: controller.chatError.value,
+          emptyLabel: 'emptyChats',
+          isEmpty: rows.isEmpty,
+          onRetry: () => controller.refresh(force: true),
+          child: ListView.builder(
+            key: const PageStorageKey('chats'),
+            padding: EdgeInsets.only(bottom: widget.bottomPadding),
+            itemExtent: TgListCell.extent(context),
+            findChildIndexCallback: controller.conversationIndex,
+            itemCount: rows.length,
+            itemBuilder: (context, i) {
+              final c = rows[i];
+              return TgListCell(
+                key: ValueKey(c.peer.key),
+                id: c.peer.key,
+                title: c.peer.title,
+                subtitle: c.preview,
+                avatar: c.peer.avatar,
+                time: android
+                    ? androidDialogDateLabel(
+                        strings,
+                        c.sentAt,
+                        now,
+                        use24h: use24h,
+                      )
+                    : calendar != null
+                    ? desktopDialogDateLabel(
+                        strings,
+                        c.sentAt,
+                        now,
+                        shortTime: calendar.time,
+                        shortDate: calendar.date,
+                      )
+                    : _otherPlatformTime(c.sentAt, now),
+                unread: c.unread,
+                muted: c.muted,
+                mentioned: c.mentioned,
+                desktopKind: switch (c.peer.type) {
+                  2 => DesktopDialogKind.group,
+                  3 => DesktopDialogKind.bot,
+                  _ => DesktopDialogKind.person,
+                },
+                selected: widget.selected == c.peer.key,
+                onTap: () => widget.onOpen(c.peer),
+                onLongPress: widget.onDelete == null
+                    ? null
+                    : () => widget.onDelete!(c),
+              );
+            },
+          ),
+        );
+      },
+    );
+  }
 }

@@ -31,6 +31,34 @@ String chatDateLabel(Strings strings, DateTime date, DateTime now) {
 const _englishWeek = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const _chineseWeek = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
 
+String _weekday(Strings strings, DateTime date) =>
+    (strings.locale.languageCode == 'en'
+    ? _englishWeek
+    : _chineseWeek)[date.weekday - 1];
+
+DateTime _calendarDay(DateTime date) =>
+    DateTime.utc(date.year, date.month, date.day);
+
+/// 桌面版只用界面语言显示星期；时间和短日期由系统格式决定。
+String desktopDialogDateLabel(
+  Strings strings,
+  DateTime date,
+  DateTime now, {
+  required String Function(DateTime) shortTime,
+  required String Function(DateTime) shortDate,
+}) {
+  if (date.millisecondsSinceEpoch <= 0) return '';
+  if ((date.year == now.year &&
+          date.month == now.month &&
+          date.day == now.day) ||
+      now.difference(date).abs() < const Duration(hours: 20)) {
+    return shortTime(date);
+  }
+  // 用日历日比较，避免夏令时改变一天的实际时长。
+  final days = _calendarDay(now).difference(_calendarDay(date)).inDays;
+  return days.abs() < 7 ? _weekday(strings, date) : shortDate(date);
+}
+
 String _two(int value) => value.toString().padLeft(2, '0');
 
 int _dayOfYear(DateTime d) => DateTime.utc(
@@ -65,7 +93,7 @@ String androidDialogDateLabel(
     return english ? '$h:$minute $period' : '$period$h:$minute';
   }
   if (offset > -7 && offset < 0) {
-    return (english ? _englishWeek : _chineseWeek)[date.weekday - 1];
+    return _weekday(strings, date);
   }
   return english
       ? '${_months[date.month - 1].substring(0, 3)} ${_two(date.day)}'

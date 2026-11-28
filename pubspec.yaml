@@ -13,6 +13,7 @@ dependencies:
   hooks: 2.0.2
   native_toolchain_rust: 1.0.4+0
   ffi: ^2.1.4
+  intl: 0.20.2
   flutter_secure_storage: ^10.0.0
   path_provider: ^2.1.5
   share_plus: ^12.0.1
