@@ -269,7 +269,12 @@ void main() {
     expect(illustration.repeat, isFalse);
     expect(illustration.animate, isFalse);
     expect(
-      find.ancestor(of: art, matching: find.byType(ExcludeSemantics)),
+      find.ancestor(
+        of: art,
+        matching: find.byWidgetPredicate(
+          (widget) => widget is ExcludeSemantics && widget.excluding,
+        ),
+      ),
       findsOneWidget,
     );
     expect(tester.getSize(art), const Size.square(120));
@@ -333,6 +338,48 @@ void main() {
     await resize(const Size(960, 720));
     expect(art, findsOneWidget);
   });
+  testWidgets(
+    'Android 登录页面按进退方向平移，离场输入框不能接收操作',
+    (tester) async {
+      const size = Size(360, 720);
+      await tester.binding.setSurfaceSize(size);
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final semantics = tester.ensureSemantics();
+      await showAuth(tester, FakeClient(), const MediaQueryData(size: size));
+      final phone = find.text(s('phoneLogin'));
+      final email = find.text(s('emailLogin'));
+      await tester.enterText(find.byType(EditableText), '13800138000');
+      await tester.tap(find.text(s('useEmail')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(tester.getCenter(phone).dx, closeTo(0, .01));
+      expect(tester.getCenter(email).dx, closeTo(360, .01));
+      expect(find.semantics.byLabel(s('phone')), findsNothing);
+      expect(find.semantics.byLabel(s('login')), findsNothing);
+      final outgoing = tester.widget<EditableText>(
+        find.byType(EditableText).first,
+      );
+      expect(outgoing.readOnly, isTrue);
+      expect(outgoing.autofillHints, isNull);
+      await tester.pump(const Duration(milliseconds: 151));
+      expect(phone, findsNothing);
+      await tester.tap(find.text(s('usePhone')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(tester.getCenter(phone).dx, closeTo(0, .01));
+      expect(tester.getCenter(email).dx, closeTo(360, .01));
+      await tester.pumpAndSettle();
+      expect(email, findsNothing);
+      expect(find.semantics.byLabel(s('sendCode')), findsOneWidget);
+      expect(
+        tester.widget<EditableText>(find.byType(EditableText)).controller.text,
+        '13800138000',
+      );
+      semantics.dispose();
+    },
+    variant: const TargetPlatformVariant({TargetPlatform.android}),
+  );
+
   testWidgets('手机号步骤在可用高度居中，未显示邮箱插画', (tester) async {
     const size = Size(360, 720);
     await tester.binding.setSurfaceSize(size);
@@ -374,7 +421,7 @@ void main() {
     await tester.pump();
     expect(find.text('手机号登录'), findsOneWidget);
     await tester.tap(find.text('使用邮箱登录'));
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(find.text('邮箱登录'), findsOneWidget);
     final email = find.byType(EditableText).first;
     await tester.enterText(email, 'draft@example.com');

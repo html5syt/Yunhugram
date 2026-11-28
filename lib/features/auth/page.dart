@@ -11,6 +11,7 @@ import 'form.dart';
 import 'form_viewport.dart';
 import 'sms_header.dart';
 import 'step_header.dart';
+import 'step_transition.dart';
 
 /// 用于登录和手机号注册。宽屏限制表单宽度，键盘出现时表单仍可滚动。
 class AuthPage extends StatefulWidget {
@@ -91,84 +92,84 @@ class _AuthPageState extends State<AuthPage> {
     );
   }
 
+  AuthStep get _step {
+    if (_auth.mode == LoginMode.email) return AuthStep.email;
+    if (_auth.registering) {
+      return _codeStage ? AuthStep.registerCode : AuthStep.registerPhone;
+    }
+    return _codeStage ? AuthStep.phoneCode : AuthStep.phone;
+  }
+
   Widget _buildStep(bool allowMailIllustration, TgPalette palette) {
     final s = widget.strings;
-    final phone = _auth.mode == LoginMode.phone;
-    final disabled = _auth.busy || _auth.sending;
-    final centered = phone && !_codeStage;
-    final action = centered
+    final step = _step;
+    final busy = _auth.busy || _auth.sending;
+    final action = step.phoneEntry
         ? 'sendCode'
-        : (_auth.registering ? 'createAccount' : 'login');
-    final showMail = !phone && allowMailIllustration;
-    return Stack(
-      children: [
-        Positioned.fill(
-          child: AutofillGroup(
-            child: AuthFormViewport(
-              key: ValueKey((_auth.mode, _codeStage, _auth.registering)),
-              centered: centered,
-              topMargin: _codeStage ? 56 : (showMail ? 30 : 46),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _buildHeader(phone: phone, showMail: showMail),
-                  SizedBox(height: _codeStage ? 32 : 24),
-                  AuthFields(
-                    form: _form,
-                    auth: _auth,
-                    strings: s,
-                    codeStage: _codeStage,
-                    onNext: _next,
-                  ),
-                  if (_auth.error case final error?)
-                    Semantics(
-                      liveRegion: true,
-                      child: Text(
-                        error,
-                        style: Tg.text(14, color: palette.errorText),
-                      ),
-                    ),
-                  if (_auth.info case final info?)
-                    Semantics(
-                      liveRegion: true,
-                      child: Text(
-                        info,
-                        style: Tg.text(14, color: palette.accentText),
-                      ),
-                    ),
-                  ..._buildLinks(phone: phone, disabled: disabled),
-                ],
-              ),
-            ),
-          ),
-        ),
-        PositionedDirectional(
-          top: 0,
-          end: 0,
-          child: TgTextButton(
-            s.locale.languageCode == 'zh' ? 'English' : '中文',
-            onPressed: widget.onLanguage,
-          ),
-        ),
-        PositionedDirectional(
-          end: TgFloatingButton.endMargin,
-          bottom: TgFloatingButton.bottomMargin,
-          child: TgFloatingButton(
-            key: const ValueKey('auth_next'),
-            glyph: paintTgLoginArrow,
-            diameter: 56,
-            label: s(action),
-            loading: disabled,
-            onPressed: _next,
-          ),
-        ),
-      ],
+        : (step.registering ? 'createAccount' : 'login');
+    return AuthStepTransition(
+      step: step,
+      form: (page, interactive) => _buildForm(
+        page,
+        palette: palette,
+        showMail: page == AuthStep.email && allowMailIllustration,
+        interactive: interactive,
+        busy: busy,
+      ),
+      language: TgTextButton(
+        s.locale.languageCode == 'zh' ? 'English' : '中文',
+        onPressed: widget.onLanguage,
+      ),
+      action: (interactive) => TgFloatingButton(
+        key: const ValueKey('auth_next'),
+        glyph: paintTgLoginArrow,
+        diameter: AuthStepTransition.actionExtent,
+        label: s(action),
+        loading: busy,
+        onPressed: interactive ? _next : null,
+      ),
     );
   }
 
-  Widget _buildHeader({required bool phone, required bool showMail}) {
+  Widget _buildForm(
+    AuthStep step, {
+    required TgPalette palette,
+    required bool showMail,
+    required bool interactive,
+    required bool busy,
+  }) => AuthFormViewport(
+    centered: step.phoneEntry,
+    topMargin: step.code ? 56 : (showMail ? 30 : 46),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _buildHeader(step, showMail: showMail),
+        SizedBox(height: step.code ? 32 : 24),
+        AuthFields(
+          form: _form,
+          enabled: interactive && !busy,
+          acceptsAutofill: interactive,
+          strings: widget.strings,
+          step: step,
+          onNext: _next,
+        ),
+        if (_auth.error case final error? when step == _step)
+          _message(error, palette.errorText),
+        if (_auth.info case final info? when step == _step)
+          _message(info, palette.accentText),
+        ..._buildLinks(step, disabled: busy || !interactive),
+      ],
+    ),
+  );
+
+  Widget _message(String text, Color color) => Semantics(
+    liveRegion: true,
+    child: Text(text, style: Tg.text(14, color: color)),
+  );
+
+  Widget _buildHeader(AuthStep step, {required bool showMail}) {
     final s = widget.strings;
-    if (_codeStage) {
+    if (step.code) {
       return AuthSmsHeader(strings: s, phone: _form.mobile.text.trim());
     }
     return AuthStepHeader(
@@ -176,17 +177,21 @@ class _AuthPageState extends State<AuthPage> {
           ? const AuthStepIllustration('tsv_setup_mail', 120)
           : null,
       title: s(
-        _auth.registering ? 'register' : (phone ? 'phoneLogin' : 'emailLogin'),
+        step.registering
+            ? 'register'
+            : (step.phoneEntry ? 'phoneLogin' : 'emailLogin'),
       ),
       titleGap: showMail ? 16 : 0,
       textInset: 16,
-      description: TextSpan(text: s(phone ? 'phoneIntro' : 'emailIntro')),
+      description: TextSpan(
+        text: s(step.phoneEntry ? 'phoneIntro' : 'emailIntro'),
+      ),
     );
   }
 
-  List<Widget> _buildLinks({required bool phone, required bool disabled}) {
+  List<Widget> _buildLinks(AuthStep step, {required bool disabled}) {
     final s = widget.strings;
-    if (_codeStage) {
+    if (step.code) {
       return [
         TgTextButton(
           _auth.cooldown > 0
@@ -199,6 +204,7 @@ class _AuthPageState extends State<AuthPage> {
           onPressed: disabled
               ? null
               : () {
+                  FocusScope.of(context).unfocus();
                   _form.sms.clear();
                   setState(() => _codeStage = false);
                 },
@@ -206,19 +212,28 @@ class _AuthPageState extends State<AuthPage> {
       ];
     }
     return [
-      if (!_auth.registering)
+      if (!step.registering)
         TgTextButton(
-          s(phone ? 'useEmail' : 'usePhone'),
+          s(step.phoneEntry ? 'useEmail' : 'usePhone'),
           onPressed: disabled
               ? null
               : () {
+                  FocusScope.of(context).unfocus();
                   _form.password.clear();
-                  _auth.changeMode(phone ? LoginMode.email : LoginMode.phone);
+                  _auth.changeMode(
+                    step.phoneEntry ? LoginMode.email : LoginMode.phone,
+                  );
                 },
         ),
       TgTextButton(
-        s(_auth.registering ? 'backToLogin' : 'register'),
-        onPressed: disabled ? null : _auth.toggleRegistration,
+        s(step.registering ? 'backToLogin' : 'register'),
+        onPressed: disabled
+            ? null
+            : () {
+                FocusScope.of(context).unfocus();
+                _form.password.clear();
+                _auth.toggleRegistration();
+              },
       ),
     ];
   }

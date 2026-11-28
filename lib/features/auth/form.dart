@@ -1,9 +1,9 @@
 import 'package:flutter/widgets.dart';
 import '../../l10n/strings.dart';
 import '../../ui/outline_field.dart';
-import 'controller.dart';
+import 'step_transition.dart';
 
-/// 输入内容随表单释放。控制器只在提交时读取密码。
+/// 输入内容由表单持有，退出登录页时释放。
 class AuthFormData {
   final mobile = TextEditingController(),
       email = TextEditingController(),
@@ -30,49 +30,56 @@ class AuthFormData {
 class AuthFields extends StatelessWidget {
   const AuthFields({
     required this.form,
-    required this.auth,
+    required this.enabled,
+    required this.acceptsAutofill,
     required this.strings,
-    required this.codeStage,
+    required this.step,
     required this.onNext,
     super.key,
   });
   final AuthFormData form;
-  final AuthController auth;
+  final bool enabled, acceptsAutofill;
   final Strings strings;
-  final bool codeStage;
+  final AuthStep step;
   final VoidCallback onNext;
 
   @override
   Widget build(BuildContext context) {
     final s = strings;
-    final enabled = !auth.busy && !auth.sending;
+    void submit(String _) => onNext();
     return Column(
       spacing: 14,
       children: [
-        if (auth.mode == LoginMode.email) ...[
+        if (step == AuthStep.email) ...[
           TgOutlineField(
             controller: form.email,
             label: s('email'),
             enabled: enabled,
             keyboardType: TextInputType.emailAddress,
-            autofillHints: const [AutofillHints.username],
+            autofillHints: acceptsAutofill
+                ? const [AutofillHints.username]
+                : null,
           ),
           TgOutlineField(
             controller: form.password,
             label: s('password'),
             enabled: enabled,
             password: true,
-            autofillHints: const [AutofillHints.password],
-            onSubmitted: (_) => onNext(),
+            autofillHints: acceptsAutofill
+                ? const [AutofillHints.password]
+                : null,
+            onSubmitted: enabled ? submit : null,
           ),
-        ] else if (!codeStage)
+        ] else if (!step.code)
           TgOutlineField(
             controller: form.mobile,
             label: s('phone'),
             enabled: enabled,
             keyboardType: TextInputType.phone,
-            autofillHints: const [AutofillHints.telephoneNumber],
-            onSubmitted: (_) => onNext(),
+            autofillHints: acceptsAutofill
+                ? const [AutofillHints.telephoneNumber]
+                : null,
+            onSubmitted: enabled ? submit : null,
           )
         else ...[
           TgOutlineField(
@@ -80,10 +87,12 @@ class AuthFields extends StatelessWidget {
             label: s('code'),
             enabled: enabled,
             keyboardType: TextInputType.number,
-            autofillHints: const [AutofillHints.oneTimeCode],
-            onSubmitted: auth.registering ? null : (_) => onNext(),
+            autofillHints: acceptsAutofill
+                ? const [AutofillHints.oneTimeCode]
+                : null,
+            onSubmitted: enabled && !step.registering ? submit : null,
           ),
-          if (auth.registering) ...[
+          if (step.registering) ...[
             TgOutlineField(
               controller: form.name,
               label: s('nickname'),
@@ -93,7 +102,7 @@ class AuthFields extends StatelessWidget {
               controller: form.invite,
               label: s('inviteCode'),
               enabled: enabled,
-              onSubmitted: (_) => onNext(),
+              onSubmitted: enabled ? submit : null,
             ),
           ],
         ],
