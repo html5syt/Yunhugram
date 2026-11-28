@@ -8,6 +8,7 @@ import '../../ui/bar.dart';
 import '../../ui/button.dart';
 import '../../ui/dialogs.dart';
 import '../../ui/menu.dart';
+import '../../ui/more_button.dart';
 import '../../ui/page_route.dart';
 import '../../ui/theme.dart';
 
@@ -75,8 +76,7 @@ class SettingsView extends StatelessWidget {
                   title: TgBarTitle(s('settings')),
                   actions: [
                     Builder(
-                      builder: (anchor) => TgBarButton(
-                        'ic_ab_other',
+                      builder: (anchor) => TgMoreButton(
                         key: const ValueKey('settings_more'),
                         label: s('more'),
                         onTap: () => _menu(anchor, s),
@@ -115,7 +115,7 @@ class SettingsView extends StatelessWidget {
 
   Future<void> _menu(BuildContext anchor, Strings s) async {
     final action = await showTgMenu(anchor, [
-      TgMenuItem('logout', s('logout'), 'msg_leave'),
+      TgMenuItem('logout', s('logout'), 'msg_leave', desktopIcon: 'leave'),
     ], label: s('more'));
     if (action == 'logout' && anchor.mounted) {
       await confirmLogout(anchor, app, s);

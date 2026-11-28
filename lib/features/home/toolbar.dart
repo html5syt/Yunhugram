@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import '../../l10n/strings.dart';
 import '../../ui/bar.dart';
+import '../../ui/more_button.dart';
 import '../../ui/platform.dart';
 import '../contacts/desktop_controls.dart';
 import '../../ui/search_field.dart';
@@ -73,12 +74,18 @@ class HomeToolbar extends StatelessWidget {
                   ),
                 if (tab == 0 || tab == 1 || tab == 4)
                   Builder(
-                    builder: (anchor) => _icon(
-                      tab == 1 ? 'msg_contacts_name' : 'ic_ab_other',
-                      'more',
-                      strings('more'),
-                      () => onMenu(anchor),
-                    ),
+                    builder: (anchor) => tab == 1
+                        ? _icon(
+                            'msg_contacts_name',
+                            'more',
+                            strings('more'),
+                            () => onMenu(anchor),
+                          )
+                        : TgMoreButton(
+                            key: const ValueKey('more'),
+                            label: strings('more'),
+                            onTap: () => onMenu(anchor),
+                          ),
                   ),
               ],
             ),

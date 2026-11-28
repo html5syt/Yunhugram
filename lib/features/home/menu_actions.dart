@@ -11,7 +11,7 @@ Future<String?> chooseHomeMenu(
 ) => showTgMenu(
   anchor,
   tab == 4
-      ? [TgMenuItem('logout', s('logout'), 'msg_leave')]
+      ? [TgMenuItem('logout', s('logout'), 'msg_leave', desktopIcon: 'leave')]
       : tab == 1
       ? [
           TgMenuItem(
@@ -19,12 +19,32 @@ Future<String?> chooseHomeMenu(
             s(sortName ? 'sortDefault' : 'sortName'),
             sortName ? 'msg_contacts_time' : 'msg_contacts_name',
           ),
-          TgMenuItem('refresh', s('refresh'), 'msg_retry'),
+          TgMenuItem(
+            'refresh',
+            s('refresh'),
+            'msg_retry',
+            desktopIcon: 'reload',
+          ),
         ]
       : [
-          TgMenuItem('newChat', s('newChat'), 'msg_contacts'),
-          TgMenuItem('createBot', s('createBot'), 'msg_addbot'),
-          TgMenuItem('refresh', s('refresh'), 'msg_retry'),
+          TgMenuItem(
+            'newChat',
+            s('newChat'),
+            'msg_contacts',
+            desktopIcon: 'groups_create',
+          ),
+          TgMenuItem(
+            'createBot',
+            s('createBot'),
+            'msg_addbot',
+            desktopIcon: 'bot_add',
+          ),
+          TgMenuItem(
+            'refresh',
+            s('refresh'),
+            'msg_retry',
+            desktopIcon: 'reload',
+          ),
         ],
   label: s('more'),
 );

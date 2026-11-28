@@ -16,6 +16,9 @@ class TgDesktopActionRow extends StatefulWidget {
     required this.hover,
     this.icon,
     this.iconColor,
+    this.hotIconColor,
+    this.hotInk,
+    this.trailingInset = rightInset,
     this.focusNode,
     super.key,
   });
@@ -25,11 +28,15 @@ class TgDesktopActionRow extends StatefulWidget {
   static const rightInset = 23.0;
   static const fontSize = 13.0;
 
+  static double scaledHeight(TextScaler scale) =>
+      math.max(height, scale.scale(fontSize) + 16);
+
   final String title;
   final VoidCallback onTap;
   final Color ink, hover;
   final AssetImage? icon;
-  final Color? iconColor;
+  final Color? iconColor, hotIconColor, hotInk;
+  final double trailingInset;
   final FocusNode? focusNode;
 
   @override
@@ -70,10 +77,7 @@ class _TgDesktopActionRowState extends State<TgDesktopActionRow> {
         highlight: _highlight,
         focusNode: widget.focusNode,
         child: CustomPaint(
-          size: Size(
-            double.infinity,
-            math.max(TgDesktopActionRow.height, scale.scale(13) + 15),
-          ),
+          size: Size(double.infinity, TgDesktopActionRow.scaledHeight(scale)),
           painter: _ActionPainter(
             row: widget,
             env: (
@@ -122,7 +126,8 @@ class _ActionPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (active()) {
+    final selected = active();
+    if (selected) {
       canvas.drawRect(Offset.zero & size, _paint..color = row.hover);
     }
     double x(double start, double width) =>
@@ -132,18 +137,19 @@ class _ActionPainter extends CustomPainter {
       icon.paint(
         canvas,
         Rect.fromLTWH(x(15, 24), (size.height - 24) / 2, 24, 24),
-        tint: row.iconColor ?? row.ink,
+        tint: (selected ? row.hotIconColor : null) ?? row.iconColor ?? row.ink,
       );
     }
     label.layout(
       row.title,
       _style,
       env,
-      size.width - start - TgDesktopActionRow.rightInset,
+      size.width - start - row.trailingInset,
     );
     label.paint(
       canvas,
       Offset(x(start, label.width), (size.height - label.height) / 2),
+      color: selected ? row.hotInk : null,
     );
   }
 

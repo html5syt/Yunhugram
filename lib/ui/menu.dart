@@ -1,16 +1,24 @@
 import 'dart:math' as math;
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'button.dart';
+import 'desktop_action_row.dart';
+import 'painting/desktop_text.dart';
+import 'platform.dart';
 import 'theme.dart';
 
+part 'desktop_menu.dart';
+
+/// 同一条操作按平台选用原版图标。
 class TgMenuItem {
-  const TgMenuItem(this.key, this.title, this.icon);
+  const TgMenuItem(this.key, this.title, this.icon, {this.desktopIcon});
   final String key, title, icon;
+  final String? desktopIcon;
 }
 
 const _rim = 8.0, _rowHeight = 48.0, _minimumWidth = 196.0;
 
-/// 按 `ActionBarPopupWindow` 在按钮同侧打开菜单。空间不足时限制菜单尺寸。
+/// 在按钮同侧打开当前平台的弹出菜单。空间不足时限制菜单尺寸。
 Future<String?> showTgMenu(
   BuildContext anchorContext,
   List<TgMenuItem> items, {
@@ -23,6 +31,23 @@ Future<String?> showTgMenu(
   final direction = Directionality.of(anchorContext);
   final textScaler = MediaQuery.textScalerOf(anchorContext);
   final reduced = MediaQuery.disableAnimationsOf(anchorContext);
+  if (items.isEmpty) return Future.value();
+  final theme = InheritedTheme.capture(from: anchorContext, to: nav.context);
+  if (tgUsesDesktopUi) {
+    return nav.push<String>(
+      _DesktopMenuRoute(
+        label,
+        reduced,
+        (context, animation, _) => theme.wrap(
+          _DesktopMenuOverlay(
+            anchor: anchor,
+            items: items,
+            animation: animation,
+          ),
+        ),
+      ),
+    );
+  }
   final painter = TextPainter(textDirection: direction, textScaler: textScaler);
   var width = _minimumWidth;
   for (final item in items) {
@@ -31,7 +56,6 @@ Future<String?> showTgMenu(
     width = math.max(width, painter.width.ceilToDouble() + 18 * 2 + 43);
   }
   painter.dispose();
-  final theme = InheritedTheme.capture(from: anchorContext, to: nav.context);
   return nav.push<String>(
     RawDialogRoute<String>(
       barrierLabel: label,

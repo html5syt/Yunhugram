@@ -63,6 +63,7 @@ def convert_desktop_masks():
     for name in (
         "dialogs_chat", "dialogs_bot", "info_back", "input_send", "bubble_tail",
         "contacts_alphabet", "contacts_online", "invite", "expand_arrow_small", "info_search",
+        "groups_create", "bot_add", "leave", "reload", "title_menu_dots",
     ):
         for scale in (1, 2, 3):
             suffix = "" if scale == 1 else f"@{scale}x"

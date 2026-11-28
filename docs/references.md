@@ -84,3 +84,5 @@ Android 以 [DrKLO/Telegram 的固定提交](https://github.com/DrKLO/Telegram/t
 桌面消息头像参考 `Message::hasFromPhoto`、`HistoryInner::enumerateUserpics` 和 `EmptyUserpic::paintCircle`。头像从云湖消息的发送者字段读取；没有头像时复用现有的渐变底色与首字绘制。
 
 桌面联系人参考同一固定提交的 `PrepareContactsBox`、`PeerListContent::paintRowContent`、`contactsWithStories` 和 `contactsSortHeaderHeight`。邀请作为云湖特有入口，沿用原版有图标的菜单行样式；折叠分组沿用原版排序标题。`contacts_alphabet`、`contacts_online`、`info_search`、`expand_arrow_small` 和 `menu/invite` 的三档原件均已核对 Git 对象摘要。安装包使用转换后的透明度遮罩。
+
+桌面更多菜单参考 `infoTopBarMenu`、`topBarMenuPosition`、`popupMenuWithIcons`、`menuWithIcons`、`PopupMenu::prepareGeometryFor` 和 `Menu::Action`。日夜配色分别取默认与内置夜间色表。`menu/groups_create`、`menu/bot_add`、`menu/leave`、`settings/reload` 与 `lib_ui` 的 `title_menu_dots` 三档原件已核对 Git 对象摘要，保存在 [assets/telegram/source](../assets/telegram/source)。

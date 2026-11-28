@@ -83,6 +83,16 @@ typedef TgBarColors = ({
 typedef TgSearchColors = ({Color fill, Color ink, Color cursor});
 typedef TgMenuColors = ({Color fill, Color ink, Color icon, Color selector});
 
+/// 桌面弹出菜单的底色，以及操作行选中前后的文字和图标配色。
+typedef TgDesktopMenuColors = ({
+  Color fill,
+  Color ink,
+  Color hotInk,
+  Color icon,
+  Color hotIcon,
+  Color hover,
+});
+
 /// 玻璃面的实色、两种滤镜着色、边缘和阴影。
 typedef TgGlassColors = ({
   Color solid,
@@ -123,6 +133,7 @@ typedef TgPalette = ({
   TgBarColors bar,
   TgSearchColors search,
   TgMenuColors menu,
+  TgDesktopMenuColors desktopMenu,
   TgGlassColors mainGlass,
   TgNavigationColors navigation,
 });
@@ -135,6 +146,14 @@ class TgTheme extends InheritedTheme {
 
   static const TgPalette day = (
     brightness: Brightness.light,
+    desktopMenu: (
+      fill: Color(0xffffffff),
+      ink: Color(0xff000000),
+      hotInk: Color(0xff000000),
+      icon: Color(0xff999999),
+      hotIcon: Color(0xff8a8a8a),
+      hover: Color(0xfff1f1f1),
+    ),
     chat: _dayChat,
     desktopComposer: _dayDesktopComposer,
     desktopDateBackground: Color(0x7f517c41),
@@ -216,6 +235,14 @@ class TgTheme extends InheritedTheme {
   );
   static const TgPalette night = (
     brightness: Brightness.dark,
+    desktopMenu: (
+      fill: Color(0xff17212b),
+      ink: Color(0xfff5f5f5),
+      hotInk: Color(0xffe9ecf0),
+      icon: Color(0xff6c7883),
+      hotIcon: Color(0xffdcdcdc),
+      hover: Color(0xff232e3c),
+    ),
     chat: _nightChat,
     desktopComposer: _nightDesktopComposer,
     desktopDateBackground: Color(0xd5213040),
