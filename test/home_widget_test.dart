@@ -75,8 +75,8 @@ void main() {
     }
     await tester.tap(find.byKey(const ValueKey('nav_contacts')));
     await tester.pumpAndSettle();
-    expect(find.text('邀请微信好友'), findsOneWidget);
-    expect(find.text('邀请QQ好友'), findsOneWidget);
+    expect(find.bySemanticsLabel('邀请微信好友'), findsOneWidget);
+    expect(find.bySemanticsLabel('邀请QQ好友'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('nav_profile')));
     await tester.pumpAndSettle();
     final settings = find.byKey(const ValueKey('settings'));

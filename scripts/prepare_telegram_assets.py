@@ -86,7 +86,7 @@ if __name__ == "__main__":
     convert_dialog_mention()
     convert_dialog_type_icons()
     with tempfile.TemporaryDirectory() as directory:
-        for name in ("outline_search_1_24", "settings_language", "send_plane_24"):
+        for name in ("outline_search_1_24", "settings_invite", "settings_language", "send_plane_24"):
             svg = Path(directory) / f"{name}.svg"
             convert_vector(ASSETS / f"{name}.xml", svg)
             compile_svg(svg, ASSETS / f"{name}.vec")

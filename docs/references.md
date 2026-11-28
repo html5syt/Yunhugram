@@ -39,6 +39,7 @@ Android 以 [DrKLO/Telegram 的固定提交](https://github.com/DrKLO/Telegram/t
 - `ChatActivity.checkUi_topFade`、`updateChatListViewTopPadding`、`ChatActivityFadeView`：聊天顶栏渐隐范围、历史顶部留白，以及上下渐隐的方向。`ActionBar.getCurrentActionBarHeight`：手机竖屏 56dp、横屏 48dp，平板 58dp。
 - `ChatActivity`、`ChatActionCell`、`LocaleController`：按天保留日期行标识、直接绘制居中日期条，并采用原版中英文日期格式。`Theme.applyChatServiceMessageColor`：日期底色采样无图案渐变，再调饱和度、亮度并叠加暗色。
 - `FragmentFloatingButton`、`TransformableLoginButtonView`、`RadialProgressView`：共用原版圆形按钮的边距和按压效果，登录步骤自绘箭头并与进度圆弧切换；联系人使用原始动画末帧。
+- `ContactsAdapter`、`TextCell.setColorfulIcon`、`SettingsActivity.SettingCell.Background`：邀请行高 50dp，原图案 24dp、渐变底 28dp、圆角 10dp。两种云湖邀请方式沿用相同原图案和渐变。
 - `OutlineTextContainerView`：登录描边输入框的圆角、顶边缺口、标签缩放和焦点动画。
 - `LoginActivity.PhoneView`、`LoginActivitySetupEmail`、`AndroidUtilities.isSmallScreen` 和 `res/values-sw600dp/values.xml`：手机号页面居中、邮箱插画尺寸和间距、小屏判定及横屏平板例外。邮箱说明按云湖邮箱密码登录改写。
 - `LoginActivitySmsView`、`ChatMessageCell`、`MessageDrawable`：短信步骤和文字气泡。真实滑动验证码接口已验证返回 `code=1`，背景尺寸为 300×220；拼图尺寸由接口动态返回。
@@ -52,7 +53,7 @@ Android 以 [DrKLO/Telegram 的固定提交](https://github.com/DrKLO/Telegram/t
 | --- | --- |
 | `res/drawable-xxhdpi/` | 界面 WebP 图标 |
 | `res/drawable-mdpi/` | `popup_fixed_alert2.9.png` |
-| `res/drawable/` | `outline_search_1_24.xml`、`settings_language.xml`、`send_plane_24.xml` |
+| `res/drawable/` | `outline_search_1_24.xml`、`settings_invite.xml`、`settings_language.xml`、`send_plane_24.xml` |
 | `res/raw/` | `default_pattern.svg`、`sms_incoming_info.json`、`tsv_setup_mail.json`、`tab_chats.json`、`tab_contacts.json`、`write_contacts_fab_icon.json` |
 | `assets/fonts/` | `rmedium.ttf`、`rextrabold.ttf` |
 

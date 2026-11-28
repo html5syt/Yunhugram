@@ -1,4 +1,5 @@
 import 'package:flutter/widgets.dart';
+import 'package:vector_graphics/vector_graphics.dart';
 import '../../l10n/strings.dart';
 import '../../ui/action_row.dart';
 import '../../ui/button.dart';
@@ -135,14 +136,17 @@ class _ContactsViewState extends State<ContactsView> {
                   itemBuilder: (context, i) {
                     final row = rows[i];
                     if (row.invite != null) {
-                      return TgActionRow(
+                      return TgColorIconRow(
                         key: rowKey(i),
                         title: s(
                           row.invite == InviteTarget.wechat
                               ? 'inviteWechat'
                               : 'inviteQQ',
                         ),
-                        icon: 'msg_invited',
+                        glyph: const AssetBytesLoader(
+                          'assets/telegram/settings_invite.vec',
+                        ),
+                        badgeColors: (Color(0xff1ca5ed), Color(0xff1488e1)),
                         onTap: () => widget.onInvite(row.invite!),
                       );
                     }

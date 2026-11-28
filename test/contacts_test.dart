@@ -1,8 +1,10 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lottie/lottie.dart';
+import 'package:vector_graphics/vector_graphics.dart';
 import 'package:yunhugram/core/client.dart';
 import 'package:yunhugram/features/home/controller.dart';
+import 'package:yunhugram/features/contacts/invitations.dart';
 import 'package:yunhugram/features/contacts/page.dart';
 import 'package:yunhugram/l10n/strings.dart';
 import 'package:yunhugram/ui/floating_button.dart';
@@ -48,6 +50,8 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
+    final semantics = tester.ensureSemantics();
+    final invited = <InviteTarget>[];
     var addCount = 0;
     final home = HomeController(ContactsFake(), 1);
     await home.refresh();
@@ -63,7 +67,7 @@ void main() {
             strings: const Strings(Locale('zh')),
             sortName: false,
             onOpen: (_) {},
-            onInvite: (_) {},
+            onInvite: invited.add,
             bottomPadding: 74,
             selected: null,
             onAdd: () => addCount++,
@@ -79,8 +83,39 @@ void main() {
     await tester.tap(add);
     await tester.pumpAndSettle();
     expect(addCount, 1);
-    expect(find.text('邀请微信好友'), findsOneWidget);
-    expect(find.text('邀请QQ好友'), findsOneWidget);
+    for (final (target, label) in [
+      (InviteTarget.wechat, '邀请微信好友'),
+      (InviteTarget.qq, '邀请QQ好友'),
+    ]) {
+      final row = find.byKey(ValueKey(target));
+      expect(tester.getSize(row), const Size(360, 50));
+      expect(
+        row,
+        paints..rrect(
+          rrect: RRect.fromRectAndRadius(
+            const Rect.fromLTWH(18, 12, 28, 28),
+            const Radius.circular(10),
+          ),
+        ),
+      );
+      final icon = find.descendant(
+        of: row,
+        matching: find.byType(VectorGraphic),
+      );
+      expect(
+        tester.widget<VectorGraphic>(icon).loader,
+        const AssetBytesLoader('assets/telegram/settings_invite.vec'),
+      );
+      expect(tester.getSize(icon), const Size.square(24));
+      expect(
+        tester.getTopLeft(icon) - tester.getTopLeft(row),
+        const Offset(20, 14),
+      );
+      expect(find.text(label), findsNothing);
+      await tester.tap(find.bySemanticsLabel(label));
+      await tester.pump();
+    }
+    expect(invited, [InviteTarget.wechat, InviteTarget.qq]);
     expect(find.text('最近通话'), findsNothing);
     expect(find.byKey(const ValueKey('peer_1:u')), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('contact_group_1')));
@@ -91,6 +126,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('peer_1:u')), findsNothing);
     expect(tester.takeException(), isNull);
+    semantics.dispose();
     await tester.pumpWidget(const SizedBox());
     home.dispose();
   });
