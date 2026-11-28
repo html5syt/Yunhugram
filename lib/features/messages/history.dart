@@ -19,12 +19,14 @@ class MessageHistory extends StatefulWidget {
     required this.strings,
     required this.group,
     this.input,
+    this.topObstruction = 0,
     super.key,
   });
   final MessageController model;
   final Strings strings;
   final bool group;
   final Widget? input;
+  final double topObstruction;
 
   @override
   State<MessageHistory> createState() => _MessageHistoryState();
@@ -153,6 +155,7 @@ class _MessageHistoryState extends State<MessageHistory>
                   now: now,
                   opacity: _dateFade,
                   surface: surface,
+                  topObstruction: widget.topObstruction,
                   delegate: SliverChildBuilderDelegate(
                     (context, index) {
                       if (index == rows.length) {
@@ -196,6 +199,11 @@ class _MessageHistoryState extends State<MessageHistory>
                     findChildIndexCallback: rows.indexOf,
                     childCount: rows.length + (model.hasMore ? 1 : 0),
                   ),
+                ),
+              // 留白跟随历史滚动，不裁掉顶栏背后的消息。
+              if (widget.topObstruction > 0 && messages.isNotEmpty)
+                SliverToBoxAdapter(
+                  child: SizedBox(height: widget.topObstruction + 4),
                 ),
             ],
           ),

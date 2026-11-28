@@ -17,7 +17,7 @@ class WallpaperGradient extends ChangeNotifier
   final RenderBox Function() _wallpaperBox;
   final _WallpaperMotion _motion;
   ImageInfo? _image;
-  WallpaperEdgeFade? _edgeFade;
+  WallpaperEdgeFade? _topFade, _bottomFade;
   Size? _size;
   late Rect _crop;
   final _bitmap = Paint()..filterQuality = FilterQuality.low;
@@ -71,21 +71,23 @@ class WallpaperGradient extends ChangeNotifier
   }
 
   void setEdgeFadeProgram(ui.FragmentProgram program) {
-    _edgeFade = WallpaperEdgeFade(program);
+    _topFade = WallpaperEdgeFade(program, WallpaperFadeEdge.top);
+    _bottomFade = WallpaperEdgeFade(program, WallpaperFadeEdge.bottom);
     notifyListeners();
   }
 
   void advance() => _motion.advance();
 
   /// 渐隐和日期使用同一纯渐变，均不含壁纸图案。
-  void paintBottomFade(
+  void paintEdgeFade(
     Canvas canvas,
     RenderBox owner,
     Offset offset,
     Size size,
+    WallpaperFadeEdge edge,
   ) {
     final image = _image?.image;
-    final fade = _edgeFade;
+    final fade = edge == WallpaperFadeEdge.top ? _topFade : _bottomFade;
     if (image == null || fade == null || size.isEmpty) return;
     final frame = _motion.frame;
     final index = frame.floor();
@@ -195,7 +197,8 @@ class WallpaperGradient extends ChangeNotifier
   @override
   void dispose() {
     _motion.dispose();
-    _edgeFade?.dispose();
+    _topFade?.dispose();
+    _bottomFade?.dispose();
     _image?.dispose();
     super.dispose();
   }

@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import '../../core/client.dart';
 import '../../l10n/strings.dart';
@@ -7,9 +9,11 @@ import '../../ui/composer.dart';
 import '../../ui/theme.dart';
 import '../home/models.dart';
 import 'controller.dart';
-import 'input_edge.dart';
 import 'history.dart';
+import 'input_edge.dart';
 import 'wallpaper.dart';
+import 'wallpaper_edge.dart';
+import 'wallpaper_edge_fade.dart';
 
 /// 移动端完整页面、桌面右侧详情共用同一聊天实现。
 class MessagePage extends StatefulWidget {
@@ -27,6 +31,10 @@ class MessagePage extends StatefulWidget {
   final int generation;
   final Strings strings;
   final VoidCallback? onBack, onSent;
+
+  static bool get usesWindowInsets =>
+      defaultTargetPlatform == TargetPlatform.android;
+
   @override
   State<MessagePage> createState() => _MessagePageState();
 }
@@ -38,6 +46,10 @@ class _MessagePageState extends State<MessagePage> {
     widget.generation,
   )..load();
   final _input = TextEditingController();
+  static final _androidSystemBars = Tg.systemBars.copyWith(
+    statusBarColor: const Color(0x00000000),
+    systemNavigationBarColor: const Color(0x00000000),
+  );
   @override
   void dispose() {
     _model.dispose();
@@ -54,68 +66,111 @@ class _MessagePageState extends State<MessagePage> {
     }
   }
 
-  @override
-  Widget build(BuildContext context) => ColoredBox(
-    color: Tg.grouped,
-    child: SafeArea(
-      bottom: false,
-      child: Column(
-        children: [
-          TgBar(
-            leading: widget.onBack == null
-                ? null
-                : TgBarButton(
-                    'ic_ab_back',
-                    width: 56,
-                    label: widget.strings('back'),
-                    onTap: widget.onBack!,
-                  ),
-            title: Row(
-              children: [
-                TgAvatar(
-                  id: widget.peer.key,
-                  name: widget.peer.title,
-                  url: widget.peer.avatar,
-                  size: 42,
+  Widget _header(double height, {Color? color = Tg.background}) => TgBar(
+    height: height,
+    color: color,
+    leading: widget.onBack == null
+        ? null
+        : TgBarButton(
+            'ic_ab_back',
+            width: 56,
+            height: height,
+            label: widget.strings('back'),
+            onTap: widget.onBack!,
+          ),
+    title: Row(
+      children: [
+        TgAvatar(
+          id: widget.peer.key,
+          name: widget.peer.title,
+          url: widget.peer.avatar,
+          size: 42,
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text(
+            widget.peer.title,
+            style: Tg.text(18, weight: FontWeight.w500),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+      ],
+    ),
+  );
+
+  Widget _history(BuildContext context, {double topObstruction = 0}) => Padding(
+    padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+    child: MessageHistory(
+      model: _model,
+      strings: widget.strings,
+      group: widget.peer.type == 2,
+      topObstruction: topObstruction,
+      input: ChatInputEdge(
+        child: TgComposer(
+          controller: _input,
+          sending: _model.sending,
+          hint: widget.strings('message'),
+          sendLabel: widget.strings('send'),
+          onSend: _send,
+        ),
+      ),
+    ),
+  );
+
+  Widget _androidChat(BuildContext context) {
+    final window = MediaQuery.sizeOf(context);
+    final height = window.shortestSide >= 600
+        ? 58.0
+        : window.width > window.height
+        ? 48.0
+        : Tg.barHeight;
+    final statusBar = MediaQuery.paddingOf(context).top;
+    // 顶栏玻璃按钮待单独对照；这里只画壁纸渐隐，不铺整条底色。
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: _androidSystemBars,
+      child: ChatWallpaper(
+        updates: _model.wallpaperUpdates,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            _history(context, topObstruction: statusBar + height),
+            Positioned(
+              left: 0,
+              right: 0,
+              top: 0,
+              child: ChatWallpaperEdge(
+                edge: WallpaperFadeEdge.top,
+                child: Padding(
+                  padding: EdgeInsets.only(top: statusBar, bottom: 1),
+                  child: _header(height, color: null),
                 ),
-                const SizedBox(width: 10),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => MessagePage.usesWindowInsets
+      ? _androidChat(context)
+      : ColoredBox(
+          color: Tg.grouped,
+          child: SafeArea(
+            bottom: false,
+            child: Column(
+              children: [
+                _header(Tg.barHeight),
                 Expanded(
-                  child: Text(
-                    widget.peer.title,
-                    style: Tg.text(18, weight: FontWeight.w500),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                  child: ChatWallpaper(
+                    updates: _model.wallpaperUpdates,
+                    child: _history(context),
                   ),
                 ),
               ],
             ),
           ),
-          Expanded(
-            child: ChatWallpaper(
-              updates: _model.wallpaperUpdates,
-              child: Padding(
-                padding: EdgeInsets.only(
-                  bottom: MediaQuery.viewInsetsOf(context).bottom,
-                ),
-                child: MessageHistory(
-                  model: _model,
-                  strings: widget.strings,
-                  group: widget.peer.type == 2,
-                  input: ChatInputEdge(
-                    child: TgComposer(
-                      controller: _input,
-                      sending: _model.sending,
-                      hint: widget.strings('message'),
-                      sendLabel: widget.strings('send'),
-                      onSend: _send,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    ),
-  );
+        );
 }

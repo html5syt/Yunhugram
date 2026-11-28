@@ -12,11 +12,12 @@ class HomeAdaptive extends StatefulWidget {
     required this.selected,
     required this.searching,
     required this.onBack,
+    this.detailsUseWindowInsets = false,
     super.key,
   });
   final Widget left, placeholder;
   final Widget Function(bool back) details;
-  final bool selected, searching;
+  final bool selected, searching, detailsUseWindowInsets;
   final VoidCallback onBack;
   static const _leftMinimum = 260.0, _mainMinimum = 380.0;
   static bool isWide(double width) => width >= _leftMinimum + _mainMinimum;
@@ -29,83 +30,98 @@ class _HomeAdaptiveState extends State<HomeAdaptive> {
   double _ratio = 5 / 14;
   @override
   Widget build(BuildContext context) => SafeArea(
+    top: false,
     bottom: false,
+    child: LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        final wide = HomeAdaptive.isWide(width);
+        final list = _HomeInsets(bottom: wide, child: widget.left);
+        final detail = widget.selected ? widget.details(!wide) : null;
+        final pane = detail == null
+            ? null
+            : widget.detailsUseWindowInsets
+            ? detail
+            : _HomeInsets(key: detail.key, bottom: true, child: detail);
+        return PopScope(
+          canPop: !widget.searching && (wide || !widget.selected),
+          onPopInvokedWithResult: (popped, result) {
+            if (!popped) widget.onBack();
+          },
+          child: wide
+              ? _split(width, list, pane)
+              : _SingleColumn(list: list, detail: pane),
+        );
+      },
+    ),
+  );
+
+  Widget _split(double width, Widget list, Widget? pane) {
+    final left = math
+        .max(HomeAdaptive._leftMinimum, width * _ratio)
+        .clamp(HomeAdaptive._leftMinimum, width - HomeAdaptive._mainMinimum)
+        .toDouble();
+    return Stack(
+      children: [
+        Row(
+          children: [
+            SizedBox(width: left, child: list),
+            Expanded(
+              child:
+                  pane ?? _HomeInsets(bottom: true, child: widget.placeholder),
+            ),
+          ],
+        ),
+        Positioned(
+          left: left - 3,
+          top: 0,
+          bottom: 0,
+          width: 6,
+          child: MouseRegion(
+            cursor: SystemMouseCursors.resizeColumn,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onHorizontalDragUpdate: (d) => setState(
+                () => _ratio =
+                    (left + d.delta.dx).clamp(
+                      HomeAdaptive._leftMinimum,
+                      width - HomeAdaptive._mainMinimum,
+                    ) /
+                    width,
+              ),
+              child: const Align(
+                alignment: Alignment.center,
+                child: SizedBox(
+                  width: 1,
+                  height: double.infinity,
+                  child: ColoredBox(color: Tg.divider),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// 列表和设置自行避开系统栏，聊天可在窗口边缘单独绘制壁纸。
+class _HomeInsets extends StatelessWidget {
+  const _HomeInsets({required this.bottom, required this.child, super.key});
+  final bool bottom;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => SafeArea(
+    left: false,
+    right: false,
+    bottom: bottom,
     child: Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: MediaQuery.removeViewInsets(
         context: context,
         removeBottom: true,
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final width = constraints.maxWidth;
-            final wide = HomeAdaptive.isWide(width);
-            final left = wide
-                ? math
-                      .max(HomeAdaptive._leftMinimum, width * _ratio)
-                      .clamp(
-                        HomeAdaptive._leftMinimum,
-                        width - HomeAdaptive._mainMinimum,
-                      )
-                      .toDouble()
-                : width;
-            return PopScope(
-              canPop: !widget.searching && (wide || !widget.selected),
-              onPopInvokedWithResult: (popped, result) {
-                if (!popped) widget.onBack();
-              },
-              child: wide
-                  ? SafeArea(
-                      top: false,
-                      child: Stack(
-                        children: [
-                          Row(
-                            children: [
-                              SizedBox(width: left, child: widget.left),
-                              Expanded(
-                                child: widget.selected
-                                    ? widget.details(false)
-                                    : widget.placeholder,
-                              ),
-                            ],
-                          ),
-                          Positioned(
-                            left: left - 3,
-                            top: 0,
-                            bottom: 0,
-                            width: 6,
-                            child: MouseRegion(
-                              cursor: SystemMouseCursors.resizeColumn,
-                              child: GestureDetector(
-                                behavior: HitTestBehavior.opaque,
-                                onHorizontalDragUpdate: (d) => setState(
-                                  () => _ratio =
-                                      (left + d.delta.dx).clamp(
-                                        HomeAdaptive._leftMinimum,
-                                        width - HomeAdaptive._mainMinimum,
-                                      ) /
-                                      width,
-                                ),
-                                child: const Align(
-                                  alignment: Alignment.center,
-                                  child: SizedBox(
-                                    width: 1,
-                                    height: double.infinity,
-                                    child: ColoredBox(color: Tg.divider),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    )
-                  : _SingleColumn(
-                      list: widget.left,
-                      detail: widget.selected ? widget.details(true) : null,
-                    ),
-            );
-          },
-        ),
+        child: child,
       ),
     ),
   );
@@ -148,8 +164,7 @@ class _SingleColumn extends StatelessWidget {
           ),
           transitionBuilder: (child, animation) =>
               TgPageMotion(animation: animation, child: child),
-          // 聊天和设置避开系统导航区，主页列表可绘制到窗口底边。
-          child: detail == null ? null : SafeArea(top: false, child: detail!),
+          child: detail,
         ),
       ),
     ],

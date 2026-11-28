@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import '../features/auth/page.dart';
@@ -24,6 +25,10 @@ class YunhugramApp extends StatelessWidget {
       supportedLocales: const [Locale('zh'), Locale('en')],
       localizationsDelegates: const [GlobalWidgetsLocalizations.delegate],
       textStyle: Tg.text(16),
+      builder: (_, navigator) => AnnotatedRegion<SystemUiOverlayStyle>(
+        value: Tg.systemBars,
+        child: navigator!,
+      ),
       onGenerateRoute: (settings) => PageRouteBuilder<void>(
         settings: settings,
         pageBuilder: (context, animation, secondary) => _Root(controller),

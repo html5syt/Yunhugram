@@ -14,6 +14,7 @@ class HistorySliver extends SliverList {
     required this.now,
     required this.opacity,
     required this.surface,
+    required this.topObstruction,
     required super.delegate,
     super.key,
   });
@@ -23,9 +24,10 @@ class HistorySliver extends SliverList {
   final DateTime now;
   final Animation<double> opacity;
   final TgServiceLabelSurface? surface;
+  final double topObstruction;
 
   void _configure(BuildContext context, RenderHistorySliver sliver) =>
-      sliver.configure(rows, strings, now, (
+      sliver.configure(rows, strings, now, topObstruction, (
         scale: MediaQuery.textScalerOf(context),
         direction: Directionality.of(context),
         locale: Localizations.maybeLocaleOf(context),
@@ -66,8 +68,9 @@ class RenderHistorySliver extends RenderSliverList {
   TgServiceLabelSurface? _surface;
   DateTime? _date;
   double _labelWidth = 0, _labelHeight = 0;
-  double? _labelY, _coveredDateBottom;
-  final _clipLayer = LayerHandle<ClipRectLayer>();
+  double _topObstruction = 0;
+  double? _labelY;
+  RenderBox? _coveredDate;
 
   set opacity(Animation<double> value) {
     if (_opacity == value) return;
@@ -89,16 +92,19 @@ class RenderHistorySliver extends RenderSliverList {
     HistoryRows rows,
     Strings strings,
     DateTime now,
+    double topObstruction,
     CellEnvironment environment,
   ) {
     if (_environment == environment &&
         _rows == rows &&
+        _topObstruction == topObstruction &&
         _strings.locale == strings.locale) {
       return;
     }
     _rows = rows;
     _strings = strings;
     _now = now;
+    _topObstruction = topObstruction;
     _environment = environment;
     _date = null;
     markNeedsLayout();
@@ -120,7 +126,6 @@ class RenderHistorySliver extends RenderSliverList {
 
   @override
   void dispose() {
-    _clipLayer.layer = null;
     _label.dispose();
     super.dispose();
   }
@@ -146,57 +151,71 @@ class RenderHistorySliver extends RenderSliverList {
   @override
   void performLayout() {
     super.performLayout();
-    _labelY = _coveredDateBottom = null;
-    if (geometry!.paintExtent == 0) return;
+    _labelY = null;
+    _coveredDate = null;
+    final extent = geometry!.paintExtent;
+    if (extent == 0) return;
 
-    // 跳过顶边上方缓存的行，不遍历历史记录。
+    // 倒序列表从底部排起。内容短时，列表绘制顶边可能还未到顶栏下边。
+    final anchor =
+        _topObstruction - (constraints.remainingPaintExtent - extent);
+    if (anchor < 0 || anchor >= extent) return;
     var child = lastChild;
-    while (child != null && _bottom(child) <= 0) {
+    while (child != null && _bottom(child) <= anchor) {
       child = childBefore(child);
     }
     if (child == null || indexOf(child) >= _rows.length) return;
     final row = _rows[indexOf(child)];
     final top = _bottom(child) - child.size.height;
-    if (top > 0) return;
+    if (top > anchor) return;
     _layoutLabel(row.date);
-    _labelY = TgServiceLabelLayout.floatingOffset;
+    _labelY = anchor + TgServiceLabelLayout.floatingOffset;
     if (row.isDate) {
-      // 日期行越过顶边后由浮动副本接替，列表项仍保留朗读标题。
-      _coveredDateBottom = _bottom(child).clamp(0.0, geometry!.paintExtent);
+      // 只隐藏被接替的日期行，其他消息仍可画到顶栏下方。
+      _coveredDate = child;
       return;
     }
 
     child = childBefore(child);
     while (child != null) {
       final nextTop = _bottom(child) - child.size.height;
-      if (nextTop >= _labelHeight) break;
+      if (nextTop >= anchor + _labelHeight) break;
       if (_rows[indexOf(child)].isDate) {
-        _labelY = _labelY! + nextTop - _labelHeight;
+        _labelY = _labelY! + nextTop - anchor - _labelHeight;
         break;
       }
       child = childBefore(child);
     }
   }
 
+  /// 日期行仍在列表中供朗读，绘制时只跳过由浮动副本接替的一行。
+  void _paintWithoutDate(
+    PaintingContext context,
+    Offset offset,
+    RenderBox date,
+  ) {
+    for (var child = firstChild; child != null; child = childAfter(child)) {
+      if (child == date) continue;
+      final height = paintExtentOf(child);
+      final position = childMainAxisPosition(child);
+      if (position < constraints.remainingPaintExtent &&
+          position + height > 0) {
+        context.paintChild(
+          child,
+          offset +
+              Offset(childCrossAxisPosition(child), _bottom(child) - height),
+        );
+      }
+    }
+  }
+
   @override
   void paint(PaintingContext context, Offset offset) {
-    final covered = _coveredDateBottom;
+    final covered = _coveredDate;
     if (covered == null) {
-      _clipLayer.layer = null;
       super.paint(context, offset);
     } else {
-      _clipLayer.layer = context.pushClipRect(
-        needsCompositing,
-        offset,
-        Rect.fromLTRB(
-          0,
-          covered,
-          constraints.crossAxisExtent,
-          geometry!.paintExtent,
-        ),
-        super.paint,
-        oldLayer: _clipLayer.layer,
-      );
+      _paintWithoutDate(context, offset, covered);
     }
     final y = _labelY;
     final opacity = covered == null ? _opacity.value : 1.0;

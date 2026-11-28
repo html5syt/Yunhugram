@@ -1,12 +1,15 @@
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yunhugram/app/app.dart';
 import 'package:yunhugram/app/controller.dart';
 import 'package:yunhugram/core/client.dart';
+import 'package:yunhugram/features/messages/wallpaper.dart';
+import 'package:yunhugram/ui/composer.dart';
 
 class HomeFake implements CoreClient {
-  HomeFake({this.conversations = 0});
-  final int conversations;
+  HomeFake({this.conversations = 0, this.messages = 0});
+  final int conversations, messages;
   @override
   Stream<Map<String, dynamic>> get updates => const Stream.empty();
   @override
@@ -18,6 +21,22 @@ class HomeFake implements CoreClient {
       if (type == 'getConversations')
         for (var i = 0; i < conversations; i++)
           {'chatId': '$i', 'chatType': 1, 'name': '好友 $i'},
+      if (type == 'getMessages')
+        for (var i = messages; i > 0; i--)
+          {
+            'msgId': '$i',
+            'msgSeq': i,
+            'sendTimestampMs': DateTime(
+              2026,
+              1,
+              2,
+              12,
+              i,
+            ).millisecondsSinceEpoch,
+            'recallTimestamp': 0,
+            'contentType': 1,
+            'content': {'text': '消息 $i'},
+          },
     ],
   };
   @override
@@ -135,6 +154,80 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     c.dispose();
   });
+  testWidgets(
+    'Android 聊天壁纸延伸至系统栏，历史可滚到顶栏下方',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 720);
+      tester.view.devicePixelRatio = 1;
+      tester.view.padding = const FakeViewPadding(top: 24, bottom: 24);
+      tester.view.viewPadding = const FakeViewPadding(top: 24, bottom: 24);
+      addTearDown(tester.view.reset);
+      final controller = AppController()
+        ..phase = AppPhase.home
+        ..client = HomeFake(conversations: 1, messages: 30)
+        ..user = {'id': '1', 'name': '测试', 'avatarUrl': ''}
+        ..generation = 1;
+      await tester.pumpWidget(YunhugramApp(controller: controller));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('1:0')));
+      await tester.pumpAndSettle();
+
+      final wallpaper = find.byType(ChatWallpaper);
+      final history = find.descendant(
+        of: wallpaper,
+        matching: find.byType(CustomScrollView),
+      );
+      final composer = find.byType(TgComposer);
+      final back = find.bySemanticsLabel('返回');
+      const window = Rect.fromLTWH(0, 0, 360, 720);
+      Color? statusColor() => tester.binding.renderViews.single.debugLayer!
+          .find<SystemUiOverlayStyle>(const Offset(180, 12))
+          ?.statusBarColor;
+      expect(statusColor(), const Color(0x00000000));
+      expect(tester.getRect(wallpaper), window);
+      expect(tester.getRect(history), window);
+      expect(tester.getRect(back).top, 24);
+      expect(tester.getRect(composer).bottom, 696);
+      final scroll = tester
+          .state<ScrollableState>(
+            find.descendant(
+              of: history,
+              matching: find.byWidgetPredicate(
+                (widget) =>
+                    widget is Scrollable &&
+                    widget.axisDirection == AxisDirection.up,
+              ),
+            ),
+          )
+          .position;
+      final oldest = find.byKey(const ValueKey(20260102));
+      scroll.jumpTo(scroll.maxScrollExtent);
+      await tester.pumpAndSettle();
+      expect(tester.getRect(oldest).top, closeTo(84, .01));
+
+      final message = find.byKey(const ValueKey('1'));
+      final overlap = tester.getRect(message).top - 68;
+      scroll.jumpTo(scroll.pixels - overlap);
+      await tester.pump();
+      expect(tester.getRect(message).top, closeTo(68, .01));
+      expect(tester.getRect(back).bottom, 80);
+
+      tester.view.viewInsets = const FakeViewPadding(bottom: 180);
+      tester.view.padding = const FakeViewPadding(top: 24);
+      await tester.pump();
+      expect(tester.getRect(wallpaper), window);
+      expect(tester.getRect(history).bottom, 540);
+      expect(tester.getRect(composer).bottom, 540);
+      await tester.tap(back);
+      await tester.pumpAndSettle();
+      expect(wallpaper, findsNothing);
+      expect(statusColor(), const Color(0xffffffff));
+      expect(find.byKey(const PageStorageKey('chats')), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      controller.dispose();
+    },
+    variant: const TargetPlatformVariant({TargetPlatform.android}),
+  );
   testWidgets('窄屏打开聊天不销毁对话列表和滚动位置', (tester) async {
     tester.view.physicalSize = const Size(360, 720);
     tester.view.devicePixelRatio = 1;

@@ -5,7 +5,7 @@ import 'package:yunhugram/features/messages/wallpaper_edge_fade.dart';
 import 'package:yunhugram/features/messages/wallpaper_pattern.dart';
 
 void main() {
-  testWidgets('输入区边缘取样纯渐变，并按原版的四个色标渐隐', (tester) async {
+  testWidgets('上下边缘取样纯渐变，沿相反方向使用原版四个色标', (tester) async {
     await tester.runAsync(() async {
       final atlas = await _raster(128, 82, (canvas) {
         for (final (x, upper, lower) in [(1.0, 200, 100), (63.0, 120, 60)]) {
@@ -21,34 +21,41 @@ void main() {
       final program = await ui.FragmentProgram.fromAsset(
         WallpaperEdgeFade.asset,
       );
-      final fade = WallpaperEdgeFade(program);
-      addTearDown(fade.dispose);
       const bounds = ui.Rect.fromLTWH(2, 0, 60, 80);
-      for (final (top, progress, colors) in [
-        (8.0, 0.0, [200, 100, 100]),
-        (12.0, .5, [160, 80, 80]),
-      ]) {
-        final image = await _raster(64, 80, (canvas) {
-          fade.paint(canvas, ui.Rect.fromLTWH(2, top, 60, 64), bounds, atlas, (
-            const ui.Offset(1, 1),
-            const ui.Offset(63, 1),
-            progress,
-          ));
-        });
-        try {
-          final pixels = (await image.toByteData())!;
-          int sample(int y, int component) =>
-              pixels.getUint8((y * 64 + 20) * 4 + component);
-          expect(sample(top.toInt() - 1, 3), 0);
-          for (final (i, alpha) in [85, 157, 207].indexed) {
-            final y = top.toInt() + (i + 1) * 16;
-            expect(sample(y, 3), closeTo(alpha, 3));
-            expect(sample(y, 0), closeTo(colors[i] * alpha / 255, 3));
+      for (final edge in WallpaperFadeEdge.values) {
+        final fade = WallpaperEdgeFade(program, edge);
+        addTearDown(fade.dispose);
+        final topEdge = edge == WallpaperFadeEdge.top;
+        for (final (top, progress, upper, lower) in [
+          (8, 0.0, 200, 100),
+          (12, .5, 160, 80),
+        ]) {
+          final image = await _raster(64, 80, (canvas) {
+            fade.paint(
+              canvas,
+              ui.Rect.fromLTWH(2, top.toDouble(), 60, 64),
+              bounds,
+              atlas,
+              (const ui.Offset(1, 1), const ui.Offset(63, 1), progress),
+            );
+          });
+          try {
+            final pixels = (await image.toByteData())!;
+            int sample(int y, int component) =>
+                pixels.getUint8((y * 64 + 20) * 4 + component);
+            expect(sample(top - 1, 3), 0);
+            expect(sample(top + 64, 3), 0);
+            for (final (i, alpha) in [0, 85, 157, 207].indexed) {
+              final distance = i * 16;
+              final y = topEdge ? top + 63 - distance : top + distance;
+              final color = y < 40 ? upper : lower;
+              expect(sample(y, 3), closeTo(alpha, 3));
+              expect(sample(y, 0), closeTo(color * alpha / 255, 3));
+            }
+            expect(sample(topEdge ? top + 5 : top + 58, 3), 207);
+          } finally {
+            image.dispose();
           }
-          expect(sample(top.toInt() + 58, 3), 207);
-          expect(sample(top.toInt() + 64, 3), 0);
-        } finally {
-          image.dispose();
         }
       }
     });

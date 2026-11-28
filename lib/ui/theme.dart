@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 /// 颜色和尺寸参考 Android 版 Telegram 的 `ThemeColors`、`DialogCell` 和 `UserCell`。
@@ -13,6 +14,13 @@ abstract final class Tg {
   static const grouped = Color(0xfff0f0f0);
   static const danger = Color(0xffcf3030);
   static const barHeight = 56.0;
+  static const systemBars = SystemUiOverlayStyle(
+    statusBarColor: background,
+    statusBarIconBrightness: Brightness.dark,
+    statusBarBrightness: Brightness.light,
+    systemNavigationBarColor: background,
+    systemNavigationBarIconBrightness: Brightness.dark,
+  );
   static const unreadMuted = Color(0xffbec3c7);
   static const selected = Color(0xffe7f3ff);
   static const avatarSize = 54.0;

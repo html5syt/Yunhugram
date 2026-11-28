@@ -116,7 +116,7 @@ class TgServiceLabelLayout {
   late RRect _background;
   final _fade = Paint();
 
-  /// 浮动日期的底色与列表顶边对齐。
+  /// 以底色顶边对齐浮动位置。
   static const floatingOffset = -_backgroundTop;
 
   Size layout(

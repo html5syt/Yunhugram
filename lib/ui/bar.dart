@@ -8,17 +8,20 @@ class TgBar extends StatelessWidget {
     required this.title,
     this.leading,
     this.actions = const [],
+    this.color = Tg.background,
+    this.height = Tg.barHeight,
     super.key,
   });
   final Widget title;
   final Widget? leading;
   final List<Widget> actions;
+  final Color? color;
+  final double height;
 
   @override
-  Widget build(BuildContext context) => ColoredBox(
-    color: Tg.background,
-    child: SizedBox(
-      height: Tg.barHeight,
+  Widget build(BuildContext context) {
+    final bar = SizedBox(
+      height: height,
       child: Row(
         children: [
           leading ?? const SizedBox(width: 16),
@@ -27,8 +30,9 @@ class TgBar extends StatelessWidget {
           if (actions.isNotEmpty) const SizedBox(width: 4),
         ],
       ),
-    ),
-  );
+    );
+    return color == null ? bar : ColoredBox(color: color!, child: bar);
+  }
 }
 
 class TgBarTitle extends StatelessWidget {
@@ -50,16 +54,17 @@ class TgBarButton extends StatelessWidget {
     required this.label,
     required this.onTap,
     this.width = 48,
+    this.height = Tg.barHeight,
     super.key,
   });
   final String icon, label;
   final VoidCallback onTap;
-  final double width;
+  final double width, height;
 
   @override
   Widget build(BuildContext context) => SizedBox(
     width: width,
-    height: Tg.barHeight,
+    height: height,
     child: TgButton(
       label: label,
       onPressed: onTap,

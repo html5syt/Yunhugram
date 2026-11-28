@@ -200,74 +200,77 @@ void main() {
     );
   });
 
-  testWidgets('浮动日期随历史滚动显示，停滚半秒后淡出', (tester) async {
-    final model = MessageController(
-      _LongHistory(),
-      Peer.fromJson({'chatId': 'a', 'chatType': 1, 'name': '好友'}),
-      1,
-    );
-    addTearDown(model.dispose);
-    await model.load();
-    await tester.pumpWidget(
-      Directionality(
-        textDirection: TextDirection.ltr,
-        child: MediaQuery(
-          data: const MediaQueryData(),
-          child: Align(
-            alignment: Alignment.topLeft,
-            child: SizedBox(
-              width: 320,
-              height: 240,
-              child: MessageHistory(
-                model: model,
-                strings: const Strings(Locale('zh')),
-                group: false,
+  for (final top in [0.0, 80.0]) {
+    testWidgets('浮动日期以 $top 为顶边，停滚半秒后淡出', (tester) async {
+      final model = MessageController(
+        _LongHistory(),
+        Peer.fromJson({'chatId': 'a', 'chatType': 1, 'name': '好友'}),
+        1,
+      );
+      addTearDown(model.dispose);
+      await model.load();
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: MediaQuery(
+            data: const MediaQueryData(),
+            child: Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(
+                width: 320,
+                height: 240,
+                child: MessageHistory(
+                  model: model,
+                  strings: const Strings(Locale('zh')),
+                  group: false,
+                  topObstruction: top,
+                ),
               ),
             ),
           ),
         ),
-      ),
-    );
-    final scrollable = find.byType(Scrollable);
-    final sliver = tester
-        .renderObject<RenderViewport>(find.byType(Viewport))
-        .firstChild!;
-    final pill = paints..rrect(color: const Color(0x21000000));
-    expect(sliver, isNot(pill));
+      );
+      final scrollable = find.byType(Scrollable);
+      final sliver = tester
+          .renderObject<RenderViewport>(find.byType(Viewport))
+          .firstChild!;
+      final pill = paints..rrect(color: const Color(0x21000000));
+      expect(sliver, isNot(pill));
 
-    final row = find.byKey(const ValueKey('35'));
-    final originalRow = tester.widget(row);
-    tester.state<ScrollableState>(scrollable).position.jumpTo(36);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 150));
-    expect(sliver, pill);
-    expect(tester.widget(row), same(originalRow));
-    await tester.pump(const Duration(milliseconds: 349));
-    expect(sliver, pill);
-    await tester.pump(const Duration(milliseconds: 1));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 150));
-    expect(sliver, isNot(pill));
+      final row = find.byKey(const ValueKey('35'));
+      final originalRow = tester.widget(row);
+      tester.state<ScrollableState>(scrollable).position.jumpTo(36);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(sliver, pill);
+      expect(tester.widget(row), same(originalRow));
+      await tester.pump(const Duration(milliseconds: 349));
+      expect(sliver, pill);
+      await tester.pump(const Duration(milliseconds: 1));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(sliver, isNot(pill));
 
-    // 把跨日分隔行滚到顶边附近，先检查推挤，再检查半截日期行交接。
-    final position = tester.state<ScrollableState>(scrollable).position;
-    position.jumpTo(tester.getSize(row).height * 14);
-    await tester.pump();
-    final dateRow = find.byKey(const ValueKey(20200121));
-    final atTop = position.pixels - tester.getTopLeft(dateRow).dy;
-    position.jumpTo(atTop + 14);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 150));
-    expect(sliver, _pillAt(14 - tester.getSize(dateRow).height));
+      // 把跨日分隔行滚到顶边附近，先检查推挤，再检查半截日期行交接。
+      final position = tester.state<ScrollableState>(scrollable).position;
+      position.jumpTo(tester.getSize(row).height * 14);
+      await tester.pump();
+      final dateRow = find.byKey(const ValueKey(20200121));
+      final atTop = position.pixels - tester.getTopLeft(dateRow).dy + top;
+      position.jumpTo(atTop + 14);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(sliver, _pillAt(top + 14 - tester.getSize(dateRow).height));
 
-    position.jumpTo(atTop - 4);
-    await tester.pump();
-    expect(sliver, _pillAt(0));
-    await tester.pump(const Duration(milliseconds: 500));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 150));
-    expect(sliver, _pillAt(0));
-  });
+      position.jumpTo(atTop - 4);
+      await tester.pump();
+      expect(sliver, _pillAt(top));
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(sliver, _pillAt(top));
+    });
+  }
 }
 
 PaintPattern _pillAt(double y) => paints
