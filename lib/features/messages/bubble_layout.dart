@@ -108,7 +108,11 @@ BubbleLayout measureDesktopBubble(
   const rightMargin = left + avatarSkip;
   final wide = width >= TgDesktopChatMetrics.wideThreshold;
   final right = data.outgoing && !wide;
-  final hasAvatar = wide || (data.group && !data.outgoing);
+  final hasAvatar = TgDesktopChatMetrics.usesAvatar(
+    width,
+    group: data.group,
+    outgoing: data.outgoing,
+  );
   final available = math.max(0.0, width - left - rightMargin);
   final maxText = math.max(0.0, math.min(available, maxWidth) - 2 * pad);
   sender.layout(data.sender, _desktopName, env, maxText);
@@ -129,7 +133,7 @@ BubbleLayout measureDesktopBubble(
   final x = right
       ? width - rightMargin - bubbleWidth
       : left + (hasAvatar ? avatarSkip : 0);
-  final y = data.joinAbove ? 0.0 : 6.0;
+  final y = TgDesktopChatMetrics.messageTop(data.joinAbove);
   final textY = y + vertical + (data.sender.isEmpty ? 0.0 : sender.height);
   final bodyEnd = textY + body.height;
   final extra = inline ? 0.0 : math.max(0.0, time.height - dateDy);

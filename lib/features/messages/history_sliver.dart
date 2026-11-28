@@ -5,8 +5,9 @@ import '../../l10n/strings.dart';
 import '../../ui/desktop_chat_metrics.dart';
 import '../../ui/painting/text_layout.dart';
 import '../../ui/service_label.dart';
-import 'history_top_layer.dart';
+import 'history_avatars.dart';
 import 'history_rows.dart';
+import 'history_top_layer.dart';
 
 /// 倒序排列消息，布局时为顶部绘制层确定浮动日期。
 class HistorySliver extends SliverList {
@@ -18,6 +19,7 @@ class HistorySliver extends SliverList {
     required this.surface,
     required this.topObstruction,
     required this.desktop,
+    required this.group,
     required super.delegate,
     super.key,
   });
@@ -28,14 +30,22 @@ class HistorySliver extends SliverList {
   final HistoryFloatingDate floatingDate;
   final TgServiceLabelSurface? surface;
   final double topObstruction;
-  final bool desktop;
+  final bool desktop, group;
 
   void _configure(BuildContext context, RenderHistorySliver sliver) =>
-      sliver.configure(rows, strings, now, topObstruction, desktop, (
-        scale: MediaQuery.textScalerOf(context),
-        direction: Directionality.of(context),
-        locale: Localizations.maybeLocaleOf(context),
-      ));
+      sliver.configure(
+        rows,
+        strings,
+        now,
+        topObstruction,
+        group,
+        desktop ? createLocalImageConfiguration(context) : null,
+        (
+          scale: MediaQuery.textScalerOf(context),
+          direction: Directionality.of(context),
+          locale: Localizations.maybeLocaleOf(context),
+        ),
+      );
 
   @override
   RenderHistorySliver createRenderObject(BuildContext context) {
@@ -75,6 +85,9 @@ class RenderHistorySliver extends RenderSliverList {
   double _dateClipTop = 0;
   RenderBox? _coveredDate;
   bool _desktop = false;
+  bool _group = false;
+  ImageConfiguration? _avatarConfig;
+  DesktopHistoryAvatars? _avatars;
 
   set floatingDate(HistoryFloatingDate value) {
     if (_floatingDate == value) return;
@@ -96,18 +109,26 @@ class RenderHistorySliver extends RenderSliverList {
     Strings strings,
     DateTime now,
     double topObstruction,
-    bool desktop,
+    bool group,
+    ImageConfiguration? avatarConfig,
     CellEnvironment environment,
   ) {
     if (_environment == environment &&
         _rows == rows &&
-        _desktop == desktop &&
+        _avatarConfig == avatarConfig &&
+        _group == group &&
         _topObstruction == topObstruction &&
         _strings.locale == strings.locale) {
       return;
     }
     _rows = rows;
-    _desktop = desktop;
+    _desktop = avatarConfig != null;
+    _avatarConfig = avatarConfig;
+    _group = group;
+    if (!_desktop) {
+      _avatars?.clear();
+      _avatars = null;
+    }
     _strings = strings;
     _now = now;
     _topObstruction = topObstruction;
@@ -120,11 +141,13 @@ class RenderHistorySliver extends RenderSliverList {
   void attach(PipelineOwner owner) {
     super.attach(owner);
     _surface?.addListener(markNeedsPaint);
+    if (_avatars != null) markNeedsLayout();
   }
 
   @override
   void detach() {
     _surface?.removeListener(markNeedsPaint);
+    _avatars?.clear();
     super.detach();
   }
 
@@ -155,6 +178,11 @@ class RenderHistorySliver extends RenderSliverList {
         _topObstruction - (constraints.remainingPaintExtent - extent);
     _floatingDate.topDay = null;
     _floatingDate.value = _placeDate(extent);
+    if (_avatarConfig case final config?) {
+      (_avatars ??= DesktopHistoryAvatars(
+        markNeedsPaint,
+      )).layout(this, _rows, _group, config, _environment!);
+    }
   }
 
   HistoryDatePlacement? _placeDate(double extent) {
@@ -226,6 +254,13 @@ class RenderHistorySliver extends RenderSliverList {
 
   @override
   void paint(PaintingContext context, Offset offset) {
+    _paintRows(context, offset);
+    if (_avatars case final avatars? when !avatars.isEmpty) {
+      avatars.paint(context.canvas, offset);
+    }
+  }
+
+  void _paintRows(PaintingContext context, Offset offset) {
     if (_coveredDate == null && (_desktop || _dateClipTop <= 0)) {
       super.paint(context, offset);
       return;

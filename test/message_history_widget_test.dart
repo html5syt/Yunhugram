@@ -1,11 +1,13 @@
 import 'dart:ui' show FragmentProgram;
 
+import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yunhugram/core/client.dart';
 import 'package:yunhugram/features/home/models.dart';
 import 'package:yunhugram/features/messages/controller.dart';
 import 'package:yunhugram/features/messages/history.dart';
+import 'package:yunhugram/features/messages/history_sliver.dart';
 import 'package:yunhugram/features/messages/history_top_layer.dart';
 import 'package:yunhugram/features/messages/wallpaper.dart';
 import 'package:yunhugram/features/messages/wallpaper_edge_fade.dart';
@@ -61,6 +63,7 @@ Map<String, dynamic> _message(int id, int day) => {
   'msgSeq': id,
   'sendTimestampMs': DateTime(2020, 1, day, 10, id).millisecondsSinceEpoch,
   'recallTimestamp': 0,
+  'sender': {'chatId': '42', 'name': 'Alice'},
   'contentType': 1,
   'content': {'text': '消息 $id'},
 };
@@ -207,6 +210,62 @@ void main() {
         ..drawImageRect(destination: floatingRect)
         ..drawImageRect(destination: floatingRect),
     );
+  });
+
+  testWidgets('桌面群聊头像由组尾接到可见底边，不随整组滚出', (tester) async {
+    final model = MessageController(
+      _LongHistory(),
+      Peer.fromJson({'chatId': 'g', 'chatType': 2, 'name': '群聊'}),
+      1,
+    );
+    addTearDown(model.dispose);
+    await model.load();
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: MediaQuery(
+          data: const MediaQueryData(),
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: 380,
+              height: 240,
+              child: MessageHistory(
+                model: model,
+                strings: const Strings(Locale('zh')),
+                group: true,
+                desktop: true,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    final sliver = tester.renderObject<RenderSliver>(
+      find.byType(HistorySliver),
+    );
+    final position = tester
+        .state<ScrollableState>(find.byType(Scrollable))
+        .position;
+    Offset avatar() {
+      final canvas = TestRecordingCanvas();
+      sliver.paint(TestRecordingPaintingContext(canvas), Offset.zero);
+      final calls = canvas.invocations.map((call) => call.invocation).toList();
+      final circle = calls.indexWhere((call) => call.memberName == #drawCircle);
+      expect(circle, greaterThan(0));
+      expect(
+        calls.where((call) => call.memberName == #drawCircle),
+        hasLength(1),
+      );
+      final args = calls[circle - 1].positionalArguments;
+      return Offset(args[0] as double, args[1] as double);
+    }
+
+    expect(avatar(), const Offset(14, 205));
+    final rowHeight = tester.getSize(find.byKey(const ValueKey('36'))).height;
+    position.jumpTo(rowHeight + 8);
+    await tester.pump();
+    expect(avatar(), const Offset(14, 205));
   });
 
   testWidgets('桌面浮动日期区分滚动方向，切换日夜不移动历史', (tester) async {

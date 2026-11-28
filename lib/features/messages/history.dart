@@ -13,7 +13,6 @@ import 'desktop_bubble_tail.dart';
 import 'history_date_visibility.dart';
 import 'history_sliver.dart';
 import 'history_top_layer.dart';
-import 'message.dart';
 import 'wallpaper.dart';
 
 /// 消息和加载提示变化时才更新列表。输入文字和发送进度不会更新列表。
@@ -166,6 +165,7 @@ class _MessageHistoryState extends State<MessageHistory>
                 else
                   HistorySliver(
                     rows: rows,
+                    group: group,
                     strings: strings,
                     now: now,
                     desktop: desktop,
@@ -181,8 +181,6 @@ class _MessageHistoryState extends State<MessageHistory>
                           );
                         }
                         final row = rows[index];
-                        final i = row.messageIndex;
-                        final message = messages[i];
                         if (row.isDate) {
                           return TgServiceLabel(
                             dateLabel(strings, row.date, now),
@@ -192,6 +190,7 @@ class _MessageHistoryState extends State<MessageHistory>
                             key: row.key,
                           );
                         }
+                        final message = rows.messageAt(row);
                         return MessageBubble(
                           key: row.key,
                           data: message,
@@ -200,15 +199,15 @@ class _MessageHistoryState extends State<MessageHistory>
                           desktop: desktop,
                           desktopTime: calendar?.time(message.sentAt),
                           tail: desktop ? _tail : null,
-                          joinAbove: joinsMessage(
-                            message,
-                            i + 1 < messages.length ? messages[i + 1] : null,
+                          joinAbove: rows.joinsNeighbor(
+                            row,
+                            1,
                             group: group,
                             desktop: desktop,
                           ),
-                          joinBelow: joinsMessage(
-                            message,
-                            i > 0 ? messages[i - 1] : null,
+                          joinBelow: rows.joinsNeighbor(
+                            row,
+                            -1,
                             group: group,
                             desktop: desktop,
                           ),

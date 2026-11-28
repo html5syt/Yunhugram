@@ -10,7 +10,8 @@ typedef HistoryRow = ({
 
 /// 消息或日期的位置只在历史记录变化时更新，不在滚动时计算。
 class HistoryRows {
-  HistoryRows(List<ChatMessage> messages) {
+  HistoryRows(this._messages) {
+    final messages = _messages;
     final oldestByDay = <int, int>{};
     for (var i = 0; i < messages.length; i++) {
       oldestByDay[messages[i].day] = i;
@@ -37,6 +38,7 @@ class HistoryRows {
     }
   }
 
+  final List<ChatMessage> _messages;
   final _rows = <HistoryRow>[];
   final _indices = <Key, int>{};
 
@@ -47,5 +49,24 @@ class HistoryRows {
 
   int get length => _rows.length;
   HistoryRow operator [](int index) => _rows[index];
+  ChatMessage messageAt(HistoryRow row) => _messages[row.messageIndex];
+
+  bool joinsNeighbor(
+    HistoryRow row,
+    int step, {
+    required bool group,
+    required bool desktop,
+  }) {
+    final other = row.messageIndex + step;
+    return other >= 0 &&
+        other < _messages.length &&
+        joinsMessage(
+          messageAt(row),
+          _messages[other],
+          group: group,
+          desktop: desktop,
+        );
+  }
+
   int? indexOf(Key key) => _indices[key];
 }

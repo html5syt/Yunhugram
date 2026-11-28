@@ -80,3 +80,5 @@ Android 以 [DrKLO/Telegram 的固定提交](https://github.com/DrKLO/Telegram/t
 桌面历史日期参考同一固定提交的 `DateBadge`、`ServiceMessagePainter::PaintDate`、`HistoryInner::enumerateDates`、`scrollDateCheck`、`scrollDateCheckDownward` 和 `langDayOfMonthFull`。圆角取标签参考高度的一半并向下取整；常规宽度在栏内居中，宽栏模式下在左侧 542 像素内居中。日夜底色取原版默认配色和内置夜间配色，使用 Flutter 的字形排版与光栅化。
 
 桌面气泡参考同一固定提交的 `Message::countGeometry`、`countMessageRounding`、`drawBottomInfo`、`PaintSolidBubble` 和 `Element::computeIsAttachToPrevious`。原版 `Telegram/Resources/icons/bubble_tail*.png` 的三档原件已核对 Git 对象摘要，保存在 [assets/telegram/source](../assets/telegram/source)；准备脚本转换灰度遮罩，右尾在绘制时镜像。发送者颜色取原版色表，云湖账号按编号分配。
+
+桌面消息头像参考 `Message::hasFromPhoto`、`HistoryInner::enumerateUserpics` 和 `EmptyUserpic::paintCircle`。头像从云湖消息的发送者字段读取；没有头像时复用现有的渐变底色与首字绘制。
