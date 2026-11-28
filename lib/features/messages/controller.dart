@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import '../../core/client.dart';
 import '../home/models.dart';
+import 'history_rows.dart';
 import 'message.dart';
 
 /// 按消息编号合并历史记录。刷新时更新已有消息，不重复添加。
@@ -18,7 +19,8 @@ class MessageController extends ChangeNotifier {
   final Peer peer;
   final int generation;
   List<ChatMessage> messages = const [];
-  Map<String, int> messageIndices = const {};
+  HistoryRows _historyRows = HistoryRows(const []);
+  HistoryRows get historyRows => _historyRows;
   final sending = ValueNotifier(false);
   final _wallpaperUpdates = ValueNotifier(0);
   bool _loadedLatest = false;
@@ -89,7 +91,7 @@ class MessageController extends ChangeNotifier {
       if (!listEquals(next, messages)) {
         changed = true;
         messages = next;
-        messageIndices = {for (var i = 0; i < next.length; i++) next[i].id: i};
+        _historyRows = HistoryRows(next);
       }
       // 已到历史末尾时，刷新新消息不会重新启用历史翻页。
       if (older || wasEmpty) {

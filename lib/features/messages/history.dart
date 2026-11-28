@@ -1,7 +1,9 @@
 import 'package:flutter/widgets.dart';
+import '../../l10n/calendar.dart';
 import '../../l10n/strings.dart';
 import '../../ui/button.dart';
 import '../../ui/load_state.dart';
+import '../../ui/service_label.dart';
 import 'bubble.dart';
 import 'controller.dart';
 import 'message.dart';
@@ -43,7 +45,8 @@ class MessageHistory extends StatelessWidget {
         listenable: model,
         builder: (context, _) {
           final messages = model.messages;
-          final indices = model.messageIndices;
+          final rows = model.historyRows;
+          final now = DateTime.now();
           return LoadState(
             strings: strings,
             loading: model.loading,
@@ -55,19 +58,27 @@ class MessageHistory extends StatelessWidget {
               onNotification: _onScroll,
               child: ListView.builder(
                 reverse: true,
-                findChildIndexCallback: (key) =>
-                    key is ValueKey<String> ? indices[key.value] : null,
-                itemCount: messages.length + (model.hasMore ? 1 : 0),
-                itemBuilder: (context, i) {
-                  if (i == messages.length) {
+                findChildIndexCallback: rows.indexOf,
+                itemCount: rows.length + (model.hasMore ? 1 : 0),
+                itemBuilder: (context, index) {
+                  if (index == rows.length) {
                     return TgTextButton(
                       strings('older'),
                       onPressed: () => model.load(older: true),
                     );
                   }
+                  final row = rows[index];
+                  final i = row.messageIndex;
                   final message = messages[i];
+                  if (row.isDate) {
+                    return TgServiceLabel(
+                      chatDateLabel(strings, message.sentAt, now),
+                      heading: true,
+                      key: row.key,
+                    );
+                  }
                   return MessageBubble(
-                    key: ValueKey(message.id),
+                    key: row.key,
                     data: message,
                     strings: strings,
                     group: group,

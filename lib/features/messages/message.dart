@@ -2,7 +2,8 @@
 typedef ChatMessage = ({
   String id,
   int sequence,
-  int timestamp,
+  DateTime sentAt,
+  int day,
   String time,
   String text,
   String senderId,
@@ -21,7 +22,8 @@ ChatMessage parseChatMessage(Map<String, dynamic> data) {
   return (
     id: data['msgId'] as String,
     sequence: (data['msgSeq'] as num).toInt(),
-    timestamp: timestamp,
+    sentAt: date,
+    day: date.year * 10000 + date.month * 100 + date.day,
     time: '${two(date.hour)}:${two(date.minute)}',
     text: (content?['text'] as String?) ?? '',
     sender: (sender?['name'] as String?) ?? '',
@@ -47,13 +49,6 @@ bool joinsMessage(ChatMessage a, ChatMessage? b, {required bool group}) {
       (a.senderId.isEmpty || a.senderId != b.senderId)) {
     return false;
   }
-  if ((a.timestamp - b.timestamp).abs() >
-      const Duration(minutes: 5).inMilliseconds) {
-    return false;
-  }
-  final first = DateTime.fromMillisecondsSinceEpoch(a.timestamp);
-  final second = DateTime.fromMillisecondsSinceEpoch(b.timestamp);
-  return first.year == second.year &&
-      first.month == second.month &&
-      first.day == second.day;
+  return a.day == b.day &&
+      a.sentAt.difference(b.sentAt).abs() <= const Duration(minutes: 5);
 }
