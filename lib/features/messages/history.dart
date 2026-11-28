@@ -9,6 +9,7 @@ import '../../ui/service_label.dart';
 import 'bubble.dart';
 import 'controller.dart';
 import 'history_sliver.dart';
+import 'history_top_layer.dart';
 import 'message.dart';
 import 'wallpaper.dart';
 
@@ -37,6 +38,7 @@ class _MessageHistoryState extends State<MessageHistory>
   static const _fadeDuration = Duration(milliseconds: 150);
   static const _hideDelay = Duration(milliseconds: 500);
   late final AnimationController _dateFade;
+  final _floatingDate = HistoryFloatingDate();
   Timer? _hideDate;
   late bool _disableAnimations;
 
@@ -105,6 +107,7 @@ class _MessageHistoryState extends State<MessageHistory>
   void dispose() {
     _hideDate?.cancel();
     _dateFade.dispose();
+    _floatingDate.dispose();
     super.dispose();
   }
 
@@ -128,82 +131,88 @@ class _MessageHistoryState extends State<MessageHistory>
         onRetry: model.retry,
         child: NotificationListener<ScrollNotification>(
           onNotification: _onScroll,
-          child: CustomScrollView(
-            reverse: true,
-            semanticChildCount: rows.length + (model.hasMore ? 1 : 0),
-            slivers: [
-              // 倒序列表把首段固定在底边，历史消息可以从它后方滚过。
-              if (widget.input case final input?)
-                PinnedHeaderSliver(child: input),
-              if (messages.isEmpty)
-                SliverFillRemaining(
-                  hasScrollBody: false,
-                  child: LoadState(
+          child: HistoryTopLayer(
+            date: messages.isEmpty ? null : _floatingDate,
+            opacity: _dateFade,
+            surface: surface,
+            topObstruction: widget.topObstruction,
+            child: CustomScrollView(
+              reverse: true,
+              semanticChildCount: rows.length + (model.hasMore ? 1 : 0),
+              slivers: [
+                // 倒序列表把首段固定在底边，历史消息可以从它后方滚过。
+                if (widget.input case final input?)
+                  PinnedHeaderSliver(child: input),
+                if (messages.isEmpty)
+                  SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: LoadState(
+                      strings: strings,
+                      loading: model.loading,
+                      error: model.error,
+                      emptyLabel: 'emptyMessages',
+                      isEmpty: true,
+                      onRetry: model.retry,
+                      child: const SizedBox.shrink(),
+                    ),
+                  )
+                else
+                  HistorySliver(
+                    rows: rows,
                     strings: strings,
-                    loading: model.loading,
-                    error: model.error,
-                    emptyLabel: 'emptyMessages',
-                    isEmpty: true,
-                    onRetry: model.retry,
-                    child: const SizedBox.shrink(),
-                  ),
-                )
-              else
-                HistorySliver(
-                  rows: rows,
-                  strings: strings,
-                  now: now,
-                  opacity: _dateFade,
-                  surface: surface,
-                  topObstruction: widget.topObstruction,
-                  delegate: SliverChildBuilderDelegate(
-                    (context, index) {
-                      if (index == rows.length) {
-                        return TgTextButton(
-                          strings('older'),
-                          onPressed: () => model.load(older: true),
-                        );
-                      }
-                      final row = rows[index];
-                      final i = row.messageIndex;
-                      final message = messages[i];
-                      if (row.isDate) {
-                        return TgServiceLabel(
-                          chatDateLabel(strings, row.date, now),
-                          heading: true,
-                          surface: surface,
+                    now: now,
+                    floatingDate: _floatingDate,
+                    surface: surface,
+                    topObstruction: widget.topObstruction,
+                    delegate: SliverChildBuilderDelegate(
+                      (context, index) {
+                        if (index == rows.length) {
+                          return TgTextButton(
+                            strings('older'),
+                            onPressed: () => model.load(older: true),
+                          );
+                        }
+                        final row = rows[index];
+                        final i = row.messageIndex;
+                        final message = messages[i];
+                        if (row.isDate) {
+                          return TgServiceLabel(
+                            chatDateLabel(strings, row.date, now),
+                            heading: true,
+                            surface: surface,
+                            key: row.key,
+                          );
+                        }
+                        return MessageBubble(
                           key: row.key,
+                          data: message,
+                          strings: strings,
+                          group: group,
+                          joinAbove: joinsMessage(
+                            message,
+                            i + 1 < messages.length ? messages[i + 1] : null,
+                            group: group,
+                          ),
+                          joinBelow: joinsMessage(
+                            message,
+                            i > 0 ? messages[i - 1] : null,
+                            group: group,
+                          ),
                         );
-                      }
-                      return MessageBubble(
-                        key: row.key,
-                        data: message,
-                        strings: strings,
-                        group: group,
-                        joinAbove: joinsMessage(
-                          message,
-                          i + 1 < messages.length ? messages[i + 1] : null,
-                          group: group,
-                        ),
-                        joinBelow: joinsMessage(
-                          message,
-                          i > 0 ? messages[i - 1] : null,
-                          group: group,
-                        ),
-                      );
-                    },
-                    // 日期和渐变气泡按位置取色，只缓存固定配色的气泡。
-                    addRepaintBoundaries: false,
-                    findChildIndexCallback: rows.indexOf,
-                    childCount: rows.length + (model.hasMore ? 1 : 0),
+                      },
+                      // 日期和渐变气泡按位置取色，只缓存固定配色的气泡。
+                      addRepaintBoundaries: false,
+                      findChildIndexCallback: rows.indexOf,
+                      childCount: rows.length + (model.hasMore ? 1 : 0),
+                    ),
                   ),
-                ),
-              // 留白跟随历史滚动，不裁掉顶栏背后的消息。
-              if (widget.topObstruction > 0 && messages.isNotEmpty)
-                SliverToBoxAdapter(
-                  child: SizedBox(height: widget.topObstruction + 4),
-                ),
-            ],
+                // 留白跟随历史滚动，不裁掉顶栏背后的消息。
+                if (widget.topObstruction > 0 && messages.isNotEmpty)
+                  SliverToBoxAdapter(
+                    child: SizedBox(height: widget.topObstruction + 4),
+                  ),
+              ],
+            ),
           ),
         ),
       );

@@ -1,11 +1,14 @@
-import 'package:flutter/rendering.dart';
+import 'dart:ui' show FragmentProgram;
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yunhugram/core/client.dart';
 import 'package:yunhugram/features/home/models.dart';
 import 'package:yunhugram/features/messages/controller.dart';
 import 'package:yunhugram/features/messages/history.dart';
+import 'package:yunhugram/features/messages/history_top_layer.dart';
 import 'package:yunhugram/features/messages/wallpaper.dart';
+import 'package:yunhugram/features/messages/wallpaper_edge_fade.dart';
 import 'package:yunhugram/l10n/strings.dart';
 
 class _PagedHistory implements CoreClient {
@@ -116,7 +119,7 @@ void main() {
     semantics.dispose();
   });
 
-  testWidgets('普通日期和浮动日期按位置采样同一张壁纸渐变', (tester) async {
+  testWidgets('普通日期和浮动日期按位置取色，顶部渐隐先于浮动日期绘制', (tester) async {
     final updates = ValueNotifier(0);
     addTearDown(updates.dispose);
     final model = MessageController(
@@ -145,6 +148,7 @@ void main() {
                         model: model,
                         strings: const Strings(Locale('zh')),
                         group: false,
+                        topObstruction: 56,
                       ),
                     ),
                     const SizedBox(height: 56),
@@ -157,20 +161,19 @@ void main() {
       ),
     );
     final wallpaper = find.byType(ChatWallpaper);
-    await tester.runAsync(
-      () => precacheImage(
+    await tester.runAsync(() async {
+      await FragmentProgram.fromAsset(WallpaperEdgeFade.asset);
+      await precacheImage(
         const AssetImage('assets/telegram/default_gradient_frames.png'),
         tester.element(wallpaper),
-      ),
-    );
+      );
+    });
     await tester.pump();
     final wallpaperTop = tester.getTopLeft(wallpaper).dy;
     final wallpaperSize = tester.getSize(wallpaper);
     final history = find.byType(Scrollable);
     final position = tester.state<ScrollableState>(history).position;
-    final sliver = tester
-        .renderObject<RenderViewport>(find.byType(Viewport))
-        .firstChild!;
+    final layer = tester.renderObject(find.byType(HistoryTopLayer));
 
     position.jumpTo(
       14 * tester.getSize(find.byKey(const ValueKey('35'))).height,
@@ -187,13 +190,18 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 150));
     final floatingRect = Offset.zero & wallpaperSize;
-    expect(sliver, paints..drawImageRect(destination: floatingRect));
+    expect(
+      layer,
+      paints
+        ..rect(rect: const Rect.fromLTWH(0, 0, 320, 57))
+        ..drawImageRect(destination: floatingRect),
+    );
 
     updates.value++;
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 80));
     expect(
-      sliver,
+      layer,
       paints
         ..drawImageRect(destination: floatingRect)
         ..drawImageRect(destination: floatingRect),
@@ -231,25 +239,23 @@ void main() {
         ),
       );
       final scrollable = find.byType(Scrollable);
-      final sliver = tester
-          .renderObject<RenderViewport>(find.byType(Viewport))
-          .firstChild!;
+      final layer = tester.renderObject(find.byType(HistoryTopLayer));
       final pill = paints..rrect(color: const Color(0x21000000));
-      expect(sliver, isNot(pill));
+      expect(layer, isNot(pill));
 
       final row = find.byKey(const ValueKey('35'));
       final originalRow = tester.widget(row);
       tester.state<ScrollableState>(scrollable).position.jumpTo(36);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 150));
-      expect(sliver, pill);
+      expect(layer, pill);
       expect(tester.widget(row), same(originalRow));
       await tester.pump(const Duration(milliseconds: 349));
-      expect(sliver, pill);
+      expect(layer, pill);
       await tester.pump(const Duration(milliseconds: 1));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 150));
-      expect(sliver, isNot(pill));
+      expect(layer, isNot(pill));
 
       // 把跨日分隔行滚到顶边附近，先检查推挤，再检查半截日期行交接。
       final position = tester.state<ScrollableState>(scrollable).position;
@@ -260,26 +266,47 @@ void main() {
       position.jumpTo(atTop + 14);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 150));
-      expect(sliver, _pillAt(top + 14 - tester.getSize(dateRow).height));
+      expect(
+        layer,
+        paints
+          ..something(
+            (method, arguments) =>
+                method == #clipRect &&
+                arguments[0] == Rect.fromLTRB(0, top, 320, 240),
+          )
+          ..something(_isPillAt(top + 18 - tester.getSize(dateRow).height)),
+      );
 
       position.jumpTo(atTop - 4);
       await tester.pump();
-      expect(sliver, _pillAt(top));
+      expect(layer, _pillAt(top + 4));
       await tester.pump(const Duration(milliseconds: 500));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 150));
-      expect(sliver, _pillAt(top));
+      expect(layer, _pillAt(top + 4));
+
+      if (top > 0) {
+        position.jumpTo(position.maxScrollExtent - 4);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 150));
+        final earliest = find.byKey(const ValueKey(20200102));
+        expect(
+          tester.getTopLeft(earliest).dy,
+          inExclusiveRange(top, top + tester.getSize(earliest).height),
+        );
+        expect(layer, isNot(pill));
+      }
     });
   }
 }
 
-PaintPattern _pillAt(double y) => paints
-  ..something(
+PaintPattern _pillAt(double y) => paints..something(_isPillAt(y));
+
+bool Function(Symbol, List<Object?>) _isPillAt(double y) =>
     (method, arguments) =>
         method == #drawRRect &&
         ((arguments[0] as RRect).top - y).abs() < 0.01 &&
-        (arguments[1] as Paint).color.toARGB32() == 0x21000000,
-  );
+        (arguments[1] as Paint).color.toARGB32() == 0x21000000;
 
 PaintPattern _wallpaperSample(Size size, double y) =>
     paints..drawImageRect(destination: Offset(0, y) & size);

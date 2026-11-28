@@ -40,7 +40,7 @@ Android 以 [DrKLO/Telegram 的固定提交](https://github.com/DrKLO/Telegram/t
 - `ChatActivity.processNewMessages`、`MotionBackgroundDrawable` 与 `jni/image.cpp`：本人消息触发默认壁纸换色、渐变采样。`Theme.createDefaultWallpaper`、`SvgHelper`、`MotionBackgroundPaint` 与 `wallpaper_pos_intensity.agsl`：默认图案按屏幕短边生成遮罩；快速绘制使用同一覆盖矩形采样渐变和遮罩，按遮罩透明度混合原色和柔光色。
 - `Theme.ThemeInfo.setAccentColorOptions`：内置夜间预设覆盖主题文件中的默认壁纸和发送气泡配色；夜间壁纸为四点渐变及 −57% 图案强度。`MotionBackgroundPaint` 使用图案透明度遮罩渐变；`WallpaperBitmapProvider` 对负强度壁纸使用黑色背板。夜间远程图案尚未取得，暂沿用 `default_pattern.svg`。
 - `ChatActivity.checkUi_topFade`、`updateChatListViewTopPadding`、`ChatActivityFadeView`：聊天顶栏渐隐范围、历史顶部留白，以及上下渐隐的方向。`ActionBar.getCurrentActionBarHeight`：手机竖屏 56dp、横屏 48dp，平板 58dp。
-- `ChatActivity`、`ChatActionCell`、`LocaleController`：按天保留日期行标识、直接绘制居中日期条，并采用原版中英文日期格式。`Theme.applyChatServiceMessageColor`：日期底色采样无图案渐变，再调饱和度、亮度并叠加暗色。
+- `ChatActivity`、`ChatActionCell`、`LocaleController`：按天保留日期行标识、直接绘制居中日期条，并采用原版中英文日期格式。普通聊天先绘制顶部渐隐，再绘制浮动日期和顶栏。浮动日期裁剪线为历史顶部内边距减 4dp，跨日按日期行的位置推挤或接替。`Theme.applyChatServiceMessageColor`：日期底色采样无图案渐变，再调饱和度、亮度并叠加暗色。
 - `FragmentFloatingButton`、`TransformableLoginButtonView`、`RadialProgressView`：共用原版圆形按钮的边距和按压效果，登录步骤自绘箭头并与进度圆弧切换；联系人使用原始动画末帧。
 - `ContactsAdapter`、`TextCell.setColorfulIcon`、`SettingsActivity.SettingCell.Background`：邀请行高 50dp，原图案 24dp、渐变底 28dp、圆角 10dp。两种云湖邀请方式沿用相同原图案和渐变。
 - `ContactsAdapter`、`GraySectionCell`：分区行高 32dp，基础左右边距均为 16dp、字号 14dp。分区背景、文字和按压色对应 `ThemeColors` 与 `assets/night.attheme` 中的 `graySection`、`key_graySectionText`、`listSelectorSDK21`。折叠与计数是云湖适配，使用原版 `msg_arrowright.webp`。

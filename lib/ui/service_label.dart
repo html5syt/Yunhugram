@@ -116,9 +116,6 @@ class TgServiceLabelLayout {
   late RRect _background;
   final _fade = Paint();
 
-  /// 以底色顶边对齐浮动位置。
-  static const floatingOffset = -_backgroundTop;
-
   Size layout(
     String label,
     CellEnvironment environment,

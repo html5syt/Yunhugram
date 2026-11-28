@@ -13,8 +13,6 @@ import 'controller.dart';
 import 'history.dart';
 import 'input_edge.dart';
 import 'wallpaper.dart';
-import 'wallpaper_edge.dart';
-import 'wallpaper_edge_fade.dart';
 
 /// 移动端完整页面、桌面右侧详情共用同一聊天实现。
 class MessagePage extends StatefulWidget {
@@ -147,16 +145,13 @@ class _MessagePageState extends State<MessagePage> {
               left: 0,
               right: 0,
               top: 0,
-              child: ChatWallpaperEdge(
-                edge: WallpaperFadeEdge.top,
-                child: Padding(
-                  padding: EdgeInsets.only(top: statusBar, bottom: 1),
-                  child: ChatAndroidHeader(
-                    height: height,
-                    peer: widget.peer,
-                    backLabel: widget.strings('back'),
-                    onBack: widget.onBack,
-                  ),
+              child: Padding(
+                padding: EdgeInsets.only(top: statusBar),
+                child: ChatAndroidHeader(
+                  height: height,
+                  peer: widget.peer,
+                  backLabel: widget.strings('back'),
+                  onBack: widget.onBack,
                 ),
               ),
             ),

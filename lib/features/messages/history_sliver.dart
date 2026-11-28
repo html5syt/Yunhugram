@@ -4,15 +4,16 @@ import '../../l10n/calendar.dart';
 import '../../l10n/strings.dart';
 import '../../ui/painting/text_layout.dart';
 import '../../ui/service_label.dart';
+import 'history_top_layer.dart';
 import 'history_rows.dart';
 
-/// 倒序聊天列表在消息上方绘制浮动日期，不再叠一层列表或日期组件。
+/// 倒序排列消息，布局时为顶部绘制层确定浮动日期。
 class HistorySliver extends SliverList {
   const HistorySliver({
     required this.rows,
     required this.strings,
     required this.now,
-    required this.opacity,
+    required this.floatingDate,
     required this.surface,
     required this.topObstruction,
     required super.delegate,
@@ -22,7 +23,7 @@ class HistorySliver extends SliverList {
   final HistoryRows rows;
   final Strings strings;
   final DateTime now;
-  final Animation<double> opacity;
+  final HistoryFloatingDate floatingDate;
   final TgServiceLabelSurface? surface;
   final double topObstruction;
 
@@ -36,7 +37,7 @@ class HistorySliver extends SliverList {
   @override
   RenderHistorySliver createRenderObject(BuildContext context) {
     final sliver = RenderHistorySliver(
-      opacity,
+      floatingDate,
       childManager: context as SliverMultiBoxAdaptorElement,
     );
     sliver.surface = surface;
@@ -49,35 +50,33 @@ class HistorySliver extends SliverList {
     BuildContext context,
     covariant RenderHistorySliver renderObject,
   ) {
-    renderObject.opacity = opacity;
+    renderObject.floatingDate = floatingDate;
     renderObject.surface = surface;
     _configure(context, renderObject);
   }
 }
 
-/// 布局时找日期，淡入淡出时只更新绘制。
+/// 管理日期行与浮动副本的交接，消息仍可滚入顶栏背后。
 class RenderHistorySliver extends RenderSliverList {
-  RenderHistorySliver(this._opacity, {required super.childManager});
+  RenderHistorySliver(this._floatingDate, {required super.childManager});
 
-  final _label = TgServiceLabelLayout();
+  HistoryFloatingDate _floatingDate;
   late HistoryRows _rows;
   late Strings _strings;
   late DateTime _now;
   CellEnvironment? _environment;
-  Animation<double> _opacity;
   TgServiceLabelSurface? _surface;
   DateTime? _date;
   double _labelWidth = 0, _labelHeight = 0;
   double _topObstruction = 0;
-  double? _labelY;
+  double _dateClipTop = 0;
   RenderBox? _coveredDate;
 
-  set opacity(Animation<double> value) {
-    if (_opacity == value) return;
-    if (attached) _opacity.removeListener(markNeedsPaint);
-    _opacity = value;
-    if (attached) _opacity.addListener(markNeedsPaint);
-    markNeedsPaint();
+  set floatingDate(HistoryFloatingDate value) {
+    if (_floatingDate == value) return;
+    _floatingDate = value;
+    _date = null;
+    markNeedsLayout();
   }
 
   set surface(TgServiceLabelSurface? value) {
@@ -113,21 +112,13 @@ class RenderHistorySliver extends RenderSliverList {
   @override
   void attach(PipelineOwner owner) {
     super.attach(owner);
-    _opacity.addListener(markNeedsPaint);
     _surface?.addListener(markNeedsPaint);
   }
 
   @override
   void detach() {
-    _opacity.removeListener(markNeedsPaint);
     _surface?.removeListener(markNeedsPaint);
     super.detach();
-  }
-
-  @override
-  void dispose() {
-    _label.dispose();
-    super.dispose();
   }
 
   /// 反向列表的布局坐标从底边起算，转为从上向下的绘制坐标。
@@ -139,95 +130,82 @@ class RenderHistorySliver extends RenderSliverList {
     if (_date == date && _labelWidth == width) return;
     _date = date;
     _labelWidth = width;
-    _labelHeight = _label
-        .layout(
-          chatDateLabel(_strings, date, _now),
-          _environment!,
-          BoxConstraints.tightFor(width: width),
-        )
-        .height;
+    _labelHeight = _floatingDate.layout(
+      chatDateLabel(_strings, date, _now),
+      _environment!,
+      width,
+    );
   }
 
   @override
   void performLayout() {
     super.performLayout();
-    _labelY = null;
     _coveredDate = null;
+    // 内容短时，反向列表的绘制顶边可能还未到顶栏下边。
     final extent = geometry!.paintExtent;
-    if (extent == 0) return;
-
-    // 倒序列表从底部排起。内容短时，列表绘制顶边可能还未到顶栏下边。
-    final anchor =
+    _dateClipTop =
         _topObstruction - (constraints.remainingPaintExtent - extent);
-    if (anchor < 0 || anchor >= extent) return;
+    _floatingDate.value = _placeDate(extent);
+  }
+
+  HistoryDatePlacement? _placeDate(double extent) {
+    final anchor = _dateClipTop;
+    if (anchor < 0 || anchor >= extent) return null;
     var child = lastChild;
     while (child != null && _bottom(child) <= anchor) {
       child = childBefore(child);
     }
-    if (child == null || indexOf(child) >= _rows.length) return;
+    if (child == null || indexOf(child) >= _rows.length) return null;
     final row = _rows[indexOf(child)];
     final top = _bottom(child) - child.size.height;
-    if (top > anchor) return;
+    if (top > anchor) return null;
     _layoutLabel(row.date);
-    _labelY = anchor + TgServiceLabelLayout.floatingOffset;
     if (row.isDate) {
-      // 只隐藏被接替的日期行，其他消息仍可画到顶栏下方。
       _coveredDate = child;
-      return;
+      return (shift: 0, replacesRow: true);
     }
 
-    child = childBefore(child);
-    while (child != null) {
+    for (
+      child = childBefore(child);
+      child != null;
+      child = childBefore(child)
+    ) {
       final nextTop = _bottom(child) - child.size.height;
       if (nextTop >= anchor + _labelHeight) break;
-      if (_rows[indexOf(child)].isDate) {
-        _labelY = _labelY! + nextTop - anchor - _labelHeight;
-        break;
-      }
-      child = childBefore(child);
-    }
-  }
-
-  /// 日期行仍在列表中供朗读，绘制时只跳过由浮动副本接替的一行。
-  void _paintWithoutDate(
-    PaintingContext context,
-    Offset offset,
-    RenderBox date,
-  ) {
-    for (var child = firstChild; child != null; child = childAfter(child)) {
-      if (child == date) continue;
-      final height = paintExtentOf(child);
-      final position = childMainAxisPosition(child);
-      if (position < constraints.remainingPaintExtent &&
-          position + height > 0) {
-        context.paintChild(
-          child,
-          offset +
-              Offset(childCrossAxisPosition(child), _bottom(child) - height),
-        );
+      final index = indexOf(child);
+      if (_rows[index].isDate) {
+        // 最早的日期出现时直接让位，其他日期逐步推走浮动副本。
+        if (index == _rows.length - 1) return null;
+        return (shift: nextTop - anchor - _labelHeight, replacesRow: false);
       }
     }
+    return (shift: 0, replacesRow: false);
   }
 
   @override
   void paint(PaintingContext context, Offset offset) {
-    final covered = _coveredDate;
-    if (covered == null) {
+    if (_coveredDate == null && _dateClipTop <= 0) {
       super.paint(context, offset);
-    } else {
-      _paintWithoutDate(context, offset, covered);
+      return;
     }
-    final y = _labelY;
-    final opacity = covered == null ? _opacity.value : 1.0;
-    if (y != null && opacity > 0) {
-      // 暂无按日期定位的历史接口，浮动日期只显示，不响应点击。
-      _label.paint(
-        context.canvas,
-        this,
-        offset,
-        surface: _surface,
-        floatingY: y,
-        opacity: opacity,
+    for (var child = firstChild; child != null; child = childAfter(child)) {
+      final height = paintExtentOf(child);
+      final position = childMainAxisPosition(child);
+      if (position >= constraints.remainingPaintExtent ||
+          position + height <= 0) {
+        continue;
+      }
+      // 普通日期行留在列表中供朗读，绘制时跳过被接替或已离开顶部的日期。
+      final bottom = _bottom(child);
+      if (child == _coveredDate ||
+          (bottom <= _dateClipTop &&
+              indexOf(child) < _rows.length &&
+              _rows[indexOf(child)].isDate)) {
+        continue;
+      }
+      context.paintChild(
+        child,
+        offset + Offset(childCrossAxisPosition(child), bottom - height),
       );
     }
   }
