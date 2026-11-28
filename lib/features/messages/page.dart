@@ -8,6 +8,7 @@ import '../../ui/bar.dart';
 import '../../ui/composer.dart';
 import '../../ui/theme.dart';
 import '../home/models.dart';
+import 'android_header.dart';
 import 'controller.dart';
 import 'history.dart';
 import 'input_edge.dart';
@@ -63,11 +64,7 @@ class _MessagePageState extends State<MessagePage> {
     }
   }
 
-  Widget _header(
-    BuildContext context,
-    double height, {
-    bool onWallpaper = false,
-  }) {
+  Widget _desktopHeader(BuildContext context, double height) {
     final colors = TgTheme.of(context).bar;
     final leading = widget.onBack == null
         ? null
@@ -98,9 +95,7 @@ class _MessagePageState extends State<MessagePage> {
         ),
       ],
     );
-    return onWallpaper
-        ? TgBar.transparent(height: height, leading: leading, title: title)
-        : TgBar(height: height, leading: leading, title: title);
+    return TgBar(height: height, leading: leading, title: title);
   }
 
   Widget _history(BuildContext context, {double topObstruction = 0}) => Padding(
@@ -140,7 +135,6 @@ class _MessagePageState extends State<MessagePage> {
               statusBarColor: _transparent,
               systemNavigationBarColor: _transparent,
             );
-    // 顶栏玻璃按钮待单独对照；这里只画壁纸渐隐，不铺整条底色。
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: bars,
       child: ChatWallpaper(
@@ -157,7 +151,12 @@ class _MessagePageState extends State<MessagePage> {
                 edge: WallpaperFadeEdge.top,
                 child: Padding(
                   padding: EdgeInsets.only(top: statusBar, bottom: 1),
-                  child: _header(context, height, onWallpaper: true),
+                  child: ChatAndroidHeader(
+                    height: height,
+                    peer: widget.peer,
+                    backLabel: widget.strings('back'),
+                    onBack: widget.onBack,
+                  ),
                 ),
               ),
             ),
@@ -176,7 +175,7 @@ class _MessagePageState extends State<MessagePage> {
             bottom: false,
             child: Column(
               children: [
-                _header(context, Tg.barHeight),
+                _desktopHeader(context, Tg.barHeight),
                 Expanded(
                   child: ChatWallpaper(
                     updates: _model.wallpaperUpdates,

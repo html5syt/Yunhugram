@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import '../theme.dart';
+import 'avatar_image.dart';
 import 'avatar_layout.dart';
 import 'cell_box.dart';
 import 'cell_image.dart';
@@ -115,23 +116,12 @@ class RenderPeerCell extends TgCellBox implements MouseTrackerAnnotation {
 
   void _bindImages() {
     final data = _data!;
-    final url = data.avatar;
-    final pixels = (_style.avatarSize * (_configuration.devicePixelRatio ?? 1))
-        .round();
     _image.bind(
-      url.isEmpty
-          ? null
-          : ResizeImage(
-              NetworkImage(
-                url.startsWith('https://') || url.startsWith('http://')
-                    ? url
-                    : 'https://chat-img.jwznb.com/$url',
-                headers: const {'Referer': 'http://myapp.jwznb.com'},
-              ),
-              width: pixels,
-              height: pixels,
-              policy: ResizeImagePolicy.fit,
-            ),
+      peerAvatarImage(
+        data.avatar,
+        _style.avatarSize,
+        _configuration.devicePixelRatio ?? 1,
+      ),
       _configuration,
     );
     _mute.bind(

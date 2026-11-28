@@ -23,9 +23,18 @@ typedef TgChatColors = ({
   TgBubbleColors incoming,
   TgBubbleColors outgoing,
   TgComposerColors composer,
+  TgGlassColors header,
 });
 
 const TgChatColors _dayChat = (
+  header: (
+    solid: Tg.background,
+    frostTint: Color(0xc2ffffff),
+    liquidTint: Tg.background,
+    rimTop: Tg.background,
+    rimBottom: Tg.background,
+    shadow: Color(0x20000000),
+  ),
   incoming: (
     fill: Tg.background,
     text: Color(0xff000000),
@@ -56,6 +65,14 @@ const TgChatColors _dayChat = (
 );
 
 const TgChatColors _nightChat = (
+  header: (
+    solid: Color(0xff232326),
+    frostTint: Color(0xc21a1a1b),
+    liquidTint: Color(0xff1a1a1b),
+    rimTop: Color(0x20ffffff),
+    rimBottom: Color(0x14ffffff),
+    shadow: Color(0x00000000),
+  ),
   incoming: (
     fill: Color(0xff1f2123),
     text: Color(0xfffafafa),

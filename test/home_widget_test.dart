@@ -6,6 +6,7 @@ import 'package:yunhugram/app/controller.dart';
 import 'package:yunhugram/core/client.dart';
 import 'package:yunhugram/features/messages/wallpaper.dart';
 import 'package:yunhugram/ui/composer.dart';
+import 'package:yunhugram/ui/glass_surface.dart';
 
 class HomeFake implements CoreClient {
   HomeFake({this.conversations = 0, this.messages = 0});
@@ -258,6 +259,14 @@ void main() {
       );
       final composer = find.byType(TgComposer);
       final back = find.bySemanticsLabel('返回');
+      final backGlass = find.descendant(
+        of: back,
+        matching: find.byType(TgGlassSurface),
+      );
+      final titleGlass = find.ancestor(
+        of: find.bySemanticsLabel('好友 0'),
+        matching: find.byType(TgGlassSurface),
+      );
       const window = Rect.fromLTWH(0, 0, 360, 720);
       SystemUiOverlayStyle? overlay() => tester
           .binding
@@ -270,6 +279,11 @@ void main() {
       expect(tester.getRect(wallpaper), window);
       expect(tester.getRect(history), window);
       expect(tester.getRect(back).top, 24);
+      expect(tester.getRect(backGlass), const Rect.fromLTWH(6, 29, 46, 46));
+      expect(tester.getRect(titleGlass), const Rect.fromLTWH(58, 29, 296, 46));
+      Color? titleTint() =>
+          tester.widget<TgGlassSurface>(titleGlass).colors?.liquidTint;
+      expect(titleTint(), const Color(0xffffffff));
       expect(tester.getRect(composer).bottom, 696);
       final scroll = tester
           .state<ScrollableState>(
@@ -305,6 +319,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(overlay()?.statusBarColor, const Color(0x00000000));
       expect(overlay()?.statusBarIconBrightness, Brightness.light);
+      expect(titleTint(), const Color(0xff1a1a1b));
       expect(tester.getRect(wallpaper), window);
       platform.platformBrightnessTestValue = Brightness.light;
       await tester.pump();

@@ -41,9 +41,7 @@ class _HomeNavigationState extends State<HomeNavigation> {
 
   @override
   Widget build(BuildContext context) {
-    final reduced =
-        MediaQuery.disableAnimationsOf(context) ||
-        MediaQuery.accessibleNavigationOf(context);
+    final reduced = TgGlassSurface.prefersSolidOf(context);
     final palette = TgTheme.of(context);
     final scale = MediaQuery.textScalerOf(context);
     final direction = Directionality.of(context);

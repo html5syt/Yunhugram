@@ -20,14 +20,20 @@ class TgGlassSurface extends StatefulWidget {
     required this.radius,
     required this.child,
     this.solid = false,
+    this.rimWidth = .4,
     this.colors,
     super.key,
   });
 
-  final double radius;
+  final double radius, rimWidth;
   final Widget child;
   final bool solid;
   final TgGlassColors? colors;
+
+  /// 减少动态效果或启用辅助导航时，统一退回实色。
+  static bool prefersSolidOf(BuildContext context) =>
+      MediaQuery.disableAnimationsOf(context) ||
+      MediaQuery.accessibleNavigationOf(context);
 
   @override
   State<TgGlassSurface> createState() => _TgGlassSurfaceState();
@@ -36,14 +42,15 @@ class TgGlassSurface extends StatefulWidget {
 class _TgGlassSurfaceState extends State<TgGlassSurface> {
   static Future<ui.FragmentProgram>? _program;
   TgGlassColors get _colors => widget.colors ?? TgTheme.day.mainGlass;
-  late _GlassRim _rim = _GlassRim(widget.radius, _colors);
+  late _GlassRim _rim = _GlassRim(widget.radius, widget.rimWidth, _colors);
 
   @override
   void didUpdateWidget(covariant TgGlassSurface oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.radius != widget.radius ||
+        oldWidget.rimWidth != widget.rimWidth ||
         oldWidget.colors != widget.colors) {
-      _rim = _GlassRim(widget.radius, _colors);
+      _rim = _GlassRim(widget.radius, widget.rimWidth, _colors);
     }
   }
 
@@ -222,9 +229,9 @@ class _RenderGlassBackdrop extends RenderProxyBox {
 
 /// 亮暗边来自圆角轮廓与其平移后的差集，尺寸不变时复用路径。
 class _GlassRim extends CustomPainter {
-  _GlassRim(this.radius, this.colors);
+  _GlassRim(this.radius, this.width, this.colors);
 
-  final double radius;
+  final double radius, width;
   final TgGlassColors colors;
   late final _topPaint = Paint()..color = colors.rimTop;
   late final _bottomPaint = Paint()..color = colors.rimBottom;
@@ -252,8 +259,8 @@ class _GlassRim extends CustomPainter {
         outline,
         Path()..addRRect(body.shift(Offset(0, y))),
       );
-      _top = rim(.4);
-      _bottom = rim(-.4);
+      _top = rim(width);
+      _bottom = rim(-width);
       _outside = Path()
         ..fillType = PathFillType.evenOdd
         ..addRect(rect.inflate(12))
@@ -269,5 +276,7 @@ class _GlassRim extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _GlassRim oldDelegate) =>
-      radius != oldDelegate.radius || colors != oldDelegate.colors;
+      radius != oldDelegate.radius ||
+      width != oldDelegate.width ||
+      colors != oldDelegate.colors;
 }

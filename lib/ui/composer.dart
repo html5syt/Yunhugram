@@ -106,9 +106,8 @@ class _TgComposerState extends State<TgComposer> {
       child: TgGlassSurface(
         radius: 22,
         colors: colors.glass,
-        solid:
-            MediaQuery.disableAnimationsOf(context) ||
-            MediaQuery.accessibleNavigationOf(context),
+        rimWidth: .5,
+        solid: TgGlassSurface.prefersSolidOf(context),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
