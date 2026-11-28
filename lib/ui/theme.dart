@@ -38,6 +38,44 @@ abstract final class Tg {
   );
 }
 
+/// 按用途提供颜色，页面可在局部覆盖，不影响其他页面的绘制。
+typedef TgPalette = ({
+  Color sectionBackground,
+  Color sectionText,
+  Color rowHighlight,
+});
+
+/// 未指定主题时跟随系统。自绘组件在构建时取色，不在绘制时访问上下文。
+class TgTheme extends InheritedTheme {
+  const TgTheme({required this.palette, required super.child, super.key});
+
+  final TgPalette palette;
+
+  static const TgPalette day = (
+    sectionBackground: Color(0xfff5f5f5),
+    sectionText: Color(0xff82878a),
+    rowHighlight: Color(0x0f000000),
+  );
+  static const TgPalette night = (
+    sectionBackground: Color(0xff0b0b0c),
+    sectionText: Color(0xff838384),
+    rowHighlight: Color(0x0dffffff),
+  );
+
+  static TgPalette of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<TgTheme>()?.palette ??
+      (MediaQuery.platformBrightnessOf(context) == Brightness.dark
+          ? night
+          : day);
+
+  @override
+  Widget wrap(BuildContext context, Widget child) =>
+      TgTheme(palette: palette, child: child);
+
+  @override
+  bool updateShouldNotify(TgTheme oldWidget) => oldWidget.palette != palette;
+}
+
 /// 显示 Telegram 原始图标。可按主题着色，不改变图案。
 class TgIcon extends StatelessWidget {
   const TgIcon(

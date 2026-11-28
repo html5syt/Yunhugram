@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:vector_graphics/vector_graphics.dart';
 
 import 'painting/text_layout.dart';
+import 'row_interaction.dart';
 import 'theme.dart';
 
 const _badgeSize = 28.0;
@@ -35,17 +36,6 @@ class TgColorIconRow extends StatefulWidget {
 class _TgColorIconRowState extends State<TgColorIconRow> {
   final _titleLayout = TgTextLayout();
   final _highlight = ValueNotifier(false);
-  bool _pressed = false, _focused = false;
-
-  void _press(bool pressed) {
-    _pressed = pressed;
-    _highlight.value = _pressed || _focused;
-  }
-
-  void _focus(bool focused) {
-    _focused = focused;
-    _highlight.value = _pressed || _focused;
-  }
 
   @override
   void dispose() {
@@ -64,52 +54,32 @@ class _TgColorIconRowState extends State<TgColorIconRow> {
       locale: Localizations.maybeLocaleOf(context),
     );
     final badgeStart = direction == TextDirection.ltr ? 18.0 : 21.0;
-    return Semantics(
-      button: true,
+    return TgRowInteraction(
       label: widget.title,
       onTap: widget.onTap,
-      child: FocusableActionDetector(
-        mouseCursor: SystemMouseCursors.click,
-        onShowFocusHighlight: _focus,
-        actions: {
-          ActivateIntent: CallbackAction<ActivateIntent>(
-            onInvoke: (_) {
-              widget.onTap();
-              return null;
-            },
+      highlight: _highlight,
+      child: SizedBox(
+        height: math.max(50, scale.scale(16) + 26),
+        child: CustomPaint(
+          painter: _ColorIconRowPainter(
+            title: widget.title,
+            badgeStart: badgeStart,
+            colors: widget.badgeColors,
+            highlighted: _highlight,
+            titleLayout: _titleLayout,
+            env: env,
           ),
-        },
-        child: GestureDetector(
-          excludeFromSemantics: true,
-          behavior: HitTestBehavior.opaque,
-          onTap: widget.onTap,
-          onTapDown: (_) => _press(true),
-          onTapUp: (_) => _press(false),
-          onTapCancel: () => _press(false),
-          child: SizedBox(
-            height: math.max(50, scale.scale(16) + 26),
-            child: CustomPaint(
-              painter: _ColorIconRowPainter(
-                title: widget.title,
-                badgeStart: badgeStart,
-                colors: widget.badgeColors,
-                highlighted: _highlight,
-                titleLayout: _titleLayout,
-                env: env,
-              ),
-              child: Padding(
-                padding: EdgeInsetsDirectional.only(
-                  start: badgeStart + _glyphPadding,
-                  top: _verticalOffset * 2,
-                ),
-                child: Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: VectorGraphic(
-                    loader: widget.glyph,
-                    width: _glyphSize,
-                    height: _glyphSize,
-                  ),
-                ),
+          child: Padding(
+            padding: EdgeInsetsDirectional.only(
+              start: badgeStart + _glyphPadding,
+              top: _verticalOffset * 2,
+            ),
+            child: Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: VectorGraphic(
+                loader: widget.glyph,
+                width: _glyphSize,
+                height: _glyphSize,
               ),
             ),
           ),

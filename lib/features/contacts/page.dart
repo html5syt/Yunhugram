@@ -5,13 +5,13 @@ import '../../ui/action_row.dart';
 import '../../ui/button.dart';
 import '../../ui/list_cell.dart';
 import '../../ui/progress.dart';
+import '../../ui/section_row.dart';
 import '../../ui/floating_button.dart';
 import '../../ui/theme.dart';
 import '../home/controller.dart';
 import '../home/models.dart';
 import '../home/navigation.dart';
 import 'add_button.dart';
-import 'header.dart';
 import 'invitations.dart';
 
 typedef _Entry = ({ContactGroup? group, Peer? peer, InviteTarget? invite});
@@ -152,14 +152,14 @@ class _ContactsViewState extends State<ContactsView> {
                     }
                     if (row.group != null) {
                       final g = row.group!;
-                      return ContactsHeader(
+                      return TgSectionRow(
                         key: rowKey(i),
-                        title: g.titleKey,
-                        count: g.peers.length,
+                        title: s(g.titleKey),
+                        trailing: widget.home.contactLoading.value
+                            ? null
+                            : '${g.peers.length}',
                         expanded: _expanded.contains(g.type),
                         onTap: () => _toggle(g.type),
-                        strings: s,
-                        loading: widget.home.contactLoading.value,
                       );
                     }
                     final p = row.peer!;

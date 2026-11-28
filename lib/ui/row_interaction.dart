@@ -1,0 +1,69 @@
+import 'package:flutter/widgets.dart';
+
+/// 为自绘操作行提供触摸、键盘和朗读，不负责排版或着色。
+class TgRowInteraction extends StatefulWidget {
+  const TgRowInteraction({
+    required this.label,
+    required this.onTap,
+    required this.highlight,
+    required this.child,
+    this.value,
+    this.expanded,
+    super.key,
+  });
+
+  final String label;
+  final String? value;
+  final bool? expanded;
+  final VoidCallback onTap;
+  final ValueNotifier<bool> highlight;
+  final Widget child;
+
+  @override
+  State<TgRowInteraction> createState() => _TgRowInteractionState();
+}
+
+class _TgRowInteractionState extends State<TgRowInteraction> {
+  bool _pressed = false, _focused = false;
+
+  void _press(bool pressed) {
+    _pressed = pressed;
+    widget.highlight.value = _pressed || _focused;
+  }
+
+  void _focus(bool focused) {
+    _focused = focused;
+    widget.highlight.value = _pressed || _focused;
+  }
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    header: widget.expanded != null,
+    label: widget.label,
+    value: widget.value,
+    expanded: widget.expanded,
+    onTap: widget.onTap,
+    child: FocusableActionDetector(
+      mouseCursor: SystemMouseCursors.click,
+      onShowFocusHighlight: _focus,
+      actions: {
+        ActivateIntent: CallbackAction<ActivateIntent>(
+          onInvoke: (_) {
+            widget.onTap();
+            return null;
+          },
+        ),
+      },
+      child: GestureDetector(
+        excludeFromSemantics: true,
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onTap,
+        onTapDown: (_) => _press(true),
+        onTapUp: (_) => _press(false),
+        onTapCancel: () => _press(false),
+        child: widget.child,
+      ),
+    ),
+  );
+}

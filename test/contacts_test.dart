@@ -1,3 +1,5 @@
+import 'dart:ui' show SemanticsAction, Tristate;
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lottie/lottie.dart';
@@ -50,6 +52,8 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
+    addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
     final semantics = tester.ensureSemantics();
     final invited = <InviteTarget>[];
     var addCount = 0;
@@ -118,12 +122,26 @@ void main() {
     expect(invited, [InviteTarget.wechat, InviteTarget.qq]);
     expect(find.text('最近通话'), findsNothing);
     expect(find.byKey(const ValueKey('peer_1:u')), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('contact_group_1')));
+    final group = find.byKey(const ValueKey('contact_group_1'));
+    expect(tester.getSize(group), const Size(360, 32));
+    expect(group, paints..rect(color: const Color(0xfff5f5f5)));
+    final expanded = tester.getSemantics(group).getSemanticsData();
+    expect(expanded.label, '好友');
+    expect(expanded.value, '1');
+    expect(expanded.flagsCollection.isExpanded, Tristate.isTrue);
+    expect(expanded.hasAction(SemanticsAction.tap), isTrue);
+    await tester.tap(group);
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('peer_1:u')), findsNothing);
     expect(find.byKey(const ValueKey('peer_2:g')), findsOneWidget);
     await home.refresh(force: true);
     await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('peer_1:u')), findsNothing);
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+    await tester.pumpAndSettle();
+    expect(group, paints..rect(color: const Color(0xff0b0b0c)));
+    final collapsed = tester.getSemantics(group).getSemanticsData();
+    expect(collapsed.flagsCollection.isExpanded, Tristate.isFalse);
     expect(find.byKey(const ValueKey('peer_1:u')), findsNothing);
     expect(tester.takeException(), isNull);
     semantics.dispose();
