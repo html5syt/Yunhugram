@@ -9,6 +9,7 @@ import '../../ui/theme.dart';
 import '../home/controller.dart';
 import '../home/models.dart';
 import '../home/navigation.dart';
+import 'add_button.dart';
 import 'header.dart';
 import 'invitations.dart';
 
@@ -173,15 +174,11 @@ class _ContactsViewState extends State<ContactsView> {
               ),
             ],
           ),
-          if (widget.onAdd != null)
-            Positioned(
-              right: 16,
-              bottom: widget.bottomPadding + 8,
-              child: TgFloatingButton(
-                icon: 'msg_contact_add',
-                label: s('addContact'),
-                onPressed: widget.onAdd,
-              ),
+          if (widget.onAdd case final onAdd?)
+            PositionedDirectional(
+              end: TgFloatingButton.endMargin,
+              bottom: widget.bottomPadding + TgFloatingButton.bottomMargin,
+              child: ContactAddButton(label: s('addContact'), onPressed: onAdd),
             ),
         ],
       );

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show SemanticsAction;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lottie/lottie.dart';
@@ -6,6 +7,7 @@ import 'package:yunhugram/app/app.dart';
 import 'package:yunhugram/app/controller.dart';
 import 'package:yunhugram/core/client.dart';
 import 'package:yunhugram/features/auth/controller.dart';
+import 'package:yunhugram/features/auth/page.dart';
 import 'package:yunhugram/features/auth/sms_header.dart';
 import 'package:yunhugram/features/auth/challenge.dart';
 import 'package:yunhugram/l10n/strings.dart';
@@ -15,6 +17,7 @@ class FakeClient implements CoreClient {
   final calls = <String>[];
   ClientError? requestError;
   Map<String, dynamic> reply = {'registered': true};
+  Completer<Map<String, dynamic>>? pendingReply;
   @override
   Stream<Map<String, dynamic>> get updates => const Stream.empty();
   @override
@@ -24,7 +27,7 @@ class FakeClient implements CoreClient {
   ]) async {
     calls.add(type);
     if (requestError case final error?) throw error;
-    return reply;
+    return pendingReply == null ? reply : await pendingReply!.future;
   }
 
   @override
@@ -41,6 +44,104 @@ class PreviewController extends AppController {
 
 void main() {
   const s = Strings(Locale('zh'));
+  Future<void> showAuth(
+    WidgetTester tester,
+    FakeClient client,
+    MediaQueryData media,
+  ) => tester.pumpWidget(
+    Directionality(
+      textDirection: TextDirection.ltr,
+      child: MediaQuery(
+        data: media,
+        child: AuthPage(
+          client: client,
+          strings: s,
+          onAuthenticated: (_) async {},
+          onLanguage: () {},
+        ),
+      ),
+    ),
+  );
+  testWidgets('登录按钮随底部安全区和键盘移动，并自绘原版箭头', (tester) async {
+    final client = FakeClient();
+    const safe = EdgeInsets.only(bottom: 24);
+    final button = find.byKey(const ValueKey('auth_next'));
+    final screen = tester.view.physicalSize / tester.view.devicePixelRatio;
+    await showAuth(
+      tester,
+      client,
+      const MediaQueryData(padding: safe, viewPadding: safe),
+    );
+    expect(tester.getSize(button), const Size.square(56));
+    expect(
+      tester.getBottomRight(button),
+      Offset(screen.width - 20, screen.height - 24 - 14),
+    );
+    expect(
+      button,
+      paints
+        ..circle(radius: 28, color: const Color(0xff229af0))
+        ..line(
+          p1: const Offset(21, 28),
+          p2: const Offset(35, 28),
+          strokeWidth: 2,
+        ),
+    );
+    await showAuth(
+      tester,
+      client,
+      const MediaQueryData(
+        viewPadding: safe,
+        viewInsets: EdgeInsets.only(bottom: 260),
+      ),
+    );
+    expect(
+      tester.getBottomRight(button),
+      Offset(screen.width - 20, screen.height - 260 - 14),
+    );
+  });
+  testWidgets('等待登录结果时保留读屏按钮，不再接受操作', (tester) async {
+    final semantics = tester.ensureSemantics();
+    final client = FakeClient()..pendingReply = Completer();
+    await showAuth(
+      tester,
+      client,
+      const MediaQueryData(disableAnimations: true),
+    );
+    await tester.tap(find.text(s('useEmail')));
+    await tester.pump();
+    final fields = find.byType(EditableText);
+    await tester.enterText(fields.at(0), 'user@example.test');
+    await tester.enterText(fields.at(1), 'password');
+    final button = find.byKey(const ValueKey('auth_next'));
+    await tester.tap(button);
+    await tester.pump();
+    final label = find.bySemanticsLabel(s('login'));
+    expect(
+      tester
+          .getSemantics(label)
+          .getSemanticsData()
+          .hasAction(SemanticsAction.tap),
+      isFalse,
+    );
+    expect(
+      button,
+      paints..arc(rect: const Rect.fromLTWH(19, 19, 18, 18), strokeWidth: 2),
+    );
+    await tester.tap(button);
+    await tester.pump();
+    expect(client.calls, ['emailLogin']);
+    client.pendingReply!.complete({'token': 'test'});
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .getSemantics(label)
+          .getSemanticsData()
+          .hasAction(SemanticsAction.tap),
+      isTrue,
+    );
+    semantics.dispose();
+  });
   test('中文与英文包含相同文本键', () {
     expect(Strings.zh.keys.toSet(), Strings.en.keys.toSet());
   });

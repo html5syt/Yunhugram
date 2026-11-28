@@ -220,11 +220,12 @@ class _AuthPageState extends State<AuthPage> {
                       ),
                     ),
                     PositionedDirectional(
-                      end: 16,
-                      bottom: 16,
+                      end: TgFloatingButton.endMargin,
+                      bottom: TgFloatingButton.bottomMargin,
                       child: TgFloatingButton(
                         key: const ValueKey('auth_next'),
-                        icon: 'msg_arrow_forward',
+                        glyph: paintTgLoginArrow,
+                        diameter: 56,
                         label: s(action),
                         loading: disabled,
                         onPressed: _next,

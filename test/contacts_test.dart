@@ -1,9 +1,11 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lottie/lottie.dart';
 import 'package:yunhugram/core/client.dart';
 import 'package:yunhugram/features/home/controller.dart';
 import 'package:yunhugram/features/contacts/page.dart';
 import 'package:yunhugram/l10n/strings.dart';
+import 'package:yunhugram/ui/floating_button.dart';
 
 class ContactsFake implements CoreClient {
   @override
@@ -46,8 +48,12 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
+    var addCount = 0;
     final home = HomeController(ContactsFake(), 1);
     await home.refresh();
+    await tester.runAsync(
+      () => AssetLottie('assets/telegram/write_contacts_fab_icon.json').load(),
+    );
     await tester.pumpWidget(
       WidgetsApp(
         color: const Color(0xffffffff),
@@ -58,12 +64,21 @@ void main() {
             sortName: false,
             onOpen: (_) {},
             onInvite: (_) {},
+            bottomPadding: 74,
             selected: null,
+            onAdd: () => addCount++,
           ),
         ),
       ),
     );
     await tester.pumpAndSettle();
+    final add = find.byType(TgFloatingButton);
+    expect(tester.getSize(add), const Size.square(48));
+    expect(tester.getBottomRight(add), const Offset(340, 632));
+    expect(add, paints..path(color: const Color(0xffffffff)));
+    await tester.tap(add);
+    await tester.pumpAndSettle();
+    expect(addCount, 1);
     expect(find.text('邀请微信好友'), findsOneWidget);
     expect(find.text('邀请QQ好友'), findsOneWidget);
     expect(find.text('最近通话'), findsNothing);
