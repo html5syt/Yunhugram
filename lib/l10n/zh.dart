@@ -83,6 +83,8 @@ const zhStrings = {
   'logoutLocal': '清除本机登录',
   'logoutLocalDetail': '清除后需重新登录，服务器上的设备记录可能仍需在云湖官方客户端移除。',
   'connecting': '连接中',
+  'retryNow': '立即重试',
+  'reconnectingIn': '{seconds} 秒后重新连接',
   'waiting': '等待网络',
   'online': '已连接',
   'qr': '扫描二维码',

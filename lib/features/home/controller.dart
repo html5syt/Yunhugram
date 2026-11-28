@@ -1,16 +1,20 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 import '../../core/client.dart';
+import '../../core/connection_status.dart';
 import 'models.dart';
 
 /// 列表和连接状态独立通知，推送只触发摘要更新，不重建整个应用。
 class HomeController {
-  HomeController(this.client, this.generation, {String? initialConnection})
-    : connection = ValueNotifier(initialConnection) {
+  HomeController(
+    this.client,
+    this.generation, {
+    ConnectionStatus? initialConnection,
+  }) : connection = ValueNotifier(initialConnection) {
     _events = client.updates.listen((v) {
       if (v['generation'] != generation) return;
       if (v['@type'] == 'updateConnection') {
-        connection.value = v['state'] as String;
+        connection.value = readConnectionStatus(v);
       }
       if (v['@type'] == 'updateRefresh') {
         _refreshTimer?.cancel();
@@ -30,11 +34,17 @@ class HomeController {
       contactError = ValueNotifier<String?>(null);
   final chatLoading = ValueNotifier<bool>(true),
       contactLoading = ValueNotifier<bool>(true);
-  final ValueNotifier<String?> connection;
+  final ValueNotifier<ConnectionStatus?> connection;
   late final StreamSubscription<Map<String, dynamic>> _events;
   Timer? _refreshTimer;
   bool _disposed = false;
   Future<void>? _refreshing;
+
+  /// 只重试当前页面对应的会话。
+  Future<void> retryConnection() async {
+    await client.request('retryConnection', {'generation': generation});
+  }
+
   Future<void> refresh({bool force = false}) {
     if (_disposed) return Future.value();
     return _refreshing ??= _load(force).whenComplete(() => _refreshing = null);

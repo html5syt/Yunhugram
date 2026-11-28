@@ -8,6 +8,9 @@ class Strings {
   final Locale locale;
   String call(String key) =>
       (locale.languageCode == 'en' ? en : zh)[key] ?? zh[key] ?? key;
+  String reconnectingIn(int seconds) =>
+      call('reconnectingIn').replaceFirst('{seconds}', '$seconds');
+
   static const zh = zhStrings;
   static const en = enStrings;
 }

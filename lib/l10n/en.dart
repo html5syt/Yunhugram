@@ -86,6 +86,8 @@ const enStrings = {
   'logoutLocalDetail':
       'You will need to log in again. The device record may still need to be removed in the official Yunhu app.',
   'connecting': 'Connecting',
+  'retryNow': 'Retry now',
+  'reconnectingIn': 'Reconnecting in {seconds} s',
   'waiting': 'Waiting for network',
   'online': 'Connected',
   'qr': 'Scan QR code',

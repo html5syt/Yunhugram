@@ -1,5 +1,7 @@
 import 'package:flutter/widgets.dart';
 import '../../app/controller.dart';
+import '../../core/client.dart';
+import '../../core/connection_status.dart';
 import '../../l10n/strings.dart';
 import '../../ui/glass_sampling.dart';
 import '../../ui/desktop_connection_badge.dart';
@@ -193,14 +195,23 @@ class HomePanel extends StatelessWidget {
             bottom: bottomPadding,
             child: Align(
               alignment: AlignmentDirectional.centerStart,
-              child: ValueListenableBuilder<String?>(
+              child: ValueListenableBuilder<ConnectionStatus?>(
                 valueListenable: home.connection,
                 builder: (context, status, _) => TgDesktopConnectionBadge(
-                  active: status == 'connecting' || status == 'waiting',
-                  // Rust 核心暂未提供即时重试指令，不显示重试链接。
-                  label: strings(
-                    status == 'waiting' ? 'waiting' : 'connecting',
-                  ),
+                  active:
+                      status?.state == 'connecting' ||
+                      status?.state == 'waiting',
+                  label: strings('connecting'),
+                  retryAtMs: status?.retryAtMs,
+                  countdownLabel: strings.reconnectingIn,
+                  retryLabel: strings('retryNow'),
+                  onRetry: () async {
+                    try {
+                      await home.retryConnection();
+                    } on ClientError catch (error) {
+                      if (context.mounted) app.warning.value = error.message;
+                    }
+                  },
                 ),
               ),
             ),

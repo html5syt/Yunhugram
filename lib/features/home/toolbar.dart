@@ -1,4 +1,6 @@
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
+import '../../core/connection_status.dart';
 import '../../l10n/strings.dart';
 import '../../ui/bar.dart';
 import '../../ui/desktop_search_field.dart';
@@ -30,7 +32,7 @@ class HomeToolbar extends StatelessWidget {
   });
   final int tab;
   final Strings strings;
-  final ValueNotifier<String?> connection;
+  final ValueListenable<ConnectionStatus?> connection;
   final VoidCallback onSearch, onSettings, onBack, onSort;
   final ValueChanged<BuildContext> onMenu;
   final bool searching, sortName;
@@ -115,11 +117,13 @@ class HomeToolbar extends StatelessWidget {
           if (!searching)
             TgBar.transparent(
               title: tab == 0
-                  ? ValueListenableBuilder<String?>(
+                  ? ValueListenableBuilder<ConnectionStatus?>(
                       valueListenable: connection,
                       builder: (context, value, _) => TgBarTitle(
                         strings(
-                          value == 'online' ? 'chats' : value ?? 'connecting',
+                          value?.state == 'online'
+                              ? 'chats'
+                              : value?.state ?? 'connecting',
                         ),
                       ),
                     )

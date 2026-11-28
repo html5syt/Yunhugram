@@ -6,8 +6,9 @@ use serde_json::{Value, json};
 use std::{
     collections::VecDeque,
     sync::{Arc, Mutex},
-    time::Duration,
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
+use tokio::{sync::Notify, task::JoinHandle};
 use tokio_tungstenite::{connect_async, tungstenite::Message as Frame};
 
 pub type Updates = Arc<Mutex<VecDeque<Value>>>;
@@ -17,13 +18,67 @@ pub fn publish(queue: &Updates, value: Value) {
         q.push_back(value);
     }
 }
-pub async fn run(
+/// 连接控制不进入 HTTP 队列，且只作用于发起请求的会话。
+#[derive(Clone, Default)]
+pub struct RetryControl {
+    active: Arc<Mutex<Option<(u64, Arc<Notify>)>>>,
+}
+
+impl RetryControl {
+    pub fn register(&self, generation: u64) -> Arc<Notify> {
+        let retry = Arc::new(Notify::new());
+        *self.active.lock().unwrap() = Some((generation, retry.clone()));
+        retry
+    }
+
+    pub fn clear(&self) {
+        *self.active.lock().unwrap() = None;
+    }
+
+    pub fn retry_now(&self, generation: u64) {
+        if let Some((current, retry)) = &*self.active.lock().unwrap() {
+            if *current == generation {
+                // 不保留通知，避免已开始的连接被重复点击打断。
+                retry.notify_waiters();
+            }
+        }
+    }
+}
+
+/// 每个账号持有一个连接任务，销毁时断开。
+pub struct Connection {
+    task: JoinHandle<()>,
+}
+
+impl Drop for Connection {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+pub fn start(
     queue: Updates,
     user_id: String,
     token: String,
     device: String,
     platform: String,
     generation: u64,
+    retry: Arc<Notify>,
+) -> Connection {
+    let task = tokio::spawn(run(
+        queue, user_id, token, device, platform, generation, retry,
+    ));
+    Connection { task }
+}
+
+async fn run(
+    queue: Updates,
+    user_id: String,
+    token: String,
+    device: String,
+    platform: String,
+    generation: u64,
+    retry: Arc<Notify>,
 ) {
     let mut delay = 1u64;
     loop {
@@ -75,16 +130,52 @@ pub async fn run(
                 }
             }
         }
-        publish(
-            &queue,
-            json!({"@type":"updateConnection","state":"waiting","generation":generation}),
-        );
-        // 断开后让 HTTP 接口核验会话，不把“数据不合法”直接当作失效凭据。
-        publish(
-            &queue,
-            json!({"@type":"updateRefresh","generation":generation,"reason":"connectionClosed"}),
-        );
-        tokio::time::sleep(Duration::from_secs(delay)).await;
+        wait_for_retry(&retry, Duration::from_secs(delay), || {
+            let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
+            let retry_at_ms = (now + Duration::from_secs(delay)).as_millis() as u64;
+            publish(
+                &queue,
+                json!({"@type":"updateConnection","state":"waiting","retryAtMs":retry_at_ms,"generation":generation}),
+            );
+            // 断开后让 HTTP 接口核验会话，不把“数据不合法”直接当作失效凭据。
+            publish(
+                &queue,
+                json!({"@type":"updateRefresh","generation":generation,"reason":"connectionClosed"}),
+            );
+        }).await;
         delay = (delay * 2).min(30);
+    }
+}
+
+/// 先监听重试，再报告等待状态，避免丢掉收到状态后立刻发来的重试。
+async fn wait_for_retry(retry: &Notify, duration: Duration, waiting: impl FnOnce()) {
+    let notified = retry.notified();
+    let sleep = tokio::time::sleep(duration);
+    waiting();
+    tokio::select! { _ = notified => {}, _ = sleep => {} }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn only_current_session_can_skip_the_backoff() {
+        let control = RetryControl::default();
+        let retry = control.register(2);
+        assert!(
+            tokio::time::timeout(
+                Duration::from_millis(10),
+                wait_for_retry(&retry, Duration::from_secs(30), || control.retry_now(1)),
+            )
+            .await
+            .is_err()
+        );
+        tokio::time::timeout(
+            Duration::from_secs(1),
+            wait_for_retry(&retry, Duration::from_secs(30), || control.retry_now(2)),
+        )
+        .await
+        .unwrap();
     }
 }

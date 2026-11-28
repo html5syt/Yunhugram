@@ -1,7 +1,7 @@
 //! C ABI 的所有权边界。Dart 发送后即可释放入参；结果必须调用 yh_free。
 use crate::{
     engine::{Configuration, Engine},
-    socket::{Updates, publish},
+    socket::{RetryControl, Updates, publish},
 };
 use serde_json::{Value, json};
 use std::{
@@ -15,6 +15,7 @@ pub struct Client {
     runtime: Option<Runtime>,
     sender: mpsc::Sender<Value>,
     queue: Updates,
+    retry: RetryControl,
 }
 
 /// 创建独立客户端，不使用进程级全局网络状态。
@@ -38,7 +39,8 @@ pub unsafe extern "C" fn yh_create(config: *const c_char) -> *mut Client {
         return std::ptr::null_mut();
     };
     let queue = Arc::new(Mutex::new(VecDeque::new()));
-    let Ok(mut engine) = Engine::new(config, queue.clone()) else {
+    let retry = RetryControl::default();
+    let Ok(mut engine) = Engine::new(config, queue.clone(), retry.clone()) else {
         return std::ptr::null_mut();
     };
     let (sender, mut receiver) = mpsc::channel::<Value>(64);
@@ -57,6 +59,7 @@ pub unsafe extern "C" fn yh_create(config: *const c_char) -> *mut Client {
         runtime: Some(runtime),
         sender,
         queue,
+        retry,
     }))
 }
 
@@ -73,6 +76,17 @@ pub unsafe extern "C" fn yh_send(client: *mut Client, command: *const c_char) ->
         return -1;
     };
     let client = unsafe { &*client };
+    if value["@type"] == "retryConnection" {
+        let Some(generation) = value["generation"].as_u64() else {
+            return -1;
+        };
+        client.retry.retry_now(generation);
+        publish(
+            &client.queue,
+            json!({"@type":"response","@extra":value["@extra"],"data":{}}),
+        );
+        return 0;
+    }
     if client.sender.try_send(value).is_ok() {
         0
     } else {

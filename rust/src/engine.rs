@@ -4,11 +4,10 @@ use crate::{
     cache::Cache,
     network::{CoreError, Network, Result},
     protocol::User,
-    socket::{self, Updates},
+    socket::{self, RetryControl, Updates},
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
-use tokio::task::JoinHandle;
 
 #[derive(Deserialize)]
 pub struct Configuration {
@@ -23,11 +22,12 @@ pub struct Engine {
     pub user: Option<User>,
     pub cache: Cache,
     pub updates: Updates,
-    pub socket: Option<JoinHandle<()>>,
+    pub socket: Option<socket::Connection>,
+    pub retry: RetryControl,
     pub generation: u64,
 }
 impl Engine {
-    pub fn new(config: Configuration, updates: Updates) -> Result<Self> {
+    pub fn new(config: Configuration, updates: Updates, retry: RetryControl) -> Result<Self> {
         if config.device_id.is_empty() || config.cache_dir.is_empty() {
             return Err(CoreError::new("configuration", "缺少设备或保存目录设置"));
         }
@@ -40,6 +40,7 @@ impl Engine {
             cache,
             updates,
             socket: None,
+            retry,
             generation: 0,
         })
     }
@@ -109,9 +110,8 @@ impl Engine {
         }
     }
     pub fn clear_session(&mut self) {
-        if let Some(task) = self.socket.take() {
-            task.abort();
-        }
+        self.retry.clear();
+        self.socket = None;
         self.token.clear();
         self.user = None;
         self.generation += 1;
@@ -128,13 +128,6 @@ impl Engine {
                 &self.updates,
                 json!({"@type":"updateWarning","kind":"storage","message":"无法保存到本地，请检查可用空间和目录权限"}),
             );
-        }
-    }
-}
-impl Drop for Engine {
-    fn drop(&mut self) {
-        if let Some(task) = self.socket.take() {
-            task.abort();
         }
     }
 }

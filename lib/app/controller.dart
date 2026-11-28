@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/widgets.dart';
 import 'package:path_provider/path_provider.dart';
 import '../core/client.dart';
+import '../core/connection_status.dart';
 import '../core/credentials.dart';
 
 enum AppPhase { starting, login, home, error }
@@ -17,11 +18,13 @@ class AppController extends ChangeNotifier {
   String? error;
   final warning = ValueNotifier<String?>(null);
   int generation = 0;
-  ({int generation, String state})? _lastConnection;
+  ({int generation, ConnectionStatus status})? _lastConnection;
 
   /// 核心可能在令牌写入完成、主页挂载之前就报告连接状态。
-  String? get currentConnection =>
-      _lastConnection?.generation == generation ? _lastConnection!.state : null;
+  ConnectionStatus? get currentConnection =>
+      _lastConnection?.generation == generation
+      ? _lastConnection!.status
+      : null;
   StreamSubscription<Map<String, dynamic>>? _subscription;
   bool _disposed = false;
   bool _initializing = false;
@@ -45,7 +48,7 @@ class AppController extends ChangeNotifier {
           if (event['@type'] == 'updateConnection') {
             _lastConnection = (
               generation: event['generation'] as int,
-              state: event['state'] as String,
+              status: readConnectionStatus(event),
             );
           }
           if (event['@type'] == 'updateWarning') {
@@ -134,6 +137,7 @@ class AppController extends ChangeNotifier {
     _subscription?.cancel();
     client?.dispose();
     client = null;
+    _lastConnection = null;
     user = null;
     await initialize();
   }

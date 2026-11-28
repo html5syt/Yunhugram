@@ -18,22 +18,22 @@ impl Engine {
             .data
             .filter(|u| !u.id.is_empty())
             .ok_or_else(|| CoreError::new("protocol", "账号资料响应不完整"))?;
-        if let Some(task) = self.socket.take() {
-            task.abort();
-        }
+        self.retry.clear();
+        self.socket = None;
         self.generation += 1;
         self.token = token;
         self.user = Some(user.clone());
         self.cache.set_owner(&user.id);
         self.save_cache();
-        self.socket = Some(tokio::spawn(socket::run(
+        self.socket = Some(socket::start(
             self.updates.clone(),
             user.id.clone(),
             self.token.clone(),
             self.config.device_id.clone(),
             self.config.platform.clone(),
             self.generation,
-        )));
+            self.retry.register(self.generation),
+        ));
         Ok(json!({"user":user,"token":self.token,"generation":self.generation}))
     }
 }

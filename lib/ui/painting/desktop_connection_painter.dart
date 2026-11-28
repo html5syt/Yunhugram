@@ -1,6 +1,8 @@
 part of '../desktop_connection_badge.dart';
 
 const _desktopStatusWidth = 44.0;
+const _textInset = 40.0;
+const _retryPadding = 6.0;
 
 /// 按原版遮罩绘制两端和中段。转动与伸缩共用一个绘制层。
 class _DesktopConnectionPainter extends CustomPainter {
@@ -11,6 +13,10 @@ class _DesktopConnectionPainter extends CustomPainter {
     required this.spin,
     required this.images,
     required this.text,
+    required this.retry,
+    required this.retryWidth,
+    required this.retryHighlight,
+    required this.linkColor,
     required this.fill,
     required this.ink,
     required this.direction,
@@ -20,7 +26,10 @@ class _DesktopConnectionPainter extends CustomPainter {
   final AnimationController slide, expand, spin;
   final List<TgCellImage> images;
   final TextPainter text;
-  final Color fill, ink;
+  final TextPainter? retry;
+  final double retryWidth;
+  final ValueListenable<bool> retryHighlight;
+  final Color fill, ink, linkColor;
   final TextDirection direction;
   final bool reduced;
   final _brush = Paint();
@@ -49,10 +58,32 @@ class _DesktopConnectionPainter extends CustomPainter {
         images[i + 2].paint(canvas, body, tint: tint, fit: BoxFit.fill);
       }
     }
-    if (middle > 36) {
+    if (width > 2 * _textInset) {
       canvas.save();
-      canvas.clipRect(Rect.fromLTWH(40, 2, middle - 36, 40));
-      text.paint(canvas, Offset(rtl ? width - 40 - text.width : 40, 13));
+      canvas.clipRect(Rect.fromLTWH(_textInset, 2, width - 2 * _textInset, 40));
+      text.paint(
+        canvas,
+        Offset(rtl ? width - _textInset - text.width : _textInset, 13),
+      );
+      if (retry case final link?) {
+        // 展开时文字和链接一起露出，不让链接覆盖倒计时。
+        final start = rtl
+            ? width - size.width + _textInset + _retryPadding
+            : size.width - _textInset - retryWidth + _retryPadding;
+        link.paint(canvas, Offset(start, 13));
+        if (retryHighlight.value) {
+          final y =
+              14 +
+              link.computeDistanceToActualBaseline(TextBaseline.alphabetic);
+          canvas.drawLine(
+            Offset(start, y),
+            Offset(start + link.width, y),
+            _brush
+              ..color = linkColor
+              ..strokeWidth = 1,
+          );
+        }
+      }
       canvas.restore();
     }
     _drawArc(canvas, center);

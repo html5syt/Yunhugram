@@ -26,6 +26,7 @@ class HomeFake implements CoreClient {
   });
   final int conversations, messages;
   String? lastSentText;
+  int? retriedGeneration;
   @override
   final Stream<Map<String, dynamic>> updates;
   @override
@@ -34,6 +35,9 @@ class HomeFake implements CoreClient {
     Map<String, dynamic> args = const {},
   ]) async {
     if (type == 'sendMessage') lastSentText = args['text'] as String;
+    if (type == 'retryConnection') {
+      retriedGeneration = args['generation'] as int;
+    }
     return {
       'list': [
         if (type == 'getConversations')
@@ -290,23 +294,27 @@ void main() {
   );
 
   testWidgets(
-    '桌面连接提示忽略短暂重连，恢复在线后收起',
+    '桌面连接提示忽略短暂断线，长等待可提前重试',
     (tester) async {
       final events = StreamController<Map<String, dynamic>>.broadcast();
       addTearDown(events.close);
       final semantics = tester.ensureSemantics();
+      final client = HomeFake(updates: events.stream);
       final c = AppController()
         ..phase = AppPhase.home
-        ..client = HomeFake(updates: events.stream)
+        ..client = client
         ..user = {'id': '1', 'name': '测试', 'avatarUrl': ''}
         ..generation = 1;
       await tester.pumpWidget(YunhugramApp(controller: c));
       await tester.pumpAndSettle();
-      Future<void> report(String state) async {
+      Future<void> report(String state, {int? waitSeconds}) async {
         events.add({
           '@type': 'updateConnection',
           'state': state,
           'generation': 1,
+          if (waitSeconds != null)
+            'retryAtMs':
+                DateTime.now().millisecondsSinceEpoch + waitSeconds * 1000,
         });
         await tester.pump();
       }
@@ -325,7 +333,19 @@ void main() {
       expect(status, findsOneWidget);
       expect(tester.getRect(badge).left, 0);
       expect(tester.getSize(badge).height, 44);
+      final retry = find.bySemanticsLabel('立即重试');
+      await report('waiting', waitSeconds: 4);
+      expect(status, findsOneWidget);
+      expect(retry, findsNothing);
+      await report('waiting', waitSeconds: 8);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 160));
+      await tester.pump();
+      expect(find.bySemanticsLabel(RegExp(r'\d+ 秒后重新连接')), findsOneWidget);
+      await tester.tap(retry);
+      expect(client.retriedGeneration, 1);
       await report('online');
+      expect(retry, findsNothing);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 160));
       await tester.pump();
