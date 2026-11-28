@@ -1,15 +1,14 @@
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import '../../core/client.dart';
 import '../../l10n/strings.dart';
 import '../../ui/avatar.dart';
 import '../../ui/bar.dart';
-import '../../ui/button.dart';
-import '../../ui/progress.dart';
+import '../../ui/composer.dart';
 import '../../ui/theme.dart';
 import '../home/models.dart';
 import 'controller.dart';
 import 'history.dart';
+import 'wallpaper.dart';
 
 /// 移动端完整页面、桌面右侧详情共用同一聊天实现。
 class MessagePage extends StatefulWidget {
@@ -38,18 +37,18 @@ class _MessagePageState extends State<MessagePage> {
     widget.generation,
   )..load();
   final _input = TextEditingController();
-  final _focus = FocusNode();
   @override
   void dispose() {
     _model.dispose();
     _input.dispose();
-    _focus.dispose();
     super.dispose();
   }
 
   Future<void> _send() async {
-    if (await _model.send(_input.text) && mounted) {
-      _input.clear();
+    final draft = _input.text;
+    if (await _model.send(draft) && mounted) {
+      // 请求期间输入的新草稿留给下一条消息。
+      if (_input.text == draft) _input.clear();
       widget.onSent?.call();
     }
   }
@@ -94,44 +93,29 @@ class _MessagePageState extends State<MessagePage> {
               ),
             ),
             Expanded(
-              child: MessageHistory(
-                model: _model,
-                strings: widget.strings,
-                group: widget.peer.type == 2,
-              ),
-            ),
-            ColoredBox(
-              color: Tg.background,
-              child: Padding(
-                padding: const EdgeInsets.only(left: 16),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: EditableText(
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  ChatWallpaper(updates: _model.wallpaperUpdates),
+                  Column(
+                    children: [
+                      Expanded(
+                        child: MessageHistory(
+                          model: _model,
+                          strings: widget.strings,
+                          group: widget.peer.type == 2,
+                        ),
+                      ),
+                      TgComposer(
                         controller: _input,
-                        focusNode: _focus,
-                        style: Tg.text(17),
-                        cursorColor: Tg.blue,
-                        backgroundCursorColor: Tg.divider,
-                        minLines: 1,
-                        maxLines: 5,
-                        textInputAction: TextInputAction.newline,
-                        keyboardType: TextInputType.multiline,
+                        sending: _model.sending,
+                        hint: widget.strings('message'),
+                        sendLabel: widget.strings('send'),
+                        onSend: _send,
                       ),
-                    ),
-                    ValueListenableBuilder<bool>(
-                      valueListenable: _model.sending,
-                      builder: (context, sending, _) => TgButton(
-                        onPressed: sending ? null : _send,
-                        label: widget.strings('send'),
-                        padding: const EdgeInsets.all(16),
-                        child: sending
-                            ? const TgProgress()
-                            : const TgIcon('msg_send', color: Tg.blue),
-                      ),
-                    ),
-                  ],
-                ),
+                    ],
+                  ),
+                ],
               ),
             ),
           ],

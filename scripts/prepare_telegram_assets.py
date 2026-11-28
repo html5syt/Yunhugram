@@ -22,7 +22,7 @@ def convert_vector(source, output):
                      viewBox=f"0 0 {attrs['viewportWidth']} {attrs['viewportHeight']}")
     for child in src:
         path = {k.removeprefix(ANDROID): v for k, v in child.attrib.items()}
-        if child.tag != "path" or set(path) - {"pathData", "fillColor", "fillType", "strokeColor"} or (
+        if child.tag != "path" or set(path) - {"pathData", "fillColor", "fillType", "strokeColor", "strokeWidth"} or (
             path.get("strokeColor", "#00000000") != "#00000000"
         ):
             raise ValueError(f"不支持的矢量节点：{child.tag}")
@@ -45,7 +45,7 @@ def compile_svg(source, output):
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as directory:
-        for name in ("outline_search_1_24", "settings_language"):
+        for name in ("outline_search_1_24", "settings_language", "send_plane_24"):
             svg = Path(directory) / f"{name}.svg"
             convert_vector(ASSETS / f"{name}.xml", svg)
             compile_svg(svg, ASSETS / f"{name}.vec")
