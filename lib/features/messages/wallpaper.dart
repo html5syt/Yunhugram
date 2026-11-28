@@ -1,8 +1,8 @@
 import 'package:flutter/widgets.dart';
-import 'package:vector_graphics/vector_graphics.dart';
 
 import '../../ui/service_label.dart';
 import 'wallpaper_gradient.dart';
+import 'wallpaper_pattern.dart';
 
 /// 聊天壁纸单独绘制，滚动和输入不重绘壁纸，换色不重新布局消息。
 class ChatWallpaper extends StatefulWidget {
@@ -27,7 +27,7 @@ class _ChatWallpaperState extends State<ChatWallpaper>
     () => context.findRenderObject()! as RenderBox,
   );
   ImageStream? _stream;
-  PictureInfo? _pattern;
+  WallpaperPattern? _pattern;
   late final _listener = ImageStreamListener(
     (image, _) => _gradient.setImage(image),
   );
@@ -36,27 +36,29 @@ class _ChatWallpaperState extends State<ChatWallpaper>
   void initState() {
     super.initState();
     widget.updates.addListener(_advance);
-    vg
-        .loadPicture(
-          const AssetBytesLoader('assets/telegram/default_pattern.vec'),
-          null,
-        )
-        .then((pattern) {
-          if (!mounted) {
-            pattern.picture.dispose();
-            return;
-          }
-          setState(() => _pattern = pattern);
-        });
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    // 键盘和窗口大小变化只移动裁切位置，不重新绘制矢量原件。
+    if (_stream == null) {
+      final width = View.of(context).display.size.shortestSide.round();
+      _loadPattern(width);
+    }
     final stream = _asset.resolve(createLocalImageConfiguration(context));
     if (stream.key == _stream?.key) return;
     _stream?.removeListener(_listener);
     _stream = stream..addListener(_listener);
+  }
+
+  Future<void> _loadPattern(int width) async {
+    final pattern = await WallpaperPattern.load(width);
+    if (!mounted) {
+      pattern.dispose();
+      return;
+    }
+    setState(() => _pattern = pattern);
   }
 
   void _advance() {
@@ -77,7 +79,7 @@ class _ChatWallpaperState extends State<ChatWallpaper>
     widget.updates.removeListener(_advance);
     _stream?.removeListener(_listener);
     _gradient.dispose();
-    _pattern?.picture.dispose();
+    _pattern?.dispose();
     super.dispose();
   }
 
@@ -109,31 +111,11 @@ class _WallpaperScope extends InheritedWidget {
 class _WallpaperPainter extends CustomPainter {
   _WallpaperPainter(this.gradient, this.pattern) : super(repaint: gradient);
   final WallpaperGradient gradient;
-  final PictureInfo? pattern;
-  static final _patternPaint = Paint()
-    ..color = const Color(0x56000000)
-    ..blendMode = BlendMode.softLight;
+  final WallpaperPattern? pattern;
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (size.isEmpty) return;
-    final rect = Offset.zero & size;
-    gradient.paint(canvas, rect);
-    final artwork = pattern;
-    if (artwork == null) return;
-    final fitted = applyBoxFit(BoxFit.cover, artwork.size, size);
-    final src = Alignment.center.inscribe(
-      fitted.source,
-      Offset.zero & artwork.size,
-    );
-    canvas.save();
-    canvas.clipRect(rect);
-    canvas.saveLayer(rect, _patternPaint);
-    canvas.scale(size.width / src.width, size.height / src.height);
-    canvas.translate(-src.left, -src.top);
-    canvas.drawPicture(artwork.picture);
-    canvas.restore();
-    canvas.restore();
+    if (!size.isEmpty) gradient.paint(canvas, Offset.zero & size, pattern);
   }
 
   @override

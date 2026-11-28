@@ -11,6 +11,7 @@ POINTS = ((.80, .10), (.60, .20), (.35, .25), (.25, .60),
 COLORS = ((219, 221, 187), (107, 165, 135), (213, 216, 141), (136, 184, 132))
 COLUMNS, ROWS = 6, 4
 FRAMES_PER_PHASE = 3
+PATTERN_ALPHA = 255 * 34 // 100
 
 
 def png_chunk(kind, data):
@@ -43,11 +44,15 @@ def frame(index, pixels):
     return out
 
 
-def generate():
+def soft_light(value):
+    # 按原版整数查找表，用强度 34% 的黑色预混合柔光。
+    squared = (value * value + 127) // 255
+    return (PATTERN_ALPHA * squared // 255
+            + (255 - PATTERN_ALPHA) * value // 255)
+
+
+def append_tiles(scanlines, tiles):
     # 给每格复制一圈边缘像素，放大取样时不会混入邻格。
-    scanlines = bytearray()
-    pixels = [coordinates(x, y) for y in range(HEIGHT) for x in range(WIDTH)]
-    tiles = [frame(i, pixels) for i in range(COLUMNS * ROWS)]
     for row in range(ROWS):
         for y in range(-1, HEIGHT + 1):
             scanlines.append(0)
@@ -55,7 +60,16 @@ def generate():
             for tile in tiles[row * COLUMNS:(row + 1) * COLUMNS]:
                 line = tile[offset:offset + WIDTH * 3]
                 scanlines.extend(line[:3] + line + line[-3:])
-    header = struct.pack(">IIBBBBB", (WIDTH + 2) * COLUMNS, (HEIGHT + 2) * ROWS, 8, 2, 0, 0, 0)
+
+
+def generate():
+    scanlines = bytearray()
+    pixels = [coordinates(x, y) for y in range(HEIGHT) for x in range(WIDTH)]
+    tiles = [frame(i, pixels) for i in range(COLUMNS * ROWS)]
+    append_tiles(scanlines, tiles)
+    table = bytes(soft_light(i) for i in range(256))
+    append_tiles(scanlines, [tile.translate(table) for tile in tiles])
+    header = struct.pack(">IIBBBBB", (WIDTH + 2) * COLUMNS, (HEIGHT + 2) * ROWS * 2, 8, 2, 0, 0, 0)
     return (bytes.fromhex("89504e470d0a1a0a") + png_chunk(b"IHDR", header)
             + png_chunk(b"IDAT", zlib.compress(scanlines)) + png_chunk(b"IEND", b""))
 

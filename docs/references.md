@@ -35,7 +35,7 @@ Android 以 [DrKLO/Telegram 的固定提交](https://github.com/DrKLO/Telegram/t
 - `BlurredBackgroundProviderImpl.mainTabs`、`GlassRimRenderer`、`liquid_glass_shader.agsl`：底栏的着色、亮暗边和折射公式。`DownscaleScrollableNoiseSuppressor`：原版给底层画面降采样、模糊并调节饱和度。
 - `ActionBarMenuItem`、`ActionBarMenuSubItem` 和 `ActionBarPopupWindow`：菜单最小内容宽度 196dp、行高 48dp、边缘 8dp、原始九宫格底图与逐行出现方式。设置单行样式来自 `SettingsActivity.SettingCell`；仅展示云湖已支持的操作。
 - `ChatActivityEnterView`、`ChatInputViewsContainer`：文本输入尺寸、发送按钮的尺寸和动画、输入栏的圆角与边距。
-- `ChatActivity.processNewMessages`、`MotionBackgroundDrawable` 与 `jni/image.cpp`：本人消息触发默认壁纸换色、渐变采样。
+- `ChatActivity.processNewMessages`、`MotionBackgroundDrawable` 与 `jni/image.cpp`：本人消息触发默认壁纸换色、渐变采样。`Theme.createDefaultWallpaper`、`SvgHelper`、`MotionBackgroundPaint` 与 `wallpaper_pos_intensity.agsl`：默认图案按屏幕短边生成遮罩；快速绘制使用同一覆盖矩形采样渐变和遮罩，按遮罩透明度混合原色和柔光色。
 - `ChatActivity`、`ChatActionCell`、`LocaleController`：按天保留日期行标识、直接绘制居中日期条，并采用原版中英文日期格式。`Theme.applyChatServiceMessageColor`：日期底色采样无图案渐变，再调饱和度、亮度并叠加暗色。
 - `OutlineTextContainerView`：登录描边输入框的圆角、顶边缺口、标签缩放和焦点动画。
 - `LoginActivity`、`ChatMessageCell`、`MessageDrawable`：手机号和短信步骤、文字气泡。真实滑动验证码接口已验证返回 `code=1`，背景尺寸为 300×220；拼图尺寸由接口动态返回。
@@ -53,4 +53,4 @@ Android 以 [DrKLO/Telegram 的固定提交](https://github.com/DrKLO/Telegram/t
 | `res/raw/` | `default_pattern.svg`、`sms_incoming_info.json`、`tab_chats.json`、`tab_contacts.json` |
 | `assets/fonts/` | `rmedium.ttf`、`rextrabold.ttf` |
 
-原件及运行时文件保存在 [assets/telegram](../assets/telegram)。在依赖安装后，执行 `python scripts/prepare_telegram_assets.py`（需要 Pillow）可重新生成 Flutter 矢量文件及移除 Android 标记边后的九宫格底图；执行 `python scripts/generate_chat_gradient.py` 可重新生成聊天壁纸的 24 格渐变图，每格有效尺寸为 60×80 像素。两个脚本均不参与应用运行。云湖图标只供应用安装图标使用；素材权利及公开发布声明另行处理。
+原件及运行时文件保存在 [assets/telegram](../assets/telegram)。在依赖安装后，执行 `python scripts/prepare_telegram_assets.py`（需要 Pillow）可重新生成 Flutter 矢量文件及移除 Android 标记边后的九宫格底图；执行 `python scripts/generate_chat_gradient.py` 可重新生成聊天壁纸的 24 格渐变图，每格有效尺寸为 60×80 像素，图集下半部保存相同相位的柔光取样。两个脚本均不参与应用运行。云湖图标只供应用安装图标使用；素材权利及公开发布声明另行处理。

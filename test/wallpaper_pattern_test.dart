@@ -1,0 +1,77 @@
+import 'dart:ui' as ui;
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:yunhugram/features/messages/wallpaper_pattern.dart';
+
+void main() {
+  testWidgets('壁纸用同一覆盖矩形取渐变和图案，只在图案内混合柔光', (tester) async {
+    await tester.runAsync(() async {
+      // 双倍宽的图案在方形壁纸里居中裁切，从左到右检查透明、半透明和不透明。
+      final mask = await _raster(16, 8, (canvas) {
+        canvas.drawRect(
+          const ui.Rect.fromLTWH(7, 0, 2, 8),
+          ui.Paint()..color = const ui.Color(0x80000000),
+        );
+        canvas.drawRect(const ui.Rect.fromLTWH(9, 0, 7, 8), ui.Paint());
+      });
+      final atlas = await _raster(372, 656, (canvas) {
+        for (final (y, top, bottom) in [(1.0, 180, 140), (329.0, 160, 120)]) {
+          for (final (x, delta) in [(1.0, 0), (63.0, -40)]) {
+            for (final (dy, value) in [(0.0, top), (40.0, bottom)]) {
+              canvas.drawRect(
+                ui.Rect.fromLTWH(x, y + dy, 60, 40),
+                ui.Paint()..color = ui.Color.fromARGB(255, value + delta, 0, 0),
+              );
+            }
+          }
+        }
+      });
+      final program = await ui.FragmentProgram.fromAsset(
+        WallpaperPattern.asset,
+      );
+      final pattern = WallpaperPattern(program, mask);
+      addTearDown(pattern.dispose);
+      addTearDown(atlas.dispose);
+      for (final (progress, expected) in [
+        (0.0, [180, 170, 160, 140, 130, 120]),
+        (.5, [160, 150, 140, 120, 110, 100]),
+      ]) {
+        final image = await _raster(12, 12, (canvas) {
+          pattern.paint(
+            canvas,
+            const ui.Rect.fromLTWH(2, 2, 8, 8),
+            atlas,
+            const ui.Offset(1, 1),
+            const ui.Offset(63, 1),
+            progress,
+          );
+        });
+        try {
+          final pixels = (await image.toByteData())!;
+          expect([
+            for (final y in [3, 8])
+              for (final x in [3, 5, 8]) pixels.getUint8((y * 12 + x) * 4),
+          ], expected);
+          expect(pixels.getUint8(3), 0);
+        } finally {
+          image.dispose();
+        }
+      }
+    });
+  });
+}
+
+Future<ui.Image> _raster(
+  int width,
+  int height,
+  void Function(ui.Canvas) draw,
+) async {
+  final recorder = ui.PictureRecorder();
+  draw(ui.Canvas(recorder));
+  final picture = recorder.endRecording();
+  try {
+    return await picture.toImage(width, height);
+  } finally {
+    picture.dispose();
+  }
+}

@@ -30,6 +30,7 @@ flutter:
     - assets/telegram/
   shaders:
     - shaders/liquid_glass.frag
+    - shaders/chat_wallpaper.frag
   fonts:
     - family: TelegramMedium
       fonts:

@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/widgets.dart';
 
 import '../../ui/service_label.dart';
+import 'wallpaper_pattern.dart';
 
 /// 壁纸和日期共用渐变图、裁切位置与换色进度。日期不采样壁纸图案。
 class WallpaperGradient extends ChangeNotifier
@@ -69,13 +70,26 @@ class WallpaperGradient extends ChangeNotifier
 
   void advance() => _motion.advance();
 
-  void paint(Canvas canvas, Rect rect) {
+  void paint(Canvas canvas, Rect rect, WallpaperPattern? pattern) {
     final image = _image?.image;
     if (image == null) {
       canvas.drawRect(rect, _fallback);
       return;
     }
-    _drawFrames(canvas, image, rect, _motion.frame);
+    final frame = _motion.frame;
+    if (pattern == null) {
+      _drawFrames(canvas, image, rect, frame);
+      return;
+    }
+    final index = frame.floor();
+    pattern.paint(
+      canvas,
+      rect,
+      image,
+      _frames[index],
+      _frames[(index + 1) % _frames.length],
+      _frameMix(frame) / 255,
+    );
   }
 
   @override
