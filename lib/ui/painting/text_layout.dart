@@ -2,25 +2,37 @@ import 'package:flutter/painting.dart';
 
 /// 保留上次排好的文字。内容、样式和可用宽度都未改变时直接使用。
 class TgTextLayout {
-  TgTextLayout({this._singleLine = true});
+  TgTextLayout({this._singleLine = true}) : _fadeOverflow = false;
 
-  final bool _singleLine;
+  /// 单行文字溢出时在右边渐隐，不插入省略号。
+  TgTextLayout.fadingLine() : _singleLine = true, _fadeOverflow = true;
+
+  final bool _singleLine, _fadeOverflow;
   late final TextPainter _painter = _newPainter();
   Map<Color, TextPainter>? _tints;
   _TextLayoutKey? _key;
 
   TextPainter _newPainter() => TextPainter(
     maxLines: _singleLine ? 1 : null,
-    ellipsis: _singleLine ? '…' : null,
+    ellipsis: _singleLine && !_fadeOverflow ? '…' : null,
+    textAlign: _fadeOverflow ? TextAlign.left : TextAlign.start,
   );
 
-  double get width => _painter.width;
+  double get width => _fadeOverflow
+      ? _painter.width.clamp(0.0, _key!.maxWidth)
+      : _painter.width;
   double get height => _painter.height;
   double get alphabeticBaseline =>
       _painter.computeDistanceToActualBaseline(TextBaseline.alphabetic);
   List<LineMetrics> get lines => _painter.computeLineMetrics();
 
-  void layout(String text, TextStyle style, CellEnvironment env, double width) {
+  void layout(
+    String text,
+    TextStyle style,
+    CellEnvironment env,
+    double width, {
+    double fadeWidth = 16,
+  }) {
     final maxWidth = width.clamp(0.0, double.infinity);
     final key = (
       text: text,
@@ -29,6 +41,7 @@ class TgTextLayout {
       direction: env.direction,
       locale: env.locale,
       maxWidth: maxWidth,
+      fadeWidth: fadeWidth,
     );
     if (_key == key) return;
     _key = key;
@@ -42,12 +55,36 @@ class TgTextLayout {
       ..textDirection = key.direction
       ..textScaler = key.scale
       ..locale = key.locale
-      ..layout(maxWidth: key.maxWidth);
+      ..layout(maxWidth: _fadeOverflow ? double.infinity : key.maxWidth);
   }
 
   /// 同一份文字的状态配色只在首次使用时排版，不改变行的位置和尺寸。
   void paint(Canvas canvas, Offset offset, {Color? color}) {
     final key = _key!;
+    if (_fadeOverflow && _painter.width > key.maxWidth) {
+      if (key.maxWidth == 0) return;
+      final ink = color ?? key.style.color ?? const Color(0xff000000);
+      final painter = (_tints ??= {}).putIfAbsent(ink, () {
+        final fade = key.fadeWidth.clamp(0.0, key.maxWidth);
+        final shader = LinearGradient(
+          colors: [ink, ink.withValues(alpha: 0)],
+        ).createShader(Rect.fromLTWH(key.maxWidth - fade, 0, fade, 1));
+        final painter = _newPainter();
+        _shape(
+          painter,
+          key,
+          key.style.copyWith(foreground: Paint()..shader = shader),
+        );
+        return painter;
+      });
+      // 渐隐直接随字形绘制，不创建额外的合成图层。
+      canvas.save();
+      canvas.translate(offset.dx, offset.dy);
+      canvas.clipRect(Rect.fromLTWH(0, 0, key.maxWidth, height));
+      painter.paint(canvas, Offset.zero);
+      canvas.restore();
+      return;
+    }
     if (color == null || color == key.style.color) {
       _painter.paint(canvas, offset);
       return;
@@ -78,6 +115,7 @@ typedef _TextLayoutKey = ({
   TextDirection direction,
   Locale? locale,
   double maxWidth,
+  double fadeWidth,
 });
 
 typedef CellEnvironment = ({

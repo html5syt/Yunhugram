@@ -35,7 +35,7 @@ class _PeerHeadingBox extends RenderBox {
   double get _titleLeft => 2 + _dp(49.66);
   // 原版头像减去两个物理像素，而不是两个逻辑像素。
   double get _avatarSize => _dp(42) - 2 / _density;
-  final _title = TgTextLayout();
+  final _title = TgTextLayout.fadingLine();
   final _fallback = AvatarLayout();
   final _paint = Paint();
   late final _image = TgCellImage(markNeedsPaint);
@@ -105,6 +105,7 @@ class _PeerHeadingBox extends RenderBox {
       Tg.text(17.5, weight: FontWeight.w500),
       _environment,
       size.width - _titleLeft - 10,
+      fadeWidth: _dp(16),
     );
     _fallback.layout(_id!, _titleText!, _avatarSize, _environment);
   }

@@ -1,3 +1,5 @@
+import 'dart:ui' show PictureRecorder;
+
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -6,6 +8,7 @@ import 'package:yunhugram/features/messages/message.dart';
 import 'package:yunhugram/features/messages/wallpaper.dart';
 import 'package:yunhugram/l10n/strings.dart';
 import 'package:yunhugram/ui/list_cell.dart';
+import 'package:yunhugram/ui/painting/text_layout.dart';
 
 Widget _frame(Widget child, {double scale = 1}) => Directionality(
   textDirection: TextDirection.ltr,
@@ -28,6 +31,36 @@ ChatMessage _message(String sender, String text, DateTime at) =>
     });
 
 void main() {
+  testWidgets('过长标题在 16dp 内渐隐，日夜共用文字位置', (tester) async {
+    await tester.runAsync(() async {
+      final line = TgTextLayout.fadingLine();
+      addTearDown(line.dispose);
+      line.layout('XXXXXXXXXXXX', const TextStyle(fontSize: 10), (
+        scale: TextScaler.noScaling,
+        direction: TextDirection.ltr,
+        locale: null,
+      ), 80);
+      final recorder = PictureRecorder();
+      final canvas = Canvas(recorder);
+      line.paint(canvas, const Offset(4, 0), color: const Color(0xff000000));
+      line.paint(canvas, const Offset(4, 10), color: const Color(0xffffffff));
+      final picture = recorder.endRecording();
+      addTearDown(picture.dispose);
+      final image = await picture.toImage(90, 20);
+      addTearDown(image.dispose);
+      final bytes = (await image.toByteData())!;
+      int pixel(int x, int y, int channel) =>
+          bytes.getUint8((y * 90 + x) * 4 + channel);
+      for (final y in [5, 15]) {
+        expect(pixel(66, y, 3), 255);
+        expect(pixel(76, y, 3), closeTo(120, 4));
+        expect(pixel(85, y, 3), 0);
+      }
+      expect(pixel(76, 5, 0), 0);
+      expect(pixel(76, 15, 0), pixel(76, 15, 3));
+    });
+  });
+
   testWidgets('壁纸换色在半秒后停止，并遵守系统的关闭动画设置', (tester) async {
     final updates = ValueNotifier(0);
     addTearDown(updates.dispose);
