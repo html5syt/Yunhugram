@@ -1,0 +1,92 @@
+part of 'theme.dart';
+
+/// 收发气泡各自的底色、正文和时间颜色。渐变从聊天区顶部到底部。
+typedef TgBubbleColors = ({
+  Color fill,
+  Color text,
+  Color time,
+  List<Color>? gradient,
+});
+
+/// 编辑器与发送键配色，不沿用主页底栏的玻璃颜色。
+typedef TgComposerColors = ({
+  TgGlassColors glass,
+  Color ink,
+  Color hint,
+  Color cursor,
+  Color selection,
+  Color send,
+});
+
+/// 聊天组件共用的颜色，与页面布局和绘制方式无关。
+typedef TgChatColors = ({
+  TgBubbleColors incoming,
+  TgBubbleColors outgoing,
+  TgComposerColors composer,
+});
+
+const TgChatColors _dayChat = (
+  incoming: (
+    fill: Tg.background,
+    text: Color(0xff000000),
+    time: Color(0xffa1aab3),
+    gradient: null,
+  ),
+  outgoing: (
+    fill: Color(0xffefffde),
+    text: Color(0xff000000),
+    time: Color(0xff70b15c),
+    gradient: null,
+  ),
+  composer: (
+    glass: (
+      solid: Tg.background,
+      frostTint: Color(0xc2ffffff),
+      liquidTint: Tg.background,
+      rimTop: Tg.background,
+      rimBottom: Tg.background,
+      shadow: Color(0x20000000),
+    ),
+    ink: Color(0xff000000),
+    hint: Color(0xff858a84),
+    cursor: Color(0xff54a1db),
+    selection: Color(0x6662a9e3),
+    send: Tg.blue,
+  ),
+);
+
+const TgChatColors _nightChat = (
+  incoming: (
+    fill: Color(0xff1f2123),
+    text: Color(0xfffafafa),
+    time: Color(0xff7d7f81),
+    gradient: null,
+  ),
+  // 内置夜间配色覆盖主题文件中的发送气泡颜色。
+  outgoing: (
+    fill: Color(0xff258de5),
+    text: Tg.background,
+    time: Tg.background,
+    gradient: [
+      Color(0xff9f3eaa),
+      Color(0xff8146d7),
+      Color(0xff4272df),
+      Color(0xff258de5),
+    ],
+  ),
+  composer: (
+    glass: (
+      solid: Color(0xff1e1e1f),
+      frostTint: Color(0xc21e1e1f),
+      liquidTint: Color(0xff1e1e1f),
+      rimTop: Color(0x28ffffff),
+      rimBottom: Color(0x14ffffff),
+      shadow: Color(0x00000000),
+    ),
+    ink: Tg.background,
+    hint: Color(0x64ffffff),
+    cursor: Color(0xff54a1db),
+    selection: Color(0x5a62a9e3),
+    send: Tg.blue,
+  ),
+);

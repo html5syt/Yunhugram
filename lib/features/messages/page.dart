@@ -46,10 +46,7 @@ class _MessagePageState extends State<MessagePage> {
     widget.generation,
   )..load();
   final _input = TextEditingController();
-  static final _androidSystemBars = Tg.systemBars.copyWith(
-    statusBarColor: const Color(0x00000000),
-    systemNavigationBarColor: const Color(0x00000000),
-  );
+  static const _transparent = Color(0x00000000);
   @override
   void dispose() {
     _model.dispose();
@@ -71,8 +68,7 @@ class _MessagePageState extends State<MessagePage> {
     double height, {
     bool onWallpaper = false,
   }) {
-    // 透明栏仍使用与现有浅色壁纸匹配的文字和图标。
-    final colors = onWallpaper ? TgTheme.day.bar : TgTheme.of(context).bar;
+    final colors = TgTheme.of(context).bar;
     final leading = widget.onBack == null
         ? null
         : TgBarButton(
@@ -134,9 +130,19 @@ class _MessagePageState extends State<MessagePage> {
         ? 48.0
         : Tg.barHeight;
     final statusBar = MediaQuery.paddingOf(context).top;
+    final palette = TgTheme.of(context);
+    // 负强度夜间壁纸使用黑色系统栏背板，与图案无关。
+    final bars =
+        (palette.brightness == Brightness.dark
+                ? TgTheme.barsOn(const Color(0xff000000))
+                : Tg.systemBars)
+            .copyWith(
+              statusBarColor: _transparent,
+              systemNavigationBarColor: _transparent,
+            );
     // 顶栏玻璃按钮待单独对照；这里只画壁纸渐隐，不铺整条底色。
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: _androidSystemBars,
+      value: bars,
       child: ChatWallpaper(
         updates: _model.wallpaperUpdates,
         child: Stack(

@@ -233,6 +233,9 @@ void main() {
   testWidgets(
     'Android 聊天壁纸延伸至系统栏，历史可滚到顶栏下方',
     (tester) async {
+      final platform = tester.binding.platformDispatcher;
+      platform.platformBrightnessTestValue = Brightness.light;
+      addTearDown(platform.clearPlatformBrightnessTestValue);
       tester.view.physicalSize = const Size(360, 720);
       tester.view.devicePixelRatio = 1;
       tester.view.padding = const FakeViewPadding(top: 24, bottom: 24);
@@ -256,10 +259,14 @@ void main() {
       final composer = find.byType(TgComposer);
       final back = find.bySemanticsLabel('返回');
       const window = Rect.fromLTWH(0, 0, 360, 720);
-      Color? statusColor() => tester.binding.renderViews.single.debugLayer!
-          .find<SystemUiOverlayStyle>(const Offset(180, 12))
-          ?.statusBarColor;
-      expect(statusColor(), const Color(0x00000000));
+      SystemUiOverlayStyle? overlay() => tester
+          .binding
+          .renderViews
+          .single
+          .debugLayer!
+          .find<SystemUiOverlayStyle>(const Offset(180, 12));
+      expect(overlay()?.statusBarColor, const Color(0x00000000));
+      expect(overlay()?.statusBarIconBrightness, Brightness.dark);
       expect(tester.getRect(wallpaper), window);
       expect(tester.getRect(history), window);
       expect(tester.getRect(back).top, 24);
@@ -294,10 +301,17 @@ void main() {
       expect(tester.getRect(wallpaper), window);
       expect(tester.getRect(history).bottom, 540);
       expect(tester.getRect(composer).bottom, 540);
+      platform.platformBrightnessTestValue = Brightness.dark;
+      await tester.pumpAndSettle();
+      expect(overlay()?.statusBarColor, const Color(0x00000000));
+      expect(overlay()?.statusBarIconBrightness, Brightness.light);
+      expect(tester.getRect(wallpaper), window);
+      platform.platformBrightnessTestValue = Brightness.light;
+      await tester.pump();
       await tester.tap(back);
       await tester.pumpAndSettle();
       expect(wallpaper, findsNothing);
-      expect(statusColor(), const Color(0xffffffff));
+      expect(overlay()?.statusBarColor, const Color(0xffffffff));
       expect(find.byKey(const PageStorageKey('chats')), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
       controller.dispose();

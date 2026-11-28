@@ -37,6 +37,7 @@ Android 以 [DrKLO/Telegram 的固定提交](https://github.com/DrKLO/Telegram/t
 - `ActionBarMenuItem`、`ActionBarMenuSubItem` 和 `ActionBarPopupWindow`：菜单最小内容宽度 196dp、行高 48dp、边缘 8dp、原始九宫格底图与逐行出现方式。日夜配色使用 `actionBarDefaultSubmenu*` 与 `dialogButtonSelector`；底图按原版乘色，不替换透明度。设置单行样式来自 `SettingsActivity.SettingCell`；仅展示云湖已支持的操作。
 - `ChatActivityEnterView`、`ChatInputViewsContainer`：文本输入尺寸、发送按钮的尺寸和动画、输入栏的圆角与边距。
 - `ChatActivity.processNewMessages`、`MotionBackgroundDrawable` 与 `jni/image.cpp`：本人消息触发默认壁纸换色、渐变采样。`Theme.createDefaultWallpaper`、`SvgHelper`、`MotionBackgroundPaint` 与 `wallpaper_pos_intensity.agsl`：默认图案按屏幕短边生成遮罩；快速绘制使用同一覆盖矩形采样渐变和遮罩，按遮罩透明度混合原色和柔光色。
+- `Theme.ThemeInfo.setAccentColorOptions`：内置夜间预设覆盖主题文件中的默认壁纸和发送气泡配色；夜间壁纸为四点渐变及 −57% 图案强度。`MotionBackgroundPaint` 使用图案透明度遮罩渐变；`WallpaperBitmapProvider` 对负强度壁纸使用黑色背板。夜间远程图案尚未取得，暂沿用 `default_pattern.svg`。
 - `ChatActivity.checkUi_topFade`、`updateChatListViewTopPadding`、`ChatActivityFadeView`：聊天顶栏渐隐范围、历史顶部留白，以及上下渐隐的方向。`ActionBar.getCurrentActionBarHeight`：手机竖屏 56dp、横屏 48dp，平板 58dp。
 - `ChatActivity`、`ChatActionCell`、`LocaleController`：按天保留日期行标识、直接绘制居中日期条，并采用原版中英文日期格式。`Theme.applyChatServiceMessageColor`：日期底色采样无图案渐变，再调饱和度、亮度并叠加暗色。
 - `FragmentFloatingButton`、`TransformableLoginButtonView`、`RadialProgressView`：共用原版圆形按钮的边距和按压效果，登录步骤自绘箭头并与进度圆弧切换；联系人使用原始动画末帧。
@@ -61,7 +62,7 @@ Android 以 [DrKLO/Telegram 的固定提交](https://github.com/DrKLO/Telegram/t
 | `res/raw/` | `default_pattern.svg`、`sms_incoming_info.json`、`tsv_setup_mail.json`、`tab_chats.json`、`tab_contacts.json`、`write_contacts_fab_icon.json` |
 | `assets/fonts/` | `rmedium.ttf`、`rextrabold.ttf` |
 
-原件及运行时文件保存在 [assets/telegram](../assets/telegram)。在依赖安装后，执行 `python scripts/prepare_telegram_assets.py`（需要 Pillow）可重新生成 Flutter 矢量文件及移除 Android 标记边后的九宫格底图；执行 `python scripts/generate_chat_gradient.py` 可重新生成聊天壁纸的 24 格渐变图，每格有效尺寸为 60×80 像素，图集下半部保存相同相位的柔光取样。两个脚本均不参与应用运行。云湖图标只供应用安装图标使用；素材权利及公开发布声明另行处理。
+原件及运行时文件保存在 [assets/telegram](../assets/telegram)。在依赖安装后，执行 `python scripts/prepare_telegram_assets.py`（需要 Pillow）可重新生成 Flutter 矢量文件及移除 Android 标记边后的九宫格底图；执行 `python scripts/generate_chat_gradient.py` 可重新生成日夜两套 24 格聊天壁纸渐变图，每格有效尺寸为 60×80 像素；日间图集下半部另存相同相位的柔光取样。两个脚本均不参与应用运行。云湖图标只供应用安装图标使用；素材权利及公开发布声明另行处理。
 
 桌面会话行以 `telegramdesktop/tdesktop@fca0d08b6852df2195e11db91f7a4e3be2cbc4a4` 为准。`Telegram/Resources/icons/dialogs/` 下的 `dialogs_chatlist_mention.svg`、`dialogs_chat*.png` 和 `dialogs_bot*.png` 已用该提交的 Git 对象摘要核对。提及图标在绘制时使用由原始路径等比转换的 18 像素路径。群聊和机器人图标原件保存在 [assets/telegram/source](../assets/telegram/source)；准备脚本按原版规则将灰度值转为透明度，保留三个尺寸。`OpenSans-Regular.ttf` 和 `OpenSans-SemiBold.ttf` 来自该提交指定的 `desktop-app/lib_ui@b635328ff739f38c495601b5fc5e03688210143d` 的 `fonts/`，未作改动。
 

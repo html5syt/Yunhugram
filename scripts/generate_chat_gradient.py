@@ -1,4 +1,4 @@
-"""按 Telegram 的八个相位预先生成默认壁纸渐变。"""
+"""按 Telegram 的八个相位预先生成日夜壁纸渐变。"""
 import math
 import struct
 import zlib
@@ -8,7 +8,9 @@ from pathlib import Path
 WIDTH, HEIGHT = 60, 80
 POINTS = ((.80, .10), (.60, .20), (.35, .25), (.25, .60),
           (.20, .90), (.40, .80), (.65, .75), (.75, .40))
-COLORS = ((219, 221, 187), (107, 165, 135), (213, 216, 141), (136, 184, 132))
+DAY_COLORS = ((219, 221, 187), (107, 165, 135), (213, 216, 141), (136, 184, 132))
+# `ThemeInfo.setAccentColorOptions` 覆盖夜间主题文件的壁纸配色。
+NIGHT_COLORS = ((108, 127, 166), (46, 52, 75), (120, 116, 167), (51, 50, 88))
 COLUMNS, ROWS = 6, 4
 FRAMES_PER_PHASE = 3
 PATTERN_ALPHA = 255 * 34 // 100
@@ -30,7 +32,7 @@ def coordinates(x, y):
     return min(1, max(0, px)), min(1, max(0, py))
 
 
-def frame(index, pixels):
+def frame(index, pixels, colors):
     step, sample = divmod(index, FRAMES_PER_PHASE)
     fraction = sample / FRAMES_PER_PHASE
     a, b = positions(-step), positions(-step - 1)
@@ -40,7 +42,7 @@ def frame(index, pixels):
     for px, py in pixels:
         weights = [max(0, .9 - math.hypot(px - x, py - y)) ** 4 for x, y in points]
         out.extend(int(sum(w * c for w, c in zip(weights, rgb)) / sum(weights))
-                   for rgb in zip(*COLORS))
+                   for rgb in zip(*colors))
     return out
 
 
@@ -62,17 +64,20 @@ def append_tiles(scanlines, tiles):
                 scanlines.extend(line[:3] + line + line[-3:])
 
 
-def generate():
+def generate(colors, *, soft_pattern=False):
     scanlines = bytearray()
     pixels = [coordinates(x, y) for y in range(HEIGHT) for x in range(WIDTH)]
-    tiles = [frame(i, pixels) for i in range(COLUMNS * ROWS)]
+    tiles = [frame(i, pixels, colors) for i in range(COLUMNS * ROWS)]
     append_tiles(scanlines, tiles)
-    table = bytes(soft_light(i) for i in range(256))
-    append_tiles(scanlines, [tile.translate(table) for tile in tiles])
-    header = struct.pack(">IIBBBBB", (WIDTH + 2) * COLUMNS, (HEIGHT + 2) * ROWS * 2, 8, 2, 0, 0, 0)
+    if soft_pattern:
+        table = bytes(soft_light(i) for i in range(256))
+        append_tiles(scanlines, [tile.translate(table) for tile in tiles])
+    header = struct.pack(">IIBBBBB", (WIDTH + 2) * COLUMNS, (HEIGHT + 2) * ROWS * (2 if soft_pattern else 1), 8, 2, 0, 0, 0)
     return (bytes.fromhex("89504e470d0a1a0a") + png_chunk(b"IHDR", header)
             + png_chunk(b"IDAT", zlib.compress(scanlines)) + png_chunk(b"IEND", b""))
 
 
 if __name__ == "__main__":
-    (Path(__file__).resolve().parents[1] / "assets/telegram/default_gradient_frames.png").write_bytes(generate())
+    assets = Path(__file__).resolve().parents[1] / "assets/telegram"
+    (assets / "default_gradient_frames.png").write_bytes(generate(DAY_COLORS, soft_pattern=True))
+    (assets / "night_gradient_frames.png").write_bytes(generate(NIGHT_COLORS))

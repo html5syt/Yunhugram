@@ -18,10 +18,15 @@ class WallpaperGradient extends ChangeNotifier
   final _WallpaperMotion _motion;
   ImageInfo? _image;
   WallpaperEdgeFade? _topFade, _bottomFade;
+  bool _dark = false;
   Size? _size;
+  (double, List<Color>)? _bubbleGradientKey;
+  final _bubbleGradient = Paint();
   late Rect _crop;
   final _bitmap = Paint()..filterQuality = FilterQuality.low;
   static final _fallback = Paint()..color = const Color(0xffb3c498);
+  static final _nightFallback = Paint()..color = const Color(0xff000000);
+  static final _nightLabel = Paint()..color = const Color(0x96373737);
   static final _shade = Paint()..color = const Color(0x15000000);
   static final _floatingShade = Paint()..color = const Color(0x0f000000);
   static const _tile = WallpaperEdgeFade.frameSize;
@@ -31,38 +36,58 @@ class WallpaperGradient extends ChangeNotifier
     (i) => Offset(1 + (i % 6) * 62.0, 1 + (i ~/ 6) * 82.0),
   );
 
-  // 原版浅色壁纸标签：先调饱和度，再调亮度。
-  static const _brightness = .92;
-  static const _saturation = 1.6;
-  static const _chroma = (1 - _saturation) * _brightness;
-  static const _red = _chroma * .213;
-  static const _green = _chroma * .715;
-  static const _blue = _chroma * .072;
-  static const _diagonal = _brightness * _saturation;
-  static const _bias = -.06 * 255;
-  static const _labelFilter = ColorFilter.matrix(<double>[
-    _diagonal + _red,
-    _green,
-    _blue,
-    0,
-    _bias,
-    _red,
-    _diagonal + _green,
-    _blue,
-    0,
-    _bias,
-    _red,
-    _green,
-    _diagonal + _blue,
-    0,
-    _bias,
-    0,
-    0,
-    0,
-    1,
-    0,
-  ]);
-  final _labelLayer = Paint()..colorFilter = _labelFilter;
+  static final _dayFilter = _dateFilter(
+    saturation: 1.6,
+    brightness: .92,
+    bias: -.06,
+  );
+  static final _nightFilter = _dateFilter(
+    saturation: 1.1,
+    brightness: .4,
+    bias: .08,
+  );
+  final _labelLayer = Paint();
+
+  // 日期底色取纯渐变，先调整饱和度，再调整亮度。
+  static ColorFilter _dateFilter({
+    required double saturation,
+    required double brightness,
+    required double bias,
+  }) {
+    final chroma = (1 - saturation) * brightness;
+    final r = chroma * .213, g = chroma * .715, b = chroma * .072;
+    final diagonal = saturation * brightness, shift = bias * 255;
+    return ColorFilter.matrix([
+      diagonal + r,
+      g,
+      b,
+      0,
+      shift,
+      r,
+      diagonal + g,
+      b,
+      0,
+      shift,
+      r,
+      g,
+      diagonal + b,
+      0,
+      shift,
+      0,
+      0,
+      0,
+      1,
+      0,
+    ]);
+  }
+
+  void setDark(bool dark) {
+    if (_dark == dark) return;
+    _dark = dark;
+    _image?.dispose();
+    _image = null;
+    notifyListeners();
+  }
 
   void setImage(ImageInfo image) {
     _image?.dispose();
@@ -78,7 +103,7 @@ class WallpaperGradient extends ChangeNotifier
 
   void advance() => _motion.advance();
 
-  /// 渐隐和日期使用同一纯渐变，均不含壁纸图案。
+  /// 日间渐隐取纯渐变，负强度的夜间壁纸以黑色作为系统栏背板。
   void paintEdgeFade(
     Canvas canvas,
     RenderBox owner,
@@ -86,9 +111,14 @@ class WallpaperGradient extends ChangeNotifier
     Size size,
     WallpaperFadeEdge edge,
   ) {
+    if (size.isEmpty) return;
+    if (_dark) {
+      WallpaperEdgeFade.paintDark(canvas, offset & size, edge);
+      return;
+    }
     final image = _image?.image;
     final fade = edge == WallpaperFadeEdge.top ? _topFade : _bottomFade;
-    if (image == null || fade == null || size.isEmpty) return;
+    if (image == null || fade == null) return;
     final frame = _motion.frame;
     final index = frame.floor();
     fade.paint(canvas, offset & size, _boundsFor(owner, offset), image, (
@@ -106,10 +136,35 @@ class WallpaperGradient extends ChangeNotifier
     return (offset - position) & wallpaper.size;
   }
 
+  /// 发送气泡按聊天区高度共用着色器，不随单条消息重新起算。
+  void paintBubble(
+    Canvas canvas,
+    RenderBox owner,
+    Path shape,
+    List<Color> colors,
+  ) {
+    final bounds = _boundsFor(owner, Offset.zero);
+    final key = (bounds.height, colors);
+    if (_bubbleGradientKey != key) {
+      _bubbleGradientKey = key;
+      _bubbleGradient.shader = ui.Gradient.linear(
+        Offset.zero,
+        Offset(0, bounds.height),
+        colors,
+        [for (var i = 0; i < colors.length; i++) i / (colors.length - 1)],
+      );
+    }
+    canvas.save();
+    canvas.clipPath(shape);
+    canvas.translate(0, bounds.top);
+    canvas.drawPaint(_bubbleGradient);
+    canvas.restore();
+  }
+
   void paint(Canvas canvas, Rect rect, WallpaperPattern? pattern) {
     final image = _image?.image;
-    if (image == null) {
-      canvas.drawRect(rect, _fallback);
+    if (image == null || (_dark && pattern == null)) {
+      canvas.drawRect(rect, _dark ? _nightFallback : _fallback);
       return;
     }
     final frame = _motion.frame;
@@ -125,6 +180,7 @@ class WallpaperGradient extends ChangeNotifier
       _frames[index],
       _frames[(index + 1) % _frames.length],
       _frameMix(frame) / 255,
+      negativeIntensity: _dark ? .57 : 0,
     );
   }
 
@@ -137,33 +193,33 @@ class WallpaperGradient extends ChangeNotifier
     required bool floating,
   }) {
     final image = _image?.image;
-    if (image == null) return false;
+    if (image == null) {
+      if (!_dark) return false;
+      canvas.drawRRect(shape, _nightLabel);
+      return true;
+    }
     final bounds = _boundsFor(owner, offset);
     final frame = _motion.frame;
     final alpha = floating ? _floatingAlpha : 255;
+    final filter = _dark ? _nightFilter : _dayFilter;
 
     canvas.save();
     canvas.clipRRect(shape);
     if (_frameMix(frame) == 0) {
-      _drawFrames(
-        canvas,
-        image,
-        bounds,
-        frame,
-        filter: _labelFilter,
-        alpha: alpha,
-      );
+      _drawFrames(canvas, image, bounds, frame, filter: filter, alpha: alpha);
     } else {
       // 先混合相邻渐变，再给标签取色。合成范围只覆盖标签。
       canvas.saveLayer(
         shape.outerRect,
-        _labelLayer..color = Color.fromARGB(alpha, 0, 0, 0),
+        _labelLayer
+          ..colorFilter = filter
+          ..color = Color.fromARGB(alpha, 0, 0, 0),
       );
       _drawFrames(canvas, image, bounds, frame);
       canvas.restore();
     }
     canvas.restore();
-    canvas.drawRRect(shape, floating ? _floatingShade : _shade);
+    if (!_dark) canvas.drawRRect(shape, floating ? _floatingShade : _shade);
     return true;
   }
 

@@ -13,12 +13,14 @@ class TgComposerSend extends StatefulWidget {
     required this.sending,
     required this.label,
     required this.onSend,
+    required this.fill,
     super.key,
   });
 
   final ValueListenable<bool> hasDraft, sending;
   final String label;
   final VoidCallback onSend;
+  final Color fill;
 
   @override
   State<TgComposerSend> createState() => _TgComposerSendState();
@@ -158,6 +160,7 @@ class _TgComposerSendState extends State<TgComposerSend>
                     _highlight,
                     _busy,
                     _plane,
+                    widget.fill,
                     _repaint,
                   ),
                 ),
@@ -177,6 +180,7 @@ class _SendPainter extends CustomPainter {
     this.highlight,
     this.busy,
     this.plane,
+    this.fill,
     Listenable repaint,
   ) : super(repaint: repaint);
 
@@ -184,6 +188,7 @@ class _SendPainter extends CustomPainter {
   final ValueListenable<bool> highlight;
   final bool busy;
   final PictureInfo? plane;
+  final Color fill;
   final _paint = Paint();
   static const _radius = 19.0;
 
@@ -196,7 +201,7 @@ class _SendPainter extends CustomPainter {
     canvas.translate(size.width / 2, size.height / 2);
     canvas.scale(scale);
     _paint
-      ..color = Tg.blue.withValues(alpha: opacity)
+      ..color = fill.withValues(alpha: opacity)
       ..style = PaintingStyle.fill;
     canvas.drawCircle(Offset.zero, _radius, _paint);
     if (busy || highlight.value) {
@@ -230,5 +235,5 @@ class _SendPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_SendPainter old) =>
-      old.busy != busy || old.plane != plane;
+      old.busy != busy || old.plane != plane || old.fill != fill;
 }

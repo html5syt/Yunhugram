@@ -98,50 +98,55 @@ class _TgComposerState extends State<TgComposer> {
   }
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(7, 0, 7, 9),
-    child: TgGlassSurface(
-      radius: 22,
-      solid:
-          MediaQuery.disableAnimationsOf(context) ||
-          MediaQuery.accessibleNavigationOf(context),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.end,
-        children: [
-          Expanded(
-            // 表情和附件入口尚未实现，文字区暂不为它们留空。
-            child: Padding(
-              padding: const EdgeInsetsDirectional.only(start: 16),
-              child: RepaintBoundary(
-                child: CustomPaint(
-                  painter: _ComposerHint(widget.hint, _empty, _hintLayout, (
-                    scale: MediaQuery.textScalerOf(context),
-                    direction: Directionality.of(context),
-                    locale: Localizations.maybeLocaleOf(context),
-                  )),
-                  child: Padding(
-                    padding: const EdgeInsets.only(top: 9, bottom: _textBottom),
-                    child: Semantics(
-                      label: widget.hint,
-                      child: Focus(
-                        canRequestFocus: false,
-                        skipTraversal: true,
-                        onKeyEvent: _onKey,
-                        child: EditableText(
-                          controller: widget.controller,
-                          focusNode: _focus,
-                          style: Tg.text(
-                            _textSize,
-                            color: const Color(0xff000000),
+  Widget build(BuildContext context) {
+    final palette = TgTheme.of(context);
+    final colors = palette.chat.composer;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(7, 0, 7, 9),
+      child: TgGlassSurface(
+        radius: 22,
+        colors: colors.glass,
+        solid:
+            MediaQuery.disableAnimationsOf(context) ||
+            MediaQuery.accessibleNavigationOf(context),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Expanded(
+              // 表情和附件入口尚未实现，文字区暂不为它们留空。
+              child: Padding(
+                padding: const EdgeInsetsDirectional.only(start: 16),
+                child: RepaintBoundary(
+                  child: CustomPaint(
+                    painter: _ComposerHint(widget.hint, _empty, _hintLayout, (
+                      scale: MediaQuery.textScalerOf(context),
+                      direction: Directionality.of(context),
+                      locale: Localizations.maybeLocaleOf(context),
+                    ), colors.hint),
+                    child: Padding(
+                      padding: const EdgeInsets.only(
+                        top: 9,
+                        bottom: _textBottom,
+                      ),
+                      child: Semantics(
+                        label: widget.hint,
+                        child: Focus(
+                          canRequestFocus: false,
+                          skipTraversal: true,
+                          onKeyEvent: _onKey,
+                          child: EditableText(
+                            controller: widget.controller,
+                            focusNode: _focus,
+                            style: Tg.text(_textSize, color: colors.ink),
+                            cursorColor: colors.cursor,
+                            backgroundCursorColor: palette.divider,
+                            selectionColor: colors.selection,
+                            minLines: 1,
+                            maxLines: 6,
+                            textInputAction: TextInputAction.newline,
+                            keyboardType: TextInputType.multiline,
+                            textCapitalization: TextCapitalization.sentences,
                           ),
-                          cursorColor: const Color(0xff54a1db),
-                          backgroundCursorColor: Tg.divider,
-                          selectionColor: Tg.selected,
-                          minLines: 1,
-                          maxLines: 6,
-                          textInputAction: TextInputAction.newline,
-                          keyboardType: TextInputType.multiline,
-                          textCapitalization: TextCapitalization.sentences,
                         ),
                       ),
                     ),
@@ -149,34 +154,41 @@ class _TgComposerState extends State<TgComposer> {
                 ),
               ),
             ),
-          ),
-          TgComposerSend(
-            hasDraft: _hasDraft,
-            sending: widget.sending,
-            label: widget.sendLabel,
-            onSend: widget.onSend,
-          ),
-        ],
+            TgComposerSend(
+              hasDraft: _hasDraft,
+              sending: widget.sending,
+              label: widget.sendLabel,
+              onSend: widget.onSend,
+              fill: colors.send,
+            ),
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _ComposerHint extends CustomPainter {
-  _ComposerHint(this.hint, this.empty, this.layout, this.environment)
-    : super(repaint: empty);
+  _ComposerHint(
+    this.hint,
+    this.empty,
+    this.layout,
+    this.environment,
+    this.color,
+  ) : super(repaint: empty);
 
   final String hint;
   final ValueListenable<bool> empty;
   final TgTextLayout layout;
   final CellEnvironment environment;
+  final Color color;
 
   @override
   void paint(Canvas canvas, Size size) {
     if (!empty.value) return;
     layout.layout(
       hint,
-      Tg.text(_TgComposerState._textSize, color: const Color(0xff858a84)),
+      Tg.text(_TgComposerState._textSize),
       environment,
       size.width,
     );
@@ -188,10 +200,14 @@ class _ComposerHint extends CustomPainter {
             : 0,
         size.height - _TgComposerState._textBottom - layout.height,
       ),
+      color: color,
     );
   }
 
   @override
   bool shouldRepaint(_ComposerHint old) =>
-      old.hint != hint || old.environment != environment || old.empty != empty;
+      old.hint != hint ||
+      old.environment != environment ||
+      old.empty != empty ||
+      old.color != color;
 }

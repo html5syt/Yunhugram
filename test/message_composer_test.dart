@@ -44,6 +44,7 @@ void main() {
           {
             'msgId': '$id',
             'msgSeq': id,
+            if (id == 30) 'direction': 'right',
             'sendTimestampMs': DateTime(
               2026,
               1,
@@ -57,11 +58,11 @@ void main() {
           },
       ],
     );
-    final inset = ValueNotifier(0.0);
-    addTearDown(inset.dispose);
+    final windowState = ValueNotifier((keyboard: 0.0, dark: false));
+    addTearDown(windowState.dispose);
     await tester.pumpWidget(
-      ValueListenableBuilder<double>(
-        valueListenable: inset,
+      ValueListenableBuilder(
+        valueListenable: windowState,
         child: Directionality(
           textDirection: TextDirection.ltr,
           child: MessagePage(
@@ -71,12 +72,13 @@ void main() {
             strings: const Strings(Locale('zh')),
           ),
         ),
-        builder: (_, keyboard, child) => MediaQuery(
+        builder: (_, state, child) => MediaQuery(
           data: MediaQueryData(
             size: const Size(800, 600),
-            padding: EdgeInsets.only(bottom: keyboard == 0 ? 24 : 0),
+            padding: EdgeInsets.only(bottom: state.keyboard == 0 ? 24 : 0),
             viewPadding: const EdgeInsets.only(bottom: 24),
-            viewInsets: EdgeInsets.only(bottom: keyboard),
+            viewInsets: EdgeInsets.only(bottom: state.keyboard),
+            platformBrightness: state.dark ? Brightness.dark : Brightness.light,
             disableAnimations: true,
           ),
           child: child!,
@@ -100,7 +102,7 @@ void main() {
     expect(tester.getRect(newest).bottom, tester.getRect(composer).top - 7);
 
     await tester.showKeyboard(input);
-    inset.value = 180;
+    windowState.value = (keyboard: 180, dark: false);
     await tester.pump();
     expect(tester.getRect(wallpaper), wallpaperRect);
     expect(tester.getRect(viewport).bottom, screenBottom - 180);
@@ -122,11 +124,36 @@ void main() {
     expect(tester.getRect(composer), multipleLines);
     await drag.cancel();
     await tester.pump(const Duration(milliseconds: 500));
-    inset.value = 0;
+    final editor = tester.widget<EditableText>(input);
+    editor.controller.selection = const TextSelection(
+      baseOffset: 0,
+      extentOffset: 2,
+    );
+    final draft = editor.controller.value;
+    final scroll = tester
+        .state<ScrollableState>(find.byType(Scrollable).first)
+        .position;
+    final pixels = scroll.pixels;
+    final bubble = tester.renderObject(newest);
+    expect(bubble.isRepaintBoundary, isTrue);
+    windowState.value = (keyboard: 180, dark: true);
+    await tester.pump();
+    final nightEditor = tester.widget<EditableText>(input);
+    expect(nightEditor.style.color, const Color(0xffffffff));
+    expect(nightEditor.controller, same(editor.controller));
+    expect(nightEditor.controller.value, draft);
+    expect(nightEditor.focusNode.hasFocus, isTrue);
+    expect(scroll.pixels, pixels);
+    expect(tester.renderObject(newest), same(bubble));
+    expect(bubble.isRepaintBoundary, isFalse);
+    expect(tester.getRect(wallpaper), wallpaperRect);
+
+    windowState.value = (keyboard: 0, dark: false);
     await tester.pump();
     expect(tester.getRect(wallpaper), wallpaperRect);
     expect(tester.getRect(composer).bottom, screenBottom - 24);
     expect(tester.renderObject(composer), same(composerBox));
+    expect(bubble.isRepaintBoundary, isTrue);
   });
 
   testWidgets(

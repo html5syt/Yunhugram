@@ -1,6 +1,8 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+part 'chat_colors.dart';
+
 /// 颜色和尺寸参考 Android 版 Telegram 的 `ThemeColors`、`DialogCell` 和 `UserCell`。
 abstract final class Tg {
   static const background = Color(0xffffffff);
@@ -97,6 +99,7 @@ typedef TgNavigationColors = ({Color idle, Color icon, Color label});
 typedef TgPalette = ({
   Brightness brightness,
   TgDialogRowColors dialogRow,
+  TgChatColors chat,
   Color surface,
   Color groupedSurface,
   Color primaryText,
@@ -128,6 +131,7 @@ class TgTheme extends InheritedTheme {
 
   static const TgPalette day = (
     brightness: Brightness.light,
+    chat: _dayChat,
     mainGlass: (
       solid: Tg.background,
       frostTint: Color(0xc2ffffff),
@@ -198,6 +202,7 @@ class TgTheme extends InheritedTheme {
   );
   static const TgPalette night = (
     brightness: Brightness.dark,
+    chat: _nightChat,
     mainGlass: (
       solid: Color(0xff232324),
       // 将玻璃叠在 #181819 上时，反算出能得到目标底色的着色值。

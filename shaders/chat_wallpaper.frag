@@ -5,6 +5,7 @@ uniform vec2 uAtlasScale;
 uniform vec2 uFirst;
 uniform vec2 uNext;
 uniform float uProgress;
+uniform float uNegativeIntensity;
 uniform sampler2D uAtlas;
 uniform sampler2D uPattern;
 
@@ -14,6 +15,7 @@ vec3 sampleFrame(vec2 origin, vec2 uv, float mask) {
   // 每格 60×80，柔光版存放在图集下半部。
   vec2 pixel = origin + uv * vec2(60.0, 80.0);
   vec3 base = texture(uAtlas, pixel * uAtlasScale).rgb;
+  if (uNegativeIntensity > 0.0) return base * (mask * uNegativeIntensity);
   vec3 soft = texture(uAtlas, pixel * uAtlasScale + vec2(0.0, 0.5)).rgb;
   return mix(base, soft, mask);
 }

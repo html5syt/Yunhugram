@@ -89,9 +89,10 @@ void main() {
       final pattern = WallpaperPattern(program, mask);
       addTearDown(pattern.dispose);
       addTearDown(atlas.dispose);
-      for (final (progress, expected) in [
-        (0.0, [180, 170, 160, 140, 130, 120]),
-        (.5, [160, 150, 140, 120, 110, 100]),
+      for (final (progress, intensity, expected) in [
+        (0.0, 0.0, [180, 170, 160, 140, 130, 120]),
+        (.5, 0.0, [160, 150, 140, 120, 110, 100]),
+        (.5, .57, [0, 46, 91, 0, 34, 68]),
       ]) {
         final image = await _raster(12, 12, (canvas) {
           pattern.paint(
@@ -101,6 +102,7 @@ void main() {
             const ui.Offset(1, 1),
             const ui.Offset(63, 1),
             progress,
+            negativeIntensity: intensity,
           );
         });
         try {

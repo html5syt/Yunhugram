@@ -72,5 +72,32 @@ final class WallpaperEdgeFade {
     canvas.drawRect(region, _paint);
   }
 
+  static final _darkTop = _darkPaint(-48);
+  static final _darkBottom = _darkPaint(48);
+
+  static Paint _darkPaint(double height) =>
+      Paint()
+        ..shader = ui.Gradient.linear(
+          Offset.zero,
+          Offset(0, height),
+          const [
+            Color(0x00000000),
+            Color(0x55000000),
+            Color(0x9d000000),
+            Color(0xcf000000),
+          ],
+          const [0, 1 / 3, 2 / 3, 1],
+        );
+
+  /// 夜间使用同一组透明度色标，不采样壁纸图案。
+  static void paintDark(Canvas canvas, Rect region, WallpaperFadeEdge edge) {
+    final top = edge == WallpaperFadeEdge.top;
+    final origin = top ? region.bottom : region.top;
+    canvas.save();
+    canvas.translate(0, origin);
+    canvas.drawRect(region.translate(0, -origin), top ? _darkTop : _darkBottom);
+    canvas.restore();
+  }
+
   void dispose() => _shader.dispose();
 }

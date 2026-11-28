@@ -3,6 +3,7 @@ import 'package:flutter/rendering.dart';
 import '../../ui/painting/text_layout.dart';
 import '../../ui/theme.dart';
 import 'bubble_outline.dart';
+import 'wallpaper_gradient.dart';
 
 typedef BubbleData = ({
   String body,
@@ -31,11 +32,36 @@ class RenderMessageBubble extends RenderBox {
       _time = TgTextLayout();
   final _paint = Paint();
   static const _side = 11.0, _top = 7.0, _bottom = 5.0, _gap = 8.0;
-  static const _inTime = Color(0xffa1aab3),
-      _outTime = Color(0xff70b15c),
-      _out = Color(0xffefffde);
+  TgBubbleColors? _colors;
+  late Color _senderColor, _dimmedColor;
+  WallpaperGradient? _surface;
   _BubbleLayout? _layout;
   double? _width;
+
+  // 固定配色可缓存整行。共享渐变随滚动位置取色，不能缓存整行。
+  @override
+  bool get isRepaintBoundary => _surface == null;
+
+  void configureColors(
+    TgBubbleColors colors, {
+    required Color sender,
+    required Color dimmed,
+    WallpaperGradient? surface,
+  }) {
+    if (_colors == colors &&
+        _senderColor == sender &&
+        _dimmedColor == dimmed &&
+        _surface == surface) {
+      return;
+    }
+    final wasBoundary = isRepaintBoundary;
+    _colors = colors;
+    _senderColor = sender;
+    _dimmedColor = dimmed;
+    _surface = surface;
+    if (wasBoundary != isRepaintBoundary) markNeedsCompositingBitsUpdate();
+    markNeedsPaint();
+  }
 
   void configure(BubbleData data, CellEnvironment env) {
     if (_data == data && _env == env) return;
@@ -60,22 +86,12 @@ class RenderMessageBubble extends RenderBox {
     final hasSender = data.sender.isNotEmpty;
     sender.layout(
       data.sender,
-      Tg.text(14, color: Tg.blueText, weight: FontWeight.w500),
+      Tg.text(14, weight: FontWeight.w500),
       _env,
       maxText,
     );
-    time.layout(
-      data.time,
-      Tg.text(12, color: data.outgoing ? _outTime : _inTime),
-      _env,
-      maxText,
-    );
-    body.layout(
-      data.body,
-      Tg.text(16, color: data.dimmed ? Tg.muted : Tg.foreground),
-      _env,
-      maxText,
-    );
+    time.layout(data.time, Tg.text(12), _env, maxText);
+    body.layout(data.body, Tg.text(16), _env, maxText);
     final lines = body.lines;
     final lastLine = lines.isEmpty ? 0.0 : lines.last.width;
     // 从右向左书写时，时间另起一行，避免与文字重叠。
@@ -148,13 +164,21 @@ class RenderMessageBubble extends RenderBox {
     canvas.save();
     canvas.translate(offset.dx, offset.dy);
     canvas.clipRect(Offset.zero & size);
-    canvas.drawPath(
-      layout.outline,
-      _paint..color = data.outgoing ? _out : Tg.background,
+    final colors = _colors!;
+    if (_surface case final surface?) {
+      surface.paintBubble(canvas, this, layout.outline, colors.gradient!);
+    } else {
+      canvas.drawPath(layout.outline, _paint..color = colors.fill);
+    }
+    if (data.sender.isNotEmpty) {
+      _sender.paint(canvas, layout.sender, color: _senderColor);
+    }
+    _body.paint(
+      canvas,
+      layout.text,
+      color: data.dimmed ? _dimmedColor : colors.text,
     );
-    if (data.sender.isNotEmpty) _sender.paint(canvas, layout.sender);
-    _body.paint(canvas, layout.text);
-    _time.paint(canvas, layout.time);
+    _time.paint(canvas, layout.time, color: colors.time);
     canvas.restore();
   }
 

@@ -175,26 +175,24 @@ class _MessageHistoryState extends State<MessageHistory>
                           key: row.key,
                         );
                       }
-                      return RepaintBoundary(
+                      return MessageBubble(
                         key: row.key,
-                        child: MessageBubble(
-                          data: message,
-                          strings: strings,
+                        data: message,
+                        strings: strings,
+                        group: group,
+                        joinAbove: joinsMessage(
+                          message,
+                          i + 1 < messages.length ? messages[i + 1] : null,
                           group: group,
-                          joinAbove: joinsMessage(
-                            message,
-                            i + 1 < messages.length ? messages[i + 1] : null,
-                            group: group,
-                          ),
-                          joinBelow: joinsMessage(
-                            message,
-                            i > 0 ? messages[i - 1] : null,
-                            group: group,
-                          ),
+                        ),
+                        joinBelow: joinsMessage(
+                          message,
+                          i > 0 ? messages[i - 1] : null,
+                          group: group,
                         ),
                       );
                     },
-                    // 日期随位置取色，不缓存整行；消息气泡仍保留绘制边界。
+                    // 日期和渐变气泡按位置取色，只缓存固定配色的气泡。
                     addRepaintBoundaries: false,
                     findChildIndexCallback: rows.indexOf,
                     childCount: rows.length + (model.hasMore ? 1 : 0),

@@ -2,6 +2,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
 
+import '../../ui/theme.dart';
 import 'wallpaper_edge_fade.dart';
 import 'wallpaper_gradient.dart';
 import 'wallpaper_pattern.dart';
@@ -21,8 +22,11 @@ class ChatWallpaper extends StatefulWidget {
 
 class _ChatWallpaperState extends State<ChatWallpaper>
     with SingleTickerProviderStateMixin {
-  static const _asset = AssetImage(
+  static const _dayAsset = AssetImage(
     'assets/telegram/default_gradient_frames.png',
+  );
+  static const _nightAsset = AssetImage(
+    'assets/telegram/night_gradient_frames.png',
   );
   late final _gradient = WallpaperGradient(
     this,
@@ -54,7 +58,11 @@ class _ChatWallpaperState extends State<ChatWallpaper>
       final width = View.of(context).display.size.shortestSide.round();
       _loadPattern(width);
     }
-    final stream = _asset.resolve(createLocalImageConfiguration(context));
+    final dark = TgTheme.of(context).brightness == Brightness.dark;
+    _gradient.setDark(dark);
+    final stream = (dark ? _nightAsset : _dayAsset).resolve(
+      createLocalImageConfiguration(context),
+    );
     if (stream.key == _stream?.key) return;
     _stream?.removeListener(_listener);
     _stream = stream..addListener(_listener);

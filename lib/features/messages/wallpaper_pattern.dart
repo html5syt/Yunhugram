@@ -3,7 +3,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/painting.dart';
 import 'package:vector_graphics/vector_graphics.dart';
 
-/// 把默认壁纸的渐变与原版图案合成到一次绘制，不为柔光另外创建全屏图层。
+/// 一次绘制合成壁纸渐变和图案，不为柔光或透明度遮罩创建全屏图层。
 final class WallpaperPattern {
   WallpaperPattern(ui.FragmentProgram program, this._mask)
     : _shader = program.fragmentShader() {
@@ -48,8 +48,9 @@ final class WallpaperPattern {
     ui.Image atlas,
     Offset first,
     Offset next,
-    double progress,
-  ) {
+    double progress, {
+    double negativeIntensity = 0,
+  }) {
     if (_rect != rect) {
       _rect = rect;
       // 原版快速绘制把渐变铺满图案的覆盖矩形，两者一起居中裁切。
@@ -78,7 +79,8 @@ final class WallpaperPattern {
       ..setFloat(7, first.dy)
       ..setFloat(8, next.dx)
       ..setFloat(9, next.dy)
-      ..setFloat(10, progress);
+      ..setFloat(10, progress)
+      ..setFloat(11, negativeIntensity);
     canvas.drawRect(rect, _paint);
   }
 
