@@ -1,0 +1,158 @@
+import 'dart:math' as math;
+import 'package:flutter/painting.dart';
+import '../../ui/desktop_chat_metrics.dart';
+import '../../ui/painting/desktop_text.dart';
+import '../../ui/painting/text_layout.dart';
+import '../../ui/theme.dart';
+import 'bubble_outline.dart';
+
+typedef BubbleData = ({
+  String body,
+  String sender,
+  String time,
+  bool outgoing,
+  bool group,
+  bool dimmed,
+  bool joinAbove,
+  bool joinBelow,
+});
+
+typedef BubbleLayout = ({
+  double height,
+  Offset text,
+  Offset sender,
+  Offset time,
+  Path? android,
+  RRect? desktop,
+  bool right,
+});
+
+const _side = 11.0, _top = 7.0, _bottom = 5.0, _gap = 8.0;
+
+/// Android 沿用窄气泡的最大宽度和独立的时间字号。
+BubbleLayout measureAndroidBubble(
+  BubbleData data,
+  CellEnvironment env,
+  double width,
+  TgTextLayout body,
+  TgTextLayout sender,
+  TgTextLayout time,
+) {
+  final maxText = math.max(
+    0.0,
+    math.min(width - 40.0, width * .84 - _side * 2),
+  );
+  final hasSender = data.sender.isNotEmpty;
+  sender.layout(
+    data.sender,
+    Tg.text(14, weight: FontWeight.w500),
+    env,
+    maxText,
+  );
+  time.layout(data.time, Tg.text(12), env, maxText);
+  body.layout(data.body, Tg.text(16), env, maxText);
+  final lines = body.lines;
+  final lastLine = lines.isEmpty ? 0.0 : lines.last.width;
+  // 从右向左书写时，时间另起一行，避免与文字重叠。
+  final inline =
+      env.direction == TextDirection.ltr &&
+      (lines.isEmpty || lines.last.left < 1) &&
+      lastLine + _gap + time.width <= maxText;
+  final textWidth = math.max(
+    math.max(body.width, sender.width),
+    inline ? lastLine + _gap + time.width : time.width,
+  );
+  final bubbleWidth = math.min(width, textWidth + _side * 2);
+  final x = data.outgoing
+      ? math.max(0.0, width - bubbleWidth - 8.0)
+      : math.min(8.0, math.max(0.0, width - bubbleWidth));
+  final y = data.joinAbove ? 1.0 : 3.0;
+  final textY = y + _top + (hasSender ? sender.height + 2 : 0);
+  final bodyEnd = textY + body.height;
+  final timeY = inline
+      ? math.max(textY, bodyEnd - time.height + 1)
+      : bodyEnd + 1;
+  final bottom = math.max(bodyEnd, timeY + time.height) + _bottom;
+  return (
+    height: bottom + (data.joinBelow ? 1 : 3),
+    text: Offset(x + _side, textY),
+    sender: Offset(x + _side, y + _top),
+    time: Offset(x + bubbleWidth - _side - time.width, timeY),
+    android: bubbleOutline(
+      Rect.fromLTRB(x, y, x + bubbleWidth, bottom),
+      outgoing: data.outgoing,
+      joinedAbove: data.joinAbove,
+      joinedBelow: data.joinBelow,
+    ),
+    desktop: null,
+    right: false,
+  );
+}
+
+final _desktopText = tgDesktopText(13, const Color(0xff000000));
+final _desktopName = tgDesktopText(13, const Color(0xff000000), semibold: true);
+
+/// 桌面时间占据正文末行的预留区，放不下时只补足时间所需的高度。
+BubbleLayout measureDesktopBubble(
+  BubbleData data,
+  CellEnvironment env,
+  double width,
+  TgTextLayout body,
+  TgTextLayout sender,
+  TgTextLayout time,
+) {
+  const pad = 11.0, vertical = 8.0, dateDx = 2.0, dateDy = 5.0;
+  const maxWidth = TgDesktopChatMetrics.messageMaxWidth;
+  const left = TgDesktopChatMetrics.messageLeft;
+  const avatarSkip = TgDesktopChatMetrics.avatarSkip;
+  const rightMargin = left + avatarSkip;
+  final wide = width >= TgDesktopChatMetrics.wideThreshold;
+  final right = data.outgoing && !wide;
+  final hasAvatar = wide || (data.group && !data.outgoing);
+  final available = math.max(0.0, width - left - rightMargin);
+  final maxText = math.max(0.0, math.min(available, maxWidth) - 2 * pad);
+  sender.layout(data.sender, _desktopName, env, maxText);
+  time.layout(data.time, _desktopText, env, maxText);
+  body.layout(data.body, _desktopText, env, maxText);
+  final lines = body.lines;
+  final lastLine = lines.isEmpty ? 0.0 : lines.last.width;
+  final skip = 12.0 + time.width - dateDx;
+  final inline =
+      env.direction == TextDirection.ltr &&
+      (lines.isEmpty || lines.last.left < 1) &&
+      lastLine + skip <= maxText;
+  final contentWidth = math.max(
+    math.max(body.width, sender.width),
+    inline ? lastLine + skip : time.width,
+  );
+  final bubbleWidth = math.min(available, contentWidth.ceil() + 2 * pad);
+  final x = right
+      ? width - rightMargin - bubbleWidth
+      : left + (hasAvatar ? avatarSkip : 0);
+  final y = data.joinAbove ? 0.0 : 6.0;
+  final textY = y + vertical + (data.sender.isEmpty ? 0.0 : sender.height);
+  final bodyEnd = textY + body.height;
+  final extra = inline ? 0.0 : math.max(0.0, time.height - dateDy);
+  final bottom = bodyEnd + extra + vertical;
+  const large = Radius.circular(16), small = Radius.circular(6);
+  final top = data.joinAbove ? small : large;
+  final lower = data.joinBelow ? small : Radius.zero;
+  return (
+    height: bottom + TgDesktopChatMetrics.messageBottom,
+    text: Offset(x + pad, textY),
+    sender: Offset(x + pad, y + vertical),
+    time: Offset(
+      x + bubbleWidth - pad + dateDx - time.width,
+      bottom - vertical + dateDy - time.height,
+    ),
+    android: null,
+    desktop: RRect.fromRectAndCorners(
+      Rect.fromLTRB(x, y, x + bubbleWidth, bottom),
+      topLeft: right ? large : top,
+      topRight: right ? top : large,
+      bottomLeft: right ? large : lower,
+      bottomRight: right ? lower : large,
+    ).scaleRadii(),
+    right: right,
+  );
+}

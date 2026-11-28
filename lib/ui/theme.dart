@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 part 'chat_colors.dart';
+part 'desktop_bubble_colors.dart';
 
 /// 颜色和尺寸参考 Android 版 Telegram 的 `ThemeColors`、`DialogCell` 和 `UserCell`。
 abstract final class Tg {

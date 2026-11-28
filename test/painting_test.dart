@@ -8,6 +8,7 @@ import 'package:yunhugram/features/messages/message.dart';
 import 'package:yunhugram/features/messages/wallpaper.dart';
 import 'package:yunhugram/l10n/strings.dart';
 import 'package:yunhugram/ui/list_cell.dart';
+import 'package:yunhugram/ui/theme.dart';
 import 'package:yunhugram/ui/painting/text_layout.dart';
 
 Widget _frame(Widget child, {double scale = 1}) => Directionality(
@@ -18,17 +19,21 @@ Widget _frame(Widget child, {double scale = 1}) => Directionality(
   ),
 );
 
-ChatMessage _message(String sender, String text, DateTime at) =>
-    parseChatMessage({
-      'msgId': 'm',
-      'msgSeq': 1,
-      'sendTimestampMs': at.millisecondsSinceEpoch,
-      'sender': {'chatId': sender, 'name': '测试'},
-      'direction': 'left',
-      'contentType': 1,
-      'content': {'text': text},
-      'recallTimestamp': 0,
-    });
+ChatMessage _message(
+  String sender,
+  String text,
+  DateTime at, {
+  bool outgoing = false,
+}) => parseChatMessage({
+  'msgId': 'm',
+  'msgSeq': 1,
+  'sendTimestampMs': at.millisecondsSinceEpoch,
+  'sender': {'chatId': sender, 'name': '测试'},
+  'direction': outgoing ? 'right' : 'left',
+  'contentType': 1,
+  'content': {'text': text},
+  'recallTimestamp': 0,
+});
 
 void main() {
   testWidgets('过长标题在 16dp 内渐隐，日夜共用文字位置', (tester) async {
@@ -141,6 +146,53 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('桌面气泡换色不改尺寸，宽栏改从左边绘制', (tester) async {
+    tester.view.physicalSize = const Size(1024, 600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final data = _message('42', 'Hi', DateTime(2026, 1, 1, 12), outgoing: true);
+    final bubble = MessageBubble(
+      data: data,
+      strings: const Strings(Locale('en')),
+      group: false,
+      desktop: true,
+      desktopTime: '12:00',
+    );
+    Future<void> mount(double width, TgPalette palette) => tester.pumpWidget(
+      _frame(
+        TgTheme(
+          palette: palette,
+          child: SizedBox(width: width, child: bubble),
+        ),
+      ),
+    );
+    final row = find.byWidget(bubble);
+    Rect shape(Color fill) {
+      final canvas = TestRecordingCanvas();
+      tester
+          .renderObject<RenderBox>(row)
+          .paint(TestRecordingPaintingContext(canvas), Offset.zero);
+      final draw = canvas.invocations
+          .lastWhere((call) => call.invocation.memberName == #drawRRect)
+          .invocation;
+      final args = draw.positionalArguments;
+      expect((args[1] as Paint).color.toARGB32(), fill.toARGB32());
+      return (args[0] as RRect).outerRect;
+    }
+
+    await mount(600, TgTheme.day);
+    final box = tester.renderObject<RenderBox>(row);
+    final height = box.size.height;
+    expect(shape(const Color(0xffeffdde)).right, 544);
+    await mount(600, TgTheme.night);
+    expect(tester.renderObject(row), same(box));
+    expect(box.size.height, height);
+    expect(shape(const Color(0xff2b5278)).right, 544);
+    await mount(900, TgTheme.night);
+    expect(shape(const Color(0xff2b5278)).left, 56);
+  });
+
   test('群聊只连接同一发送者的同日邻居', () {
     final first = _message('42', 'a', DateTime(2026, 1, 1, 23, 58));
     final second = _message('42', 'b', DateTime(2026, 1, 1, 23, 59));
@@ -149,5 +201,11 @@ void main() {
     expect(joinsMessage(first, second, group: true), isTrue);
     expect(joinsMessage(first, third, group: true), isFalse);
     expect(joinsMessage(first, fourth, group: true), isFalse);
+    final newer = _message('42', 'e', DateTime(2026, 1, 1, 22, 15));
+    final almost = _message('42', 'a', DateTime(2026, 1, 1, 22, 0, 1));
+    final boundary = _message('42', 'a', DateTime(2026, 1, 1, 22));
+    expect(joinsMessage(almost, newer, group: true), isFalse);
+    expect(joinsMessage(almost, newer, group: true, desktop: true), isTrue);
+    expect(joinsMessage(boundary, newer, group: true, desktop: true), isFalse);
   });
 }

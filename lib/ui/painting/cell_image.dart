@@ -9,12 +9,13 @@ class TgCellImage {
   ImageInfo? _frame;
   late final _listener = ImageStreamListener(_onImage, onError: (_, _) {});
 
-  void bind(ImageProvider? provider, ImageConfiguration configuration) {
+  bool bind(ImageProvider? provider, ImageConfiguration configuration) {
     final stream = provider?.resolve(configuration);
-    if (stream?.key == _stream?.key) return;
+    if (stream?.key == _stream?.key) return false;
     unbind();
     _stream = stream;
     stream?.addListener(_listener);
+    return true;
   }
 
   void _onImage(ImageInfo frame, bool synchronous) {

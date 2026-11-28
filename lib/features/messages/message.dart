@@ -34,8 +34,13 @@ ChatMessage parseChatMessage(Map<String, dynamic> data) {
   );
 }
 
-/// 只把确认为同一发送者、且同日相隔不超过五分钟的相邻消息连起来。
-bool joinsMessage(ChatMessage a, ChatMessage? b, {required bool group}) {
+/// 同日、同一发送者的相邻消息可连在一起。Android 最多五分钟，桌面少于十五分钟。
+bool joinsMessage(
+  ChatMessage a,
+  ChatMessage? b, {
+  required bool group,
+  bool desktop = false,
+}) {
   if (b == null ||
       a.outgoing != b.outgoing ||
       !a.supported ||
@@ -49,6 +54,9 @@ bool joinsMessage(ChatMessage a, ChatMessage? b, {required bool group}) {
       (a.senderId.isEmpty || a.senderId != b.senderId)) {
     return false;
   }
-  return a.day == b.day &&
-      a.sentAt.difference(b.sentAt).abs() <= const Duration(minutes: 5);
+  if (a.day != b.day) return false;
+  final gap = a.sentAt.difference(b.sentAt).abs();
+  return desktop
+      ? gap < const Duration(minutes: 15)
+      : gap <= const Duration(minutes: 5);
 }

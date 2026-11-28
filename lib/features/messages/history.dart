@@ -1,5 +1,7 @@
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/widgets.dart';
 import '../../l10n/calendar.dart';
+import '../../l10n/desktop_calendar.dart';
 import '../../l10n/strings.dart';
 import '../../ui/button.dart';
 import '../../ui/load_state.dart';
@@ -7,6 +9,7 @@ import '../../ui/service_label.dart';
 import '../../ui/theme.dart';
 import 'bubble.dart';
 import 'controller.dart';
+import 'desktop_bubble_tail.dart';
 import 'history_date_visibility.dart';
 import 'history_sliver.dart';
 import 'history_top_layer.dart';
@@ -37,6 +40,8 @@ class MessageHistory extends StatefulWidget {
 
 class _MessageHistoryState extends State<MessageHistory>
     with SingleTickerProviderStateMixin {
+  DesktopShortCalendar? _calendar;
+  DesktopBubbleTail? _tail;
   final _floatingDate = HistoryFloatingDate();
   late final _dateVisibility = HistoryDateVisibility(vsync: this);
 
@@ -44,6 +49,21 @@ class _MessageHistoryState extends State<MessageHistory>
   void didChangeDependencies() {
     super.didChangeDependencies();
     _dateVisibility.disableAnimations = MediaQuery.disableAnimationsOf(context);
+    _resolveTail();
+  }
+
+  @override
+  void didUpdateWidget(MessageHistory oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.desktop != oldWidget.desktop) _resolveTail();
+  }
+
+  void _resolveTail() {
+    if (widget.desktop) {
+      (_tail ??= DesktopBubbleTail()).resolve(
+        createLocalImageConfiguration(context),
+      );
+    }
   }
 
   bool _onScroll(ScrollNotification event) {
@@ -80,6 +100,7 @@ class _MessageHistoryState extends State<MessageHistory>
 
   @override
   void dispose() {
+    _tail?.dispose();
     _dateVisibility.dispose();
     _floatingDate.dispose();
     super.dispose();
@@ -96,6 +117,12 @@ class _MessageHistoryState extends State<MessageHistory>
       final rows = model.historyRows;
       final now = DateTime.now();
       final desktop = widget.desktop;
+      final calendar = desktop
+          ? _calendar ??= DesktopShortCalendar(
+              defaultTargetPlatform,
+              WidgetsBinding.instance.platformDispatcher.locale,
+            )
+          : null;
       final surface = desktop ? null : ChatWallpaper.gradientOf(context);
       final desktopDateBackground = desktop
           ? TgTheme.of(context).desktopDateBackground
@@ -170,15 +197,20 @@ class _MessageHistoryState extends State<MessageHistory>
                           data: message,
                           strings: strings,
                           group: group,
+                          desktop: desktop,
+                          desktopTime: calendar?.time(message.sentAt),
+                          tail: desktop ? _tail : null,
                           joinAbove: joinsMessage(
                             message,
                             i + 1 < messages.length ? messages[i + 1] : null,
                             group: group,
+                            desktop: desktop,
                           ),
                           joinBelow: joinsMessage(
                             message,
                             i > 0 ? messages[i - 1] : null,
                             group: group,
+                            desktop: desktop,
                           ),
                         );
                       },

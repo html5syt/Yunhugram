@@ -1,27 +1,9 @@
-import 'dart:math' as math;
 import 'package:flutter/rendering.dart';
 import '../../ui/painting/text_layout.dart';
 import '../../ui/theme.dart';
-import 'bubble_outline.dart';
+import 'bubble_layout.dart';
+import 'desktop_bubble_tail.dart';
 import 'wallpaper_gradient.dart';
-
-typedef BubbleData = ({
-  String body,
-  String sender,
-  String time,
-  bool outgoing,
-  bool dimmed,
-  bool joinAbove,
-  bool joinBelow,
-});
-
-typedef _BubbleLayout = ({
-  double height,
-  Offset text,
-  Offset sender,
-  Offset time,
-  Path outline,
-});
 
 /// 测量和绘制使用同一份布局结果。最后一行放不下时间时才另起一行。
 class RenderMessageBubble extends RenderBox {
@@ -31,11 +13,13 @@ class RenderMessageBubble extends RenderBox {
       _sender = TgTextLayout(),
       _time = TgTextLayout();
   final _paint = Paint();
-  static const _side = 11.0, _top = 7.0, _bottom = 5.0, _gap = 8.0;
   TgBubbleColors? _colors;
   late Color _senderColor, _dimmedColor;
   WallpaperGradient? _surface;
-  _BubbleLayout? _layout;
+  BubbleLayout? _layout;
+  bool _desktop = false;
+  DesktopBubbleTail? _tail;
+  Color? _shadow;
   double? _width;
 
   // 固定配色可缓存整行。共享渐变随滚动位置取色，不能缓存整行。
@@ -47,11 +31,13 @@ class RenderMessageBubble extends RenderBox {
     required Color sender,
     required Color dimmed,
     WallpaperGradient? surface,
+    Color? shadow,
   }) {
     if (_colors == colors &&
         _senderColor == sender &&
         _dimmedColor == dimmed &&
-        _surface == surface) {
+        _surface == surface &&
+        _shadow == shadow) {
       return;
     }
     final wasBoundary = isRepaintBoundary;
@@ -59,12 +45,25 @@ class RenderMessageBubble extends RenderBox {
     _senderColor = sender;
     _dimmedColor = dimmed;
     _surface = surface;
+    _shadow = shadow;
     if (wasBoundary != isRepaintBoundary) markNeedsCompositingBitsUpdate();
     markNeedsPaint();
   }
 
-  void configure(BubbleData data, CellEnvironment env) {
-    if (_data == data && _env == env) return;
+  void configure(
+    BubbleData data,
+    CellEnvironment env, {
+    required bool desktop,
+    DesktopBubbleTail? tail,
+  }) {
+    if (_tail != tail) {
+      if (attached) _tail?.removeListener(markNeedsPaint);
+      _tail = tail;
+      if (attached) _tail?.addListener(markNeedsPaint);
+      markNeedsPaint();
+    }
+    if (_data == data && _env == env && _desktop == desktop) return;
+    _desktop = desktop;
     _data = data;
     _env = env;
     _layout = null;
@@ -72,61 +71,31 @@ class RenderMessageBubble extends RenderBox {
     markNeedsSemanticsUpdate();
   }
 
-  _BubbleLayout _measure(
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    _tail?.addListener(markNeedsPaint);
+  }
+
+  @override
+  void detach() {
+    _tail?.removeListener(markNeedsPaint);
+    super.detach();
+  }
+
+  BubbleLayout _measure(
     double width,
     TgTextLayout body,
     TgTextLayout sender,
     TgTextLayout time,
-  ) {
-    final data = _data!;
-    final maxText = math.max(
-      0.0,
-      math.min(width - 40.0, width * .84 - _side * 2),
-    );
-    final hasSender = data.sender.isNotEmpty;
-    sender.layout(
-      data.sender,
-      Tg.text(14, weight: FontWeight.w500),
-      _env,
-      maxText,
-    );
-    time.layout(data.time, Tg.text(12), _env, maxText);
-    body.layout(data.body, Tg.text(16), _env, maxText);
-    final lines = body.lines;
-    final lastLine = lines.isEmpty ? 0.0 : lines.last.width;
-    // 从右向左书写时，时间另起一行，避免与文字重叠。
-    final inline =
-        _env.direction == TextDirection.ltr &&
-        (lines.isEmpty || lines.last.left < 1) &&
-        lastLine + _gap + time.width <= maxText;
-    final textWidth = math.max(
-      math.max(body.width, sender.width),
-      inline ? lastLine + _gap + time.width : time.width,
-    );
-    final bubbleWidth = math.min(width, textWidth + _side * 2);
-    final x = data.outgoing
-        ? math.max(0.0, width - bubbleWidth - 8.0)
-        : math.min(8.0, math.max(0.0, width - bubbleWidth));
-    final y = data.joinAbove ? 1.0 : 3.0;
-    final textY = y + _top + (hasSender ? sender.height + 2 : 0);
-    final bodyEnd = textY + body.height;
-    final timeY = inline
-        ? math.max(textY, bodyEnd - time.height + 1)
-        : bodyEnd + 1;
-    final bottom = math.max(bodyEnd, timeY + time.height) + _bottom;
-    return (
-      height: bottom + (data.joinBelow ? 1 : 3),
-      text: Offset(x + _side, textY),
-      sender: Offset(x + _side, y + _top),
-      time: Offset(x + bubbleWidth - _side - time.width, timeY),
-      outline: bubbleOutline(
-        Rect.fromLTRB(x, y, x + bubbleWidth, bottom),
-        outgoing: data.outgoing,
-        joinedAbove: data.joinAbove,
-        joinedBelow: data.joinBelow,
-      ),
-    );
-  }
+  ) => (_desktop ? measureDesktopBubble : measureAndroidBubble)(
+    _data!,
+    _env,
+    width,
+    body,
+    sender,
+    time,
+  );
 
   @override
   Size computeDryLayout(BoxConstraints constraints) {
@@ -165,10 +134,21 @@ class RenderMessageBubble extends RenderBox {
     canvas.translate(offset.dx, offset.dy);
     canvas.clipRect(Offset.zero & size);
     final colors = _colors!;
-    if (_surface case final surface?) {
-      surface.paintBubble(canvas, this, layout.outline, colors.gradient!);
+    if (layout.desktop case final outline?) {
+      paintDesktopBubble(
+        canvas,
+        outline,
+        _paint,
+        fill: colors.fill,
+        shadow: _shadow!,
+        tail: _tail,
+        right: layout.right,
+        joinedBelow: data.joinBelow,
+      );
+    } else if (_surface case final surface?) {
+      surface.paintBubble(canvas, this, layout.android!, colors.gradient!);
     } else {
-      canvas.drawPath(layout.outline, _paint..color = colors.fill);
+      canvas.drawPath(layout.android!, _paint..color = colors.fill);
     }
     if (data.sender.isNotEmpty) {
       _sender.paint(canvas, layout.sender, color: _senderColor);

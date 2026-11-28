@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import '../../l10n/strings.dart';
 import '../../ui/theme.dart';
+import 'desktop_bubble_tail.dart';
 import 'message.dart';
 import 'render_bubble.dart';
 import 'wallpaper.dart';
@@ -11,6 +12,9 @@ class MessageBubble extends LeafRenderObjectWidget {
     required this.data,
     required this.strings,
     required this.group,
+    this.desktop = false,
+    this.desktopTime,
+    this.tail,
     this.joinAbove = false,
     this.joinBelow = false,
     super.key,
@@ -18,17 +22,25 @@ class MessageBubble extends LeafRenderObjectWidget {
 
   final ChatMessage data;
   final Strings strings;
-  final bool group, joinAbove, joinBelow;
+  final bool group, joinAbove, joinBelow, desktop;
+  final String? desktopTime;
+  final DesktopBubbleTail? tail;
 
   void _configure(BuildContext context, RenderMessageBubble box) {
     final palette = TgTheme.of(context);
-    final colors = data.outgoing
-        ? palette.chat.outgoing
-        : palette.chat.incoming;
+    final desktopColors = desktop
+        ? palette.desktopBubbles(data.outgoing)
+        : null;
+    final colors =
+        desktopColors?.bubble ??
+        (data.outgoing ? palette.chat.outgoing : palette.chat.incoming);
     box.configureColors(
       colors,
-      sender: palette.accentText,
-      dimmed: palette.secondaryText,
+      sender: desktop
+          ? palette.desktopSenderColor(data.senderId)
+          : palette.accentText,
+      dimmed: desktop ? colors.time : palette.secondaryText,
+      shadow: desktopColors?.shadow,
       surface: colors.gradient == null
           ? null
           : ChatWallpaper.gradientOf(context),
@@ -41,7 +53,8 @@ class MessageBubble extends LeafRenderObjectWidget {
             ? strings('messageUnsupported')
             : data.text,
         sender: group && !data.outgoing && !joinAbove ? data.sender : '',
-        time: data.time,
+        time: desktopTime ?? data.time,
+        group: group,
         outgoing: data.outgoing,
         dimmed: data.recalled || !data.supported,
         joinAbove: joinAbove,
@@ -52,6 +65,8 @@ class MessageBubble extends LeafRenderObjectWidget {
         direction: Directionality.of(context),
         locale: Localizations.maybeLocaleOf(context),
       ),
+      desktop: desktop,
+      tail: joinBelow ? null : tail,
     );
   }
 
