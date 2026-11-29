@@ -17,7 +17,7 @@ impl Engine {
             "getChatUser" | "getGroupInfo" | "getGroupMembers" | "getChatBoard" | "setChatMuted" | "editGroupMember" => {
                 self.chat_command(kind, args).await
             }
-            "editGroupSettings" | "editGroupNickname" | "editChatRemark" => {
+            "editGroupSettings" | "setGroupPermission" | "editGroupNickname" | "editChatRemark" => {
                 self.chat_settings_command(kind, args).await
             }
             "createBot" => {

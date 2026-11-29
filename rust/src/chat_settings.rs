@@ -37,6 +37,17 @@ impl Engine {
                     )
                     .await?;
             }
+            "setGroupPermission" => {
+                let (path, body, owner_only) = group_permission(id, args)?;
+                let group = self.read_group_info(id).await?;
+                if group.group_id != id
+                    || !(group.permission_level == 100
+                        || (!owner_only && group.permission_level == 2))
+                {
+                    return Err(CoreError::new("request", "??????????"));
+                }
+                self.net.json(path, &self.token, body).await?;
+            }
             "editGroupNickname" => {
                 let nickname = args["nickname"].as_str().ok_or_else(invalid_change)?;
                 self.net
@@ -65,6 +76,52 @@ impl Engine {
             _ => return Err(invalid_change()),
         }
         Ok(json!({}))
+    }
+}
+
+fn group_permission(id: &str, args: &Value) -> Result<(&'static str, Value, bool)> {
+    let value = &args["value"];
+    match args["setting"].as_str() {
+        Some("limitedMsgType") => {
+            let mut types = std::collections::BTreeSet::new();
+            for kind in value.as_array().ok_or_else(invalid_change)? {
+                let kind = kind.as_i64().filter(|kind| (1..=255).contains(kind));
+                types.insert(kind.ok_or_else(invalid_change)?);
+            }
+            let types = types
+                .into_iter()
+                .map(|kind| kind.to_string())
+                .collect::<Vec<_>>()
+                .join(",");
+            Ok((
+                "v1/group/msg-type-limit",
+                json!({"groupId": id, "type": types}),
+                false,
+            ))
+        }
+        Some("denyMembersUploadToGroupDisk") => {
+            let deny = value.as_bool().ok_or_else(invalid_change)?;
+            Ok((
+                "v1/group/edit-stop-member-upload-group-file",
+                json!({
+                    "groupId": id, "stopMemberUploadGroupFile": i32::from(deny),
+                }),
+                true,
+            ))
+        }
+        Some("autoDeleteMessage") => {
+            let days = value
+                .as_i64()
+                .filter(|days| matches!(days, 0 | 90 | 365 | 730));
+            Ok((
+                "v1/group/edit-auto-delete-message",
+                json!({
+                    "groupId": id, "autoDeleteMessage": days.ok_or_else(invalid_change)?,
+                }),
+                true,
+            ))
+        }
+        _ => Err(invalid_change()),
     }
 }
 
@@ -108,6 +165,28 @@ fn group_edit(group: GroupInfo, changes: &Value) -> Result<EditGroupRequest> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn group_permissions_match_server_values() {
+        let (_, body, owner_only) = group_permission(
+            "123",
+            &json!({
+                "setting": "limitedMsgType", "value": [11, 2, 11],
+            }),
+        )
+        .unwrap();
+        assert!(!owner_only);
+        assert_eq!(body["type"], "2,11");
+        assert!(
+            group_permission(
+                "123",
+                &json!({
+                    "setting": "autoDeleteMessage", "value": 1,
+                })
+            )
+            .is_err()
+        );
+    }
 
     #[test]
     fn group_overwrite_preserves_unedited_settings() {

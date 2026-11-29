@@ -46,12 +46,18 @@ pub struct GroupInfo {
     pub do_not_disturb: bool,
     #[prost(string, repeated, tag = "20")]
     pub admin: Vec<String>,
+    #[prost(string, tag = "22")]
+    pub limited_msg_type: String,
     #[prost(string, tag = "23")]
     pub owner: String,
     #[prost(string, tag = "28")]
     pub my_group_nickname: String,
     #[prost(bool, tag = "30")]
     pub hide_group_members: bool,
+    #[prost(int32, tag = "32")]
+    pub auto_delete_message: i32,
+    #[prost(bool, tag = "33")]
+    pub deny_members_upload_to_group_disk: bool,
 }
 
 #[derive(Clone, PartialEq, Message)]

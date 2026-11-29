@@ -10,6 +10,7 @@ import '../../ui/progress.dart';
 import '../../ui/switch_mark.dart';
 import '../../ui/theme.dart';
 import '../profile/subpage.dart';
+import 'group_permissions.dart';
 
 /// 资料编辑只发送有改动的字段，保存失败时保留输入。
 Future<bool?> openChatSettings(
@@ -94,6 +95,7 @@ class _ChatSettingsPageState extends State<_ChatSettingsPage> {
     if (widget.kind == ChatSettingsKind.group)
       for (final key in _groupFlags.keys) key: _initial[key] == true,
   };
+  late final _permissions = Map<String, dynamic>.of(widget.data);
   bool _saving = false;
   String? _error;
 
@@ -198,6 +200,25 @@ class _ChatSettingsPageState extends State<_ChatSettingsPage> {
                       ? null
                       : () => setState(() => _flags[entry.key] = !entry.value),
                 ),
+            ],
+            if (widget.kind == ChatSettingsKind.group) ...[
+              const SizedBox(height: 12),
+              TgDetailRow(
+                title: s('groupPermissions'),
+                leading: TgIcon(
+                  'msg_permissions',
+                  color: palette.secondaryText,
+                ),
+                onTap: _saving
+                    ? null
+                    : () => openGroupPermissions(
+                        context,
+                        widget.client,
+                        s,
+                        widget.id,
+                        _permissions,
+                      ),
+              ),
             ],
             if (_error case final error?)
               Padding(
