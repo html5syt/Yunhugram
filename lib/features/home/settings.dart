@@ -14,6 +14,7 @@ import '../../ui/theme.dart';
 import '../contacts/invitations.dart';
 import '../profile/activity_page.dart';
 import '../profile/subpage.dart';
+import 'accent_picker.dart';
 import 'account_selector.dart';
 import 'controller.dart';
 import 'folders/settings.dart';
@@ -274,11 +275,11 @@ class _AppearanceView extends StatefulWidget {
 class _AppearanceViewState extends State<_AppearanceView> {
   bool _saving = false;
 
-  Future<void> _select(AppTheme theme, Strings s) async {
-    if (_saving || theme == widget.app.theme) return;
+  Future<void> _save(Future<void> Function() change, Strings s) async {
+    if (_saving) return;
     setState(() => _saving = true);
     try {
-      await widget.app.setTheme(theme);
+      await change();
     } on ClientError catch (error) {
       if (mounted) await noticeTg(context, s, error.message);
     } finally {
@@ -302,10 +303,20 @@ class _AppearanceViewState extends State<_AppearanceView> {
                 child: _SettingsRow(
                   title: s(_themeLabel(theme)),
                   value: theme == widget.app.theme ? '✓' : null,
-                  onTap: _saving ? null : () => _select(theme, s),
+                  onTap: _saving
+                      ? null
+                      : () => _save(() => widget.app.setTheme(theme), s),
                 ),
               ),
           ]),
+          const SizedBox(height: 10),
+          AccentPicker(
+            selected: widget.app.accent,
+            strings: s,
+            onChanged: _saving
+                ? null
+                : (accent) => _save(() => widget.app.setAccent(accent), s),
+          ),
         ],
       ),
     );

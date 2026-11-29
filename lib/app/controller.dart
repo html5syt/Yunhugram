@@ -6,6 +6,7 @@ import '../core/account_vault.dart';
 import '../core/client.dart';
 import '../core/connection_status.dart';
 import '../core/credentials.dart';
+import '../ui/theme.dart';
 
 part 'account_sessions.dart';
 
@@ -21,6 +22,7 @@ class AppController extends ChangeNotifier {
   AppPhase phase = AppPhase.starting;
   Locale locale = const Locale('zh');
   AppTheme theme = AppTheme.system;
+  TgAccent accent = TgAccent.classic;
   final Credentials credentials;
   CoreClient? _core;
   CoreClient? _scoped;
@@ -74,6 +76,8 @@ class AppController extends ChangeNotifier {
         locale = Locale(await credentials.readLanguage() ?? 'zh');
         final savedTheme = await credentials.readTheme();
         theme = AppTheme.values.asNameMap()[savedTheme] ?? AppTheme.system;
+        final savedAccent = await credentials.readAccent();
+        accent = TgAccent.values.asNameMap()[savedAccent] ?? TgAccent.classic;
         if (_core == null) {
           final directory = await getApplicationSupportDirectory();
           final device = await credentials.deviceId();
@@ -150,6 +154,18 @@ class AppController extends ChangeNotifier {
     }
     if (_disposed) return;
     theme = value;
+    notifyListeners();
+  }
+
+  Future<void> setAccent(TgAccent value) async {
+    if (accent == value) return;
+    try {
+      await credentials.saveAccent(value.name);
+    } catch (_) {
+      throw const ClientError('storage', '无法保存主题色，请检查系统安全存储权限');
+    }
+    if (_disposed) return;
+    accent = value;
     notifyListeners();
   }
 

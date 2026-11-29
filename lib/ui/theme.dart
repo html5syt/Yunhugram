@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 
 import 'typography.dart';
 
+part 'accent_palette.dart';
 part 'chat_colors.dart';
 part 'desktop_bubble_colors.dart';
 

@@ -20,7 +20,8 @@ class Credentials {
       _accounts = 'yunhugram.accounts.v1',
       _device = 'yunhugram.device.v1',
       _language = 'yunhugram.language.v1',
-      _theme = 'yunhugram.theme.v1';
+      _theme = 'yunhugram.theme.v1',
+      _accent = 'yunhugram.accent.v1';
   final _writes = SerialWrites();
   Future<AccountVault> readAccounts() async {
     await _writes.settled;
@@ -44,6 +45,11 @@ class Credentials {
 
   Future<void> saveTheme(String value) =>
       _writes.run(() => _storage.write(key: _theme, value: value));
+
+  Future<String?> readAccent() => _storage.read(key: _accent);
+
+  Future<void> saveAccent(String value) =>
+      _writes.run(() => _storage.write(key: _accent, value: value));
 
   Future<String> deviceId() async {
     final saved = await _storage.read(key: _device);
