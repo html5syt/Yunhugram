@@ -132,6 +132,7 @@ const zhStrings = {
   'appearanceDay': '日间',
   'appearanceNight': '夜间',
   'chatBoard': '群看板',
+  'chatBoardRichUnsupported': '此富媒体看板暂不支持预览',
   'search': '搜索',
   'searchHint': '搜索',
   'emptyChats': '暂无聊天',

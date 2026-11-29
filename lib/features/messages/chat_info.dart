@@ -11,6 +11,7 @@ import '../../ui/theme.dart';
 import '../home/models.dart';
 import '../profile/heading.dart';
 import '../profile/subpage.dart';
+import 'chat_board.dart';
 import 'chat_members.dart';
 
 Future<void> openChatInfo(
@@ -19,6 +20,7 @@ Future<void> openChatInfo(
   Peer peer,
   Strings strings, {
   VoidCallback? onChanged,
+  ChatBoard? board,
 }) async {
   await pushTgPage<void>(
     context,
@@ -27,6 +29,7 @@ Future<void> openChatInfo(
       peer: peer,
       strings: strings,
       onChanged: onChanged,
+      board: board,
     ),
   );
 }
@@ -37,11 +40,13 @@ class _ChatInfoPage extends StatefulWidget {
     required this.peer,
     required this.strings,
     this.onChanged,
+    this.board,
   });
   final CoreClient client;
   final Peer peer;
   final Strings strings;
   final VoidCallback? onChanged;
+  final ChatBoard? board;
 
   @override
   State<_ChatInfoPage> createState() => _ChatInfoPageState();
@@ -166,6 +171,20 @@ class _ChatInfoPageState extends State<_ChatInfoPage> {
                       subtitle: s(muted ? 'chatMuted' : 'chatUnmuted'),
                       leading: TgIcon('msg_mute', color: palette.secondaryText),
                       onTap: _saving ? null : _toggleMute,
+                    ),
+                  if (widget.board case final board?)
+                    ValueListenableBuilder(
+                      valueListenable: board,
+                      builder: (context, data, _) => data == null
+                          ? const SizedBox.shrink()
+                          : TgDetailRow(
+                              title: s('chatBoard'),
+                              leading: TgIcon(
+                                'msg_pin',
+                                color: palette.secondaryText,
+                              ),
+                              onTap: () => openChatBoard(context, s, data),
+                            ),
                     ),
                   if (_group &&
                       data != null &&

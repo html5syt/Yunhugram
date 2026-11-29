@@ -1,10 +1,13 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
 import '../../core/client.dart';
 import '../../l10n/strings.dart';
-import '../../ui/detail_row.dart';
+import '../../ui/painting/text_layout.dart';
+import '../../ui/platform.dart';
+import '../../ui/row_interaction.dart';
 import '../../ui/theme.dart';
 import '../home/models.dart';
 import 'chat_markdown.dart';
@@ -59,42 +62,172 @@ class ChatBoard extends ValueNotifier<Map<String, dynamic>?> {
   }
 }
 
-/// 置顶条与正文分开显示，不在聊天列表中排版长文。
-class ChatBoardBar extends StatelessWidget {
+/// 聊天顶栏和群资料共用同一个阅读入口。
+Future<void> openChatBoard(
+  BuildContext context,
+  Strings strings,
+  Map<String, dynamic> board,
+) {
+  final title = strings('chatBoard');
+  final kind = board['contentType'];
+  return openChatDocument(
+    context,
+    strings,
+    title,
+    kind == 1 || kind == 2
+        ? board['content'] as String
+        : strings('chatBoardRichUnsupported'),
+    author: board['botName'] as String? ?? '',
+    markdown: kind == 2,
+  );
+}
+
+/// 按 Telegram 置顶消息条绘制线条和双行文字，不在顶栏排版长文。
+class ChatBoardBar extends StatefulWidget {
   const ChatBoardBar({required this.strings, required this.board, super.key});
-  static const height = 64.0;
+  static const height = 48.0;
   final Strings strings;
   final Map<String, dynamic> board;
 
   @override
+  State<ChatBoardBar> createState() => _ChatBoardBarState();
+}
+
+class _ChatBoardBarState extends State<ChatBoardBar> {
+  final _highlight = ValueNotifier(false);
+  final _title = TgTextLayout(), _summary = TgTextLayout();
+
+  @override
+  void dispose() {
+    _highlight.dispose();
+    _title.dispose();
+    _summary.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final content = board['content'] as String;
-    final palette = TgTheme.of(context);
-    final author = board['botName'] as String;
-    final title = strings('chatBoard');
+    final p = TgTheme.of(context);
+    final s = widget.strings;
+    final content = widget.board['content'] as String;
+    final kind = widget.board['contentType'];
+    final title = s('chatBoard');
     final end = content.indexOf('\n');
-    final preview = (end < 0 ? content : content.substring(0, end)).trim();
-    return SizedBox(
-      height: height,
-      child: ClipRect(
-        child: ColoredBox(
-          color: palette.surface,
-          child: TgDetailRow(
-            title: title,
-            subtitle: preview,
-            leading: TgIcon('msg_openprofile', color: palette.accentText),
-            divider: true,
-            onTap: () => openChatDocument(
-              context,
-              strings,
+    final line = end < 0 ? content : content.substring(0, end);
+    final preview = kind == 1 || kind == 2
+        ? String.fromCharCodes(line.trim().runes.take(256))
+        : s('chatBoardRichUnsupported');
+    final env = (
+      direction: Directionality.of(context),
+      scale: MediaQuery.textScalerOf(context),
+      locale: Localizations.maybeLocaleOf(context),
+    );
+    return TgRowInteraction(
+      label: title,
+      value: preview,
+      highlight: _highlight,
+      onTap: () => openChatBoard(context, s, widget.board),
+      child: Stack(
+        alignment: AlignmentDirectional.centerEnd,
+        children: [
+          CustomPaint(
+            size: const Size(double.infinity, ChatBoardBar.height),
+            painter: _BoardPainter(
               title,
-              content,
-              author: author,
-              markdown: board['contentType'] == 2,
+              preview,
+              p,
+              env,
+              _title,
+              _summary,
+              _highlight,
             ),
           ),
-        ),
+          PositionedDirectional(
+            end: 7,
+            child: SizedBox(
+              width: 36,
+              child: Center(
+                child: TgIcon('msg_pinnedlist', color: p.secondaryText),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
+}
+
+class _BoardPainter extends CustomPainter {
+  _BoardPainter(
+    this.title,
+    this.preview,
+    this.p,
+    this.env,
+    this.heading,
+    this.summary,
+    this.highlight,
+  ) : super(repaint: highlight);
+  final String title, preview;
+  final TgPalette p;
+  final CellEnvironment env;
+  final TgTextLayout heading, summary;
+  final ValueNotifier<bool> highlight;
+  final _paint = Paint();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    canvas.drawRect(
+      rect,
+      _paint..color = tgUsesDesktopUi ? p.desktopHeader.surface : p.surface,
+    );
+    if (highlight.value) {
+      canvas.drawRect(rect, _paint..color = p.rowHighlight);
+    }
+    canvas.save();
+    canvas.clipRect(rect);
+    final rtl = env.direction == TextDirection.rtl;
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(rtl ? size.width - 16 : 13, 8, 3, 32),
+        const Radius.circular(1.5),
+      ),
+      _paint..color = p.accentText,
+    );
+    final textWidth = math.max(0.0, size.width - 67);
+    heading.layout(
+      title,
+      Tg.text(14, color: p.accentText, weight: FontWeight.w700),
+      env,
+      textWidth,
+    );
+    summary.layout(
+      preview,
+      Tg.text(14, color: p.secondaryText),
+      env,
+      textWidth,
+    );
+    heading.paint(
+      canvas,
+      Offset(
+        rtl ? size.width - 23 - heading.width : 23,
+        16 - heading.height / 2,
+      ),
+    );
+    summary.paint(
+      canvas,
+      Offset(
+        rtl ? size.width - 23 - summary.width : 23,
+        34 - summary.height / 2,
+      ),
+    );
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_BoardPainter old) =>
+      title != old.title ||
+      preview != old.preview ||
+      p != old.p ||
+      env != old.env;
 }

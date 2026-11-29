@@ -70,6 +70,7 @@ class _MessagePageState extends State<MessagePage> {
     widget.peer,
     widget.strings,
     onChanged: widget.onSent,
+    board: _board,
   );
   static const _transparent = Color(0x00000000);
   @override

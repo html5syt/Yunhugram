@@ -133,6 +133,7 @@ const enStrings = {
   'appearanceDay': 'Day',
   'appearanceNight': 'Night',
   'chatBoard': 'Group Board',
+  'chatBoardRichUnsupported': 'This rich board cannot be previewed yet',
   'search': 'Search',
   'searchHint': 'Search',
   'emptyChats': 'No chats yet',
