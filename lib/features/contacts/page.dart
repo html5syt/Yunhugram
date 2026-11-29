@@ -45,8 +45,74 @@ class ContactsView extends StatefulWidget {
   State<ContactsView> createState() => _ContactsViewState();
 }
 
-class _ContactsViewState extends State<ContactsView> {
+class _ContactsViewState extends State<ContactsView>
+    with SingleTickerProviderStateMixin {
+  final _scroll = ScrollController();
+  late bool _shownSort = widget.sortName;
+  late final _fade = AnimationController(vsync: this, value: 1);
+
+  @override
+  void didUpdateWidget(ContactsView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.sortName != oldWidget.sortName) _changeSort();
+  }
+
+  /// 先淡出，待列表不可见时重排，然后淡入。
+  Future<void> _changeSort() async {
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _shownSort = widget.sortName;
+      _scrollToStart();
+      _fade.value = 1;
+      return;
+    }
+    try {
+      if (_shownSort != widget.sortName) {
+        await _fade
+            .animateTo(
+              0,
+              duration: const Duration(milliseconds: 120),
+              curve: const Cubic(0, 0, .58, 1),
+            )
+            .orCancel;
+        _scrollToStart();
+        setState(() => _shownSort = widget.sortName);
+      }
+      await _fade
+          .animateTo(
+            1,
+            duration: const Duration(milliseconds: 220),
+            curve: const Cubic(.23, 1, .32, 1),
+          )
+          .orCancel;
+    } on TickerCanceled {
+      // 快速切换时，从当前透明度继续或反向。
+    }
+  }
+
+  void _scrollToStart() {
+    if (!tgUsesDesktopUi && _scroll.hasClients) _scroll.jumpTo(0);
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    _fade.dispose();
+    _addVisible.dispose();
+    super.dispose();
+  }
+
+  final _addVisible = ValueNotifier(true);
   final _expanded = <int>{1, 2, 3};
+
+  bool _onScroll(ScrollUpdateNotification event) {
+    final delta = event.scrollDelta ?? 0;
+    if (event.depth == 0 && event.metrics.axis == Axis.vertical) {
+      if (delta > 0) _addVisible.value = false;
+      if (delta < 0 && event.dragDetails != null) _addVisible.value = true;
+    }
+    return false;
+  }
+
   (List<ContactGroup>, bool)? _rowSource;
   late List<_Entry> _cachedRows;
   late Map<Key, int> _indices;
@@ -71,7 +137,7 @@ class _ContactsViewState extends State<ContactsView> {
 
   /// 仅在联系人、顺序或折叠状态改变时重新排列列表。
   List<_Entry> _rows() {
-    final source = (widget.home.contacts.value, widget.sortName);
+    final source = (widget.home.contacts.value, _shownSort);
     if (_rowSource == source) return _cachedRows;
     final rows = <_Entry>[
       (group: null, peer: null, invite: InviteTarget.wechat),
@@ -81,7 +147,7 @@ class _ContactsViewState extends State<ContactsView> {
       rows.add((group: g, peer: null, invite: null));
       if (_expanded.contains(g.type)) {
         final peers = [...g.peers];
-        if (widget.sortName) {
+        if (_shownSort) {
           peers.sort(
             (a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()),
           );
@@ -101,7 +167,7 @@ class _ContactsViewState extends State<ContactsView> {
         ? DesktopContactColors.resolve(palette.brightness)
         : null;
     return ColoredBox(
-      color: desktop?.surface ?? palette.surface,
+      color: palette.surface,
       child: _buildList(palette, desktop),
     );
   }
@@ -117,8 +183,8 @@ class _ContactsViewState extends State<ContactsView> {
     ]),
     builder: (context, _) {
       final rows = _rows(), s = widget.strings;
-      final desktopAdd = desktop == null ? null : widget.onAdd;
       final indices = _indices;
+      final desktopAdd = desktop == null ? null : widget.onAdd;
       return Stack(
         children: [
           Column(
@@ -159,70 +225,102 @@ class _ContactsViewState extends State<ContactsView> {
                   ),
                 ),
               Expanded(
-                child: ListView.builder(
-                  key: const PageStorageKey('contacts'),
-                  padding: EdgeInsets.only(
-                    bottom: desktopAdd == null ? widget.bottomPadding : 0,
-                  ),
-                  findChildIndexCallback: (key) => indices[key],
-                  itemCount: rows.length,
-                  itemBuilder: (context, i) {
-                    final row = rows[i];
-                    if (row.invite case final target?) {
-                      final title = s(
-                        target == InviteTarget.wechat
-                            ? 'inviteWechat'
-                            : 'inviteQQ',
-                      );
-                      void invite() => widget.onInvite(target);
-                      if (desktop != null) {
-                        return TgDesktopActionRow(
+                child: NotificationListener<ScrollUpdateNotification>(
+                  onNotification: _onScroll,
+                  child: FadeTransition(
+                    opacity: _fade,
+                    child: ListView.builder(
+                      key: const PageStorageKey('contacts'),
+                      controller: _scroll,
+                      padding: EdgeInsets.only(
+                        bottom:
+                            (desktopAdd == null ? widget.bottomPadding : 0) +
+                            (desktop == null && widget.onAdd != null ? 60 : 0),
+                      ),
+                      findChildIndexCallback: (key) => indices[key],
+                      itemCount: rows.length,
+                      itemBuilder: (context, i) {
+                        final row = rows[i];
+                        if (row.invite case final target?) {
+                          final title = s(
+                            target == InviteTarget.wechat
+                                ? 'inviteWechat'
+                                : 'inviteQQ',
+                          );
+                          void invite() => widget.onInvite(target);
+                          if (desktop != null) {
+                            return TgDesktopActionRow(
+                              key: _key(row),
+                              title: title,
+                              onTap: invite,
+                              icon: const AssetImage(
+                                'assets/telegram/invite.png',
+                              ),
+                              iconColor: desktop.icon,
+                              ink: desktop.title,
+                              hover: desktop.hover,
+                            );
+                          }
+                          final first = target == InviteTarget.wechat;
+                          const corner = Radius.circular(14);
+                          return Padding(
+                            key: _key(row),
+                            padding: EdgeInsets.fromLTRB(
+                              10,
+                              first ? 8 : 0,
+                              10,
+                              first ? 0 : 8,
+                            ),
+                            child: ClipRRect(
+                              borderRadius: first
+                                  ? const BorderRadius.vertical(top: corner)
+                                  : const BorderRadius.vertical(bottom: corner),
+                              child: ColoredBox(
+                                color: palette.groupedSurface,
+                                child: TgColorIconRow(
+                                  title: title,
+                                  glyph: const AssetBytesLoader(
+                                    'assets/telegram/settings_invite.vec',
+                                  ),
+                                  badgeColors: (
+                                    Color(0xff1ca5ed),
+                                    Color(0xff1488e1),
+                                  ),
+                                  onTap: invite,
+                                ),
+                              ),
+                            ),
+                          );
+                        }
+                        if (row.group != null) {
+                          final g = row.group!;
+                          return TgSectionRow(
+                            key: _key(row),
+                            title: s(g.titleKey),
+                            style: desktop != null
+                                ? TgSectionStyle.desktopContacts
+                                : TgSectionStyle.android,
+                            trailing: widget.home.contactLoading.value
+                                ? null
+                                : '${g.peers.length}',
+                            expanded: _expanded.contains(g.type),
+                            onTap: () => _toggle(g.type),
+                          );
+                        }
+                        final p = row.peer!;
+                        return TgListCell(
                           key: _key(row),
-                          title: title,
-                          onTap: invite,
-                          icon: const AssetImage('assets/telegram/invite.png'),
-                          iconColor: desktop.icon,
-                          ink: desktop.title,
-                          hover: desktop.hover,
+                          id: p.key,
+                          title: p.title,
+                          subtitle: _subtitle(p),
+                          avatar: p.avatar,
+                          contact: true,
+                          selected: p.key == widget.selected,
+                          onTap: () => widget.onOpen(p),
                         );
-                      }
-                      return TgColorIconRow(
-                        key: _key(row),
-                        title: title,
-                        glyph: const AssetBytesLoader(
-                          'assets/telegram/settings_invite.vec',
-                        ),
-                        badgeColors: (Color(0xff1ca5ed), Color(0xff1488e1)),
-                        onTap: invite,
-                      );
-                    }
-                    if (row.group != null) {
-                      final g = row.group!;
-                      return TgSectionRow(
-                        key: _key(row),
-                        title: s(g.titleKey),
-                        style: desktop != null
-                            ? TgSectionStyle.desktopContacts
-                            : TgSectionStyle.android,
-                        trailing: widget.home.contactLoading.value
-                            ? null
-                            : '${g.peers.length}',
-                        expanded: _expanded.contains(g.type),
-                        onTap: () => _toggle(g.type),
-                      );
-                    }
-                    final p = row.peer!;
-                    return TgListCell(
-                      key: _key(row),
-                      id: p.key,
-                      title: p.title,
-                      subtitle: _subtitle(p),
-                      avatar: p.avatar,
-                      contact: true,
-                      selected: p.key == widget.selected,
-                      onTap: () => widget.onOpen(p),
-                    );
-                  },
+                      },
+                    ),
+                  ),
                 ),
               ),
               if (desktopAdd != null)
@@ -240,9 +338,14 @@ class _ContactsViewState extends State<ContactsView> {
             PositionedDirectional(
               end: TgFloatingButton.endMargin,
               bottom: widget.bottomPadding + TgFloatingButton.bottomMargin,
-              child: ContactAddButton(
-                label: s('addContact'),
-                onPressed: widget.onAdd!,
+              child: ValueListenableBuilder(
+                valueListenable: _addVisible,
+                child: ContactAddButton(
+                  label: s('addContact'),
+                  onPressed: widget.onAdd!,
+                ),
+                builder: (_, visible, button) =>
+                    ContactAddMotion(visible: visible, child: button!),
               ),
             ),
         ],

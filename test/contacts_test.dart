@@ -9,6 +9,7 @@ import 'package:yunhugram/features/home/controller.dart';
 import 'package:yunhugram/features/contacts/invitations.dart';
 import 'package:yunhugram/features/contacts/page.dart';
 import 'package:yunhugram/l10n/strings.dart';
+import 'package:yunhugram/ui/action_row.dart';
 import 'package:yunhugram/ui/floating_button.dart';
 
 class ContactsFake implements CoreClient {
@@ -91,8 +92,11 @@ void main() {
       (InviteTarget.wechat, '邀请微信好友'),
       (InviteTarget.qq, '邀请QQ好友'),
     ]) {
-      final row = find.byKey(ValueKey(target));
-      expect(tester.getSize(row), const Size(360, 50));
+      final row = find.descendant(
+        of: find.byKey(ValueKey(target)),
+        matching: find.byType(TgColorIconRow),
+      );
+      expect(tester.getSize(row), const Size(340, 50));
       expect(
         row,
         paints..rrect(

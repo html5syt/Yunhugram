@@ -41,3 +41,40 @@ class _ContactAddButtonState extends State<ContactAddButton> {
     ),
   );
 }
+
+/// 联系人列表向下滚动时，悬浮按钮同步下移、缩小并淡出。
+class ContactAddMotion extends StatelessWidget {
+  const ContactAddMotion({
+    required this.visible,
+    required this.child,
+    super.key,
+  });
+  final bool visible;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
+    tween: Tween(end: visible ? 1.0 : 0.0),
+    duration: MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 380),
+    curve: const Cubic(.23, 1, .32, 1),
+    child: child,
+    builder: (_, factor, child) => IgnorePointer(
+      ignoring: factor < .99,
+      child: ExcludeSemantics(
+        excluding: factor < .99,
+        child: ExcludeFocus(
+          excluding: factor < .99,
+          child: Opacity(
+            opacity: factor,
+            child: Transform.translate(
+              offset: Offset(0, 40 * (1 - factor)),
+              child: Transform.scale(scale: .4 + .6 * factor, child: child),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
