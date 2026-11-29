@@ -31,44 +31,34 @@ impl Engine {
                 Ok(json!({"created":response.status.is_some()}))
             }
             "getSelf" => Ok(json!(self.user)),
-            "getConversations" | "getContacts" => {
-                let contacts = kind == "getContacts";
-                let key = if contacts { "contacts" } else { "chats" };
-                let mut hash = if args["force"] == true
-                    || (!contacts && self.conversation_full_refresh)
-                {
+            "getConversations" => {
+                let response: ConversationResponse = self
+                    .net
+                    .protobuf(
+                        "v1/conversation/list",
+                        &self.token,
+                        Method::POST,
+                        conversation_list_body(),
+                    )
+                    .await?;
+                Ok(json!({"list":response.data}))
+            }
+            "getContacts" => {
+                let hash = if args["force"] == true {
                     String::new()
                 } else {
-                    self.cache.hash(key)
+                    self.cache.hash("contacts")
                 };
-                let (data, md5) = if contacts {
-                    let response: ContactResponse = self
-                        .net
-                        .protobuf(
-                            "v1/friend/address-book-list",
-                            &self.token,
-                            Method::POST,
-                            list_body(&hash),
-                        )
-                        .await?;
-                    (json!(response.data), response.md5)
-                } else {
-                    let response = match self.fetch_conversations(&hash).await {
-                        Err(e) if !hash.is_empty()
-                            && e.kind == "api"
-                            && e.message == "请求参数错误" =>
-                        {
-                            // 服务端可能拒绝自己返回的摘要；当前会话随后直接全量刷新。
-                            hash.clear();
-                            let response = self.fetch_conversations(&hash).await?;
-                            self.conversation_full_refresh = true;
-                            response
-                        }
-                        result => result?,
-                    };
-                    (json!(response.data), response.md5)
-                };
-                let data = self.cache.merge(key, &hash, md5, data);
+                let response: ContactResponse = self
+                    .net
+                    .protobuf(
+                        "v1/friend/address-book-list",
+                        &self.token,
+                        Method::POST,
+                        ListRequest { md5: Some(hash.clone()) }.encode_to_vec(),
+                    )
+                    .await?;
+                let data = self.cache.merge("contacts", &hash, response.md5, json!(response.data));
                 self.save_cache();
                 Ok(json!({"list":data}))
             }
@@ -129,22 +119,17 @@ impl Engine {
             _ => Err(CoreError::new("request", "未知的核心命令")),
         }
     }
-
-    async fn fetch_conversations(&self, hash: &str) -> Result<ConversationResponse> {
-        self.net
-            .protobuf(
-                "v1/conversation/list",
-                &self.token,
-                Method::POST,
-                list_body(hash),
-            )
-            .await
-    }
 }
 
-fn list_body(hash: &str) -> Vec<u8> {
-    ListRequest {
-        md5: Some(hash.to_owned()),
+/// 会话接口的全量请求必须省略摘要；发送空字符串会成功但返回空列表。
+fn conversation_list_body() -> Vec<u8> {
+    ListRequest { md5: None }.encode_to_vec()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn full_conversation_request_omits_digest() {
+        assert!(super::conversation_list_body().is_empty());
     }
-    .encode_to_vec()
 }

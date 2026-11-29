@@ -24,7 +24,6 @@ impl Engine {
         self.token = token;
         self.user = Some(user.clone());
         self.cache.set_owner(&user.id);
-        self.conversation_full_refresh = false;
         self.save_cache();
         self.socket = Some(socket::start(
             self.updates.clone(),
