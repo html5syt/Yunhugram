@@ -45,7 +45,7 @@ class _HomeTabIconState extends State<HomeTabIcon>
     } else if (widget.selected) {
       animation.forward(from: 0);
     } else {
-      animation.reverse();
+      animation.reverse(from: 1);
     }
   }
 

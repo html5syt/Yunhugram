@@ -15,7 +15,7 @@ class HomeTabFrame {
   double get position => from + (to - from) * factor;
 }
 
-/// Android 主页的切页。每帧只移动已排版的两页及更新底栏绘制。
+/// 每帧只移动已排版的两页及更新底栏绘制。
 class HomeMobileTabs extends StatefulWidget {
   const HomeMobileTabs({
     required this.index,
@@ -45,15 +45,18 @@ class _HomeMobileTabsState extends State<HomeMobileTabs>
   late int _from = widget.index, _to = widget.index;
   late final ValueNotifier<HomeTabFrame> _motion;
   late final AnimationController _factor;
+  late final ValueNotifier<(int, int)> _visible;
   double? _width;
   double _distance = 0;
   bool _byDrag = false;
+  int? _pendingTap;
 
   @override
   void initState() {
     super.initState();
     _motion = ValueNotifier(HomeTabFrame(_from, _to, 0, false));
     _factor = AnimationController(vsync: this)..addListener(_publish);
+    _visible = ValueNotifier((_from, _to));
   }
 
   bool get _reduced =>
@@ -63,8 +66,10 @@ class _HomeMobileTabsState extends State<HomeMobileTabs>
       Directionality.of(context) == TextDirection.ltr ? -1 : 1;
   bool get _busy => _factor.isAnimating || _width != null;
 
-  void _publish() =>
-      _motion.value = HomeTabFrame(_from, _to, _factor.value, _byDrag);
+  void _publish() {
+    _visible.value = (_from, _to);
+    _motion.value = HomeTabFrame(_from, _to, _factor.value, _byDrag);
+  }
 
   @override
   void didUpdateWidget(HomeMobileTabs oldWidget) {
@@ -84,7 +89,11 @@ class _HomeMobileTabsState extends State<HomeMobileTabs>
   }
 
   void _tap(int index) {
-    if (!_busy) widget.onChanged(index);
+    if (_busy) {
+      _pendingTap = index;
+    } else if (index != widget.index) {
+      widget.onChanged(index);
+    }
   }
 
   void _start(DragStartDetails details) {
@@ -124,7 +133,7 @@ class _HomeMobileTabsState extends State<HomeMobileTabs>
     _settle(
       commit: commit,
       duration: Duration(milliseconds: milliseconds),
-      curve: Curves.easeOutQuint,
+      curve: const _SwipeSettleCurve(),
     );
   }
 
@@ -150,6 +159,9 @@ class _HomeMobileTabsState extends State<HomeMobileTabs>
     _byDrag = false;
     _factor.value = 0;
     if (changed) widget.onChanged(_from);
+    final next = _pendingTap;
+    _pendingTap = null;
+    if (next != null && next != _from) widget.onChanged(next);
   }
 
   @override
@@ -160,15 +172,28 @@ class _HomeMobileTabsState extends State<HomeMobileTabs>
         delegate: _PageFlow(_motion, _forward),
         children: [
           for (var i = 0; i < widget.pages.length; i++)
-            IgnorePointer(
-              ignoring: i != widget.index,
-              child: ExcludeSemantics(
-                excluding: i != widget.index,
-                child: ExcludeFocus(
-                  excluding: i != widget.index,
-                  child: widget.pages[i],
-                ),
-              ),
+            ValueListenableBuilder(
+              valueListenable: _visible,
+              child: widget.pages[i],
+              builder: (_, pages, page) {
+                final visible = i == pages.$1 || i == pages.$2;
+                return Offstage(
+                  offstage: !visible,
+                  child: TickerMode(
+                    enabled: visible,
+                    child: IgnorePointer(
+                      ignoring: i != widget.index,
+                      child: ExcludeSemantics(
+                        excluding: i != widget.index,
+                        child: ExcludeFocus(
+                          excluding: i != widget.index,
+                          child: page!,
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              },
             ),
         ],
       ),
@@ -181,7 +206,19 @@ class _HomeMobileTabsState extends State<HomeMobileTabs>
   void dispose() {
     _factor.dispose();
     _motion.dispose();
+    _visible.dispose();
     super.dispose();
+  }
+}
+
+/// 原版手势收尾使用五次方减速，而不是点按切页的贝塞尔曲线。
+class _SwipeSettleCurve extends Curve {
+  const _SwipeSettleCurve();
+
+  @override
+  double transformInternal(double t) {
+    final left = 1 - t;
+    return 1 - left * left * left * left * left;
   }
 }
 

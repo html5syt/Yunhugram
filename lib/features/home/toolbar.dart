@@ -1,10 +1,10 @@
-import 'package:vector_graphics/vector_graphics.dart';
-import '../../ui/button.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
+import 'package:vector_graphics/vector_graphics.dart';
 import '../../core/connection_status.dart';
 import '../../l10n/strings.dart';
 import '../../ui/bar.dart';
+import '../../ui/button.dart';
 import '../../ui/desktop_search_field.dart';
 import '../../ui/desktop_toolbar.dart';
 import '../../ui/more_button.dart';
@@ -13,6 +13,8 @@ import '../../ui/platform.dart';
 import '../../ui/search_field.dart';
 import '../../ui/theme.dart';
 import 'navigation.dart';
+
+part 'header_actions.dart';
 
 /// 显示各入口的顶部操作；搜索时改为输入栏。
 class HomeToolbar extends StatelessWidget {
@@ -36,14 +38,12 @@ class HomeToolbar extends StatelessWidget {
   final int tab;
   final Strings strings;
   final ValueListenable<ConnectionStatus?> connection;
-  final VoidCallback onSearch, onSettings, onBack, onSort;
+  final VoidCallback onSearch, onBack, onSort, onSettings;
   final ValueChanged<BuildContext> onMenu, onProfileQr;
   final bool searching, sortName;
   final TextEditingController searchController;
   final FocusNode searchFocus;
   final ValueChanged<String> onQuery;
-  Widget _icon(String asset, String key, String label, VoidCallback pressed) =>
-      TgBarButton(asset, key: ValueKey(key), label: label, onTap: pressed);
   Widget _more() => Builder(
     builder: (anchor) => TgMoreButton(
       key: const ValueKey('more'),
@@ -99,8 +99,7 @@ class HomeToolbar extends StatelessWidget {
     }
     final colors = TgTheme.of(context).desktopHeader;
     return TgDesktopToolbar(
-      leading: tab == 4 ? _profileQr(color: colors.back) : null,
-      startInset: tab == 4 ? TgDesktopToolbar.edgeInset : 24,
+      startInset: 24,
       actions: [
         if (tab == 1) ...[
           TgDesktopToolbarButton(
@@ -116,14 +115,6 @@ class HomeToolbar extends StatelessWidget {
             onTap: onSort,
           ),
         ],
-        if (tab == 4) ...[
-          TgDesktopToolbarButton(
-            icon: const AssetImage('assets/telegram/msg_settings.webp'),
-            label: strings('settings'),
-            onTap: onSettings,
-          ),
-          _more(),
-        ],
       ],
       child: Text(
         strings(homeTabs[tab]),
@@ -136,7 +127,19 @@ class HomeToolbar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (tgUsesDesktopUi) return _desktopToolbar(context);
+    if (!tgUsesDesktopUi && tab == 1 && !searching) {
+      return _ContactsHeader(
+        title: strings('contacts'),
+        search: strings('search'),
+        sort: strings(sortName ? 'sortDefault' : 'sortName'),
+        sortName: sortName,
+        onSearch: onSearch,
+        onSort: onSort,
+      );
+    }
+    if (tgUsesDesktopUi && (tab != 4 || searching)) {
+      return _desktopToolbar(context);
+    }
     return ColoredBox(
       color: tab == 4 && !searching
           ? const Color(0x00000000)
@@ -152,36 +155,25 @@ class HomeToolbar extends StatelessWidget {
                       child: _profileQr(color: TgTheme.of(context).bar.icon),
                     )
                   : null,
+              leadingInset: tab == 0 ? 18 : 16,
               title: tab == 0
                   ? ValueListenableBuilder<ConnectionStatus?>(
                       valueListenable: connection,
-                      builder: (context, value, _) => TgBarTitle(
-                        strings(
-                          value?.state == 'online'
-                              ? 'chats'
-                              : value?.state ?? 'connecting',
-                        ),
+                      builder: (context, value, _) => _ChatListTitle(
+                        title: strings('chats'),
+                        connectionLabel: value?.state == 'online'
+                            ? null
+                            : strings(value?.state ?? 'connecting'),
                       ),
                     )
                   : TgBarTitle(tab == 4 ? '' : strings(homeTabs[tab])),
               actions: [
-                if (tab == 1)
-                  _icon('msg_search', 'search', strings('search'), onSearch),
                 if (tab == 4)
-                  _icon(
+                  TgBarButton(
                     'msg_settings',
-                    'settings',
-                    strings('settings'),
-                    onSettings,
-                  ),
-                if (tab == 1)
-                  Builder(
-                    builder: (anchor) => _icon(
-                      'msg_contacts_name',
-                      'more',
-                      strings('more'),
-                      () => onMenu(anchor),
-                    ),
+                    key: const ValueKey('profile_header_settings'),
+                    label: strings('settings'),
+                    onTap: onSettings,
                   ),
                 if (tab == 0 || tab == 4) _more(),
               ],

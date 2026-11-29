@@ -8,6 +8,7 @@ class TgBar extends StatelessWidget {
     required this.title,
     this.leading,
     this.actions = const [],
+    this.leadingInset = 16,
     this.color,
     this.height = Tg.barHeight,
     super.key,
@@ -18,6 +19,7 @@ class TgBar extends StatelessWidget {
     required this.title,
     this.leading,
     this.actions = const [],
+    this.leadingInset = 16,
     this.height = Tg.barHeight,
     super.key,
   }) : color = null,
@@ -28,7 +30,7 @@ class TgBar extends StatelessWidget {
   final List<Widget> actions;
   final Color? color;
   final bool _transparent;
-  final double height;
+  final double height, leadingInset;
 
   @override
   Widget build(BuildContext context) {
@@ -36,7 +38,7 @@ class TgBar extends StatelessWidget {
       height: height,
       child: Row(
         children: [
-          leading ?? const SizedBox(width: 16),
+          leading ?? SizedBox(width: leadingInset),
           Expanded(child: title),
           ...actions,
           if (actions.isNotEmpty) const SizedBox(width: 4),

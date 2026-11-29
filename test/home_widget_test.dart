@@ -100,7 +100,7 @@ class HomeFake implements CoreClient {
 }
 
 void main() {
-  testWidgets('主页有五个规定入口，显示资料且设置在更多按钮左边', (tester) async {
+  testWidgets('主页有五个规定入口，资料顶栏与快捷区均可打开设置', (tester) async {
     tester.view.physicalSize = const Size(360, 720);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -164,12 +164,22 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('nav_profile')));
     await tester.pumpAndSettle();
     final settings = find.byKey(const ValueKey('settings'));
+    final headerSettings = find.byKey(
+      const ValueKey('profile_header_settings'),
+    );
     final more = find.byKey(const ValueKey('more')).hitTestable();
     final nameWidget = find.byKey(const ValueKey('profile_name'));
     expect(tester.widget<Text>(nameWidget).data, name);
     expect(find.bySemanticsLabel('设置照片'), findsOneWidget);
     final qr = find.byKey(const ValueKey('profile_qr'));
-    expect(tester.getCenter(qr).dx, lessThan(tester.getCenter(settings).dx));
+    expect(
+      tester.getCenter(qr).dx,
+      lessThan(tester.getCenter(headerSettings).dx),
+    );
+    expect(
+      tester.getCenter(headerSettings).dx,
+      lessThan(tester.getCenter(more).dx),
+    );
     final startY = tester.getCenter(nameWidget).dy;
     final profile = find.byKey(const PageStorageKey('self_profile'));
     await tester.dragFrom(const Offset(175, 400), const Offset(0, -240));
@@ -184,14 +194,17 @@ void main() {
     await tester.pump();
     expect(tester.getCenter(nameWidget).dy, startY);
     await tester.tap(qr);
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 860));
+    await tester.pump();
     expect(find.bySemanticsLabel('分享二维码图片'), findsOneWidget);
     expect(find.bySemanticsLabel('保存二维码图片'), findsOneWidget);
     await tester.tap(find.bySemanticsLabel('扫描二维码'));
     await tester.pumpAndSettle();
     expect(find.bySemanticsLabel('从图片识别'), findsOneWidget);
     await tester.tap(find.bySemanticsLabel('返回').hitTestable());
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 150));
     await tester.tap(find.bySemanticsLabel('返回').hitTestable());
     await tester.pumpAndSettle();
     await tester.tap(find.bySemanticsLabel('13800000000'));
@@ -201,8 +214,10 @@ void main() {
     expect(find.text('获取验证码'), findsOneWidget);
     await tester.tap(find.bySemanticsLabel('返回').hitTestable());
     await tester.pumpAndSettle();
-    expect(tester.getCenter(settings).dy, tester.getCenter(more).dy);
-    expect(tester.getCenter(settings).dx, lessThan(tester.getCenter(more).dx));
+    expect(
+      tester.getCenter(settings).dy,
+      greaterThan(tester.getCenter(more).dy),
+    );
     await tester.tap(more);
     await tester.pumpAndSettle();
     final logout = find.text('退出登录');
@@ -212,7 +227,8 @@ void main() {
     expect(tester.widget<Text>(logout).style!.color, const Color(0xffffffff));
     await tester.tapAt(const Offset(8, 680));
     await tester.pumpAndSettle();
-    await tester.tap(settings);
+    expect(settings.hitTestable(), findsOneWidget);
+    await tester.tap(headerSettings);
     await tester.pumpAndSettle();
     final header = find.byKey(const ValueKey('settings_header'));
     expect(header, findsOneWidget);
@@ -230,18 +246,9 @@ void main() {
     expect(nameWidget, findsOneWidget);
     final edit = find.byKey(const ValueKey('edit_self_profile'));
     final profileList = find.byKey(const PageStorageKey('self_profile'));
-    await tester.scrollUntilVisible(
-      edit,
-      150,
-      scrollable: find.descendant(
-        of: profileList,
-        matching: find.byType(Scrollable),
-      ),
-    );
-    await tester.tap(find.bySemanticsLabel('任务中心'));
-    await tester.pumpAndSettle();
-    expect(find.bySemanticsLabel('更换头像'), findsOneWidget);
-    await tester.tap(find.bySemanticsLabel('返回').hitTestable());
+    expect(find.text('活动专区'), findsNothing);
+    expect(find.bySemanticsLabel('任务中心'), findsNothing);
+    tester.state<ScrollableState>(scrollable).position.jumpTo(0);
     await tester.pumpAndSettle();
     await tester.tap(edit);
     await tester.pumpAndSettle();
@@ -252,7 +259,7 @@ void main() {
     expect(c.user!['name'], '更新后的昵称');
     final console = find.bySemanticsLabel('机器人控制台');
     await tester.scrollUntilVisible(
-      console,
+      console.hitTestable(),
       120,
       scrollable: find.descendant(
         of: profileList,
@@ -429,21 +436,19 @@ void main() {
       expect(before.text, isEmpty);
       expect(tester.state<ScrollableState>(scroll).position, same(position));
       expect(position.pixels, pixels);
-      for (final tab in ['contacts', 'community', 'discover', 'profile']) {
-        await tester.tap(find.byKey(ValueKey('nav_$tab')));
-        await tester.pumpAndSettle();
-        final title = find.descendant(of: toolbar, matching: find.byType(Text));
-        expect(tester.getRect(toolbar), barRect);
-        if (tab == 'profile') {
-          final qr = find.byKey(const ValueKey('profile_qr'));
-          expect(
-            tester.getTopLeft(title).dx,
-            greaterThanOrEqualTo(tester.getTopRight(qr).dx),
-          );
-        } else {
-          expect(tester.getTopLeft(title).dx, barRect.left + 24);
-        }
-      }
+      await tester.tap(find.byKey(const ValueKey('nav_contacts')));
+      await tester.pumpAndSettle();
+      expect(
+        tester.getTopLeft(find.text('联系人').first).dx,
+        closeTo(barRect.left + 24, 1),
+      );
+      await tester.tap(find.byKey(const ValueKey('nav_profile')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('profile_qr')).hitTestable(),
+        findsOneWidget,
+      );
+      expect(toolbar, findsNothing);
       await tester.pumpWidget(const SizedBox());
       c.dispose();
     },

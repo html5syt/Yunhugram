@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter/widgets.dart';
@@ -10,18 +12,16 @@ import '../../ui/button.dart';
 import '../../ui/detail_row.dart';
 import '../../ui/dialogs.dart';
 import '../../ui/progress.dart';
-import '../../ui/section_row.dart';
 import '../../ui/theme.dart';
-import '../contacts/invitations.dart';
-import 'activity_page.dart';
 import 'birthday.dart';
 import 'bot_console.dart';
 import 'edit_page.dart';
 import 'heading.dart';
 import 'phone_page.dart';
 import 'photo_icon.dart';
-import 'qr_page.dart';
 import 'subpage.dart';
+
+part 'profile_actions.dart';
 
 /// 仅在资料标签首次打开时读取资料；切换标签保留当前滚动位置。
 class ProfileView extends StatefulWidget {
@@ -31,6 +31,7 @@ class ProfileView extends StatefulWidget {
     required this.active,
     required this.bottomPadding,
     required this.onAddContact,
+    required this.onSettings,
     required this.onContactsChanged,
     this.toolbar,
     super.key,
@@ -39,7 +40,7 @@ class ProfileView extends StatefulWidget {
   final Strings strings;
   final bool active;
   final double bottomPadding;
-  final VoidCallback onAddContact, onContactsChanged;
+  final VoidCallback onAddContact, onContactsChanged, onSettings;
   final Widget? toolbar;
 
   @override
@@ -176,37 +177,6 @@ class _ProfileViewState extends State<ProfileView> {
     );
   }
 
-  Future<void> _invite() => showTgPanel<void>(
-    context,
-    (panel) => Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        for (final target in InviteTarget.values)
-          TgTextButton(
-            s(target == InviteTarget.wechat ? 'inviteWechat' : 'inviteQQ'),
-            onPressed: () {
-              Navigator.pop(panel);
-              inviteFriend(context, _client, target, s);
-            },
-          ),
-        TgTextButton(
-          s('profileQr'),
-          onPressed: () {
-            Navigator.pop(panel);
-            openProfileQr(context, _app, s, _user, widget.onContactsChanged);
-          },
-        ),
-      ],
-    ),
-    label: s('profileInvite'),
-  );
-
-  void _openActivity(ProfileActivity activity) => openProfilePage<void>(
-    context,
-    _app,
-    (_) => ProfileActivityPage(app: _app, strings: s, activity: activity),
-  );
-
   @override
   Widget build(BuildContext context) {
     final palette = TgTheme.of(context);
@@ -224,69 +194,27 @@ class _ProfileViewState extends State<ProfileView> {
       (s('accountCoins'), _user['coin']),
     ];
     final toolbar = widget.toolbar;
-    final list = ColoredBox(
-      color: palette.groupedSurface,
-      child: ListView(
-        key: const PageStorageKey('self_profile'),
-        controller: _scroll,
-        padding: EdgeInsets.only(bottom: widget.bottomPadding),
+    final rows = <Widget>[
+      if (toolbar == null)
+        ProfileHeading(user: _user, strings: s)
+      else
+        const SizedBox(height: Tg.barHeight + ProfileHeading.expandedHeight),
+      _ProfileActions(
+        photo: s('setProfilePhoto'),
+        edit: s('profile'),
+        settings: s('settings'),
+        photoIcon: _photoBusy
+            ? const TgProgress(size: 24)
+            : ProfilePhotoIcon(play: _photoPlay),
+        onPhoto: _photoBusy ? null : _photo,
+        onEdit: _loading ? null : _edit,
+        onSettings: widget.onSettings,
+      ),
+      _ProfileCard(
         children: [
-          if (toolbar == null)
-            ProfileHeading(user: _user, strings: s)
-          else
-            const SizedBox(
-              height: Tg.barHeight + ProfileHeading.expandedHeight,
-            ),
-          if (stats.any((item) => item.$2 is num))
-            ColoredBox(
-              color: palette.surface,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 3, 16, 16),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                  children: [
-                    for (final (label, value) in stats)
-                      if (value is num)
-                        Flexible(
-                          child: Text.rich(
-                            TextSpan(
-                              children: [
-                                TextSpan(
-                                  text: '${format.format(value)}\n',
-                                  style: Tg.text(
-                                    18,
-                                    color: palette.primaryText,
-                                  ),
-                                ),
-                                TextSpan(
-                                  text: label,
-                                  style: Tg.text(
-                                    13,
-                                    color: palette.secondaryText,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            textAlign: TextAlign.center,
-                          ),
-                        ),
-                  ],
-                ),
-              ),
-            ),
-          TgDetailRow(
-            title: s('setProfilePhoto'),
-            accent: true,
-            leading: ProfilePhotoIcon(play: _photoPlay),
-            trailing: _photoBusy ? const TgProgress() : null,
-            onTap: _photoBusy ? null : _photo,
-          ),
-          TgSectionRow(title: s('profileInfo')),
           TgDetailRow(
             title: phone.isEmpty ? s('phoneNotBound') : phone,
-            subtitle: s(
-              phone.isEmpty ? 'bindProfilePhone' : 'changeProfilePhone',
-            ),
+            subtitle: s(phone.isEmpty ? 'bindProfilePhone' : 'phone'),
             divider: true,
             onTap: () => _phone(phone),
           ),
@@ -316,64 +244,84 @@ class _ProfileViewState extends State<ProfileView> {
               },
               accent: _birthday == 0,
             ),
-          if (_error case final error?)
-            TgDetailRow(title: error, subtitle: s('retry'), onTap: _load),
-          TgSectionRow(title: s('profileActivities')),
-          TgDetailRow(
-            title: s('membership'),
-            subtitle: s('membershipHint'),
-            leading: TgIcon('msg_premium_prolfilestar', color: iconColor),
-            onTap: () => _openActivity(ProfileActivity.membership),
-            divider: true,
+        ],
+      ),
+      if (stats.any((item) => item.$2 is num))
+        ColoredBox(
+          color: palette.surface,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 3, 16, 16),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+              children: [
+                for (final (label, value) in stats)
+                  if (value is num)
+                    Flexible(
+                      child: Text.rich(
+                        TextSpan(
+                          children: [
+                            TextSpan(
+                              text: '${format.format(value)}\n',
+                              style: Tg.text(18, color: palette.primaryText),
+                            ),
+                            TextSpan(
+                              text: label,
+                              style: Tg.text(13, color: palette.secondaryText),
+                            ),
+                          ],
+                        ),
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+              ],
+            ),
           ),
-          TgDetailRow(
-            title: s('coinStore'),
-            subtitle: s('coinStoreHint'),
-            leading: TgIcon('menu_shop', color: iconColor),
-            onTap: () => _openActivity(ProfileActivity.coinStore),
-            divider: true,
+        ),
+      if (_error case final error?)
+        TgDetailRow(title: error, subtitle: s('retry'), onTap: _load),
+      const SizedBox(height: 10),
+      TgDetailRow(
+        title: s('addContact'),
+        leading: TgIcon('msg_contact_add', color: iconColor),
+        trailing: arrow,
+        onTap: widget.onAddContact,
+      ),
+      const SizedBox(height: 10),
+      TgDetailRow(
+        title: s('botConsole'),
+        leading: TgIcon('msg_addbot', color: iconColor),
+        trailing: arrow,
+        onTap: () => openProfilePage<void>(
+          context,
+          _app,
+          (_) => OwnedBotsPage(
+            app: _app,
+            strings: s,
+            avatar: _user['avatarUrl'] as String,
+            onChanged: widget.onContactsChanged,
           ),
-          TgDetailRow(
-            title: s('profileInvite'),
-            subtitle: s('profileInviteHint'),
-            leading: TgIcon('msg_contact_add', color: iconColor),
-            onTap: _invite,
-            divider: true,
-          ),
-          TgDetailRow(
-            title: s('taskCenter'),
-            subtitle: s('taskCenterHint'),
-            leading: TgIcon('menu_gift', color: iconColor),
-            onTap: () => _openActivity(ProfileActivity.taskCenter),
-          ),
-          const SizedBox(height: 10),
-          TgDetailRow(
-            key: const ValueKey('edit_self_profile'),
-            title: s('profile'),
-            leading: TgIcon('group_edit_profile', color: iconColor),
-            trailing: _loading ? const TgProgress() : arrow,
-            onTap: _loading ? null : _edit,
-            divider: true,
-          ),
-          TgDetailRow(
-            title: s('addContact'),
-            leading: TgIcon('msg_contact_add', color: iconColor),
-            trailing: arrow,
-            onTap: widget.onAddContact,
-          ),
-          const SizedBox(height: 10),
-          TgDetailRow(
-            title: s('botConsole'),
-            leading: TgIcon('msg_addbot', color: iconColor),
-            trailing: arrow,
-            onTap: () => openProfilePage<void>(
-              context,
-              _app,
-              (_) => OwnedBotsPage(
-                app: _app,
-                strings: s,
-                avatar: _user['avatarUrl'] as String,
-                onChanged: widget.onContactsChanged,
+        ),
+      ),
+    ];
+    final list = ColoredBox(
+      color: palette.groupedSurface,
+      child: CustomScrollView(
+        key: const PageStorageKey('self_profile'),
+        controller: _scroll,
+        slivers: [
+          SliverList.list(children: rows),
+          SliverLayoutBuilder(
+            builder: (_, constraints) => SliverToBoxAdapter(
+              // 内容较少时也保留收拢资料抬头所需的滚动距离。
+              child: SizedBox(
+                height: toolbar == null
+                    ? widget.bottomPadding
+                    : math.max(
+                        widget.bottomPadding,
+                        constraints.viewportMainAxisExtent +
+                            ProfileHeading.expandedHeight -
+                            constraints.precedingScrollExtent,
+                      ),
               ),
             ),
           ),

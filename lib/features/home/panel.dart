@@ -17,6 +17,7 @@ import 'mobile_tabs.dart';
 import 'models.dart';
 import 'navigation.dart';
 import 'search.dart';
+import 'search_motion.dart';
 import 'toolbar.dart';
 import '../contacts/page.dart';
 import '../contacts/add_panel.dart';
@@ -92,16 +93,15 @@ class HomePanel extends StatelessWidget {
         ),
       ),
     );
-    if (defaultTargetPlatform != TargetPlatform.android) {
+    if (tgUsesDesktopUi) {
       return Column(
         children: [
-          if (tgUsesDesktopUi || tab != 4 || searching)
+          if (tab != 4 || searching)
             Focus(
               canRequestFocus: false,
               skipTraversal: true,
               onKeyEvent: (_, event) =>
-                  tgUsesDesktopUi &&
-                      searching &&
+                  searching &&
                       focus.hasFocus &&
                       !(input.value.isComposingRangeValid &&
                           !input.value.composing.isCollapsed)
@@ -111,11 +111,12 @@ class HomePanel extends StatelessWidget {
             ),
           Expanded(
             child: _searchOverlay(
-              _browse(
-                IndexedStack(index: tab, children: pages),
-                user,
-                inset,
-                onTab,
+              HomeMobileTabs(
+                index: tab,
+                onChanged: onTab,
+                pages: pages,
+                layer: (viewport, motion, onTap) =>
+                    _browse(viewport, user, inset, onTap, motion),
               ),
               searchView,
             ),
@@ -123,23 +124,29 @@ class HomePanel extends StatelessWidget {
         ],
       );
     }
-    return _searchOverlay(
-      HomeMobileTabs(
+    final swipe = defaultTargetPlatform == TargetPlatform.android;
+    return HomeSearchMotion(
+      active: searching,
+      contacts: tab == 1,
+      browse: HomeMobileTabs(
         index: tab,
         onChanged: onTab,
         pages: [
           for (var i = 0; i < pages.length; i++)
             if (i == 4)
-              HomeTabDragRegion(child: pages[i])
+              swipe ? HomeTabDragRegion(child: pages[i]) : pages[i]
             else
               Column(
                 children: [
-                  HomeTabDragRegion(child: _toolbar(i, false)),
-                  // 单文件夹的会话列表保留自己的横滑，顶栏仍可切页。
+                  if (swipe)
+                    HomeTabDragRegion(child: _toolbar(i, false))
+                  else
+                    _toolbar(i, false),
+                  // 会话行保留自己的横滑手势。
                   Expanded(
-                    child: i == 0
-                        ? pages[i]
-                        : HomeTabDragRegion(child: pages[i]),
+                    child: swipe && i != 0
+                        ? HomeTabDragRegion(child: pages[i])
+                        : pages[i],
                   ),
                 ],
               ),
@@ -147,11 +154,14 @@ class HomePanel extends StatelessWidget {
         layer: (viewport, motion, onTap) =>
             _browse(viewport, user, inset, onTap, motion),
       ),
-      Column(
-        children: [
-          _toolbar(tab, true),
-          Expanded(child: searchView),
-        ],
+      results: ColoredBox(
+        color: palette.surface,
+        child: Column(
+          children: [
+            _toolbar(tab, true),
+            Expanded(child: searchView),
+          ],
+        ),
       ),
     );
   }
@@ -226,7 +236,8 @@ class HomePanel extends StatelessWidget {
       strings: strings,
       active: tab == 4 && !searching,
       bottomPadding: bottomPadding,
-      toolbar: tgUsesDesktopUi ? null : _toolbar(4, false),
+      toolbar: _toolbar(4, false),
+      onSettings: onSettings,
       onAddContact: () => _addContact(context),
       onContactsChanged: () => home.refresh(force: true),
     ),
@@ -249,9 +260,9 @@ class HomePanel extends StatelessWidget {
     Widget pages,
     Map<String, dynamic> user,
     double inset,
-    ValueChanged<int> onTap, [
-    ValueListenable<HomeTabFrame>? motion,
-  ]) => TgGlassScene(
+    ValueChanged<int> onTap,
+    ValueListenable<HomeTabFrame> motion,
+  ) => TgGlassScene(
     child: Stack(
       children: [
         Positioned.fill(child: TgGlassBoxSource(child: pages)),

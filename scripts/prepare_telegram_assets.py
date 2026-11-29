@@ -93,7 +93,7 @@ if __name__ == "__main__":
     convert_desktop_masks()
     with tempfile.TemporaryDirectory() as directory:
         for name in ("outline_search_1_24", "settings_invite", "settings_language", "send_plane_24",
-                     "outline_header_qr_24"):
+                     "outline_header_qr_24", "telegram_logo_2"):
             svg = Path(directory) / f"{name}.svg"
             convert_vector(ASSETS / f"{name}.xml", svg)
             compile_svg(svg, ASSETS / f"{name}.vec")
