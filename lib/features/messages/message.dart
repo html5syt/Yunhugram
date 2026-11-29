@@ -40,18 +40,21 @@ ChatMessage parseChatMessage(
     2 => ChatAttachmentKind.image,
     4 => ChatAttachmentKind.file,
     10 => ChatAttachmentKind.video,
+    11 => ChatAttachmentKind.audio,
     _ => null,
   };
   final key = switch (mediaKind) {
     ChatAttachmentKind.image => content?['imageUrl'],
     ChatAttachmentKind.file => content?['fileUrl'],
     ChatAttachmentKind.video => content?['videoUrl'],
+    ChatAttachmentKind.audio => content?['audioUrl'],
     null => null,
   };
   final media = mediaKind == null
       ? null
       : (
           kind: mediaKind,
+          seconds: (content?['audioTime'] as int? ?? 0).clamp(0, 3600),
           uri: local ? null : mediaKind.resolve(key is String ? key : null),
           name: mediaKind == ChatAttachmentKind.file
               ? (content?['fileName'] as String? ?? '')

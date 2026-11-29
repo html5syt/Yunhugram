@@ -13,13 +13,25 @@ import 'controller.dart';
 import 'inline_action.dart';
 import 'message.dart';
 
-List<List<InlineAction>> messageActions(ChatMessage message, Strings s) {
+List<List<InlineAction>> messageActions(
+  ChatMessage message,
+  Strings s, {
+  bool playing = false,
+}) {
   if (message.recalled) return const [];
   final rows = parseInlineActions(message.buttons);
   final card = message.a2ui != null;
   if (message.media case final media? when media.uri != null) {
+    var label = s('attachmentOpen');
+    if (media.kind == ChatAttachmentKind.audio) {
+      label = s(playing ? 'voiceStop' : 'voicePlay');
+      if (media.seconds > 0) {
+        final seconds = (media.seconds % 60).toString().padLeft(2, '0');
+        label = '$label ? ${media.seconds ~/ 60}:$seconds';
+      }
+    }
     return [
-      [(label: s('attachmentOpen'), kind: InlineActionKind.media, value: '')],
+      [(label: label, kind: InlineActionKind.media, value: '')],
       ...rows,
     ];
   }
@@ -48,7 +60,13 @@ Future<void> activateMessageAction(
       final media = message.media;
       final uri = media?.uri;
       if (media == null || uri == null) return;
-      if (media.kind == ChatAttachmentKind.image) {
+      if (media.kind == ChatAttachmentKind.audio) {
+        try {
+          await model.voice.toggle(message.id, uri);
+        } on Exception {
+          if (context.mounted) await noticeTg(context, s, s('voicePlayFailed'));
+        }
+      } else if (media.kind == ChatAttachmentKind.image) {
         await showTgPanel<void>(
           context,
           (_) => Image.network(

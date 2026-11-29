@@ -9,6 +9,7 @@ import 'history_rows.dart';
 import 'message.dart';
 import 'attachment.dart';
 import 'bot_command.dart';
+import 'voice_playback.dart';
 
 /// 按消息编号合并历史记录。刷新时更新已有消息，不重复添加。
 class MessageController extends ChangeNotifier {
@@ -28,6 +29,7 @@ class MessageController extends ChangeNotifier {
   HistoryRows get historyRows => _historyRows;
   GroupRoles? groupRoles;
   final sending = ValueNotifier(false);
+  final voice = ChatVoicePlayback();
   final _wallpaperUpdates = ValueNotifier(0);
   bool _loadedLatest = false;
 
@@ -246,15 +248,22 @@ class MessageController extends ChangeNotifier {
     });
   }
 
-  Future<bool> sendAttachment(ChatAttachment attachment) async {
+  Future<bool> sendAttachment(ChatAttachment attachment) =>
+      _sendMedia(attachment.kind.name, attachment.file.path);
+
+  Future<bool> sendVoice(String path, int seconds) =>
+      _sendMedia('audio', path, duration: seconds);
+
+  Future<bool> _sendMedia(String kind, String path, {int? duration}) async {
     if (_disposed || sending.value) return false;
     sending.value = true;
     try {
       await client.request('sendChatAttachment', {
         'chatId': peer.id,
         'chatType': peer.type,
-        'mediaKind': attachment.kind.name,
-        'path': attachment.file.path,
+        'mediaKind': kind,
+        'path': path,
+        'duration': ?duration,
       });
       if (!_disposed) await load();
       return true;
@@ -318,6 +327,7 @@ class MessageController extends ChangeNotifier {
     _disposed = true;
     _events.cancel();
     sending.dispose();
+    voice.dispose();
     _wallpaperUpdates.dispose();
     _timer?.cancel();
     super.dispose();

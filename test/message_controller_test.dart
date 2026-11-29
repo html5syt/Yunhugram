@@ -3,6 +3,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:yunhugram/core/client.dart';
 import 'package:yunhugram/features/home/models.dart';
 import 'package:yunhugram/features/messages/controller.dart';
+import 'package:yunhugram/features/messages/message.dart';
+import 'package:yunhugram/features/messages/attachment_kind.dart';
 
 class _HistoryClient implements CoreClient {
   final requests = <String?>[];
@@ -48,6 +50,20 @@ Map<String, dynamic> _page(
 };
 
 void main() {
+  test('语音时长按秒读取，拒绝非云湖音频地址', () {
+    final data =
+        (_page(3, more: false)['list'] as List<Map<String, dynamic>>).single;
+    data['contentType'] = 11;
+    final audio = data['content'] = {'audioUrl': 'voice.m4a', 'audioTime': 67};
+    final media = parseChatMessage(data).media!;
+    expect(media.kind, ChatAttachmentKind.audio);
+    expect(media.seconds, 67);
+    expect(media.uri?.host, 'chat-audio1.jwznb.com');
+    expect(parseChatMessage(data, local: true).media?.uri, isNull);
+    audio['audioUrl'] = 'https://example.test/voice.m4a';
+    expect(parseChatMessage(data).media?.uri, isNull);
+  });
+
   test('离线记录不开放机器人按钮，恢复联网后使用服务端记录', () async {
     final archive = _page(3, more: false)['list'] as List<Map<String, dynamic>>;
     archive.single['content'] = {'text': 'hello', 'buttons': 'saved'};

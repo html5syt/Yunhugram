@@ -22,6 +22,12 @@ pub struct MessageContent {
     #[prost(string, tag = "19")]
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub video_url: String,
+    #[prost(string, tag = "21")]
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub audio_url: String,
+    #[prost(int32, tag = "22")]
+    #[serde(default)]
+    pub audio_time: i32,
     #[prost(string, tag = "7")]
     pub form: String,
 }

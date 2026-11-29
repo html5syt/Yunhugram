@@ -16,6 +16,7 @@ pub async fn prepare(engine: &Engine, args: &Value) -> Result<(i32, MessageConte
         "image" => (2, "v1/misc/qiniu-token"),
         "file" => (4, "v1/misc/qiniu-token2"),
         "video" => (10, "v1/misc/qiniu-token-video"),
+        "audio" => (11, "v1/misc/qiniu-token-audio"),
         _ => return Err(CoreError::new("request", "不支持此附件类型")),
     };
     let path = required(args, "path")?;
@@ -32,6 +33,8 @@ pub async fn prepare(engine: &Engine, args: &Value) -> Result<(i32, MessageConte
         "image" => return Err(CoreError::new("request", "请选择 JPG、PNG 或 WebP 图片")),
         "video" if extension == "mp4" && bytes.get(4..8) == Some(b"ftyp") => "mp4",
         "video" => return Err(CoreError::new("request", "请选择 MP4 视频")),
+        "audio" if extension == "m4a" && bytes.get(4..8) == Some(b"ftyp") => "m4a",
+        "audio" => return Err(CoreError::new("request", "无法识别这段语音")),
         _ if !extension.is_empty()
             && extension.len() <= 10
             && extension.bytes().all(|v| v.is_ascii_alphanumeric()) =>
@@ -40,12 +43,24 @@ pub async fn prepare(engine: &Engine, args: &Value) -> Result<(i32, MessageConte
         }
         _ => "bin",
     };
+    let audio_time = if kind == "audio" {
+        args["duration"]
+            .as_i64()
+            .filter(|s| (1..=3600).contains(s))
+            .ok_or_else(|| CoreError::new("request", "语音时长无效"))? as i32
+    } else {
+        0
+    };
     let file_size = bytes.len() as i64;
     let key = upload(&engine.net, &engine.token, grant, bytes, ext).await?;
     let mut content = MessageContent::default();
     match kind {
         "image" => content.image_url = key,
         "video" => content.video_url = key,
+        "audio" => {
+            content.audio_url = key;
+            content.audio_time = audio_time;
+        }
         _ => {
             content.file_url = key;
             content.file_name = name;

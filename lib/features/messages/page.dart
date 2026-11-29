@@ -26,6 +26,7 @@ import 'emoji/dock.dart';
 import 'emoji/panel.dart';
 import 'history.dart';
 import 'input_edge.dart';
+import 'voice_button.dart';
 import 'wallpaper.dart';
 
 /// 移动端完整页面、桌面右侧详情共用同一聊天实现。
@@ -225,6 +226,19 @@ class _MessagePageState extends State<MessagePage> {
     _ => widget.strings('message'),
   };
 
+  Future<void> _sendVoice(String path, int seconds) async {
+    try {
+      if (await _model.sendVoice(path, seconds) && mounted) {
+        widget.onSent?.call();
+      }
+    } on ClientError catch (error) {
+      if (mounted) await noticeTg(context, widget.strings, error.message);
+    }
+  }
+
+  Widget _voiceButton() =>
+      ChatVoiceButton(strings: widget.strings, onSend: _sendVoice);
+
   bool _choosingAttachment = false;
 
   Future<void> _attach(BuildContext anchor) async {
@@ -337,6 +351,7 @@ class _MessagePageState extends State<MessagePage> {
           focusNode: _inputFocus,
           sendLabel: widget.strings('send'),
           onSend: _send,
+          idleAction: _voiceButton(),
           onAttach: _attach,
           attachLabel: widget.strings('attach'),
         ),
@@ -360,6 +375,7 @@ class _MessagePageState extends State<MessagePage> {
             focusNode: _inputFocus,
             sendLabel: widget.strings('send'),
             onSend: _send,
+            idleAction: _voiceButton(),
             onAttach: _attach,
             attachLabel: widget.strings('attach'),
           ),

@@ -44,7 +44,7 @@ impl Engine {
                     || !(group.permission_level == 100
                         || (!owner_only && group.permission_level == 2))
                 {
-                    return Err(CoreError::new("request", "??????????"));
+                    return Err(CoreError::new("request", "你没有权限更改此设置"));
                 }
                 self.net.json(path, &self.token, body).await?;
             }

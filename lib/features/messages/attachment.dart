@@ -33,7 +33,7 @@ extension on ChatAttachmentKind {
         uniformTypeIdentifiers: ['public.mpeg-4'],
       ),
     ],
-    ChatAttachmentKind.file => const [],
+    ChatAttachmentKind.file || ChatAttachmentKind.audio => const [],
   };
 }
 
@@ -48,12 +48,13 @@ Future<ChatAttachment?> pickChatAttachment(
 ) async {
   final selected = await showTgMenu(anchor, [
     for (final kind in ChatAttachmentKind.values)
-      TgMenuItem(
-        kind.name,
-        s(kind.label),
-        kind.icon,
-        desktopIcon: '${kind.icon}.webp',
-      ),
+      if (kind != ChatAttachmentKind.audio)
+        TgMenuItem(
+          kind.name,
+          s(kind.label),
+          kind.icon,
+          desktopIcon: '${kind.icon}.webp',
+        ),
   ], label: s('attach'));
   final kind = ChatAttachmentKind.values.asNameMap()[selected];
   if (kind == null || !context.mounted) return null;

@@ -9,6 +9,7 @@ import '../../ui/load_state.dart';
 import '../../ui/service_label.dart';
 import '../../ui/theme.dart';
 import 'bubble.dart';
+import 'attachment_kind.dart';
 import 'controller.dart';
 import 'desktop_bubble_tail.dart';
 import 'group_roles.dart';
@@ -201,7 +202,6 @@ class _MessageHistoryState extends State<MessageHistory>
                             );
                           }
                           final message = rows.messageAt(row);
-                          final actions = messageActions(message, strings);
                           final tagged = message.senderTags.isNotEmpty;
                           final role =
                               group && !message.outgoing && !message.recalled
@@ -211,46 +211,64 @@ class _MessageHistoryState extends State<MessageHistory>
                                     ) ??
                                     (tagged ? 'groupMember' : null)
                               : null;
-                          return MessageBubble(
-                            key: row.key,
-                            actions: actions,
-                            onAction: actions.isEmpty
-                                ? null
-                                : (action) => activateMessageAction(
-                                    context,
-                                    strings,
-                                    model,
-                                    message,
-                                    action,
-                                  ),
-                            data: message,
-                            senderRole: role == null ? '' : strings(role),
-                            onRole: role == null
-                                ? null
-                                : () => showGroupTags(
-                                    context,
-                                    strings,
-                                    message.sender,
-                                    chatMessageTags(message),
-                                  ),
-                            strings: strings,
-                            group: group,
-                            desktop: desktop,
-                            desktopTime: calendar?.time(message.sentAt),
-                            tail: desktop ? _tail : null,
-                            joinAbove: rows.joinsNeighbor(
-                              row,
-                              1,
+                          Widget bubble({bool playing = false, Key? key}) {
+                            final actions = messageActions(
+                              message,
+                              strings,
+                              playing: playing,
+                            );
+                            return MessageBubble(
+                              key: key,
+                              actions: actions,
+                              onAction: actions.isEmpty
+                                  ? null
+                                  : (action) => activateMessageAction(
+                                      context,
+                                      strings,
+                                      model,
+                                      message,
+                                      action,
+                                    ),
+                              data: message,
+                              senderRole: role == null ? '' : strings(role),
+                              onRole: role == null
+                                  ? null
+                                  : () => showGroupTags(
+                                      context,
+                                      strings,
+                                      message.sender,
+                                      chatMessageTags(message),
+                                    ),
+                              strings: strings,
                               group: group,
                               desktop: desktop,
-                            ),
-                            joinBelow: rows.joinsNeighbor(
-                              row,
-                              -1,
-                              group: group,
-                              desktop: desktop,
-                            ),
-                          );
+                              desktopTime: calendar?.time(message.sentAt),
+                              tail: desktop ? _tail : null,
+                              joinAbove: rows.joinsNeighbor(
+                                row,
+                                1,
+                                group: group,
+                                desktop: desktop,
+                              ),
+                              joinBelow: rows.joinsNeighbor(
+                                row,
+                                -1,
+                                group: group,
+                                desktop: desktop,
+                              ),
+                            );
+                          }
+
+                          if (message.media?.kind == ChatAttachmentKind.audio &&
+                              !message.recalled) {
+                            return ValueListenableBuilder<String?>(
+                              key: row.key,
+                              valueListenable: model.voice,
+                              builder: (_, playing, _) =>
+                                  bubble(playing: playing == message.id),
+                            );
+                          }
+                          return bubble(key: row.key);
                         },
                         // 日期和渐变气泡按位置取色，只缓存固定配色的气泡。
                         addRepaintBoundaries: false,

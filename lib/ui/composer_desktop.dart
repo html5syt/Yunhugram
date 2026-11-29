@@ -17,6 +17,7 @@ class TgDesktopComposerFrame extends StatelessWidget {
     required this.onSend,
     this.leading,
     this.trailing,
+    this.idleAction,
     this.onAttach,
     this.attachLabel = '',
     super.key,
@@ -25,7 +26,7 @@ class TgDesktopComposerFrame extends StatelessWidget {
   final double availableHeight;
   final TgDesktopComposerColors colors;
   final Widget field;
-  final Widget? leading, trailing;
+  final Widget? leading, trailing, idleAction;
   final ValueListenable<bool> hasDraft, sending;
   final String sendLabel;
   final VoidCallback onSend;
@@ -110,6 +111,9 @@ class TgDesktopComposerFrame extends StatelessWidget {
         listenable: Listenable.merge([hasDraft, sending]),
         builder: (context, _) {
           final busy = sending.value;
+          if (!hasDraft.value && !busy && idleAction != null) {
+            return idleAction!;
+          }
           final tint = busy ? colors.disabledSend : colors.send;
           return TgDesktopIconButton(
             label: sendLabel,

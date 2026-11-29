@@ -2,7 +2,8 @@
 enum ChatAttachmentKind {
   image('attachmentPhoto', 'msg_gallery', 'chat-img.jwznb.com'),
   video('attachmentVideo', 'msg_video', 'chat-video1.jwznb.com'),
-  file('attachmentFile', 'msg_input_attach2', 'chat-file.jwznb.com');
+  file('attachmentFile', 'msg_input_attach2', 'chat-file.jwznb.com'),
+  audio('groupVoiceMessages', 'input_mic', 'chat-audio1.jwznb.com');
 
   const ChatAttachmentKind(this.label, this.icon, this.host);
   final String label, icon, host;
@@ -30,4 +31,9 @@ enum ChatAttachmentKind {
   }
 }
 
-typedef ChatMedia = ({ChatAttachmentKind kind, Uri? uri, String name});
+typedef ChatMedia = ({
+  ChatAttachmentKind kind,
+  Uri? uri,
+  String name,
+  int seconds,
+});

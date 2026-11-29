@@ -19,6 +19,7 @@ class TgComposer extends StatefulWidget {
     required this.sendLabel,
     required this.onSend,
     this.leading,
+    this.idleAction,
     this.focusNode,
     this.onAttach,
     this.attachLabel = '',
@@ -34,6 +35,7 @@ class TgComposer extends StatefulWidget {
     required this.sendLabel,
     required this.onSend,
     this.leading,
+    this.idleAction,
     this.focusNode,
     this.onAttach,
     this.attachLabel = '',
@@ -46,7 +48,7 @@ class TgComposer extends StatefulWidget {
   final ValueListenable<bool> sending;
   final String hint, sendLabel;
   final VoidCallback onSend;
-  final Widget? leading, trailing;
+  final Widget? leading, trailing, idleAction;
   final FocusNode? focusNode;
   final ValueChanged<BuildContext>? onAttach;
   final String attachLabel;
@@ -222,12 +224,25 @@ class _TgComposerState extends State<TgComposer> {
                 onTap: () => attach(anchor),
               ),
             ),
-          TgComposerSend(
-            hasDraft: _hasDraft,
-            sending: widget.sending,
-            label: widget.sendLabel,
-            onSend: widget.onSend,
-            fill: colors.send,
+          Stack(
+            children: [
+              TgComposerSend(
+                hasDraft: _hasDraft,
+                sending: widget.sending,
+                label: widget.sendLabel,
+                onSend: widget.onSend,
+                fill: colors.send,
+              ),
+              if (widget.idleAction case final idle?)
+                ListenableBuilder(
+                  listenable: Listenable.merge([_hasDraft, widget.sending]),
+                  child: idle,
+                  builder: (_, child) =>
+                      !_hasDraft.value && !widget.sending.value
+                      ? child!
+                      : const SizedBox.shrink(),
+                ),
+            ],
           ),
         ],
       ),
@@ -245,6 +260,7 @@ class _TgComposerState extends State<TgComposer> {
             colors: desktop,
             leading: widget.leading,
             trailing: widget.trailing,
+            idleAction: widget.idleAction,
             hasDraft: _hasDraft,
             sending: widget.sending,
             sendLabel: widget.sendLabel,

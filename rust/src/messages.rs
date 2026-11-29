@@ -129,14 +129,14 @@ impl Engine {
                     Some(v) if kind == "sendMessage" && chat_type != 1 => v
                         .as_i64()
                         .filter(|id| *id > 0)
-                        .ok_or_else(|| CoreError::new("request", "??????"))?,
-                    _ => return Err(CoreError::new("request", "??????")),
+                        .ok_or_else(|| CoreError::new("request", "机器人指令无效"))?,
+                    _ => return Err(CoreError::new("request", "机器人指令无效")),
                 };
                 let (content_type, content) = if kind == "sendChatAttachment" {
                     crate::attachments::prepare(self, args).await?
                 } else if args.get("commandForm").is_some() {
                     if command_id == 0 {
-                        return Err(CoreError::new("request", "??????"));
+                        return Err(CoreError::new("request", "请先选择机器人指令"));
                     }
                     (
                         5,
