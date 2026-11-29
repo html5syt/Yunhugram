@@ -248,14 +248,19 @@ class _MessagePageState extends State<MessagePage> {
     final peer = widget.peer;
     final s = widget.strings;
     try {
-      final selected = await pickChatAttachment(anchor, context, s, peer.title);
+      final selected = await pickChatAttachments(
+        anchor,
+        context,
+        s,
+        peer.title,
+      );
       if (!mounted ||
-          selected == null ||
+          selected.isEmpty ||
           widget.generation != generation ||
           widget.peer.key != peer.key) {
         return;
       }
-      if (await _model.sendAttachment(selected) && mounted) {
+      if (await _model.sendAttachments(selected) && mounted) {
         widget.onSent?.call();
       }
     } on ClientError catch (e) {

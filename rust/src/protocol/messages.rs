@@ -2,6 +2,11 @@
 use super::Status;
 use prost::Message;
 use serde::{Deserialize, Serialize};
+
+fn is_zero(n: &i32) -> bool {
+    *n == 0
+}
+
 #[derive(Clone, PartialEq, Message, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MessageContent {
@@ -22,6 +27,9 @@ pub struct MessageContent {
     #[prost(string, tag = "19")]
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub video_url: String,
+    #[prost(int32, tag = "20")]
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub video_time: i32,
     #[prost(string, tag = "21")]
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub audio_url: String,

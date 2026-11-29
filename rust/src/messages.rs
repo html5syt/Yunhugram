@@ -18,8 +18,10 @@ impl Engine {
             .filter(|v| (1..=3).contains(v))
             .ok_or_else(|| CoreError::new("request", "聊天对象类别无效"))?
             as i32;
-        if matches!(kind, "submitA2ui" | "reportMessageButton")
-            && args["generation"].as_u64() != Some(self.generation)
+        if matches!(
+            kind,
+            "submitA2ui" | "reportMessageButton" | "sendChatAttachment"
+        ) && args["generation"].as_u64() != Some(self.generation)
         {
             return Err(CoreError::new("request", "请在当前账号中重新打开这条消息"));
         }

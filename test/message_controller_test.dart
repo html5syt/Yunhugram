@@ -8,6 +8,8 @@ import 'package:yunhugram/features/messages/attachment_kind.dart';
 
 class _HistoryClient implements CoreClient {
   final requests = <String?>[];
+  final media = <Map<String, dynamic>>[];
+  bool failSecondMedia = false;
   final older = Completer<Map<String, dynamic>>();
   final latest = <Map<String, dynamic>>[];
   int latestIndex = 0;
@@ -20,6 +22,13 @@ class _HistoryClient implements CoreClient {
     String type, [
     Map<String, dynamic> args = const {},
   ]) async {
+    if (type == 'sendChatAttachment') {
+      media.add(args);
+      if (failSecondMedia && media.length == 2) {
+        throw const ClientError('upload', '上传失败');
+      }
+      return {};
+    }
     final cursor = args['before'] as String?;
     requests.add(cursor);
     if (cursor != null) return older.future;
@@ -50,6 +59,29 @@ Map<String, dynamic> _page(
 };
 
 void main() {
+  test('相册按选择顺序发送，部分失败时刷新已发送的消息', () async {
+    final client = _HistoryClient()..failSecondMedia = true;
+    final model = MessageController(
+      client,
+      Peer.fromJson({'chatId': 'a', 'chatType': 1, 'name': '好友'}),
+      7,
+    );
+    addTearDown(model.dispose);
+    await expectLater(
+      model.sendAttachments(const [
+        (kind: ChatAttachmentKind.video, path: 'a.mp4', duration: 6),
+        (kind: ChatAttachmentKind.image, path: 'b.jpg', duration: null),
+        (kind: ChatAttachmentKind.image, path: 'c.jpg', duration: null),
+      ]),
+      throwsA(isA<ClientError>()),
+    );
+    expect(client.media.map((item) => item['path']), ['a.mp4', 'b.jpg']);
+    expect(client.media.first['duration'], 6);
+    expect(client.media.last['generation'], 7);
+    expect(client.requests, [null]);
+    expect(model.sending.value, false);
+  });
+
   test('语音时长按秒读取，拒绝非云湖音频地址', () {
     final data =
         (_page(3, more: false)['list'] as List<Map<String, dynamic>>).single;

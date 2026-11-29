@@ -10,6 +10,9 @@ import '../../ui/menu.dart';
 import '../../ui/theme.dart';
 
 import 'attachment_kind.dart';
+import 'gallery/panel.dart';
+
+export 'attachment_kind.dart' show ChatAttachment;
 
 extension on ChatAttachmentKind {
   List<XTypeGroup> get filters => switch (this) {
@@ -37,15 +40,20 @@ extension on ChatAttachmentKind {
   };
 }
 
-typedef ChatAttachment = ({ChatAttachmentKind kind, XFile file});
-
-/// 选择并确认后才上传。自绘相册尚未接入，目前使用系统文件选择器。
-Future<ChatAttachment?> pickChatAttachment(
+/// 手机优先显示相册，桌面和发送文件继续使用系统选择器。
+Future<List<ChatAttachment>> pickChatAttachments(
   BuildContext anchor,
   BuildContext context,
   Strings s,
   String recipient,
 ) async {
+  if (Platform.isAndroid || Platform.isIOS) {
+    FocusManager.instance.primaryFocus?.unfocus();
+    final gallery = await showChatGallery(context, s);
+    if (gallery == null || !context.mounted) return const [];
+    if (!gallery.browseFiles) return gallery.items;
+    return _pickFile(context, s, recipient, ChatAttachmentKind.file);
+  }
   final selected = await showTgMenu(anchor, [
     for (final kind in ChatAttachmentKind.values)
       if (kind != ChatAttachmentKind.audio)
@@ -57,14 +65,23 @@ Future<ChatAttachment?> pickChatAttachment(
         ),
   ], label: s('attach'));
   final kind = ChatAttachmentKind.values.asNameMap()[selected];
-  if (kind == null || !context.mounted) return null;
+  if (kind == null || !context.mounted) return const [];
+  return _pickFile(context, s, recipient, kind);
+}
+
+Future<List<ChatAttachment>> _pickFile(
+  BuildContext context,
+  Strings s,
+  String recipient,
+  ChatAttachmentKind kind,
+) async {
   final file = await openFile(acceptedTypeGroups: kind.filters);
-  if (file == null || !context.mounted) return null;
+  if (file == null || !context.mounted) return const [];
   final bytes = await file.length();
-  if (!context.mounted) return null;
-  if (bytes <= 0 || bytes > 40 * 1024 * 1024) {
+  if (!context.mounted) return const [];
+  if (bytes <= 0 || bytes > maxChatAttachmentBytes) {
     await noticeTg(context, s, s('attachmentSizeLimit'));
-    return null;
+    return const [];
   }
   final confirmed = await showTgPanel<bool>(context, (panel) {
     final palette = TgTheme.of(panel);
@@ -111,5 +128,7 @@ Future<ChatAttachment?> pickChatAttachment(
       ],
     );
   }, label: s('attach'));
-  return confirmed == true ? (kind: kind, file: file) : null;
+  return confirmed == true
+      ? [(kind: kind, path: file.path, duration: null)]
+      : const [];
 }

@@ -1,6 +1,13 @@
 /// 默认中文界面文本。
 const zhStrings = {
   'attach': '添加附件',
+  'gallery': '相册',
+  'galleryAllowAccess': '允许访问照片和视频',
+  'galleryManageAccess': '管理权限',
+  'galleryEmpty': '暂无照片或视频',
+  'galleryUnsupported': '当前只能发送 JPG、PNG、WebP 图片或 MP4 视频',
+  'videoPlay': '播放',
+  'videoPause': '暂停',
   'attachmentPhoto': '照片',
   'attachmentVideo': '视频',
   'attachmentFile': '文件',

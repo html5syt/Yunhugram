@@ -7,7 +7,7 @@ import 'chat_markdown.dart';
 import 'group_roles.dart';
 import 'history_rows.dart';
 import 'message.dart';
-import 'attachment.dart';
+import 'attachment_kind.dart';
 import 'bot_command.dart';
 import 'voice_playback.dart';
 
@@ -248,27 +248,35 @@ class MessageController extends ChangeNotifier {
     });
   }
 
-  Future<bool> sendAttachment(ChatAttachment attachment) =>
-      _sendMedia(attachment.kind.name, attachment.file.path);
+  Future<bool> sendVoice(String path, int seconds) => sendAttachments([
+    (kind: ChatAttachmentKind.audio, path: path, duration: seconds),
+  ]);
 
-  Future<bool> sendVoice(String path, int seconds) =>
-      _sendMedia('audio', path, duration: seconds);
-
-  Future<bool> _sendMedia(String kind, String path, {int? duration}) async {
-    if (_disposed || sending.value) return false;
+  /// 云湖没有合并相册的发送格式，按选取顺序逐条发送，只刷新一次。
+  Future<bool> sendAttachments(List<ChatAttachment> items) async {
+    if (_disposed || sending.value || items.isEmpty) return false;
     sending.value = true;
+    var completed = 0;
     try {
-      await client.request('sendChatAttachment', {
-        'chatId': peer.id,
-        'chatType': peer.type,
-        'mediaKind': kind,
-        'path': path,
-        'duration': ?duration,
-      });
-      if (!_disposed) await load();
-      return true;
+      for (final item in items) {
+        if (_disposed) break;
+        await client.request('sendChatAttachment', {
+          'generation': generation,
+          'chatId': peer.id,
+          'chatType': peer.type,
+          'mediaKind': item.kind.name,
+          'path': item.path,
+          'duration': ?item.duration,
+        });
+        completed++;
+      }
+      return completed > 0;
     } finally {
-      if (!_disposed) sending.value = false;
+      try {
+        if (!_disposed && completed > 0) await load();
+      } finally {
+        if (!_disposed) sending.value = false;
+      }
     }
   }
 

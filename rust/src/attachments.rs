@@ -56,7 +56,14 @@ pub async fn prepare(engine: &Engine, args: &Value) -> Result<(i32, MessageConte
     let mut content = MessageContent::default();
     match kind {
         "image" => content.image_url = key,
-        "video" => content.video_url = key,
+        "video" => {
+            content.video_url = key;
+            content.video_time = args["duration"]
+                .as_i64()
+                .and_then(|seconds| i32::try_from(seconds).ok())
+                .unwrap_or_default()
+                .max(0);
+        }
         "audio" => {
             content.audio_url = key;
             content.audio_time = audio_time;

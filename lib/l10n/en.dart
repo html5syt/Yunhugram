@@ -1,6 +1,13 @@
 /// 英文界面文本。
 const enStrings = {
   'attach': 'Attach',
+  'gallery': 'Gallery',
+  'galleryAllowAccess': 'Allow access to photos and videos',
+  'galleryManageAccess': 'Manage access',
+  'galleryEmpty': 'No photos or videos',
+  'galleryUnsupported': 'Choose JPG, PNG, WebP images or MP4 videos',
+  'videoPlay': 'Play',
+  'videoPause': 'Pause',
   'attachmentPhoto': 'Photo',
   'attachmentVideo': 'Video',
   'attachmentFile': 'File',

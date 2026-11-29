@@ -1,3 +1,10 @@
+const maxChatAttachmentBytes = 40 * 1024 * 1024;
+typedef ChatAttachment = ({
+  ChatAttachmentKind kind,
+  String path,
+  int? duration,
+});
+
 /// 云湖附件类别及默认 HTTPS 分发地址。
 enum ChatAttachmentKind {
   image('attachmentPhoto', 'msg_gallery', 'chat-img.jwznb.com'),

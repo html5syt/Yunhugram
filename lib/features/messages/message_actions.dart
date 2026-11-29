@@ -12,6 +12,7 @@ import 'chat_markdown.dart';
 import 'controller.dart';
 import 'inline_action.dart';
 import 'message.dart';
+import 'video/viewer.dart';
 
 List<List<InlineAction>> messageActions(
   ChatMessage message,
@@ -23,11 +24,12 @@ List<List<InlineAction>> messageActions(
   final card = message.a2ui != null;
   if (message.media case final media? when media.uri != null) {
     var label = s('attachmentOpen');
+    if (media.kind == ChatAttachmentKind.video) label = s('videoPlay');
     if (media.kind == ChatAttachmentKind.audio) {
       label = s(playing ? 'voiceStop' : 'voicePlay');
       if (media.seconds > 0) {
         final seconds = (media.seconds % 60).toString().padLeft(2, '0');
-        label = '$label ? ${media.seconds ~/ 60}:$seconds';
+        label = '$label · ${media.seconds ~/ 60}:$seconds';
       }
     }
     return [
@@ -66,6 +68,8 @@ Future<void> activateMessageAction(
         } on Exception {
           if (context.mounted) await noticeTg(context, s, s('voicePlayFailed'));
         }
+      } else if (media.kind == ChatAttachmentKind.video) {
+        await openChatVideo(context, s, uri);
       } else if (media.kind == ChatAttachmentKind.image) {
         await showTgPanel<void>(
           context,

@@ -54,7 +54,12 @@ ChatMessage parseChatMessage(
       ? null
       : (
           kind: mediaKind,
-          seconds: (content?['audioTime'] as int? ?? 0).clamp(0, 3600),
+          seconds: switch (mediaKind) {
+            ChatAttachmentKind.audio =>
+              (content?['audioTime'] as int? ?? 0).clamp(0, 3600),
+            ChatAttachmentKind.video => content?['videoTime'] as int? ?? 0,
+            _ => 0,
+          },
           uri: local ? null : mediaKind.resolve(key is String ? key : null),
           name: mediaKind == ChatAttachmentKind.file
               ? (content?['fileName'] as String? ?? '')
