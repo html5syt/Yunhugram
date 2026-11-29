@@ -47,4 +47,5 @@ Future<String?> chooseHomeMenu(
           ),
         ],
   label: s('more'),
+  dimColor: tab == 0 ? const Color(0x08000000) : const Color(0x00000000),
 );

@@ -23,6 +23,7 @@ Future<String?> showTgMenu(
   BuildContext anchorContext,
   List<TgMenuItem> items, {
   required String label,
+  Color dimColor = const Color(0x00000000),
 }) {
   final nav = Navigator.of(anchorContext, rootNavigator: true);
   final overlay = nav.overlay!.context.findRenderObject()! as RenderBox;
@@ -56,13 +57,13 @@ Future<String?> showTgMenu(
     width = math.max(width, painter.width.ceilToDouble() + 18 * 2 + 43);
   }
   painter.dispose();
+  final motion = _MenuTiming(items.length);
   return nav.push<String>(
-    RawDialogRoute<String>(
-      barrierLabel: label,
-      barrierColor: const Color(0x00000000),
-      transitionDuration: reduced
-          ? Duration.zero
-          : Duration(milliseconds: 150 + 16 * items.length),
+    _MenuRoute(
+      label: label,
+      barrierColor: dimColor,
+      reduced: reduced,
+      motion: motion,
       pageBuilder: (context, animation, _) => theme.wrap(
         LayoutBuilder(
           builder: (context, constraints) {
@@ -94,7 +95,11 @@ Future<String?> showTgMenu(
                   top: top,
                   width: w,
                   height: h,
-                  child: _MenuSurface(animation: animation, items: items),
+                  child: _MenuSurface(
+                    animation: animation,
+                    items: items,
+                    timing: motion,
+                  ),
                 ),
               ],
             );
@@ -105,113 +110,196 @@ Future<String?> showTgMenu(
   );
 }
 
-/// 去掉 Android 标记边后的原图仍按原伸缩区间绘制，不拉伸圆角和阴影。
-class _MenuSurface extends StatelessWidget {
-  const _MenuSurface({required this.items, required this.animation});
+class _MenuRoute extends RawDialogRoute<String> {
+  _MenuRoute({
+    required String label,
+    required bool reduced,
+    required _MenuTiming motion,
+    required super.pageBuilder,
+    required super.barrierColor,
+  }) : reverseTransitionDuration = reduced
+           ? Duration.zero
+           : const Duration(milliseconds: 150),
+       super(
+         barrierLabel: label,
+         transitionDuration: reduced ? Duration.zero : motion.duration,
+         transitionBuilder: (_, _, _, child) => child,
+       );
+
+  @override
+  final Duration reverseTransitionDuration;
+}
+
+/// 底图展开到对应行的中线后，该行再单独淡入和下移。
+class _MenuTiming {
+  _MenuTiming(this.rows);
+  final int rows;
+  static const _rowMillis = 180;
+  int get _backgroundMillis => 150 + 16 * rows;
+  double _rowStart(int index) {
+    final height = rows * _rowHeight + 2 * _rim;
+    final threshold = ((index + .5) * _rowHeight) / height;
+    return _backgroundMillis * math.acos(1 - 2 * threshold) / math.pi;
+  }
+
+  late final duration = Duration(
+    milliseconds: math.max(
+      _backgroundMillis,
+      (_rowStart(rows - 1) + _rowMillis).ceil(),
+    ),
+  );
+
+  double background(double elapsed) =>
+      Curves.easeInOutSine.transform((elapsed / _backgroundMillis).clamp(0, 1));
+
+  double row(double elapsed, double start) {
+    final t = ((elapsed - start) / _rowMillis).clamp(0.0, 1.0);
+    return t * (2 - t);
+  }
+}
+
+class _MenuSurface extends StatefulWidget {
+  const _MenuSurface({
+    required this.items,
+    required this.animation,
+    required this.timing,
+  });
   final List<TgMenuItem> items;
   final Animation<double> animation;
+  final _MenuTiming timing;
+
+  @override
+  State<_MenuSurface> createState() => _MenuSurfaceState();
+}
+
+class _MenuSurfaceState extends State<_MenuSurface> {
+  double _closeFrom = 1;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.animation.addStatusListener(_statusChanged);
+  }
+
+  @override
+  void dispose() {
+    widget.animation.removeStatusListener(_statusChanged);
+    super.dispose();
+  }
+
+  void _statusChanged(AnimationStatus status) {
+    if (status == AnimationStatus.reverse) _closeFrom = widget.animation.value;
+  }
+
+  bool get _closing => widget.animation.status == AnimationStatus.reverse;
+  double get _elapsed =>
+      (_closing ? _closeFrom : widget.animation.value) *
+      widget.timing.duration.inMilliseconds;
 
   @override
   Widget build(BuildContext context) {
     final colors = TgTheme.of(context).menu;
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        _MenuMotion(
-          animation: animation,
-          clip: true,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              image: DecorationImage(
-                image: const AssetImage(
-                  'assets/telegram/popup_fixed_alert2.png',
+    return AnimatedBuilder(
+      animation: widget.animation,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          AnimatedBuilder(
+            animation: widget.animation,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                image: DecorationImage(
+                  image: const AssetImage(
+                    'assets/telegram/popup_fixed_alert2.png',
+                  ),
+                  // 乘色只给底面上色，保留原图的阴影和透明边缘。
+                  colorFilter: ColorFilter.mode(
+                    colors.fill,
+                    BlendMode.modulate,
+                  ),
+                  centerSlice: const Rect.fromLTRB(16, 14, 48, 18),
                 ),
-                // 乘色只给白色底面上色，保留黑色阴影和透明边缘。
-                colorFilter: ColorFilter.mode(colors.fill, BlendMode.modulate),
-                centerSlice: const Rect.fromLTRB(16, 14, 48, 18),
+              ),
+            ),
+            builder: (_, child) {
+              final factor = widget.timing.background(_elapsed);
+              return Opacity(
+                opacity: factor,
+                child: ClipRect(clipper: _MenuReveal(factor), child: child),
+              );
+            },
+          ),
+          Padding(
+            padding: const EdgeInsets.all(_rim),
+            child: ClipRect(
+              child: ListView.builder(
+                padding: EdgeInsets.zero,
+                itemExtent: _rowHeight,
+                itemCount: widget.items.length,
+                itemBuilder: (context, index) {
+                  final item = widget.items[index];
+                  final start = widget.timing._rowStart(index);
+                  return AnimatedBuilder(
+                    animation: widget.animation,
+                    child: TgButton(
+                      padding: const EdgeInsets.symmetric(horizontal: 18),
+                      onPressed: () => Navigator.pop(context, item.key),
+                      highlightColor: colors.selector,
+                      child: Row(
+                        children: [
+                          TgIcon(item.icon, color: colors.icon),
+                          const SizedBox(width: 19),
+                          Expanded(
+                            child: Text(
+                              item.title,
+                              style: Tg.text(16, color: colors.ink),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    builder: (_, child) {
+                      final factor = widget.timing.row(_elapsed, start);
+                      return IgnorePointer(
+                        ignoring: factor < 1,
+                        child: Opacity(
+                          opacity: factor,
+                          child: Transform.translate(
+                            offset: Offset(0, -6 * (1 - factor)),
+                            child: child,
+                          ),
+                        ),
+                      );
+                    },
+                  );
+                },
               ),
             ),
           ),
-        ),
-        Padding(
-          padding: const EdgeInsets.all(_rim),
-          child: ClipRect(
-            child: ListView.builder(
-              padding: EdgeInsets.zero,
-              itemExtent: _rowHeight,
-              itemCount: items.length,
-              itemBuilder: (context, index) {
-                final item = items[index];
-                final wave = math.min(4, items.length) / items.length;
-                return _MenuMotion(
-                  animation: animation,
-                  interval: (index / items.length * (1 - wave), wave),
-                  child: TgButton(
-                    padding: const EdgeInsets.symmetric(horizontal: 18),
-                    onPressed: () => Navigator.pop(context, item.key),
-                    highlightColor: colors.selector,
-                    child: Row(
-                      children: [
-                        TgIcon(item.icon, color: colors.icon),
-                        const SizedBox(width: 19),
-                        Expanded(
-                          child: Text(
-                            item.title,
-                            style: Tg.text(16, color: colors.ink),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                );
-              },
+        ],
+      ),
+      builder: (_, child) {
+        // 关闭时整个菜单一起向上淡出，不倒放各选项的入场动作。
+        final factor = !_closing || _closeFrom == 0
+            ? 1.0
+            : Curves.easeInOutSine.transform(
+                (widget.animation.value / _closeFrom).clamp(0.0, 1.0),
+              );
+        return IgnorePointer(
+          ignoring: _closing,
+          child: Opacity(
+            opacity: factor,
+            child: Transform.translate(
+              offset: Offset(0, -5 * (1 - factor)),
+              child: child,
             ),
           ),
-        ),
-      ],
+        );
+      },
     );
   }
-}
-
-/// 菜单背景从顶部展开，选项按原版的顺序从上方淡入。
-class _MenuMotion extends StatelessWidget {
-  const _MenuMotion({
-    required this.animation,
-    required this.child,
-    this.interval = (0, 1),
-    this.clip = false,
-  });
-  final Animation<double> animation;
-  final Widget child;
-  final (double, double) interval;
-  final bool clip;
-
-  @override
-  Widget build(BuildContext context) => AnimatedBuilder(
-    animation: animation,
-    child: child,
-    builder: (context, child) {
-      final t = Curves.easeInOutSine.transform(animation.value);
-      final reverse = animation.status == AnimationStatus.reverse;
-      final opacity = reverse
-          ? t
-          : ((t - interval.$1) / interval.$2).clamp(0.0, 1.0);
-      return IgnorePointer(
-        ignoring: opacity < 1,
-        child: Opacity(
-          opacity: opacity,
-          child: clip && !reverse
-              ? ClipRect(clipper: _MenuReveal(t), child: child)
-              : Transform.translate(
-                  offset: Offset(0, -(reverse ? 5 : 6) * (1 - opacity)),
-                  child: child,
-                ),
-        ),
-      );
-    },
-  );
 }
 
 class _MenuReveal extends CustomClipper<Rect> {
