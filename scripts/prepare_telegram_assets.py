@@ -95,7 +95,8 @@ if __name__ == "__main__":
         for name in ("outline_search_1_24", "settings_invite", "settings_language", "send_plane_24",
                      "outline_header_qr_24", "telegram_logo_2", "settings_chat", "settings_data",
                      "settings_folders", "settings_premium", "settings_stars", "settings_gift",
-                     "settings_faq"):
+                     "settings_faq", "outline_profile_photo", "outline_profile_edit_24",
+                     "outline_profile_settings"):
             svg = Path(directory) / f"{name}.svg"
             convert_vector(ASSETS / f"{name}.xml", svg)
             compile_svg(svg, ASSETS / f"{name}.vec")

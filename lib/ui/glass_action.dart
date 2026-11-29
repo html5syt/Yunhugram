@@ -93,8 +93,17 @@ class _ActionInk extends CustomPainter {
   final ValueNotifier<bool> highlight;
   final bool close;
 
+  static const _sheen = LinearGradient(
+    begin: Alignment.topCenter,
+    end: Alignment.bottomCenter,
+    colors: [Color(0x24ffffff), Color(0x00ffffff)],
+    stops: [0, .58],
+  );
+
   @override
   void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    canvas.drawRect(rect, Paint()..shader = _sheen.createShader(rect));
     if (highlight.value) {
       canvas.drawRect(
         Offset.zero & size,

@@ -4,6 +4,7 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter/widgets.dart';
 import 'package:intl/intl.dart';
+import 'package:vector_graphics/vector_graphics.dart';
 
 import '../../app/controller.dart';
 import '../../core/client.dart';
@@ -11,7 +12,6 @@ import '../../l10n/strings.dart';
 import '../../ui/button.dart';
 import '../../ui/detail_row.dart';
 import '../../ui/dialogs.dart';
-import '../../ui/progress.dart';
 import '../../ui/theme.dart';
 import 'birthday.dart';
 import 'bot_console.dart';
@@ -51,7 +51,7 @@ class _ProfileViewState extends State<ProfileView> {
   final _scroll = ScrollController();
   Map<String, dynamic>? _details, _stats;
   String? _error;
-  bool _loading = false, _photoBusy = false;
+  bool _loading = false, _photoBusy = false, _photoUploading = false;
   int _photoPlay = 0;
   AppController get _app => widget.app;
   Strings get s => widget.strings;
@@ -150,6 +150,7 @@ class _ProfileViewState extends State<ProfileView> {
         ],
       );
       if (file == null || !mounted) return;
+      setState(() => _photoUploading = true);
       final result = await _client.request('setProfilePhoto', {
         'path': file.path,
       });
@@ -159,7 +160,12 @@ class _ProfileViewState extends State<ProfileView> {
     } on PlatformException {
       if (mounted) await noticeTg(context, s, s('photoOpenFailed'));
     } finally {
-      if (mounted) setState(() => _photoBusy = false);
+      if (mounted) {
+        setState(() {
+          _photoBusy = false;
+          _photoUploading = false;
+        });
+      }
     }
   }
 
@@ -203,9 +209,10 @@ class _ProfileViewState extends State<ProfileView> {
         photo: s('setProfilePhoto'),
         edit: s('profile'),
         settings: s('settings'),
-        photoIcon: _photoBusy
-            ? const TgProgress(size: 24)
-            : ProfilePhotoIcon(play: _photoPlay),
+        photoIcon: ProfilePhotoIcon(
+          play: _photoPlay,
+          uploading: _photoUploading,
+        ),
         onPhoto: _photoBusy ? null : _photo,
         onEdit: _loading ? null : _edit,
         onSettings: widget.onSettings,
@@ -247,35 +254,39 @@ class _ProfileViewState extends State<ProfileView> {
         ],
       ),
       if (stats.any((item) => item.$2 is num))
-        ColoredBox(
-          color: palette.surface,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 3, 16, 16),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-              children: [
-                for (final (label, value) in stats)
-                  if (value is num)
-                    Flexible(
-                      child: Text.rich(
-                        TextSpan(
-                          children: [
-                            TextSpan(
-                              text: '${format.format(value)}\n',
-                              style: Tg.text(18, color: palette.primaryText),
-                            ),
-                            TextSpan(
-                              text: label,
-                              style: Tg.text(13, color: palette.secondaryText),
-                            ),
-                          ],
+        _ProfileCard(
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                children: [
+                  for (final (label, value) in stats)
+                    if (value is num)
+                      Flexible(
+                        child: Text.rich(
+                          TextSpan(
+                            children: [
+                              TextSpan(
+                                text: '${format.format(value)}\n',
+                                style: Tg.text(18, color: palette.primaryText),
+                              ),
+                              TextSpan(
+                                text: label,
+                                style: Tg.text(
+                                  13,
+                                  color: palette.secondaryText,
+                                ),
+                              ),
+                            ],
+                          ),
+                          textAlign: TextAlign.center,
                         ),
-                        textAlign: TextAlign.center,
                       ),
-                    ),
-              ],
+                ],
+              ),
             ),
-          ),
+          ],
         ),
       if (_error case final error?)
         TgDetailRow(title: error, subtitle: s('retry'), onTap: _load),

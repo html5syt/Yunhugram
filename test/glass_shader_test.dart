@@ -29,7 +29,8 @@ void main() {
         ..setFloat(6, 0)
         ..setFloat(7, 4)
         ..setFloat(8, 1)
-        ..setFloat(10, 1);
+        ..setFloat(10, 1)
+        ..setFloat(12, .85);
       addTearDown(source.dispose);
       addTearDown(shader.dispose);
 
@@ -52,6 +53,8 @@ void main() {
 
       expect(await sample(lens: false), [217, 255]);
       expect(await sample(lens: true), [255, 255]);
+      shader.setFloat(12, .08);
+      expect((await sample(lens: false)).first, lessThan(32));
     });
   });
   testWidgets('玻璃忽略渐隐，倒序历史在滚动后更新区域取样', (tester) async {

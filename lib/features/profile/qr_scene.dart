@@ -34,7 +34,7 @@ class _QrScene extends StatelessWidget {
     final inset = MediaQuery.paddingOf(context);
     final scheme = qrColors(brightness);
     final colors = (
-      solid: scheme.edge,
+      solid: Color.alphaBlend(const Color(0x16ffffff), scheme.edge),
       frostTint: const Color(0x28ffffff),
       liquidTint: const Color(0x16ffffff),
       rimTop: const Color(0x99ffffff),

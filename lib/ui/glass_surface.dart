@@ -187,6 +187,8 @@ class _RenderGlassBackdrop extends RenderProxyBox {
         ..setFloat(9, _colors.liquidTint.r)
         ..setFloat(10, _colors.liquidTint.g)
         ..setFloat(11, _colors.liquidTint.b)
+        // 普通顶栏保留原来的遮盖力度；低透明度只给底图着色。
+        ..setFloat(12, math.min(.85, _colors.liquidTint.a))
         ..setImageSampler(0, sample.image, filterQuality: FilterQuality.low);
       _paint
         ..color = const Color(0xffffffff)

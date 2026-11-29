@@ -7,6 +7,7 @@ uniform float uRadius;
 uniform float uThickness;
 uniform float uPixel;
 uniform vec3 uTint;
+uniform float uTintAmount;
 uniform sampler2D uInput;
 
 out vec4 fragColor;
@@ -33,5 +34,5 @@ void main() {
     pixel = clamp(pixel, vec2(uPixel * 0.5), uHalfSize * 2.0 - uPixel * 0.5);
   }
   vec4 source = texture(uInput, (pixel + uOrigin) * uTextureScale);
-  fragColor = vec4(mix(uTint, source.rgb + uTint * (1.0 - source.a), 0.15), 1.0);
+  fragColor = vec4(mix(source.rgb + uTint * (1.0 - source.a), uTint, uTintAmount), 1.0);
 }
