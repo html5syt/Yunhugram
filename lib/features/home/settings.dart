@@ -18,6 +18,7 @@ import 'account_selector.dart';
 import 'backup/page.dart';
 import 'controller.dart';
 import 'folders/settings.dart';
+import 'settings_about.dart';
 import 'settings_row.dart';
 
 /// 在窄屏打开独立设置页。
@@ -183,6 +184,8 @@ class SettingsView extends StatelessWidget {
                 0xffe26314,
               )),
             ]),
+          const SizedBox(height: 10),
+          SettingsAbout(strings: s),
         ],
       ),
     );
