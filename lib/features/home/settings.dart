@@ -11,6 +11,9 @@ import '../../ui/menu.dart';
 import '../../ui/more_button.dart';
 import '../../ui/page_route.dart';
 import '../../ui/theme.dart';
+import '../contacts/invitations.dart';
+import '../profile/activity_page.dart';
+import '../profile/subpage.dart';
 
 /// 在窄屏打开独立设置页。登录失效时关闭设置页及其弹窗。
 Future<void> openSettings(BuildContext context, AppController app) async {
@@ -37,7 +40,7 @@ Future<void> openSettings(BuildContext context, AppController app) async {
   }
 }
 
-/// 显示语言设置和退出登录。宽屏时可放在详情栏内。
+/// 设置主列表。宽屏时放在详情栏内。
 class SettingsView extends StatelessWidget {
   const SettingsView({
     required this.app,
@@ -92,18 +95,7 @@ class SettingsView extends StatelessWidget {
                   ],
                 ),
                 Expanded(
-                  child: ListView(
-                    padding: EdgeInsets.zero,
-                    children: [
-                      _LanguageRow(
-                        title: s('language'),
-                        nativeName: app.locale.languageCode == 'zh'
-                            ? '中文'
-                            : 'English',
-                        onTap: app.toggleLanguage,
-                      ),
-                    ],
-                  ),
+                  child: Builder(builder: (context) => _sections(context, s)),
                 ),
               ],
             ),
@@ -112,6 +104,107 @@ class SettingsView extends StatelessWidget {
       );
     },
   );
+
+  Widget _sections(BuildContext context, Strings s) {
+    final palette = TgTheme.of(context);
+    return ColoredBox(
+      color: palette.groupedSurface,
+      child: ListView(
+        padding: const EdgeInsets.only(bottom: 8),
+        children: [
+          _section(context, [
+            _SettingsRow(
+              title: s('appearance'),
+              subtitle: s(_themeLabel(app.theme)),
+              icon: 'chat',
+              colors: const (0xfff09f1b, 0xffe18a11),
+              onTap: () => openProfilePage<void>(
+                context,
+                app,
+                (_) => _AppearanceView(app: app),
+              ),
+            ),
+            _SettingsRow(
+              title: s('language'),
+              value: app.locale.languageCode == 'zh' ? '中文' : 'English',
+              icon: 'language',
+              colors: const (0xffc46ef4, 0xff9f55df),
+              onTap: app.toggleLanguage,
+            ),
+          ]),
+          const SizedBox(height: 10),
+          if (app.client != null)
+            _section(context, [
+              _activity(
+                context,
+                s,
+                ProfileActivity.membership,
+                'premium',
+                const (0xffb659ff, 0xff617cff),
+              ),
+              _activity(context, s, ProfileActivity.coinStore, 'stars', const (
+                0xffefa612,
+                0xffe77512,
+              )),
+              _SettingsRow(
+                title: s('profileInvite'),
+                icon: 'invite',
+                colors: const (0xff1ca5ed, 0xff1488e1),
+                onTap: () => _invite(context, s),
+              ),
+              _activity(context, s, ProfileActivity.taskCenter, 'gift', const (
+                0xfff38b31,
+                0xffe26314,
+              )),
+            ]),
+        ],
+      ),
+    );
+  }
+
+  Widget _activity(
+    BuildContext context,
+    Strings s,
+    ProfileActivity activity,
+    String icon,
+    (int, int) colors,
+  ) => _SettingsRow(
+    title: s(activity.name),
+    icon: icon,
+    colors: colors,
+    onTap: () => openProfilePage<void>(
+      context,
+      app,
+      (_) => ProfileActivityPage(app: app, strings: s, activity: activity),
+    ),
+  );
+
+  Future<void> _invite(BuildContext context, Strings s) async {
+    final generation = app.generation;
+    final target = await showTgPanel<InviteTarget>(
+      context,
+      (panel) => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final target in InviteTarget.values)
+            TgTextButton(
+              s(target == InviteTarget.wechat ? 'inviteWechat' : 'inviteQQ'),
+              onPressed: () => Navigator.pop(panel, target),
+            ),
+        ],
+      ),
+      label: s('profileInvite'),
+    );
+    final client = app.client;
+    if (context.mounted &&
+        client != null &&
+        target != null &&
+        app.phase == AppPhase.home &&
+        app.generation == generation) {
+      await inviteFriend(context, client, target, s);
+    }
+  }
 
   Future<void> _menu(BuildContext anchor, Strings s) async {
     final action = await showTgMenu(anchor, [
@@ -146,66 +239,190 @@ Future<void> confirmLogout(
   }
 }
 
-/// 语言设置行的高度、间距和图标背景取自 `SettingsActivity.SettingCell`。
-class _LanguageRow extends StatelessWidget {
-  const _LanguageRow({
-    required this.title,
-    required this.nativeName,
-    required this.onTap,
-  });
-  final String title, nativeName;
-  final VoidCallback onTap;
+String _themeLabel(AppTheme theme) => switch (theme) {
+  AppTheme.system => 'appearanceSystem',
+  AppTheme.day => 'appearanceDay',
+  AppTheme.night => 'appearanceNight',
+};
+
+Widget _section(BuildContext context, List<Widget> children) => ColoredBox(
+  color: TgTheme.of(context).surface,
+  child: Column(children: children),
+);
+
+class _AppearanceView extends StatefulWidget {
+  const _AppearanceView({required this.app});
+  final AppController app;
 
   @override
-  Widget build(BuildContext context) => SizedBox(
-    height: 50,
-    child: TgButton(
-      onPressed: onTap,
-      padding: const EdgeInsets.fromLTRB(18, 0, 20, 0),
-      child: Row(
+  State<_AppearanceView> createState() => _AppearanceViewState();
+}
+
+class _AppearanceViewState extends State<_AppearanceView> {
+  bool _saving = false;
+
+  Future<void> _select(AppTheme theme, Strings s) async {
+    if (_saving || theme == widget.app.theme) return;
+    setState(() => _saving = true);
+    try {
+      await widget.app.setTheme(theme);
+    } on ClientError catch (error) {
+      if (mounted) await noticeTg(context, s, error.message);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = Strings(widget.app.locale);
+    return ProfileSubpage(
+      title: s('appearance'),
+      strings: s,
+      body: ListView(
+        padding: const EdgeInsets.only(top: 8),
         children: [
-          const DecoratedBox(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.all(Radius.circular(10)),
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [Color(0xffc46ef4), Color(0xff9f55df)],
-              ),
-            ),
-            child: SizedBox.square(
-              dimension: 28,
-              child: Center(
-                child: VectorGraphic(
-                  loader: AssetBytesLoader(
-                    'assets/telegram/settings_language.vec',
-                  ),
-                  width: 24,
-                  height: 24,
+          _section(context, [
+            for (final theme in AppTheme.values)
+              Semantics(
+                selected: theme == widget.app.theme,
+                child: _SettingsRow(
+                  title: s(_themeLabel(theme)),
+                  value: theme == widget.app.theme ? '✓' : null,
+                  onTap: _saving ? null : () => _select(theme, s),
                 ),
               ),
-            ),
-          ),
-          const SizedBox(width: 18),
-          Expanded(
-            child: Text(
-              title,
-              style: Tg.text(16, color: TgTheme.of(context).primaryText),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-          const SizedBox(width: 20),
-          Flexible(
-            child: Text(
-              nativeName,
-              style: Tg.text(16, color: TgTheme.of(context).accentText),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
+          ]),
         ],
       ),
-    ),
+    );
+  }
+}
+
+/// 对应 Telegram 设置行的尺寸；图标底板由画布绘制。
+class _SettingsRow extends StatelessWidget {
+  const _SettingsRow({
+    required this.title,
+    this.icon,
+    this.colors,
+    this.subtitle,
+    this.value,
+    this.onTap,
+  });
+  final String title;
+  final String? icon, subtitle, value;
+  final (int, int)? colors;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = TgTheme.of(context);
+    return ConstrainedBox(
+      constraints: BoxConstraints(minHeight: subtitle == null ? 50 : 60),
+      child: TgButton(
+        onPressed: onTap,
+        padding: const EdgeInsetsDirectional.fromSTEB(
+          18,
+          4,
+          20,
+          4,
+        ).resolve(Directionality.of(context)),
+        child: Row(
+          children: [
+            if (icon case final icon?) ...[
+              SizedBox.square(
+                dimension: 28,
+                child: CustomPaint(
+                  painter: _IconBackground(
+                    colors!,
+                    p.brightness == Brightness.dark,
+                  ),
+                  child: Center(
+                    child: VectorGraphic(
+                      loader: AssetBytesLoader(
+                        'assets/telegram/settings_$icon.vec',
+                      ),
+                      width: 24,
+                      height: 24,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 18),
+            ],
+            Expanded(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Tg.text(16, color: p.primaryText),
+                  ),
+                  if (subtitle case final subtitle?) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Tg.text(13, color: p.secondaryText),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            if (value case final value?) ...[
+              const SizedBox(width: 20),
+              Flexible(
+                child: Text(
+                  value,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Tg.text(16, color: p.accentText),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _IconBackground extends CustomPainter {
+  const _IconBackground(this.colors, this.dark);
+  final (int, int) colors;
+  final bool dark;
+  static const _edge = LinearGradient(
+    begin: Alignment.topCenter,
+    end: Alignment.bottomCenter,
+    colors: [Color(0x4dffffff), Color(0x00ffffff), Color(0x1affffff)],
   );
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    final background = RRect.fromRectAndRadius(rect, const Radius.circular(10));
+    final fill = LinearGradient(
+      begin: Alignment.topCenter,
+      end: Alignment.bottomCenter,
+      colors: [Color(colors.$1), Color(colors.$2)],
+    );
+    canvas.drawRRect(background, Paint()..shader = fill.createShader(rect));
+    if (dark) {
+      canvas.drawRRect(
+        background.deflate(.5),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1
+          ..shader = _edge.createShader(rect),
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_IconBackground old) =>
+      colors != old.colors || dark != old.dark;
 }

@@ -8,10 +8,13 @@ import '../core/credentials.dart';
 
 enum AppPhase { starting, login, home, error }
 
+enum AppTheme { system, day, night }
+
 /// 应用级账号状态；网络不通时保留安全存储中的会话，允许重试。
 class AppController extends ChangeNotifier {
   AppPhase phase = AppPhase.starting;
   Locale locale = const Locale('zh');
+  AppTheme theme = AppTheme.system;
   final credentials = Credentials();
   CoreClient? client;
   Map<String, dynamic>? user;
@@ -36,6 +39,12 @@ class AppController extends ChangeNotifier {
     notifyListeners();
     try {
       locale = Locale(await credentials.readLanguage() ?? 'zh');
+      final savedTheme = await credentials.readTheme();
+      theme =
+          AppTheme.values
+              .where((value) => value.name == savedTheme)
+              .firstOrNull ??
+          AppTheme.system;
       if (client == null) {
         final directory = await getApplicationSupportDirectory();
         final device = await credentials.deviceId();
@@ -120,6 +129,19 @@ class AppController extends ChangeNotifier {
       return;
     }
     user = value;
+    notifyListeners();
+  }
+
+  /// 先保存选择，成功后再通知各页换色。
+  Future<void> setTheme(AppTheme value) async {
+    if (theme == value) return;
+    try {
+      await credentials.saveTheme(value.name);
+    } catch (_) {
+      throw const ClientError('storage', '无法保存主题，请检查系统安全存储权限');
+    }
+    if (_disposed) return;
+    theme = value;
     notifyListeners();
   }
 

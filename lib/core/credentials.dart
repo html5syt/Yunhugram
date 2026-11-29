@@ -17,7 +17,8 @@ class Credentials {
   static const _storage = FlutterSecureStorage();
   static const _session = 'yunhugram.session.v1',
       _device = 'yunhugram.device.v1',
-      _language = 'yunhugram.language.v1';
+      _language = 'yunhugram.language.v1',
+      _theme = 'yunhugram.theme.v1';
   final _writes = SerialWrites();
   Future<String?> readToken() async {
     await _writes.settled;
@@ -31,6 +32,14 @@ class Credentials {
   Future<String?> readLanguage() => _storage.read(key: _language);
   Future<void> saveLanguage(String value) =>
       _writes.run(() => _storage.write(key: _language, value: value));
+  Future<String?> readTheme() async {
+    await _writes.settled;
+    return _storage.read(key: _theme);
+  }
+
+  Future<void> saveTheme(String value) =>
+      _writes.run(() => _storage.write(key: _theme, value: value));
+
   Future<String> deviceId() async {
     final saved = await _storage.read(key: _device);
     if (saved != null) return saved;

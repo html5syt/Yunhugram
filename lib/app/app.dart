@@ -26,7 +26,11 @@ class YunhugramApp extends StatelessWidget {
       localizationsDelegates: const [GlobalWidgetsLocalizations.delegate],
       textStyle: Tg.text(16),
       builder: (context, navigator) {
-        final palette = TgTheme.of(context);
+        final palette = switch (controller.theme) {
+          AppTheme.system => TgTheme.of(context),
+          AppTheme.day => TgTheme.day,
+          AppTheme.night => TgTheme.night,
+        };
         return TgTheme(
           palette: palette,
           child: AnnotatedRegion<SystemUiOverlayStyle>(
