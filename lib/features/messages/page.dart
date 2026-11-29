@@ -22,6 +22,7 @@ import 'controller.dart';
 import 'desktop_header.dart';
 import 'desktop_wallpaper.dart';
 import 'emoji/data.dart';
+import 'emoji/desktop_popup.dart';
 import 'emoji/dock.dart';
 import 'emoji/panel.dart';
 import 'history.dart';
@@ -63,7 +64,7 @@ class _MessagePageState extends State<MessagePage> {
   );
   final _input = TextEditingController();
   final _inputFocus = FocusNode();
-  bool _emojiOpen = false;
+  bool _emojiOpen = false, _desktopEmojiOpen = false;
   double? _keyboardHeight;
   ChatBoard? _board;
   List<ChatBotCommand>? _commands;
@@ -305,24 +306,38 @@ class _MessagePageState extends State<MessagePage> {
     }
   }
 
+  Future<void> _openDesktopEmoji(BuildContext anchor) async {
+    if (_desktopEmojiOpen) return;
+    _desktopEmojiOpen = true;
+    try {
+      await showDesktopEmoji(anchor, widget.strings, (value) {
+        if (mounted) editChatEmoji(_input, value);
+      });
+    } finally {
+      _desktopEmojiOpen = false;
+    }
+  }
+
   Widget _emojiButton(BuildContext context, {bool desktop = false}) {
     final palette = TgTheme.of(context);
     return ChatEmojiToggle(
-      open: _emojiOpen,
+      open: !desktop && _emojiOpen,
       color: desktop
           ? palette.desktopComposer.hint
           : palette.chat.composer.hint,
-      label: widget.strings(_emojiOpen ? 'emojiKeyboard' : 'emojiPicker'),
-      onTap: _toggleEmoji,
+      label: widget.strings(
+        !desktop && _emojiOpen ? 'emojiKeyboard' : 'emojiPicker',
+      ),
+      onTap: desktop ? () => _openDesktopEmoji(context) : _toggleEmoji,
     );
   }
 
-  Widget _dock(BuildContext context, Widget child, {bool desktop = false}) {
+  Widget _dock(BuildContext context, Widget child) {
     final inset = MediaQuery.viewInsetsOf(context).bottom;
     final size = MediaQuery.sizeOf(context);
     final landscape = size.width > size.height;
     if (inset > 100 && !_emojiOpen) _keyboardHeight = inset;
-    final desired = _keyboardHeight ?? (desktop ? 280.0 : 200.0);
+    final desired = _keyboardHeight ?? 200.0;
     return LayoutBuilder(
       builder: (context, constraints) => ChatEmojiDock(
         open: _emojiOpen,
@@ -364,30 +379,28 @@ class _MessagePageState extends State<MessagePage> {
     ),
   );
 
-  Widget _desktopHistory(BuildContext context) => _dock(
-    context,
-    LayoutBuilder(
-      builder: (context, constraints) => Column(
-        children: [
-          Expanded(child: _history(desktop: true)),
-          TgComposer.desktop(
-            availableHeight: constraints.maxHeight,
-            controller: _input,
-            sending: _model.sending,
-            hint: _hint,
-            leading: _commandButton(),
-            trailing: _emojiButton(context, desktop: true),
-            focusNode: _inputFocus,
-            sendLabel: widget.strings('send'),
-            onSend: _send,
-            idleAction: _voiceButton(),
-            onAttach: _attach,
-            attachLabel: widget.strings('attach'),
+  Widget _desktopHistory(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) => Column(
+      children: [
+        Expanded(child: _history(desktop: true)),
+        TgComposer.desktop(
+          availableHeight: constraints.maxHeight,
+          controller: _input,
+          sending: _model.sending,
+          hint: _hint,
+          leading: _commandButton(),
+          trailing: Builder(
+            builder: (anchor) => _emojiButton(anchor, desktop: true),
           ),
-        ],
-      ),
+          focusNode: _inputFocus,
+          sendLabel: widget.strings('send'),
+          onSend: _send,
+          idleAction: _voiceButton(),
+          onAttach: _attach,
+          attachLabel: widget.strings('attach'),
+        ),
+      ],
     ),
-    desktop: true,
   );
 
   Widget _androidChat(BuildContext context, Widget? board) {

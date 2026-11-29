@@ -16,11 +16,13 @@ class ChatEmojiPanel extends StatefulWidget {
   const ChatEmojiPanel({
     required this.strings,
     required this.onEdit,
+    this.desktop = false,
     super.key,
   });
 
   final Strings strings;
   final ValueChanged<String> onEdit;
+  final bool desktop;
 
   @override
   State<ChatEmojiPanel> createState() => _ChatEmojiPanelState();
@@ -143,7 +145,10 @@ class _ChatEmojiPanelState extends State<ChatEmojiPanel> {
   }
 
   Widget _grid(ChatEmojiData data, double width, bool tablet, Color ink) {
-    final columns = math.max(1, width ~/ (tablet ? 60 : 45));
+    final columns = math.max(
+      1,
+      widget.desktop ? (width - 10) ~/ 34 : width ~/ (tablet ? 60 : 45),
+    );
     final cell = (width - 10) / columns;
     final sections = [
       [
@@ -219,7 +224,11 @@ class _ChatEmojiPanelState extends State<ChatEmojiPanel> {
     final palette = TgTheme.of(context);
     final dark = palette.brightness == Brightness.dark;
     final ink = dark ? const Color(0xff7d7d7e) : const Color(0xff828b94);
-    final surface = dark ? const Color(0xff1e1e1f) : const Color(0xfff0f2f5);
+    final surface = widget.desktop
+        ? palette.desktopComposer.surface
+        : dark
+        ? const Color(0xff1e1e1f)
+        : const Color(0xfff0f2f5);
     return ColoredBox(
       color: surface,
       child: FutureBuilder<ChatEmojiData>(

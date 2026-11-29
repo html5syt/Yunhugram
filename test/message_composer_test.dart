@@ -1,3 +1,4 @@
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -6,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:yunhugram/core/client.dart';
 import 'package:yunhugram/features/home/models.dart';
 import 'package:yunhugram/features/messages/emoji/data.dart';
+import 'package:yunhugram/features/messages/emoji/preferences.dart';
 import 'package:yunhugram/features/messages/emoji/row.dart';
 import 'package:yunhugram/features/messages/page.dart';
 import 'package:yunhugram/features/messages/wallpaper.dart';
@@ -45,7 +47,12 @@ class _ChatClient implements CoreClient {
 
 void main() {
   testWidgets('表情面板使用原版表情替换选区并整字退格', (tester) async {
-    final data = await tester.runAsync(ChatEmojiData.load);
+    FlutterSecureStorage.setMockInitialValues({});
+    final data = await tester.runAsync(() async {
+      final data = await ChatEmojiData.load();
+      await ChatEmojiPreferences.instance.load(data);
+      return data;
+    });
     final emoji = data!.symbols[data.recent.first];
     await tester.pumpWidget(
       MediaQuery(
