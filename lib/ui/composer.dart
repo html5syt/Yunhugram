@@ -20,6 +20,8 @@ class TgComposer extends StatefulWidget {
     required this.onSend,
     this.leading,
     this.idleAction,
+    this.alternateActive,
+    this.alternateContent,
     this.focusNode,
     this.onAttach,
     this.attachLabel = '',
@@ -36,6 +38,8 @@ class TgComposer extends StatefulWidget {
     required this.onSend,
     this.leading,
     this.idleAction,
+    this.alternateActive,
+    this.alternateContent,
     this.focusNode,
     this.onAttach,
     this.attachLabel = '',
@@ -49,6 +53,8 @@ class TgComposer extends StatefulWidget {
   final String hint, sendLabel;
   final VoidCallback onSend;
   final Widget? leading, trailing, idleAction;
+  final ValueListenable<bool>? alternateActive;
+  final Widget? alternateContent;
   final FocusNode? focusNode;
   final ValueChanged<BuildContext>? onAttach;
   final String attachLabel;
@@ -186,6 +192,51 @@ class _TgComposerState extends State<TgComposer> {
     ),
   );
 
+  Widget _switchContent(Widget controls) {
+    final active = widget.alternateActive;
+    final alternate = widget.alternateContent;
+    if (active == null || alternate == null) return controls;
+    return ListenableBuilder(
+      listenable: active,
+      child: controls,
+      builder: (_, child) => active.value ? alternate : child!,
+    );
+  }
+
+  Widget _androidControls(BuildContext context, TgComposerColors colors) => Row(
+    crossAxisAlignment: CrossAxisAlignment.end,
+    children: [
+      ?widget.leading,
+      Expanded(
+        child: Padding(
+          padding: EdgeInsetsDirectional.only(
+            start: widget.leading == null ? 16 : 8,
+          ),
+          child: _field(
+            context,
+            style: Tg.text(18, color: colors.ink),
+            cursor: colors.cursor,
+            selection: colors.selection,
+            hint: colors.hint,
+            padding: const EdgeInsetsDirectional.only(top: 9, bottom: 10),
+            maxLines: 6,
+          ),
+        ),
+      ),
+      if (widget.onAttach case final attach?)
+        Builder(
+          builder: (anchor) => TgBarButton(
+            'msg_input_attach2',
+            label: widget.attachLabel,
+            width: 38,
+            height: 44,
+            iconColor: colors.hint,
+            onTap: () => attach(anchor),
+          ),
+        ),
+    ],
+  );
+
   Widget _android(BuildContext context, TgComposerColors colors) => Padding(
     padding: const EdgeInsets.fromLTRB(7, 0, 7, 9),
     child: TgGlassSurface(
@@ -196,34 +247,7 @@ class _TgComposerState extends State<TgComposer> {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
-          ?widget.leading,
-          Expanded(
-            child: Padding(
-              padding: EdgeInsetsDirectional.only(
-                start: widget.leading == null ? 16 : 8,
-              ),
-              child: _field(
-                context,
-                style: Tg.text(18, color: colors.ink),
-                cursor: colors.cursor,
-                selection: colors.selection,
-                hint: colors.hint,
-                padding: const EdgeInsetsDirectional.only(top: 9, bottom: 10),
-                maxLines: 6,
-              ),
-            ),
-          ),
-          if (widget.onAttach case final attach?)
-            Builder(
-              builder: (anchor) => TgBarButton(
-                'msg_input_attach2',
-                label: widget.attachLabel,
-                width: 38,
-                height: 44,
-                iconColor: colors.hint,
-                onTap: () => attach(anchor),
-              ),
-            ),
+          Expanded(child: _switchContent(_androidControls(context, colors))),
           Stack(
             children: [
               TgComposerSend(
@@ -267,6 +291,7 @@ class _TgComposerState extends State<TgComposer> {
             onSend: widget.onSend,
             onAttach: widget.onAttach,
             attachLabel: widget.attachLabel,
+            wrapContent: _switchContent,
             field: _field(
               context,
               style: TgDesktopComposerFrame.font.copyWith(color: desktop.ink),

@@ -18,6 +18,8 @@ const enStrings = {
   'groupPermissions': 'Permissions',
   'groupMembersCanSend': 'Members can send',
   'voiceSend': 'Finish and Send Voice Message',
+  'voiceSlideCancel': 'Slide to cancel',
+  'voiceCancel': 'Cancel recording',
   'voiceRecord': 'Record a Voice Message',
   'voicePermission': 'Allow microphone access in your system settings.',
   'voiceRecordFailed': 'Could not finish recording. Try again.',

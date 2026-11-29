@@ -28,6 +28,7 @@ import 'emoji/panel.dart';
 import 'history.dart';
 import 'input_edge.dart';
 import 'voice_button.dart';
+import 'voice_recording.dart';
 import 'wallpaper.dart';
 
 /// 移动端完整页面、桌面右侧详情共用同一聊天实现。
@@ -64,6 +65,7 @@ class _MessagePageState extends State<MessagePage> {
   );
   final _input = TextEditingController();
   final _inputFocus = FocusNode();
+  final _recording = ChatVoiceRecording();
   bool _emojiOpen = false, _desktopEmojiOpen = false;
   double? _keyboardHeight;
   ChatBoard? _board;
@@ -111,6 +113,7 @@ class _MessagePageState extends State<MessagePage> {
     _input.dispose();
     _inputFocus.removeListener(_inputFocusChanged);
     _inputFocus.dispose();
+    _recording.dispose();
     _board?.dispose();
     super.dispose();
   }
@@ -237,8 +240,12 @@ class _MessagePageState extends State<MessagePage> {
     }
   }
 
-  Widget _voiceButton() =>
-      ChatVoiceButton(strings: widget.strings, onSend: _sendVoice);
+  Widget _voiceButton() => ChatVoiceButton(
+    strings: widget.strings,
+    recording: _recording,
+    onStart: _inputFocus.unfocus,
+    onSend: _sendVoice,
+  );
 
   bool _choosingAttachment = false;
 
@@ -372,6 +379,11 @@ class _MessagePageState extends State<MessagePage> {
           sendLabel: widget.strings('send'),
           onSend: _send,
           idleAction: _voiceButton(),
+          alternateActive: _recording,
+          alternateContent: ChatVoiceStrip(
+            recording: _recording,
+            strings: widget.strings,
+          ),
           onAttach: _attach,
           attachLabel: widget.strings('attach'),
         ),
@@ -396,6 +408,11 @@ class _MessagePageState extends State<MessagePage> {
           sendLabel: widget.strings('send'),
           onSend: _send,
           idleAction: _voiceButton(),
+          alternateActive: _recording,
+          alternateContent: ChatVoiceStrip(
+            recording: _recording,
+            strings: widget.strings,
+          ),
           onAttach: _attach,
           attachLabel: widget.strings('attach'),
         ),

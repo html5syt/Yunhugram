@@ -18,6 +18,8 @@ const zhStrings = {
   'groupPermissions': '群权限',
   'groupMembersCanSend': '群成员可以发送',
   'voiceSend': '结束录音并发送',
+  'voiceSlideCancel': '左滑取消',
+  'voiceCancel': '取消录音',
   'voiceRecord': '录制语音消息',
   'voicePermission': '请在系统设置中允许使用麦克风。',
   'voiceRecordFailed': '录音未完成，请重试。',

@@ -18,6 +18,7 @@ class TgDesktopComposerFrame extends StatelessWidget {
     this.leading,
     this.trailing,
     this.idleAction,
+    this.wrapContent,
     this.onAttach,
     this.attachLabel = '',
     super.key,
@@ -27,6 +28,7 @@ class TgDesktopComposerFrame extends StatelessWidget {
   final TgDesktopComposerColors colors;
   final Widget field;
   final Widget? leading, trailing, idleAction;
+  final Widget Function(Widget)? wrapContent;
   final ValueListenable<bool> hasDraft, sending;
   final String sendLabel;
   final VoidCallback onSend;
@@ -50,6 +52,50 @@ class TgDesktopComposerFrame extends StatelessWidget {
       _fieldMin,
       _fieldMax,
     );
+    final controls = Row(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        ?leading,
+        SizedBox(
+          width: _edge + _buttonWidth,
+          height: _rowHeight,
+          child: onAttach == null
+              ? null
+              : Builder(
+                  builder: (anchor) => TgDesktopIconButton(
+                    label: attachLabel,
+                    onTap: () => onAttach!(anchor),
+                    icon: const AssetImage(
+                      'assets/telegram/msg_input_attach2.webp',
+                    ),
+                    iconBounds: const Rect.fromLTWH(11, 11, 24, 24),
+                    pressBounds: const Rect.fromLTWH(3, 3, 40, 40),
+                    color: colors.hint,
+                    hoverColor: colors.ink,
+                    pressColor: colors.send.withAlpha(25),
+                  ),
+                ),
+        ),
+        Expanded(
+          child: Padding(
+            padding: EdgeInsetsDirectional.fromSTEB(
+              0,
+              _fieldPadding,
+              trailing == null ? _buttonWidth : 0,
+              _fieldPadding,
+            ),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                minHeight: _fieldMin,
+                maxHeight: maxHeight,
+              ),
+              child: field,
+            ),
+          ),
+        ),
+        ?trailing,
+      ],
+    );
     return ColoredBox(
       color: colors.surface,
       child: Padding(
@@ -57,45 +103,7 @@ class TgDesktopComposerFrame extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
-            ?leading,
-            SizedBox(
-              width: _edge + _buttonWidth,
-              height: _rowHeight,
-              child: onAttach == null
-                  ? null
-                  : Builder(
-                      builder: (anchor) => TgDesktopIconButton(
-                        label: attachLabel,
-                        onTap: () => onAttach!(anchor),
-                        icon: const AssetImage(
-                          'assets/telegram/msg_input_attach2.webp',
-                        ),
-                        iconBounds: const Rect.fromLTWH(11, 11, 24, 24),
-                        pressBounds: const Rect.fromLTWH(3, 3, 40, 40),
-                        color: colors.hint,
-                        hoverColor: colors.ink,
-                        pressColor: colors.send.withAlpha(25),
-                      ),
-                    ),
-            ),
-            Expanded(
-              child: Padding(
-                padding: EdgeInsetsDirectional.fromSTEB(
-                  0,
-                  _fieldPadding,
-                  trailing == null ? _buttonWidth : 0,
-                  _fieldPadding,
-                ),
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(
-                    minHeight: _fieldMin,
-                    maxHeight: maxHeight,
-                  ),
-                  child: field,
-                ),
-              ),
-            ),
-            ?trailing,
+            Expanded(child: wrapContent?.call(controls) ?? controls),
             _desktopSend(),
           ],
         ),
