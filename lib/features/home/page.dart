@@ -185,6 +185,7 @@ class _HomePageState extends State<HomePage> {
           key: ValueKey(_selected!.key),
           client: _client,
           peer: _selected!,
+          selfId: widget.app.activeAccountId,
           generation: widget.app.generation,
           strings: s,
           onBack: back ? _back : null,

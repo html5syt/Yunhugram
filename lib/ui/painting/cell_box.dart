@@ -11,6 +11,7 @@ abstract class TgCellBox extends RenderBox {
         (_tap.onTap == null) != (tap == null) ||
         (_longPress.onLongPress == null) != (longPress == null);
     _tap.onTap = tap;
+    _tap.onSecondaryTap = longPress;
     _longPress.onLongPress = longPress;
     if (changed) markNeedsSemanticsUpdate();
   }

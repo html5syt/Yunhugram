@@ -73,6 +73,30 @@ impl Engine {
                     "hasMore": count == size && (result.total <= 0 || page.saturating_mul(size) < result.total)
                 }))
             }
+            "editGroupMember" => {
+                let user_id = required(args, "userId")?;
+                if self.user.as_ref().is_some_and(|user| user.id == user_id) {
+                    return Err(CoreError::new(
+                        "request",
+                        "不能对自己的群成员身份执行此操作",
+                    ));
+                }
+                let mut body = json!({"groupId": chat_id, "userId": user_id});
+                let path = match args["action"].as_str() {
+                    Some("remove") => "v1/group/remove-member",
+                    Some("mute") => {
+                        let seconds = args["seconds"]
+                            .as_i64()
+                            .filter(|time| matches!(time, -1 | 0 | 600 | 3600 | 21600 | 43200))
+                            .ok_or_else(|| CoreError::new("request", "不支持的禁言时长"))?;
+                        body["gag"] = json!(seconds);
+                        "v1/group/gag-member"
+                    }
+                    _ => return Err(CoreError::new("request", "不支持的群成员操作")),
+                };
+                self.net.json(path, &self.token, body).await?;
+                Ok(json!({}))
+            }
             "getChatBoard" => {
                 let chat_type = args["chatType"]
                     .as_i64()

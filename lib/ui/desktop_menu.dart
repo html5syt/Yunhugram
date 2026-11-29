@@ -206,11 +206,17 @@ class _DesktopMenuSurfaceState extends State<_DesktopMenuSurface> {
                       icon: item.desktopIcon == null
                           ? null
                           : AssetImage(
-                              'assets/telegram/${item.desktopIcon}.png',
+                              item.desktopIcon!.contains('.')
+                                  ? 'assets/telegram/${item.desktopIcon}'
+                                  : 'assets/telegram/${item.desktopIcon}.png',
                             ),
-                      ink: colors.ink,
+                      ink: item.destructive
+                          ? TgTheme.of(context).errorText
+                          : colors.ink,
                       hotInk: colors.hotInk,
-                      iconColor: colors.icon,
+                      iconColor: item.destructive
+                          ? TgTheme.of(context).errorText
+                          : colors.icon,
                       hotIconColor: colors.hotIcon,
                       hover: colors.hover,
                       trailingInset: _desktopMenuTrailing,

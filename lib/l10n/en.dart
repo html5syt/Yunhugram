@@ -1,5 +1,15 @@
 /// 英文界面文本。
 const enStrings = {
+  'memberPermissions': 'Change Permissions',
+  'memberMuted': 'Muted',
+  'memberRemove': 'Remove from Group',
+  'memberRemoveDetail': 'Remove {name} from this group?',
+  'memberUnmute': 'Allow Sending Messages',
+  'memberMute10m': 'Mute for 10 Minutes',
+  'memberMute1h': 'Mute for 1 Hour',
+  'memberMute6h': 'Mute for 6 Hours',
+  'memberMute12h': 'Mute for 12 Hours',
+  'memberMutePermanent': 'Mute Indefinitely',
   'dataStorage': 'Data and Storage',
   'backupImport': 'Import Backup',
   'backupExport': 'Export Backup',

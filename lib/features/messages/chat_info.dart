@@ -22,6 +22,7 @@ Future<void> openChatInfo(
   CoreClient client,
   Peer peer,
   Strings strings, {
+  String? selfId,
   VoidCallback? onChanged,
   ChatBoard? board,
 }) async {
@@ -31,6 +32,7 @@ Future<void> openChatInfo(
       client: client,
       peer: peer,
       strings: strings,
+      selfId: selfId,
       onChanged: onChanged,
       board: board,
     ),
@@ -42,12 +44,14 @@ class _ChatInfoPage extends StatefulWidget {
     required this.client,
     required this.peer,
     required this.strings,
+    this.selfId,
     this.onChanged,
     this.board,
   });
   final CoreClient client;
   final Peer peer;
   final Strings strings;
+  final String? selfId;
   final VoidCallback? onChanged;
   final ChatBoard? board;
 
@@ -192,6 +196,11 @@ class _ChatInfoPageState extends State<_ChatInfoPage> {
                   (_) => ChatMembersPage(
                     client: widget.client,
                     groupId: peer.id,
+                    selfId: widget.selfId,
+                    permission: permission is int ? permission : 0,
+                    onChanged: () {
+                      if (mounted) _load();
+                    },
                     strings: s,
                     onMember: (context, member) =>
                         openChatInfo(context, widget.client, member, s),

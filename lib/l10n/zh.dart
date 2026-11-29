@@ -1,5 +1,15 @@
 /// 默认中文界面文本。
 const zhStrings = {
+  'memberPermissions': '更改权限',
+  'memberMuted': '已禁言',
+  'memberRemove': '移出群聊',
+  'memberRemoveDetail': '确定将 {name} 移出此群聊？',
+  'memberUnmute': '解除禁言',
+  'memberMute10m': '禁言 10 分钟',
+  'memberMute1h': '禁言 1 小时',
+  'memberMute6h': '禁言 6 小时',
+  'memberMute12h': '禁言 12 小时',
+  'memberMutePermanent': '永久禁言',
   'dataStorage': '数据与存储',
   'backupImport': '导入备份',
   'backupExport': '导出备份',

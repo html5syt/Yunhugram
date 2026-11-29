@@ -13,7 +13,7 @@ impl Engine {
         match kind {
             "getMessages" | "sendMessage" | "submitA2ui" | "reportMessageButton" => self.message_command(kind, args).await,
             "exportMessageHistory" | "validateMessageHistory" | "importMessageHistory" => self.history_backup(kind, args).await,
-            "getChatUser" | "getGroupInfo" | "getGroupMembers" | "getChatBoard" | "setChatMuted" => {
+            "getChatUser" | "getGroupInfo" | "getGroupMembers" | "getChatBoard" | "setChatMuted" | "editGroupMember" => {
                 self.chat_command(kind, args).await
             }
             "createBot" => {

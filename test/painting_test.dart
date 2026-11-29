@@ -3,9 +3,11 @@ import 'dart:ui' show PictureRecorder;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:yunhugram/features/home/models.dart';
 import 'package:yunhugram/features/messages/bubble.dart';
 import 'package:yunhugram/features/messages/group_roles.dart';
 import 'package:yunhugram/features/messages/inline_action.dart';
+import 'package:yunhugram/features/messages/member_actions.dart';
 import 'package:yunhugram/features/messages/message.dart';
 import 'package:yunhugram/features/messages/wallpaper.dart';
 import 'package:yunhugram/l10n/strings.dart';
@@ -47,6 +49,15 @@ void main() {
     expect(roles.title('b', false), 'groupAdmin');
     expect(roles.title('c', true), 'groupMember');
     expect(roles.title('c', false), isNull);
+  });
+
+  test('只有群主和管理员能操作其他普通成员', () {
+    Peer peer(String id, int role) =>
+        Peer.fromJson({'chatId': id, 'chatType': 1, 'permissionLevel': role});
+    expect(canManageMember(2, 'me', peer('other', 0)), isTrue);
+    expect(canManageMember(100, 'me', peer('other', 2)), isFalse);
+    expect(canManageMember(2, 'me', peer('me', 0)), isFalse);
+    expect(canManageMember(0, 'me', peer('other', 0)), isFalse);
   });
 
   testWidgets('自绘键盘按下实际按钮，过滤不安全链接', (tester) async {

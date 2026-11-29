@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../core/client.dart';
 import '../../l10n/strings.dart';
+import '../../ui/dialogs.dart';
 import '../../ui/list_cell.dart';
 import '../../ui/load_state.dart';
 import '../../ui/button.dart';
@@ -11,6 +12,7 @@ import '../../ui/search_field.dart';
 import '../../ui/theme.dart';
 import '../home/models.dart';
 import '../profile/subpage.dart';
+import 'member_actions.dart';
 
 String memberRole(Strings strings, int permission) =>
     strings(switch (permission) {
@@ -26,11 +28,17 @@ class ChatMembersPage extends StatefulWidget {
     required this.groupId,
     required this.strings,
     required this.onMember,
+    this.selfId,
+    this.permission = 0,
+    this.onChanged,
     super.key,
   });
 
   final CoreClient client;
   final String groupId;
+  final String? selfId;
+  final int permission;
+  final VoidCallback? onChanged;
   final Strings strings;
   final void Function(BuildContext, Peer) onMember;
 
@@ -40,6 +48,8 @@ class ChatMembersPage extends StatefulWidget {
 
 class _ChatMembersPageState extends State<ChatMembersPage> {
   final _rows = <String, Peer>{};
+  final _muted = <String>{};
+  bool _editing = false;
   final _search = TextEditingController();
   final _focus = FocusNode();
   final _scroll = ScrollController();
@@ -74,6 +84,7 @@ class _ChatMembersPageState extends State<ChatMembersPage> {
       _error = null;
       _loading = true;
       _rows.clear();
+      _muted.clear();
       _visible = const [];
     });
     _debounce = Timer(const Duration(milliseconds: 250), () {
@@ -102,6 +113,11 @@ class _ChatMembersPageState extends State<ChatMembersPage> {
         final user = row['userInfo'] as Map<String, dynamic>?;
         final id = user?['userId'] as String?;
         if (id == null || id.isEmpty) continue;
+        if (row['isGag'] == true) {
+          _muted.add(id);
+        } else {
+          _muted.remove(id);
+        }
         _rows[id] = Peer.fromJson({
           ...user!,
           'chatId': id,
@@ -116,6 +132,65 @@ class _ChatMembersPageState extends State<ChatMembersPage> {
       if (mounted && revision == _revision) _error = error.message;
     } finally {
       if (mounted && revision == _revision) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _editMember(BuildContext anchor, Peer peer) async {
+    if (_editing) return;
+    _editing = true;
+    final s = widget.strings;
+    try {
+      final action = await chooseMemberAction(anchor, s, peer.title);
+      if (!mounted || action == null) return;
+      final int? seconds;
+      if (action == MemberAction.remove) {
+        if (!await confirmTg(
+          context,
+          s,
+          s('memberRemove'),
+          s('memberRemoveDetail').replaceFirst('{name}', peer.title),
+          action: 'memberRemove',
+          destructive: true,
+        )) {
+          return;
+        }
+        seconds = null;
+      } else {
+        seconds = await chooseMemberMute(context, s, _muted.contains(peer.id));
+        if (seconds == null) return;
+      }
+      if (!mounted) return;
+      await widget.client.request('editGroupMember', {
+        'chatId': widget.groupId,
+        'userId': peer.id,
+        'action': seconds == null ? 'remove' : 'mute',
+        'seconds': ?seconds,
+      });
+      if (!mounted) return;
+      if (seconds == null) {
+        _debounce?.cancel();
+        _revision++;
+        _page = 1;
+        _more = true;
+        _loading = false;
+        _rows.clear();
+        _muted.clear();
+        _visible = const [];
+        unawaited(_load());
+        widget.onChanged?.call();
+      } else {
+        setState(() {
+          if (seconds == 0) {
+            _muted.remove(peer.id);
+          } else {
+            _muted.add(peer.id);
+          }
+        });
+      }
+    } on ClientError catch (error) {
+      if (mounted) await noticeTg(context, s, error.message);
+    } finally {
+      _editing = false;
     }
   }
 
@@ -179,9 +254,19 @@ class _ChatMembersPageState extends State<ChatMembersPage> {
                       id: peer.key,
                       title: peer.title,
                       avatar: peer.avatar,
-                      subtitle: memberRole(s, peer.permission),
+                      subtitle: _muted.contains(peer.id)
+                          ? s('memberMuted')
+                          : memberRole(s, peer.permission),
                       contact: true,
                       onTap: () => widget.onMember(context, peer),
+                      onContextMenu:
+                          canManageMember(
+                            widget.permission,
+                            widget.selfId,
+                            peer,
+                          )
+                          ? (anchor) => _editMember(anchor, peer)
+                          : null,
                     );
                   },
                 ),

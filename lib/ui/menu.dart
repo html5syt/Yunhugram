@@ -19,11 +19,12 @@ class TgMenuItem {
     this.leading,
     this.selected = false,
     this.groupStart = false,
+    this.destructive = false,
   });
   final String key, title, icon;
   final String? desktopIcon;
   final Widget? leading;
-  final bool selected, groupStart;
+  final bool selected, groupStart, destructive;
 }
 
 const _rim = 8.0, _rowHeight = 48.0, _minimumWidth = 196.0;
@@ -278,12 +279,22 @@ class _MenuSurfaceState extends State<_MenuSurface> {
                           child: Row(
                             children: [
                               item.leading ??
-                                  TgIcon(item.icon, color: colors.icon),
+                                  TgIcon(
+                                    item.icon,
+                                    color: item.destructive
+                                        ? TgTheme.of(context).errorText
+                                        : colors.icon,
+                                  ),
                               SizedBox(width: item.leading == null ? 19 : 13),
                               Expanded(
                                 child: Text(
                                   item.title,
-                                  style: Tg.text(16, color: colors.ink),
+                                  style: Tg.text(
+                                    16,
+                                    color: item.destructive
+                                        ? TgTheme.of(context).errorText
+                                        : colors.ink,
+                                  ),
                                   maxLines: item.leading == null ? 1 : 2,
                                   overflow: TextOverflow.ellipsis,
                                 ),

@@ -24,6 +24,7 @@ class MessagePage extends StatefulWidget {
     required this.peer,
     required this.generation,
     required this.strings,
+    this.selfId,
     this.onBack,
     this.onSent,
     super.key,
@@ -31,6 +32,7 @@ class MessagePage extends StatefulWidget {
   final CoreClient client;
   final Peer peer;
   final int generation;
+  final String? selfId;
   final Strings strings;
   final VoidCallback? onBack, onSent;
 
@@ -72,6 +74,7 @@ class _MessagePageState extends State<MessagePage> {
     widget.client,
     widget.peer,
     widget.strings,
+    selfId: widget.selfId,
     onChanged: widget.onSent,
     board: _board,
   );
