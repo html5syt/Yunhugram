@@ -1,15 +1,27 @@
+import 'dart:math' as math;
+
 import 'package:flutter/widgets.dart';
 
-/// 缩放以双击位置为中心；单击只切换查看器的控件。
+typedef _Pose = ({double scale, Offset offset});
+
+/// 聊天照片和相册使用同一套缩放；平移范围按照片实际显示尺寸计算。
 class ChatPhotoZoom extends StatefulWidget {
   const ChatPhotoZoom({
-    required this.onToggleControls,
-    required this.child,
+    required this.image,
+    this.onToggleControls,
+    this.onZoomChanged,
+    this.loading,
+    this.errorBuilder,
+    this.semanticLabel,
     super.key,
   });
 
-  final Widget child;
-  final VoidCallback onToggleControls;
+  final ImageProvider image;
+  final VoidCallback? onToggleControls;
+  final ValueChanged<bool>? onZoomChanged;
+  final Widget? loading;
+  final ImageErrorWidgetBuilder? errorBuilder;
+  final String? semanticLabel;
 
   @override
   State<ChatPhotoZoom> createState() => _ChatPhotoZoomState();
@@ -17,61 +29,162 @@ class ChatPhotoZoom extends StatefulWidget {
 
 class _ChatPhotoZoomState extends State<ChatPhotoZoom>
     with SingleTickerProviderStateMixin {
-  final _transform = TransformationController();
+  static const _rest = (scale: 1.0, offset: Offset.zero);
+  static const _max = 3.0;
+  final _photo = GlobalKey();
+  final _pose = ValueNotifier<_Pose>(_rest);
   late final _animation = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 200),
-  )..addListener(_update);
-  Matrix4Tween? _tween;
-  Offset _tap = Offset.zero;
+    duration: const Duration(milliseconds: 250),
+  )..addListener(_step);
+  _Pose _from = _rest, _to = _rest, _start = _rest;
+  Offset _focal = Offset.zero, _tap = Offset.zero;
+  var _pinching = false;
 
-  void _update() {
-    _transform.value = _tween!.transform(
-      Curves.easeOutCubic.transform(_animation.value),
+  Size? get _photoSize {
+    final box = _photo.currentContext?.findRenderObject();
+    return box is RenderBox && box.hasSize ? box.size : null;
+  }
+
+  void _set(_Pose next) {
+    final changed = (_pose.value.scale > 1) != (next.scale > 1);
+    _pose.value = next;
+    if (changed) widget.onZoomChanged?.call(next.scale > 1);
+  }
+
+  _Pose _bounded(_Pose pose, Size viewport, Size photo) {
+    final x = math.max(0.0, (photo.width * pose.scale - viewport.width) / 2);
+    final y = math.max(0.0, (photo.height * pose.scale - viewport.height) / 2);
+    return (
+      scale: pose.scale,
+      offset: Offset(pose.offset.dx.clamp(-x, x), pose.offset.dy.clamp(-y, y)),
     );
   }
 
-  void _zoom(Size viewport) {
-    final from = _transform.value;
-    final to = Matrix4.identity();
-    if (from.getMaxScaleOnAxis() < 1.01) {
-      const zoom = 3.0;
-      to.translateByDouble(
-        (-_tap.dx * (zoom - 1)).clamp(-viewport.width * (zoom - 1), 0),
-        (-_tap.dy * (zoom - 1)).clamp(-viewport.height * (zoom - 1), 0),
-        0,
-        1,
+  _Pose _at(double scale, Offset focal, _Pose start) => (
+    scale: scale,
+    offset: focal + (start.offset - focal) * (scale / start.scale),
+  );
+
+  void _step() {
+    final t = Curves.easeOutCubic.transform(_animation.value);
+    _set((
+      scale: _from.scale + (_to.scale - _from.scale) * t,
+      offset: Offset.lerp(_from.offset, _to.offset, t)!,
+    ));
+  }
+
+  void _settle(_Pose to) {
+    _animation.stop();
+    if (to == _pose.value || MediaQuery.disableAnimationsOf(context)) {
+      _set(to);
+      return;
+    }
+    _from = _pose.value;
+    _to = to;
+    _animation.forward(from: 0);
+  }
+
+  void _doubleTap(Size viewport) {
+    final photo = _photoSize;
+    if (photo == null) return;
+    _settle(
+      _pose.value.scale == 1
+          ? _bounded(
+              _at(_max, _tap - viewport.center(Offset.zero), _rest),
+              viewport,
+              photo,
+            )
+          : _rest,
+    );
+  }
+
+  void _update(ScaleUpdateDetails event, Size viewport) {
+    final photo = _photoSize;
+    if (photo == null) return;
+    if (event.pointerCount > 1 || event.scale != 1 || _pinching) {
+      _pinching = true;
+      _set(_at((_start.scale * event.scale).clamp(.25, 12), _focal, _start));
+    } else if (_start.scale > 1) {
+      _set(
+        _bounded(
+          (
+            scale: _start.scale,
+            offset:
+                _start.offset +
+                event.localFocalPoint -
+                viewport.center(Offset.zero) -
+                _focal,
+          ),
+          viewport,
+          photo,
+        ),
       );
-      to.scaleByDouble(zoom, zoom, zoom, 1);
     }
-    if (MediaQuery.disableAnimationsOf(context)) {
-      _transform.value = to;
-    } else {
-      _tween = Matrix4Tween(begin: from, end: to);
-      _animation.forward(from: 0);
-    }
+  }
+
+  void _end(Size viewport) {
+    final photo = _photoSize;
+    if (photo == null) return;
+    final pose = _pose.value;
+    _settle(
+      pose.scale <= 1
+          ? _rest
+          : _bounded(
+              pose.scale > _max ? _at(_max, _focal, _start) : pose,
+              viewport,
+              photo,
+            ),
+    );
   }
 
   @override
   void dispose() {
     _animation.dispose();
-    _transform.dispose();
+    _pose.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
-    builder: (_, constraints) => GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: widget.onToggleControls,
-      onDoubleTapDown: (details) => _tap = details.localPosition,
-      onDoubleTap: () => _zoom(constraints.biggest),
-      child: InteractiveViewer(
-        transformationController: _transform,
-        onInteractionStart: (_) => _animation.stop(),
-        maxScale: 6,
-        child: SizedBox.expand(child: widget.child),
-      ),
-    ),
+    builder: (_, constraints) {
+      final viewport = constraints.biggest;
+      return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onToggleControls,
+        onDoubleTapDown: (details) => _tap = details.localPosition,
+        onDoubleTap: () => _doubleTap(viewport),
+        onScaleStart: (event) {
+          _animation.stop();
+          _start = _pose.value;
+          _focal = event.localFocalPoint - viewport.center(Offset.zero);
+          _pinching = false;
+        },
+        onScaleUpdate: (event) => _update(event, viewport),
+        onScaleEnd: (_) => _end(viewport),
+        child: ClipRect(
+          child: Center(
+            child: ValueListenableBuilder(
+              valueListenable: _pose,
+              builder: (_, pose, child) => Transform(
+                transform: Matrix4.diagonal3Values(pose.scale, pose.scale, 1)
+                  ..setTranslationRaw(pose.offset.dx, pose.offset.dy, 0),
+                alignment: Alignment.center,
+                child: child,
+              ),
+              child: Image(
+                image: widget.image,
+                fit: BoxFit.contain,
+                semanticLabel: widget.semanticLabel,
+                errorBuilder: widget.errorBuilder,
+                frameBuilder: (_, child, frame, sync) => frame != null || sync
+                    ? RepaintBoundary(key: _photo, child: child)
+                    : widget.loading ?? const SizedBox.shrink(),
+              ),
+            ),
+          ),
+        ),
+      );
+    },
   );
 }

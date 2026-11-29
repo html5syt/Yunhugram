@@ -74,7 +74,7 @@ class _GalleryPreview extends StatefulWidget {
 class _GalleryPreviewState extends State<_GalleryPreview> {
   late int _index = widget.initialIndex;
   late final _pages = PageController(initialPage: _index);
-  bool _loadingMore = false;
+  bool _loadingMore = false, _zoomed = false;
 
   AssetEntity get _current => widget.assets[_index];
 
@@ -157,10 +157,14 @@ class _GalleryPreviewState extends State<_GalleryPreview> {
         children: [
           PageView.builder(
             controller: _pages,
+            physics: _zoomed ? const NeverScrollableScrollPhysics() : null,
             itemCount: widget.assets.length,
             onPageChanged: (index) {
               widget.onPageChanged(index);
-              setState(() => _index = index);
+              setState(() {
+                _zoomed = false;
+                _index = index;
+              });
               unawaited(_loadNearEnd());
             },
             itemBuilder: (_, index) => GalleryPreviewAsset(
@@ -168,6 +172,9 @@ class _GalleryPreviewState extends State<_GalleryPreview> {
               asset: widget.assets[index],
               strings: s,
               active: _index == index,
+              onZoomChanged: (zoomed) {
+                if (_index == index) setState(() => _zoomed = zoomed);
+              },
             ),
           ),
           PositionedDirectional(

@@ -162,21 +162,16 @@ class _MediaPageState extends State<_MediaPage> {
     final s = widget.s;
     if (_photo) {
       return ChatPhotoZoom(
+        key: ValueKey(_attempt),
+        image: _image,
         onToggleControls: () => setState(() => _controls = !_controls),
-        child: Image(
-          key: ValueKey(_attempt),
-          image: _image,
-          fit: BoxFit.contain,
-          semanticLabel: s('attachmentPhoto'),
-          frameBuilder: (_, child, frame, sync) => frame != null || sync
-              ? child
-              : const Center(child: TgProgress(color: _white)),
-          errorBuilder: (_, _, _) => Center(
-            child: TgTextButton(
-              s('attachmentOpenFailed'),
-              textColor: _white,
-              onPressed: _retryPhoto,
-            ),
+        semanticLabel: s('attachmentPhoto'),
+        loading: const Center(child: TgProgress(color: _white)),
+        errorBuilder: (_, _, _) => Center(
+          child: TgTextButton(
+            s('attachmentOpenFailed'),
+            textColor: _white,
+            onPressed: _retryPhoto,
           ),
         ),
       );

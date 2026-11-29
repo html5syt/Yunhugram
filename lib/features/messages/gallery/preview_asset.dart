@@ -7,6 +7,7 @@ import 'package:video_player/video_player.dart';
 import '../../../l10n/strings.dart';
 import '../../../ui/progress.dart';
 import '../../../ui/theme.dart';
+import '../media/photo_zoom.dart';
 import '../video/controls.dart';
 import 'thumbnail_size.dart';
 
@@ -16,12 +17,14 @@ class GalleryPreviewAsset extends StatefulWidget {
     required this.asset,
     required this.active,
     required this.strings,
+    required this.onZoomChanged,
     super.key,
   });
 
   final AssetEntity asset;
   final bool active;
   final Strings strings;
+  final ValueChanged<bool> onZoomChanged;
 
   @override
   State<GalleryPreviewAsset> createState() => _GalleryPreviewAssetState();
@@ -42,6 +45,14 @@ class _GalleryPreviewAssetState extends State<GalleryPreviewAsset> {
       future: _thumbnail,
       builder: (_, snapshot) {
         if (snapshot.data case final bytes?) {
+          if (widget.active && widget.asset.type == AssetType.image) {
+            return ChatPhotoZoom(
+              image: MemoryImage(bytes),
+              semanticLabel: widget.strings('attachmentPhoto'),
+              onZoomChanged: widget.onZoomChanged,
+              errorBuilder: (_, _, _) => _failure(widget.strings),
+            );
+          }
           return Image.memory(
             bytes,
             fit: BoxFit.contain,
