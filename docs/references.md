@@ -104,4 +104,4 @@ Android 以 [DrKLO/Telegram 的固定提交](https://github.com/DrKLO/Telegram/t
 备份只含本机留存的记录，每个会话最多 1000 条、2 MiB，不含附件文件。单个备份的加密前大小上限为 16 MiB；聊天记录部分超过限制时不会生成不完整的备份。导入只更新本机数据，不补写服务器历史；已下载的同编号记录优先于导入记录。
 设置的「关于云湖」沿用 Telegram `SettingsActivity` 帮助区的分组和图标；更新入口只打开 Yunhugram 发布页。原客户端的模型备案公示地址尚未确认，确认后再接入。
 
-Android 锁定录音的暂停与试听参考固定提交的 `ChatActivityEnterView.RecordCircle` 和 `RecordedAudioPlayerView`，删除图标使用原版 `res/raw/chat_audio_record_delete_2.json`。云湖版本保留 AAC/M4A；Android 逐帧拼接续录片段。试听手柄按 `RecordedAudioPlayerView` 保留至少一秒与 30 dp 的选区；Android 在发送或续录时重封装所选 AAC 帧。桌面尚需接入等效的 AAC 封装。
+Android 锁定录音的暂停与试听参考固定提交的 `ChatActivityEnterView.RecordCircle` 和 `RecordedAudioPlayerView`，删除图标使用原版 `res/raw/chat_audio_record_delete_2.json`。云湖版本保留 AAC/M4A；Android 逐帧拼接续录片段。试听手柄按 `RecordedAudioPlayerView` 保留至少一秒与 30 dp 的选区；Android 在发送或续录时重封装所选 AAC 帧。Windows 录音参考固定版本的 `history_view_voice_record_bar.cpp`，锁定后点停止进入试听，继续录音直接应用裁剪。Windows Media Foundation 与 Android 原生封装共用同一套录音文件管理，均不重新编码。桌面录音条的完整转场仍需校正。

@@ -1,4 +1,8 @@
+import 'dart:ffi';
 import 'dart:io';
+import 'dart:isolate';
+
+import 'package:ffi/ffi.dart';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -8,8 +12,10 @@ import 'package:record/record.dart';
 /// 暂停时先结束当前 AAC 段，得到可播放的 M4A。
 class ChatVoiceSegments {
   static const _channel = MethodChannel('yunhugram/voice');
-  // 续录后的 AAC 封装目前由 Android 平台层提供。
-  static bool get canPreview => defaultTargetPlatform == TargetPlatform.android;
+  static bool get isWindows =>
+      Platform.isWindows && defaultTargetPlatform == TargetPlatform.windows;
+  static bool get canPreview =>
+      defaultTargetPlatform == TargetPlatform.android || isWindows;
   static const _config = RecordConfig(
     encoder: AudioEncoder.aacLc,
     numChannels: 1,
@@ -38,11 +44,7 @@ class ChatVoiceSegments {
     final previous = _ready;
     if (previous == null) return _ready = segment;
     final output = _path(++_serial);
-    await _channel.invokeMethod<void>('join', {
-      'previous': previous,
-      'segment': segment,
-      'output': output,
-    });
+    await _remux(previous, output, segment: segment);
     _ready = output;
     await _delete(previous);
     await _delete(segment);
@@ -52,15 +54,34 @@ class ChatVoiceSegments {
   Future<String> trim(double left, double right) async {
     final previous = _ready!;
     final output = _path(++_serial);
-    await _channel.invokeMethod<void>('trim', {
-      'previous': previous,
-      'output': output,
-      'left': left,
-      'right': right,
-    });
+    await _remux(previous, output, left: left, right: right);
     _ready = output;
     await _delete(previous);
     return output;
+  }
+
+  static Future<void> _remux(
+    String previous,
+    String output, {
+    String? segment,
+    double left = 0,
+    double right = 1,
+  }) {
+    if (isWindows) {
+      return Isolate.run(
+        () => _copyWindows(previous, segment, output, left, right),
+      );
+    }
+    return _channel.invokeMethod<void>(segment == null ? 'trim' : 'join', {
+      'previous': previous,
+      'output': output,
+      if (segment != null)
+        'segment': segment
+      else ...{
+        'left': left,
+        'right': right,
+      },
+    });
   }
 
   Future<void> _delete(String path) async {
@@ -86,4 +107,41 @@ class ChatVoiceSegments {
       // 系统会清理缓存目录中未能移除的文件。
     }
   }
+}
+
+/// 在后台等待 Media Foundation 封装完成，不占用输入和绘制线程。
+void _copyWindows(
+  String previous,
+  String? segment,
+  String output,
+  double left,
+  double right,
+) {
+  final copy = DynamicLibrary.executable()
+      .lookupFunction<
+        Int32 Function(
+          Pointer<Utf16>,
+          Pointer<Utf16>,
+          Pointer<Utf16>,
+          Double,
+          Double,
+        ),
+        int Function(
+          Pointer<Utf16>,
+          Pointer<Utf16>,
+          Pointer<Utf16>,
+          double,
+          double,
+        )
+      >('yunhugram_copy_voice');
+  using((arena) {
+    final result = copy(
+      previous.toNativeUtf16(allocator: arena),
+      segment?.toNativeUtf16(allocator: arena) ?? nullptr.cast<Utf16>(),
+      output.toNativeUtf16(allocator: arena),
+      left,
+      right,
+    );
+    if (result < 0) throw FileSystemException('无法处理语音文件', output);
+  });
 }

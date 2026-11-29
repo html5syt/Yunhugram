@@ -35,6 +35,7 @@ const zhStrings = {
   'voiceCancel': '取消录音',
   'voiceRecord': '录制语音消息',
   'voicePermission': '请在系统设置中允许使用麦克风。',
+  'voiceStopRecording': '停止录音',
   'voicePause': '暂停录音',
   'voiceResume': '继续录音',
   'voiceTrimTitle': '裁剪录音',

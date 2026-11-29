@@ -5,10 +5,16 @@ import 'package:flutter/foundation.dart';
 
 /// 只播放已经封装完成的文件；续录和删除前释放播放器。
 class ChatVoiceDraft extends ChangeNotifier {
-  ChatVoiceDraft(this.path, this.duration, this.levels, this.onError);
+  ChatVoiceDraft(
+    this.path,
+    this.duration,
+    this.levels,
+    this.onError, {
+    this.minimumTrim = const Duration(seconds: 1),
+  });
 
   final String path;
-  final Duration duration;
+  final Duration duration, minimumTrim;
   final List<double> levels;
   final VoidCallback onError;
   final _subscriptions = <StreamSubscription<dynamic>>[];
@@ -34,7 +40,8 @@ class ChatVoiceDraft extends ChangeNotifier {
     required double gap,
   }) {
     final total = (_mediaDuration ?? duration).inMicroseconds;
-    final minimum = (total > 0 ? 1000000 / total : 1.0).clamp(gap, 1.0);
+    final minimum = (total > 0 ? minimumTrim.inMicroseconds / total : 1.0)
+        .clamp(gap, 1.0);
     if (start) {
       _left = fraction.clamp(0.0, (right - minimum).clamp(0.0, 1.0));
     } else {

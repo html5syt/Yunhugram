@@ -35,6 +35,7 @@ const enStrings = {
   'voiceCancel': 'Cancel recording',
   'voiceRecord': 'Record a Voice Message',
   'voicePermission': 'Allow microphone access in your system settings.',
+  'voiceStopRecording': 'Stop Recording',
   'voicePause': 'Pause Recording',
   'voiceResume': 'Resume Recording',
   'voiceTrimTitle': 'Trim Recording',

@@ -55,6 +55,7 @@ class _ChatVoiceButtonState extends State<ChatVoiceButton>
   bool _active = false, _closing = false, _interrupted = false;
   ChatVoiceDraft? _draft;
   Duration get _elapsed => _sealedTime + _clock.elapsed;
+  int get _minimumMilliseconds => ChatVoiceSegments.isWindows ? 200 : 400;
 
   @override
   void initState() {
@@ -191,7 +192,7 @@ class _ChatVoiceButtonState extends State<ChatVoiceButton>
   void _pauseControl() {
     if (_task != null || !_active || _closing) return;
     if (_draft == null) {
-      if (_elapsed.inMilliseconds < 400) return;
+      if (_elapsed.inMilliseconds < _minimumMilliseconds) return;
       _stopSegmentClock();
     }
     _task = _switchDraft();
@@ -202,6 +203,9 @@ class _ChatVoiceButtonState extends State<ChatVoiceButton>
     _sealedTime,
     List<double>.of(_levels, growable: false),
     () => _notice('voicePreviewFailed'),
+    minimumTrim: Duration(
+      milliseconds: ChatVoiceSegments.isWindows ? 200 : 1000,
+    ),
   );
 
   Future<String> _trimDraft(ChatVoiceDraft draft) async {
@@ -216,8 +220,12 @@ class _ChatVoiceButtonState extends State<ChatVoiceButton>
     return path;
   }
 
+  bool _trimOnResume(ChatVoiceDraft draft) => ChatVoiceSegments.isWindows
+      ? draft.trimmed
+      : draft.left > .01 || draft.right < .99;
+
   Future<bool> _confirmTrim(ChatVoiceDraft draft) async {
-    if (draft.left <= .01 && draft.right >= .99) return true;
+    if (ChatVoiceSegments.isWindows || !_trimOnResume(draft)) return true;
     final preferences = Credentials();
     try {
       if (await preferences.readVoiceTrimConfirmed()) return true;
@@ -252,7 +260,7 @@ class _ChatVoiceButtonState extends State<ChatVoiceButton>
         await draft.close();
         if (_closing || _interrupted) return;
         try {
-          if (draft.left > .01 || draft.right < .99) await _trimDraft(draft);
+          if (_trimOnResume(draft)) await _trimDraft(draft);
           await _segments.start(_recorder!);
         } on Exception {
           if (!_closing && !_interrupted) {
@@ -306,7 +314,7 @@ class _ChatVoiceButtonState extends State<ChatVoiceButton>
       final draft = _draft;
       _draft = null;
       await draft?.close();
-      if (!send || _elapsed.inMilliseconds < 400) {
+      if (!send || _elapsed.inMilliseconds < _minimumMilliseconds) {
         if (live || await _recorder!.isRecording()) await _recorder!.cancel();
         return;
       }
@@ -398,7 +406,11 @@ class _ChatVoiceButtonState extends State<ChatVoiceButton>
             offset: const Offset(0, -96),
             child: TgButton(
               label: widget.strings(
-                _draft == null ? 'voicePause' : 'voiceResume',
+                _draft != null
+                    ? 'voiceResume'
+                    : ChatVoiceSegments.isWindows
+                    ? 'voiceStopRecording'
+                    : 'voicePause',
               ),
               padding: EdgeInsets.zero,
               onPressed: _pauseControl,
@@ -414,7 +426,10 @@ class _ChatVoiceButtonState extends State<ChatVoiceButton>
                       child: _draft == null
                           ? CustomPaint(
                               size: const Size.square(16),
-                              painter: _PauseGlyph(p.chat.composer.send),
+                              painter: _ListenGlyph(
+                                p.chat.composer.send,
+                                stop: ChatVoiceSegments.isWindows,
+                              ),
                             )
                           : TgIcon(
                               'input_mic',
@@ -525,14 +540,29 @@ class _ChatVoiceButtonState extends State<ChatVoiceButton>
   }
 }
 
-class _PauseGlyph extends CustomPainter {
-  const _PauseGlyph(this.color);
+class _ListenGlyph extends CustomPainter {
+  const _ListenGlyph(this.color, {required this.stop});
 
   final Color color;
+  final bool stop;
 
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint()..color = color;
+    if (stop) {
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromCenter(
+            center: size.center(Offset.zero),
+            width: 12,
+            height: 12,
+          ),
+          const Radius.circular(2),
+        ),
+        paint,
+      );
+      return;
+    }
     for (final x in [3.0, 10.0]) {
       canvas.drawRRect(
         RRect.fromRectAndRadius(
@@ -545,5 +575,6 @@ class _PauseGlyph extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_PauseGlyph old) => color != old.color;
+  bool shouldRepaint(_ListenGlyph old) =>
+      color != old.color || stop != old.stop;
 }
