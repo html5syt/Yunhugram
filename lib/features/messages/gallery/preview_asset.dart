@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 import 'package:photo_manager/photo_manager.dart';
@@ -9,6 +8,7 @@ import '../../../l10n/strings.dart';
 import '../../../ui/progress.dart';
 import '../../../ui/theme.dart';
 import '../video/controls.dart';
+import 'thumbnail_size.dart';
 
 /// 相邻项目只读预览图；只有当前视频占用播放器。
 class GalleryPreviewAsset extends StatefulWidget {
@@ -28,18 +28,10 @@ class GalleryPreviewAsset extends StatefulWidget {
 }
 
 class _GalleryPreviewAssetState extends State<GalleryPreviewAsset> {
-  late final _thumbnail = widget.asset.thumbnailDataWithSize(_previewSize());
+  late final _thumbnail = widget.asset.thumbnailDataWithSize(
+    galleryThumbnailSize(widget.asset, 1024),
+  );
   static const _white = Color(0xffffffff);
-
-  ThumbnailSize _previewSize() {
-    final size = widget.asset.orientatedSize;
-    if (size.isEmpty) return const ThumbnailSize.square(1024);
-    final scale = math.min(1.0, 1024 / size.longestSide);
-    return ThumbnailSize(
-      math.max(1, (size.width * scale).round()),
-      math.max(1, (size.height * scale).round()),
-    );
-  }
 
   @override
   Widget build(BuildContext context) {

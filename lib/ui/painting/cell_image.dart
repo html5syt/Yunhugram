@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/painting.dart';
 
 /// 行加入列表后才监听图片。图片可用时只重画当前行，不重新排版。
@@ -7,6 +9,10 @@ class TgCellImage {
   final VoidCallback repaint;
   ImageStream? _stream;
   ImageInfo? _frame;
+
+  /// 借用当前帧。需要跨帧持有时，由调用方复制句柄。
+  ui.Image? get image => _frame?.image;
+
   late final _listener = ImageStreamListener(_onImage, onError: (_, _) {});
 
   bool bind(ImageProvider? provider, ImageConfiguration configuration) {

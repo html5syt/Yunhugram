@@ -233,11 +233,12 @@ class _MessageHistoryState extends State<MessageHistory>
                               onMedia:
                                   message.recalled || message.media?.uri == null
                                   ? null
-                                  : () {
+                                  : (origin) {
                                       openChatMedia(
                                         context,
                                         strings,
                                         message.media!,
+                                        origin: origin,
                                       );
                                     },
                               data: message,

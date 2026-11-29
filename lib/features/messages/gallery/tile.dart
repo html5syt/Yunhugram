@@ -5,7 +5,16 @@ import 'package:flutter/widgets.dart';
 import 'package:photo_manager/photo_manager.dart';
 
 import '../../../ui/theme.dart';
+import '../media/viewer_transition.dart';
 import 'selection_mark.dart';
+import 'thumbnail_size.dart';
+
+/// 预览关闭时从当前项目查找已挂载的网格项。
+class GalleryTileKey extends GlobalObjectKey<_GalleryTileState> {
+  const GalleryTileKey(AssetEntity super.value);
+
+  MediaTransitionOrigin? readOrigin() => currentState?._origin();
+}
 
 /// 缩略图、时长和选中序号共用一个绘制层，滚出缓存范围即释放图片。
 class GalleryTile extends StatefulWidget {
@@ -30,6 +39,24 @@ class GalleryTile extends StatefulWidget {
 
 class _GalleryTileState extends State<GalleryTile> {
   ui.Image? _thumb;
+  final _hidden = ValueNotifier(false);
+  double _selectionAmount = 0;
+
+  MediaTransitionOrigin? _origin() {
+    final thumb = _thumb;
+    final box = context.findRenderObject();
+    if (thumb == null || box is! RenderBox || !box.hasSize || !box.attached) {
+      return null;
+    }
+    return mediaTransitionOrigin(
+      box,
+      _photoBounds(box.size, _selectionAmount),
+      thumb,
+      setHidden: (value) {
+        if (mounted) _hidden.value = value;
+      },
+    );
+  }
 
   @override
   void initState() {
@@ -40,7 +67,7 @@ class _GalleryTileState extends State<GalleryTile> {
   Future<void> _load() async {
     try {
       final bytes = await widget.asset.thumbnailDataWithSize(
-        const ThumbnailSize.square(360),
+        galleryThumbnailSize(widget.asset, 360),
       );
       if (!mounted || bytes == null) return;
       final image = await decodeImageFromList(bytes);
@@ -56,6 +83,7 @@ class _GalleryTileState extends State<GalleryTile> {
 
   @override
   void dispose() {
+    _hidden.dispose();
     _thumb?.dispose();
     super.dispose();
   }
@@ -84,18 +112,22 @@ class _GalleryTileState extends State<GalleryTile> {
                   ? Duration.zero
                   : const Duration(milliseconds: 200),
               curve: Curves.easeOutCubic,
-              builder: (_, amount, _) => CustomPaint(
-                painter: _TilePainter(
-                  _thumb,
-                  widget.order,
-                  amount,
-                  duration,
-                  p.panel.surface,
-                  p.divider,
-                  p.floating.fill,
-                  Directionality.of(context),
-                ),
-              ),
+              builder: (_, amount, _) {
+                _selectionAmount = amount;
+                return CustomPaint(
+                  painter: _TilePainter(
+                    _hidden,
+                    _thumb,
+                    widget.order,
+                    amount,
+                    duration,
+                    p.panel.surface,
+                    p.divider,
+                    p.floating.fill,
+                    Directionality.of(context),
+                  ),
+                );
+              },
             ),
           ),
         ),
@@ -122,7 +154,8 @@ class _GalleryTileState extends State<GalleryTile> {
 }
 
 class _TilePainter extends CustomPainter {
-  const _TilePainter(
+  _TilePainter(
+    this.hidden,
     this.image,
     this.order,
     this.progress,
@@ -131,8 +164,9 @@ class _TilePainter extends CustomPainter {
     this.placeholder,
     this.selected,
     this.direction,
-  );
+  ) : super(repaint: hidden);
 
+  final ValueNotifier<bool> hidden;
   final ui.Image? image;
   final int order;
   final double progress;
@@ -143,9 +177,10 @@ class _TilePainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final box = Offset.zero & size;
-    final photo = box.deflate(size.shortestSide * .073 * progress);
+    final photo = _photoBounds(size, progress);
     final paint = Paint()..color = background;
     canvas.drawRect(box, paint);
+    if (hidden.value) return;
     if (image case final img?) {
       paintImage(
         canvas: canvas,
@@ -216,3 +251,6 @@ class _TilePainter extends CustomPainter {
       old.selected != selected ||
       old.direction != direction;
 }
+
+Rect _photoBounds(Size size, double progress) =>
+    (Offset.zero & size).deflate(size.shortestSide * .073 * progress);

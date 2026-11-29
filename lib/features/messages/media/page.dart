@@ -14,26 +14,19 @@ import 'photo.dart';
 import 'photo_zoom.dart';
 import 'transfer.dart';
 import 'viewer_chrome.dart';
+import 'viewer_transition.dart';
 
 /// 全屏浏览照片和可读文件；其他文件仍可直接保存。
 Future<void> openChatMedia(
   BuildContext context,
   Strings s,
-  ChatMedia media,
-) async {
-  final navigator = Navigator.of(context, rootNavigator: true);
-  final theme = InheritedTheme.capture(from: context, to: navigator.context);
-  final reduce = MediaQuery.disableAnimationsOf(context);
-  await navigator.push<void>(
-    PageRouteBuilder(
-      transitionDuration: Duration(milliseconds: reduce ? 0 : 200),
-      reverseTransitionDuration: Duration(milliseconds: reduce ? 0 : 200),
-      pageBuilder: (_, _, _) => theme.wrap(_MediaPage(s, media)),
-      transitionsBuilder: (_, animation, _, child) =>
-          FadeTransition(opacity: animation, child: child),
-    ),
-  );
-}
+  ChatMedia media, {
+  MediaOriginReader? origin,
+}) => pushMediaViewer<void>(
+  context,
+  origin: origin,
+  builder: (_) => _MediaPage(s, media),
+);
 
 class _MediaPage extends StatefulWidget {
   const _MediaPage(this.s, this.media);

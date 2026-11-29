@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/painting.dart';
 
 import '../../../ui/painting/cell_image.dart';
@@ -15,6 +17,8 @@ class BubbleMediaContent {
   final TgCellImage _thumb, _icon;
   final _name = TgTextLayout(), _size = TgTextLayout();
   final _paint = Paint();
+  ui.Image? get thumbnail => _thumb.image;
+  static const photoRadius = Radius.circular(10);
   static const white = Color(0xffffffff);
   static const _shade = Color(0x88000000);
   static const _download = AssetImage('assets/telegram/msg_download.webp');
@@ -50,9 +54,7 @@ class BubbleMediaContent {
   }) {
     if (media.kind == ChatAttachmentKind.image) {
       canvas.save();
-      canvas.clipRRect(
-        RRect.fromRectAndRadius(bounds, const Radius.circular(10)),
-      );
+      canvas.clipRRect(RRect.fromRectAndRadius(bounds, photoRadius));
       canvas.drawRect(bounds, _paint..color = accent.withValues(alpha: .15));
       if (!_thumb.paint(canvas, bounds, fit: BoxFit.cover)) {
         _icon.paint(

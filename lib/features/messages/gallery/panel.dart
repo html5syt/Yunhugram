@@ -175,6 +175,7 @@ class _GalleryState extends State<_Gallery> {
         chosen: _chosen,
         selectionLimit: _selectionLimit,
         loadMore: _loadPage,
+        originFor: (asset) => GalleryTileKey(asset).readOrigin(),
       );
       if (!mounted) return;
       setState(() => _error = null);
@@ -348,7 +349,7 @@ class _GalleryState extends State<_Gallery> {
                                   final asset = _assets[index];
                                   final selected = orders[asset.id] ?? 0;
                                   return GalleryTile(
-                                    key: ValueKey(asset.id),
+                                    key: GalleryTileKey(asset),
                                     asset: asset,
                                     order: selected,
                                     label: s(

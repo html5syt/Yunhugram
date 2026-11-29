@@ -4,6 +4,7 @@ import '../../ui/theme.dart';
 import 'desktop_bubble_tail.dart';
 import 'attachment_kind.dart';
 import 'inline_action.dart';
+import 'media/viewer_transition.dart';
 import 'message.dart';
 import 'render_bubble.dart';
 import 'wallpaper.dart';
@@ -32,7 +33,8 @@ class MessageBubble extends LeafRenderObjectWidget {
   final bool group, joinAbove, joinBelow, desktop;
   final String? desktopTime;
   final String senderRole;
-  final VoidCallback? onRole, onMedia;
+  final VoidCallback? onRole;
+  final ValueChanged<MediaOriginReader?>? onMedia;
   final List<List<InlineAction>> actions;
   final Future<void> Function(InlineAction)? onAction;
   final DesktopBubbleTail? tail;

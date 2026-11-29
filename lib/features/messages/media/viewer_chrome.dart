@@ -6,6 +6,7 @@ import '../../../ui/bar.dart';
 import '../../../ui/button.dart';
 import '../../../ui/platform.dart';
 import '../../../ui/theme.dart';
+import 'viewer_transition.dart';
 
 /// 照片和视频共用全屏画布。控制层覆盖预览，不参与图像的尺寸计算。
 class ChatMediaViewer extends StatelessWidget {
@@ -36,16 +37,24 @@ class ChatMediaViewer extends StatelessWidget {
         ? Duration.zero
         : Duration(milliseconds: desktop && !controlsVisible ? 600 : 200);
     void close() => Navigator.pop(context);
-    Widget chrome(Widget child) => IgnorePointer(
-      ignoring: !controlsVisible,
-      child: ExcludeSemantics(
-        excluding: !controlsVisible,
-        child: AnimatedOpacity(
-          opacity: controlsVisible ? 1 : 0,
-          duration: duration,
-          child: child,
+    final flight = MediaViewerFlight.maybeOf(context);
+    Widget fading(Widget child, Animation<double>? opacity) => FadeTransition(
+      opacity: opacity ?? kAlwaysCompleteAnimation,
+      child: child,
+    );
+    Widget chrome(Widget child) => fading(
+      IgnorePointer(
+        ignoring: !controlsVisible,
+        child: ExcludeSemantics(
+          excluding: !controlsVisible,
+          child: AnimatedOpacity(
+            opacity: controlsVisible ? 1 : 0,
+            duration: duration,
+            child: child,
+          ),
         ),
       ),
+      flight?.progress,
     );
 
     final height = MediaQuery.orientationOf(context) == Orientation.landscape
@@ -58,11 +67,15 @@ class ChatMediaViewer extends StatelessWidget {
         child: AnnotatedRegion(
           value: TgTheme.barsOn(const Color(0xff000000)),
           child: ColoredBox(
-            color: desktop ? const Color(0xff222222) : const Color(0xff000000),
+            color: flight != null
+                ? const Color(0x00000000)
+                : desktop
+                ? const Color(0xff222222)
+                : const Color(0xff000000),
             child: Stack(
               fit: StackFit.expand,
               children: [
-                SafeArea(child: child),
+                SafeArea(child: fading(child, flight?.reveal)),
                 if (desktop) ...[
                   // 窗口内预览没有独立系统标题栏，关闭键保持可用。
                   Align(
@@ -140,7 +153,10 @@ class ChatMediaViewer extends StatelessWidget {
                 if (footer != null)
                   Align(
                     alignment: Alignment.bottomCenter,
-                    child: SafeArea(top: false, child: footer!),
+                    child: SafeArea(
+                      top: false,
+                      child: fading(footer!, flight?.progress),
+                    ),
                   ),
               ],
             ),

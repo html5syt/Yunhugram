@@ -8,6 +8,7 @@ import 'desktop_bubble_tail.dart';
 import 'inline_action.dart';
 import 'inline_keyboard.dart';
 import 'media/bubble_content.dart';
+import 'media/viewer_transition.dart';
 import 'wallpaper_gradient.dart';
 
 /// 测量和绘制使用同一份布局结果。最后一行放不下时间时才另起一行。
@@ -23,7 +24,8 @@ class RenderMessageBubble extends RenderBox {
   ChatMedia? _media;
   Color? _mediaAccent;
   ImageConfiguration? _imageConfiguration;
-  VoidCallback? _openMedia;
+  ValueChanged<MediaOriginReader?>? _openMedia;
+  ChatMedia? _hiddenPhoto;
   VoidCallback? _openRole;
   InlineKeyboard? _keyboard;
   TapGestureRecognizer? _buttonTap;
@@ -78,7 +80,7 @@ class RenderMessageBubble extends RenderBox {
   void configureMedia(
     ChatMedia? media,
     Color accent,
-    VoidCallback? onTap,
+    ValueChanged<MediaOriginReader?>? onTap,
     ImageConfiguration imageConfiguration,
   ) {
     final tap = media == null ? null : onTap;
@@ -283,18 +285,20 @@ class RenderMessageBubble extends RenderBox {
       _role.paint(canvas, role.topLeft, color: _dimmedColor);
     }
     if (layout.media case final bounds? when _media != null) {
-      _mediaContent?.paint(
-        canvas,
-        bounds,
-        _media!,
-        data.body,
-        layout.time,
-        _time,
-        _env,
-        _mediaAccent!,
-        colors,
-        desktop: _desktop,
-      );
+      if (_hiddenPhoto != _media) {
+        _mediaContent?.paint(
+          canvas,
+          bounds,
+          _media!,
+          data.body,
+          layout.time,
+          _time,
+          _env,
+          _mediaAccent!,
+          colors,
+          desktop: _desktop,
+        );
+      }
       if (_media!.kind != ChatAttachmentKind.image) {
         _time.paint(canvas, layout.time, color: colors.time);
       }
@@ -334,7 +338,7 @@ class RenderMessageBubble extends RenderBox {
       if (_mediaAt(event.localPosition)) {
         (_mediaTap ??= TapGestureRecognizer()
               ..onTapUp = (details) {
-                if (_mediaAt(details.localPosition)) _openMedia?.call();
+                if (_mediaAt(details.localPosition)) _activateMedia();
               })
             .addPointer(event);
         return;
@@ -368,6 +372,32 @@ class RenderMessageBubble extends RenderBox {
     _pressedIndex = -1;
   }
 
+  void _activateMedia() {
+    final media = _media;
+    final read = !_desktop && media?.kind == ChatAttachmentKind.image;
+    _openMedia?.call(read ? () => _photoOrigin(media!) : null);
+  }
+
+  MediaTransitionOrigin? _photoOrigin(ChatMedia media) {
+    final bounds = _layout?.media;
+    final image = _mediaContent?.thumbnail;
+    if (_media != media || bounds == null || image == null) return null;
+    return mediaTransitionOrigin(
+      this,
+      bounds,
+      image,
+      radius: BubbleMediaContent.photoRadius,
+      setHidden: (hidden) {
+        if (hidden) {
+          _hiddenPhoto = media;
+        } else if (_hiddenPhoto == media) {
+          _hiddenPhoto = null;
+        }
+        if (attached) markNeedsPaint();
+      },
+    );
+  }
+
   void _activateRole() => _openRole?.call();
 
   @override
@@ -378,7 +408,7 @@ class RenderMessageBubble extends RenderBox {
     config.explicitChildNodes = _keyboard != null;
     config.textDirection = _env.direction;
     if (_layout?.media != null && _openMedia != null) {
-      config.onTap = _openMedia;
+      config.onTap = _activateMedia;
     } else if (_layout?.role != null && _openRole != null) {
       config.onTap = _activateRole;
     }

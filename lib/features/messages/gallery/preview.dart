@@ -7,6 +7,7 @@ import '../../../l10n/strings.dart';
 import '../../../ui/button.dart';
 import '../../../ui/theme.dart';
 import '../media/viewer_chrome.dart';
+import '../media/viewer_transition.dart';
 import 'preview_asset.dart';
 import 'selection_mark.dart';
 
@@ -30,28 +31,20 @@ Future<bool?> showGalleryPreview(
   required Map<String, AssetEntity> chosen,
   required int selectionLimit,
   required Future<void> Function() loadMore,
+  required MediaTransitionOrigin? Function(AssetEntity) originFor,
 }) {
-  final navigator = Navigator.of(context, rootNavigator: true);
-  final theme = InheritedTheme.capture(from: context, to: navigator.context);
-  final duration = MediaQuery.disableAnimationsOf(context)
-      ? Duration.zero
-      : const Duration(milliseconds: 200);
-  return navigator.push<bool>(
-    PageRouteBuilder(
-      transitionDuration: duration,
-      reverseTransitionDuration: duration,
-      pageBuilder: (_, _, _) => theme.wrap(
-        _GalleryPreview(
-          strings,
-          assets,
-          initialIndex,
-          chosen,
-          selectionLimit,
-          loadMore,
-        ),
-      ),
-      transitionsBuilder: (_, animation, _, child) =>
-          FadeTransition(opacity: animation, child: child),
+  var current = initialIndex;
+  return pushMediaViewer<bool>(
+    context,
+    origin: () => originFor(assets[current]),
+    builder: (_) => _GalleryPreview(
+      strings,
+      assets,
+      initialIndex,
+      chosen,
+      selectionLimit,
+      loadMore,
+      (index) => current = index,
     ),
   );
 }
@@ -64,6 +57,7 @@ class _GalleryPreview extends StatefulWidget {
     this.chosen,
     this.selectionLimit,
     this.loadMore,
+    this.onPageChanged,
   );
 
   final Strings s;
@@ -71,6 +65,7 @@ class _GalleryPreview extends StatefulWidget {
   final Map<String, AssetEntity> chosen;
   final int initialIndex, selectionLimit;
   final Future<void> Function() loadMore;
+  final ValueChanged<int> onPageChanged;
 
   @override
   State<_GalleryPreview> createState() => _GalleryPreviewState();
@@ -164,6 +159,7 @@ class _GalleryPreviewState extends State<_GalleryPreview> {
             controller: _pages,
             itemCount: widget.assets.length,
             onPageChanged: (index) {
+              widget.onPageChanged(index);
               setState(() => _index = index);
               unawaited(_loadNearEnd());
             },

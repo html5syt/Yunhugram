@@ -62,7 +62,7 @@ void main() {
                 data: file,
                 strings: strings,
                 group: false,
-                onMedia: () {
+                onMedia: (_) {
                   openChatMedia(context, strings, file.media!);
                 },
               ),
