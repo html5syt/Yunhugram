@@ -18,6 +18,7 @@ const enStrings = {
   'attachmentClose': 'Close',
   'attachmentDownload': 'Download',
   'attachmentDownloading': 'Downloading',
+  'attachmentReveal': 'Show in Folder',
   'attachmentSaved': 'File saved',
   'attachmentDownloadFailed': 'Could not download the file. Try again.',
   'attachmentNoPreview': 'Download to open this file',

@@ -293,6 +293,7 @@ class RenderMessageBubble extends RenderBox {
         _env,
         _mediaAccent!,
         colors,
+        desktop: _desktop,
       );
       if (_media!.kind != ChatAttachmentKind.image) {
         _time.paint(canvas, layout.time, color: colors.time);

@@ -18,6 +18,7 @@ const zhStrings = {
   'attachmentClose': '关闭',
   'attachmentDownload': '下载',
   'attachmentDownloading': '正在下载',
+  'attachmentReveal': '在文件夹中显示',
   'attachmentSaved': '已保存',
   'attachmentDownloadFailed': '无法下载文件，请重试。',
   'attachmentNoPreview': '下载后打开文件',

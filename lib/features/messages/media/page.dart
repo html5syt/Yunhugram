@@ -65,7 +65,20 @@ class _MediaPageState extends State<_MediaPage> {
     'yml',
   }.contains(_ext);
   ChatMediaTransfer? _download, _reader;
+  static const _systemDocumentTypes = {
+    'pdf',
+    'doc',
+    'docx',
+    'xls',
+    'xlsx',
+    'ppt',
+    'pptx',
+    'odt',
+    'ods',
+    'odp',
+  };
   Future<String>? _text;
+  SavedChatMedia? _saved;
   final _status = ValueNotifier<(String, double?)?>(null);
   bool _saving = false, _controls = true;
   int _attempt = 0;
@@ -113,7 +126,10 @@ class _MediaPageState extends State<_MediaPage> {
       ) {
         if (mounted) _status.value = ('attachmentDownloading', value);
       });
-      if (mounted) _status.value = saved ? ('attachmentSaved', null) : null;
+      if (mounted) {
+        if (saved != null) _saved = saved;
+        _status.value = saved == null ? null : ('attachmentSaved', null);
+      }
     } on Exception {
       if (mounted) _status.value = ('attachmentDownloadFailed', null);
     } finally {
@@ -121,6 +137,18 @@ class _MediaPageState extends State<_MediaPage> {
       _download = null;
       if (mounted) setState(() => _saving = false);
     }
+  }
+
+  Future<void> _openSaved({String? path, String? uri}) async {
+    try {
+      final opened = path != null
+          ? await revealChatMedia(path)
+          : await viewSavedChatMedia(uri!);
+      if (opened) return;
+    } on Exception {
+      // 文件移动、删除或没有关联的应用时保留下载入口。
+    }
+    if (mounted) _status.value = ('attachmentOpenFailed', null);
   }
 
   @override
@@ -172,37 +200,52 @@ class _MediaPageState extends State<_MediaPage> {
     return _file(s('attachmentNoPreview'));
   }
 
-  Widget _file(String label) => tgUsesDesktopUi
-      ? DesktopMediaDocument(
-          name: _name,
-          extension: _ext,
-          description: label,
-          downloadLabel: _plain ? null : widget.s('attachmentDownload'),
-          onDownload: _saving ? null : _save,
-        )
-      : Center(
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const TgIcon('msg_input_attach2', size: 44, color: _dim),
-                const SizedBox(height: 12),
-                Text(
-                  _name,
-                  textAlign: TextAlign.center,
-                  style: Tg.text(17, color: _white),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  label,
-                  textAlign: TextAlign.center,
-                  style: Tg.text(14, color: _dim),
-                ),
-              ],
+  Widget _file(String label) {
+    final s = widget.s;
+    final path = _saved?.path, uri = _saved?.androidUri;
+    if (tgUsesDesktopUi) {
+      return DesktopMediaDocument(
+        name: _name,
+        extension: _ext,
+        description: widget.media.bytes > 0
+            ? chatMediaSize(widget.media.bytes)
+            : label,
+        downloadLabel: _saving || (_plain && path == null)
+            ? null
+            : s(path == null ? 'attachmentDownload' : 'attachmentReveal'),
+        onDownload: path == null ? _save : () => _openSaved(path: path),
+      );
+    }
+    final open = uri != null && _systemDocumentTypes.contains(_ext);
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const TgIcon('msg_input_attach2', size: 44, color: _dim),
+            const SizedBox(height: 12),
+            Text(
+              _name,
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: Tg.text(17, color: _white),
             ),
-          ),
-        );
+            const SizedBox(height: 6),
+            if (open)
+              TgTextButton(
+                s('attachmentOpen'),
+                textColor: _white,
+                onPressed: () => _openSaved(uri: uri),
+              )
+            else
+              Text(label, style: Tg.text(14, color: _dim)),
+          ],
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -213,7 +256,9 @@ class _MediaPageState extends State<_MediaPage> {
           ? s('attachmentPhoto')
           : _name,
       controlsVisible: _controls,
-      onDownload: _saving || (tgUsesDesktopUi && !_photo && !_plain)
+      onDownload:
+          _saving ||
+              (tgUsesDesktopUi && !_photo && !_plain && _saved?.path == null)
           ? null
           : _save,
       footer: ValueListenableBuilder(

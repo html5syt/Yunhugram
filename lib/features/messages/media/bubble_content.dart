@@ -45,8 +45,9 @@ class BubbleMediaContent {
     TgTextLayout time,
     CellEnvironment env,
     Color accent,
-    TgBubbleColors colors,
-  ) {
+    TgBubbleColors colors, {
+    required bool desktop,
+  }) {
     if (media.kind == ChatAttachmentKind.image) {
       canvas.save();
       canvas.clipRRect(
@@ -71,34 +72,42 @@ class BubbleMediaContent {
     }
 
     final rtl = env.direction == TextDirection.rtl;
+    // Android 的文档按钮为 44dp，标题和副标题相对按钮定位。
+    final radius = desktop ? 21.0 : 22.0;
     final center = Offset(
       rtl ? bounds.right - 22 : bounds.left + 22,
       bounds.center.dy,
     );
-    canvas.drawCircle(center, 21, _paint..color = accent);
+    final buttonTop = center.dy - radius;
+    canvas.drawCircle(center, radius, _paint..color = accent);
     _icon.paint(
       canvas,
       Rect.fromCenter(center: center, width: 22, height: 22),
       tint: white,
     );
-    final width = bounds.width - 54;
+    final leading = desktop ? 54.0 : 53.0;
+    final width = bounds.width - leading;
     if (width <= 0) return;
     _name.layout(
       name,
-      Tg.text(14, color: colors.text, weight: FontWeight.w500),
+      Tg.text(desktop ? 14 : 15, color: colors.text, weight: FontWeight.w500),
       env,
       width,
     );
     _name.paint(
       canvas,
       Offset(
-        rtl ? bounds.right - 54 - _name.width : bounds.left + 54,
-        bounds.top + (media.bytes > 0 ? 4 : (bounds.height - _name.height) / 2),
+        rtl ? bounds.right - leading - _name.width : bounds.left + leading,
+        media.bytes <= 0
+            ? bounds.center.dy - _name.height / 2
+            : desktop
+            ? bounds.top + 4
+            : buttonTop + 4,
       ),
     );
     if (media.bytes > 0) {
       _size.layout(
-        _sizeLabel(media.bytes),
+        chatMediaSize(media.bytes),
         Tg.text(12, color: colors.time),
         env,
         width,
@@ -106,21 +115,11 @@ class BubbleMediaContent {
       _size.paint(
         canvas,
         Offset(
-          rtl ? bounds.right - 54 - _size.width : bounds.left + 54,
-          bounds.bottom - 5 - _size.height,
+          rtl ? bounds.right - leading - _size.width : bounds.left + leading,
+          desktop ? bounds.bottom - 5 - _size.height : buttonTop + 27,
         ),
       );
     }
-  }
-
-  String _sizeLabel(int bytes) {
-    var size = bytes.toDouble(), i = 0;
-    const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-    while (size >= 1024 && i < units.length - 1) {
-      size /= 1024;
-      i++;
-    }
-    return '${size.toStringAsFixed(i == 0 || size >= 10 ? 0 : 1)} ${units[i]}';
   }
 
   void unbind() {

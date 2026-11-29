@@ -4,14 +4,18 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../attachment_kind.dart';
 import 'transfer.dart';
 
 const _downloads = MethodChannel('yunhugram/downloads');
 
+/// 分享完成时可能拿不到最终保存位置。
+typedef SavedChatMedia = ({String? path, String? androidUri});
+
 /// 桌面选择保存位置。Android 写入下载目录，iOS 由系统提供存储位置。
-Future<bool> exportChatMedia(
+Future<SavedChatMedia?> exportChatMedia(
   ChatMediaTransfer transfer,
   ChatMedia media,
   Rect origin,
@@ -20,7 +24,7 @@ Future<bool> exportChatMedia(
   final name = chatMediaFilename(media);
   final mobile = Platform.isAndroid || Platform.isIOS;
   final location = mobile ? null : await getSaveLocation(suggestedName: name);
-  if (!mobile && location == null) return false;
+  if (!mobile && location == null) return null;
   final parent = location == null
       ? await getTemporaryDirectory()
       : File(location.path).parent;
@@ -30,12 +34,14 @@ Future<bool> exportChatMedia(
     await transfer.save(media.uri!, file, progress);
     if (location != null) {
       await file.rename(location.path);
-      return true;
+      return (path: location.path, androidUri: null);
     }
     if (Platform.isAndroid) {
       try {
-        await _downloads.invokeMethod<void>('save', {'path': file.path});
-        return true;
+        final uri = await _downloads.invokeMethod<String>('save', {
+          'path': file.path,
+        });
+        return (path: null, androidUri: uri);
       } on MissingPluginException {
         // 旧版 Android 由系统分享面板提供保存位置。
       }
@@ -46,7 +52,9 @@ Future<bool> exportChatMedia(
     if (result.status == ShareResultStatus.unavailable) {
       throw PlatformException(code: 'save-unavailable');
     }
-    return result.status == ShareResultStatus.success;
+    return result.status == ShareResultStatus.success
+        ? (path: null, androidUri: null)
+        : null;
   } finally {
     try {
       final remaining = File(file.path);
@@ -57,3 +65,26 @@ Future<bool> exportChatMedia(
     }
   }
 }
+
+/// 只定位桌面已保存的文件，不运行下载内容。
+Future<bool> revealChatMedia(String path) async {
+  final file = File(path).absolute;
+  if (!await file.exists()) return false;
+  if (Platform.isWindows) {
+    await Process.start('explorer.exe', [
+      '/select,${file.path}',
+    ], mode: ProcessStartMode.detached);
+    return true;
+  }
+  if (Platform.isMacOS) {
+    return await Process.run('/usr/bin/open', [
+      '-R',
+      file.path,
+    ]).then((result) => result.exitCode == 0);
+  }
+  return launchUrl(file.parent.uri, mode: LaunchMode.externalApplication);
+}
+
+/// Android 只在用户点击后，把已保存的文档交给系统查看器。
+Future<bool> viewSavedChatMedia(String uri) async =>
+    await _downloads.invokeMethod<bool>('view', {'uri': uri}) ?? false;

@@ -9,12 +9,12 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.common.StandardMethodCodec
 
-/** 仅负责系统分享和图片保存，不处理账号凭据或聊天业务。 */
+/** 负责系统分享、保存和打开附件等平台操作。 */
 class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         registerGallery(flutterEngine)
-        registerDownloads(flutterEngine, contentResolver, cacheDir)
+        registerDownloads(flutterEngine, this)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "yunhugram/sharing")
             .setMethodCallHandler { call, result ->
                 val target = when (call.argument<String>("target")) {

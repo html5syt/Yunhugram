@@ -79,3 +79,14 @@ typedef ChatMedia = ({
   int bytes,
   double? aspect,
 });
+
+/// 聊天气泡和预览页共用文件大小格式。
+String chatMediaSize(int bytes) {
+  var size = bytes.toDouble(), i = 0;
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  while (size >= 1024 && i < units.length - 1) {
+    size /= 1024;
+    i++;
+  }
+  return '${size.toStringAsFixed(i == 0 || size >= 10 ? 0 : 1)} ${units[i]}';
+}
