@@ -15,6 +15,8 @@ class TgDesktopComposerFrame extends StatelessWidget {
     required this.sending,
     required this.sendLabel,
     required this.onSend,
+    this.onAttach,
+    this.attachLabel = '',
     super.key,
   });
 
@@ -24,6 +26,8 @@ class TgDesktopComposerFrame extends StatelessWidget {
   final ValueListenable<bool> hasDraft, sending;
   final String sendLabel;
   final VoidCallback onSend;
+  final ValueChanged<BuildContext>? onAttach;
+  final String attachLabel;
 
   static const _rowHeight = 46.0;
   static const _buttonWidth = 44.0;
@@ -49,11 +53,30 @@ class TgDesktopComposerFrame extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
+            SizedBox(
+              width: _edge + _buttonWidth,
+              height: _rowHeight,
+              child: onAttach == null
+                  ? null
+                  : Builder(
+                      builder: (anchor) => TgDesktopIconButton(
+                        label: attachLabel,
+                        onTap: () => onAttach!(anchor),
+                        icon: const AssetImage(
+                          'assets/telegram/msg_input_attach2.webp',
+                        ),
+                        iconBounds: const Rect.fromLTWH(11, 11, 24, 24),
+                        pressBounds: const Rect.fromLTWH(3, 3, 40, 40),
+                        color: colors.hint,
+                        hoverColor: colors.ink,
+                        pressColor: colors.send.withAlpha(25),
+                      ),
+                    ),
+            ),
             Expanded(
-              // 保留原版附件和表情的间距，不提供尚未接入的操作。
               child: Padding(
                 padding: const EdgeInsetsDirectional.fromSTEB(
-                  _edge + _buttonWidth,
+                  0,
                   _fieldPadding,
                   _buttonWidth,
                   _fieldPadding,

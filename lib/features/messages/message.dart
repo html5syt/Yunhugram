@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'attachment_kind.dart';
+
 /// 收到消息后先提取显示所需的数据，绘制时直接使用。
 typedef ChatMessage = ({
   String id,
@@ -9,6 +11,7 @@ typedef ChatMessage = ({
   String time,
   String text,
   String? markdown,
+  ChatMedia? media,
   String buttons,
   (String?, String)? a2ui,
   String senderId,
@@ -33,6 +36,27 @@ ChatMessage parseChatMessage(
   final text = (content?['text'] as String?) ?? '';
   final kind = data['contentType'];
   final markdown = kind == 3 ? text : null;
+  final mediaKind = switch (kind) {
+    2 => ChatAttachmentKind.image,
+    4 => ChatAttachmentKind.file,
+    10 => ChatAttachmentKind.video,
+    _ => null,
+  };
+  final key = switch (mediaKind) {
+    ChatAttachmentKind.image => content?['imageUrl'],
+    ChatAttachmentKind.file => content?['fileUrl'],
+    ChatAttachmentKind.video => content?['videoUrl'],
+    null => null,
+  };
+  final media = mediaKind == null
+      ? null
+      : (
+          kind: mediaKind,
+          uri: local ? null : mediaKind.resolve(key is String ? key : null),
+          name: mediaKind == ChatAttachmentKind.file
+              ? (content?['fileName'] as String? ?? '')
+              : '',
+        );
   final a2ui = !local && kind == 14
       ? (content?['form'] as String?, text)
       : null;
@@ -44,6 +68,7 @@ ChatMessage parseChatMessage(
     time: '${two(date.hour)}:${two(date.minute)}',
     text: markdown == null ? text : (markdownPreview ?? ''),
     markdown: markdown,
+    media: media,
     buttons: local ? '' : (content?['buttons'] as String?) ?? '',
     a2ui: a2ui,
     sender: (sender?['name'] as String?) ?? '',
@@ -52,7 +77,7 @@ ChatMessage parseChatMessage(
     senderAvatar: local ? '' : (sender?['avatarUrl'] as String?) ?? '',
     outgoing: data['direction'] == 'right',
     recalled: (data['recallTimestamp'] as num) > 0,
-    supported: kind == 1 || markdown != null || a2ui != null,
+    supported: kind == 1 || markdown != null || a2ui != null || media != null,
   );
 }
 
@@ -93,6 +118,8 @@ bool joinsMessage(
       a.buttons.isNotEmpty ||
       b.buttons.isNotEmpty ||
       a.markdown != null ||
+      a.media != null ||
+      b.media != null ||
       a.a2ui != null ||
       b.a2ui != null ||
       b.markdown != null ||

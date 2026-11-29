@@ -1,4 +1,5 @@
 //! YunhuLib：独立于 Flutter 的云湖客户端核心库。
+mod attachments;
 mod auth;
 mod backup;
 mod cache;
@@ -12,11 +13,11 @@ mod messages;
 mod network;
 mod profile;
 mod profile_activity;
-mod profile_photo;
 mod protocol;
 mod session;
 mod share;
 mod socket;
+mod uploads;
 
 pub use ffi::*;
 

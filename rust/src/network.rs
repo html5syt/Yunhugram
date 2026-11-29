@@ -131,14 +131,14 @@ impl Network {
         check_json(&value)
     }
 
-    /// 上传图片时不携带云湖登录凭据，不把存储服务的响应原文交给界面。
+    /// 上传附件时不携带云湖登录凭据，不把存储服务的响应原文交给界面。
     pub async fn upload_form(
         &self,
         url: reqwest::Url,
         content_type: String,
         body: Vec<u8>,
     ) -> Result<Value> {
-        let failed = || CoreError::new("upload", "照片上传失败，请稍后重试");
+        let failed = || CoreError::new("upload", "上传失败，请稍后重试");
         Client::builder()
             .timeout(Duration::from_secs(60))
             .redirect(reqwest::redirect::Policy::none())

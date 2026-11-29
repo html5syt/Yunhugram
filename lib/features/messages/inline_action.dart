@@ -1,7 +1,7 @@
 import 'dart:convert';
 
 /// 云湖开放 SDK：跳转 1、复制 2、点击上报 3。
-enum InlineActionKind { link, copy, report, markdown, card }
+enum InlineActionKind { link, copy, report, markdown, card, media }
 
 typedef InlineAction = ({String label, InlineActionKind kind, String value});
 

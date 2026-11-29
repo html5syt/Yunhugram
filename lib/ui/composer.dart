@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import 'bar.dart';
 import 'composer_desktop.dart';
 import 'composer_hint.dart';
 import 'composer_send.dart';
@@ -17,6 +18,8 @@ class TgComposer extends StatefulWidget {
     required this.hint,
     required this.sendLabel,
     required this.onSend,
+    this.onAttach,
+    this.attachLabel = '',
     super.key,
   }) : _desktopHeight = null;
 
@@ -27,6 +30,8 @@ class TgComposer extends StatefulWidget {
     required this.hint,
     required this.sendLabel,
     required this.onSend,
+    this.onAttach,
+    this.attachLabel = '',
     required double availableHeight,
     super.key,
   }) : _desktopHeight = availableHeight;
@@ -35,6 +40,8 @@ class TgComposer extends StatefulWidget {
   final ValueListenable<bool> sending;
   final String hint, sendLabel;
   final VoidCallback onSend;
+  final ValueChanged<BuildContext>? onAttach;
+  final String attachLabel;
   final double? _desktopHeight;
 
   @override
@@ -176,7 +183,6 @@ class _TgComposerState extends State<TgComposer> {
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
           Expanded(
-            // 表情和附件尚未接入，移动端不为它们留空。
             child: Padding(
               padding: const EdgeInsetsDirectional.only(start: 16),
               child: _field(
@@ -190,6 +196,17 @@ class _TgComposerState extends State<TgComposer> {
               ),
             ),
           ),
+          if (widget.onAttach case final attach?)
+            Builder(
+              builder: (anchor) => TgBarButton(
+                'msg_input_attach2',
+                label: widget.attachLabel,
+                width: 38,
+                height: 44,
+                iconColor: colors.hint,
+                onTap: () => attach(anchor),
+              ),
+            ),
           TgComposerSend(
             hasDraft: _hasDraft,
             sending: widget.sending,
@@ -215,6 +232,8 @@ class _TgComposerState extends State<TgComposer> {
             sending: widget.sending,
             sendLabel: widget.sendLabel,
             onSend: widget.onSend,
+            onAttach: widget.onAttach,
+            attachLabel: widget.attachLabel,
             field: _field(
               context,
               style: TgDesktopComposerFrame.font.copyWith(color: desktop.ink),

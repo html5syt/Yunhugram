@@ -7,6 +7,7 @@ import 'chat_markdown.dart';
 import 'group_roles.dart';
 import 'history_rows.dart';
 import 'message.dart';
+import 'attachment.dart';
 
 /// 按消息编号合并历史记录。刷新时更新已有消息，不重复添加。
 class MessageController extends ChangeNotifier {
@@ -242,6 +243,23 @@ class MessageController extends ChangeNotifier {
         },
       }),
     });
+  }
+
+  Future<bool> sendAttachment(ChatAttachment attachment) async {
+    if (_disposed || sending.value) return false;
+    sending.value = true;
+    try {
+      await client.request('sendChatAttachment', {
+        'chatId': peer.id,
+        'chatType': peer.type,
+        'mediaKind': attachment.kind.name,
+        'path': attachment.file.path,
+      });
+      if (!_disposed) await load();
+      return true;
+    } finally {
+      if (!_disposed) sending.value = false;
+    }
   }
 
   Future<bool> send(String text) async {

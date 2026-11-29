@@ -1,5 +1,13 @@
 /// 英文界面文本。
 const enStrings = {
+  'attach': 'Attach',
+  'attachmentPhoto': 'Photo',
+  'attachmentVideo': 'Video',
+  'attachmentFile': 'File',
+  'attachmentConfirm': 'Send to {name}?',
+  'attachmentOpen': 'Open Attachment',
+  'attachmentSizeLimit': 'Choose a non-empty file up to 40 MB',
+  'attachmentOpenFailed': 'Could not open the attachment',
   'groupSettings': 'Group Settings',
   'groupName': 'Group Name',
   'groupDescription': 'Group Description',

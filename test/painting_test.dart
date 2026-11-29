@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yunhugram/features/home/models.dart';
 import 'package:yunhugram/features/messages/bubble.dart';
+import 'package:yunhugram/features/messages/attachment_kind.dart';
 import 'package:yunhugram/features/messages/group_roles.dart';
 import 'package:yunhugram/features/messages/inline_action.dart';
 import 'package:yunhugram/features/messages/member_actions.dart';
@@ -40,6 +41,17 @@ ChatMessage _message(
 });
 
 void main() {
+  test('附件地址只接受云湖 HTTPS 分发地址或存储键', () {
+    final photo = ChatAttachmentKind.image;
+    expect(
+      photo.resolve('group/a b.png').toString(),
+      'https://chat-img.jwznb.com/group/a%20b.png',
+    );
+    expect(photo.resolve('//example.com/photo.png'), isNull);
+    expect(photo.resolve('https://example.com/photo.png'), isNull);
+    expect(photo.resolve('file:///test.png'), isNull);
+  });
+
   test('群主优先于管理员，自定义标签不会提升权限', () {
     final roles = GroupRoles({
       'owner': 'a',

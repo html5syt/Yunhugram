@@ -1,13 +1,17 @@
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import '../../core/client.dart';
 import '../../l10n/strings.dart';
 import '../../ui/composer.dart';
+import '../../ui/dialogs.dart';
 import '../../ui/glass_sampling.dart';
 import '../../ui/theme.dart';
 import '../home/models.dart';
 import 'android_header.dart';
+import 'attachment.dart';
 import 'chat_board.dart';
 import 'chat_info.dart';
 import 'controller.dart';
@@ -96,6 +100,36 @@ class _MessagePageState extends State<MessagePage> {
     }
   }
 
+  bool _choosingAttachment = false;
+
+  Future<void> _attach(BuildContext anchor) async {
+    if (_choosingAttachment || _model.sending.value) return;
+    _choosingAttachment = true;
+    final generation = widget.generation;
+    final peer = widget.peer;
+    final s = widget.strings;
+    try {
+      final selected = await pickChatAttachment(anchor, context, s, peer.title);
+      if (!mounted ||
+          selected == null ||
+          widget.generation != generation ||
+          widget.peer.key != peer.key) {
+        return;
+      }
+      if (await _model.sendAttachment(selected) && mounted) {
+        widget.onSent?.call();
+      }
+    } on ClientError catch (e) {
+      if (mounted) await noticeTg(context, s, e.message);
+    } on PlatformException {
+      if (mounted) await noticeTg(context, s, s('attachmentOpenFailed'));
+    } on FileSystemException {
+      if (mounted) await noticeTg(context, s, s('attachmentOpenFailed'));
+    } finally {
+      _choosingAttachment = false;
+    }
+  }
+
   Widget _history({
     Widget? input,
     double topObstruction = 0,
@@ -123,6 +157,8 @@ class _MessagePageState extends State<MessagePage> {
               hint: widget.strings('message'),
               sendLabel: widget.strings('send'),
               onSend: _send,
+              onAttach: _attach,
+              attachLabel: widget.strings('attach'),
             ),
           ),
         ),
@@ -141,6 +177,8 @@ class _MessagePageState extends State<MessagePage> {
             hint: widget.strings('message'),
             sendLabel: widget.strings('send'),
             onSend: _send,
+            onAttach: _attach,
+            attachLabel: widget.strings('attach'),
           ),
         ],
       ),

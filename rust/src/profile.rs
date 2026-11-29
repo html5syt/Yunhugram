@@ -2,11 +2,11 @@
 use crate::{
     engine::{Engine, required},
     network::{CoreError, Result},
-    profile_photo::upload_photo,
     protocol::{
         EditAvatarRequest, EditNicknameRequest, ProfileUserRequest, ProfileUserResponse,
         StatusResponse,
     },
+    uploads::upload_photo,
 };
 use prost::Message;
 use reqwest::Method;

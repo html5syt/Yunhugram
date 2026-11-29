@@ -123,17 +123,25 @@ impl Engine {
                     .await?;
                 Ok(json!({}))
             }
-            "sendMessage" => {
+            "sendMessage" | "sendChatAttachment" => {
+                let (content_type, content) = if kind == "sendChatAttachment" {
+                    crate::attachments::prepare(self, args).await?
+                } else {
+                    (
+                        1,
+                        MessageContent {
+                            text: required(args, "text")?.into(),
+                            ..Default::default()
+                        },
+                    )
+                };
                 let msg_id = uuid::Uuid::new_v4().simple().to_string();
                 let request = SendMessage {
                     msg_id: msg_id.clone(),
                     chat_id,
                     chat_type,
-                    content: Some(MessageContent {
-                        text: required(args, "text")?.into(),
-                        ..Default::default()
-                    }),
-                    content_type: 1,
+                    content: Some(content),
+                    content_type,
                 };
                 let _: StatusResponse = self
                     .net

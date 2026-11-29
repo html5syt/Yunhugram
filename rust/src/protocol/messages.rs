@@ -13,6 +13,15 @@ pub struct MessageContent {
     pub image_url: String,
     #[prost(string, tag = "4")]
     pub file_name: String,
+    #[prost(string, tag = "5")]
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub file_url: String,
+    #[prost(int64, tag = "18")]
+    #[serde(default)]
+    pub file_size: i64,
+    #[prost(string, tag = "19")]
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub video_url: String,
     #[prost(string, tag = "7")]
     pub form: String,
 }

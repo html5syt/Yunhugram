@@ -1,5 +1,13 @@
 /// 默认中文界面文本。
 const zhStrings = {
+  'attach': '添加附件',
+  'attachmentPhoto': '照片',
+  'attachmentVideo': '视频',
+  'attachmentFile': '文件',
+  'attachmentConfirm': '发送给{name}？',
+  'attachmentOpen': '打开附件',
+  'attachmentSizeLimit': '请选择不超过 40 MB 的非空文件',
+  'attachmentOpenFailed': '无法打开附件',
   'groupSettings': '群设置',
   'groupName': '群名称',
   'groupDescription': '群简介',

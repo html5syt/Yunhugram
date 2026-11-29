@@ -66,12 +66,15 @@ class MessageBubble extends LeafRenderObjectWidget {
         wallpaper: desktop ? null : ChatWallpaper.gradientOf(context),
       );
     }
+    final media = data.media;
     box.configure(
       (
         body: data.recalled
             ? strings('recalled')
             : data.a2ui != null
             ? strings('chatBotCard')
+            : media != null
+            ? (media.name.isNotEmpty ? media.name : strings(media.kind.label))
             : !data.supported
             ? strings('messageUnsupported')
             : data.text,

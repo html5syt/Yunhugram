@@ -1,4 +1,4 @@
-//! 照片上传凭证只在核心中使用；上传地址由存储服务按存储区返回。
+//! 附件上传凭证只在核心中使用；上传地址由存储服务按存储区返回。
 use crate::network::{CoreError, Network, Result};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE};
 use reqwest::{Method, Url};
@@ -9,10 +9,7 @@ const MAX_PHOTO_BYTES: u64 = 10 * 1024 * 1024;
 
 pub async fn upload_photo(net: &Network, token: &str, path: &str) -> Result<String> {
     let (photo, ext) = read_photo(path)?;
-    let config = net
-        .json_with_method("v1/misc/qiniu-token", token, Method::GET, json!({}))
-        .await?;
-    let grant = config["token"].as_str().ok_or_else(unavailable)?;
+    let key = upload(net, token, "v1/misc/qiniu-token", photo, ext).await?;
     let distribution = net
         .json_with_method(
             "v1/misc/configure-distribution",
@@ -31,6 +28,25 @@ pub async fn upload_photo(net: &Network, token: &str, path: &str) -> Result<Stri
                 && url.password().is_none()
         })
         .ok_or_else(unavailable)?;
+    image
+        .path_segments_mut()
+        .map_err(|_| unavailable())?
+        .pop_if_empty()
+        .extend(key.split('/'));
+    Ok(image.to_string())
+}
+
+pub async fn upload(
+    net: &Network,
+    token: &str,
+    grant_path: &str,
+    bytes: Vec<u8>,
+    ext: &str,
+) -> Result<String> {
+    let config = net
+        .json_with_method(grant_path, token, Method::GET, Value::Null)
+        .await?;
+    let grant = config["token"].as_str().ok_or_else(unavailable)?;
     let (access, scope) = upload_scope(grant).ok_or_else(unavailable)?;
     let region: Value = reqwest::Client::new()
         .get("https://api.qiniu.com/v4/query")
@@ -67,12 +83,12 @@ pub async fn upload_photo(net: &Network, token: &str, path: &str) -> Result<Stri
     );
     let boundary = uuid::Uuid::new_v4().simple();
     let head = format!(
-        "--{boundary}\r\nContent-Disposition: form-data; name=\"token\"\r\n\r\n{grant}\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"key\"\r\n\r\n{key}\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"photo.{ext}\"\r\nContent-Type: application/octet-stream\r\n\r\n"
+        "--{boundary}\r\nContent-Disposition: form-data; name=\"token\"\r\n\r\n{grant}\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"key\"\r\n\r\n{key}\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"attachment.{ext}\"\r\nContent-Type: application/octet-stream\r\n\r\n"
     );
     let tail = format!("\r\n--{boundary}--\r\n");
-    let mut body = Vec::with_capacity(head.len() + photo.len() + tail.len());
+    let mut body = Vec::with_capacity(head.len() + bytes.len() + tail.len());
     body.extend(head.as_bytes());
-    body.extend(photo);
+    body.extend(bytes);
     body.extend(tail.as_bytes());
     let uploaded = net
         .upload_form(
@@ -81,20 +97,15 @@ pub async fn upload_photo(net: &Network, token: &str, path: &str) -> Result<Stri
             body,
         )
         .await?;
-    let stored_key = uploaded["key"]
+    Ok(uploaded["key"]
         .as_str()
         .filter(|key| !key.is_empty())
-        .unwrap_or(&key);
-    image
-        .path_segments_mut()
-        .map_err(|_| unavailable())?
-        .pop_if_empty()
-        .extend(stored_key.split('/'));
-    Ok(image.to_string())
+        .unwrap_or(&key)
+        .to_owned())
 }
 
 fn unavailable() -> CoreError {
-    CoreError::new("upload", "暂时无法上传照片，请稍后重试")
+    CoreError::new("upload", "暂时无法上传，请稍后重试")
 }
 
 fn upload_scope(grant: &str) -> Option<(&str, String)> {

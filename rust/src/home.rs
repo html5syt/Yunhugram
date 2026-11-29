@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 impl Engine {
     pub async fn home_command(&mut self, kind: &str, args: &Value) -> Result<Value> {
         match kind {
-            "getMessages" | "sendMessage" | "submitA2ui" | "reportMessageButton" => self.message_command(kind, args).await,
+            "getMessages" | "sendMessage" | "sendChatAttachment" | "submitA2ui" | "reportMessageButton" => self.message_command(kind, args).await,
             "exportMessageHistory" | "validateMessageHistory" | "importMessageHistory" => self.history_backup(kind, args).await,
             "getChatUser" | "getGroupInfo" | "getGroupMembers" | "getChatBoard" | "setChatMuted" | "editGroupMember" => {
                 self.chat_command(kind, args).await
