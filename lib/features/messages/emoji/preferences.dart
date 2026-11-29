@@ -14,6 +14,8 @@ class ChatEmojiPreferences {
   final _counts = <int, int>{};
   final _tones = <int, int>{};
   Future<void>? _loaded;
+  bool _ready = false;
+  bool get ready => _ready;
 
   List<int> get recent =>
       _counts.keys.toList(growable: false)
@@ -21,7 +23,8 @@ class ChatEmojiPreferences {
 
   int toneFor(int base) => _tones[base] ?? base;
 
-  Future<void> load(ChatEmojiData data) => _loaded ??= _read(data);
+  Future<void> load(ChatEmojiData data) =>
+      _loaded ??= _read(data).whenComplete(() => _ready = true);
 
   Future<void> _read(ChatEmojiData data) async {
     try {

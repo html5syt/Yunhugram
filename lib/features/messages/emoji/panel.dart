@@ -31,10 +31,14 @@ class ChatEmojiPanel extends StatefulWidget {
 class _ChatEmojiPanelState extends State<ChatEmojiPanel> {
   final _prefs = ChatEmojiPreferences.instance;
   late final _recentSnapshot = _prefs.recent;
-  late final _data = ChatEmojiData.load().then((data) async {
+  late final _data = _prefs.ready ? ChatEmojiData.load() : _prepare();
+
+  Future<ChatEmojiData> _prepare() async {
+    final data = await ChatEmojiData.load();
     await _prefs.load(data);
     return data;
-  });
+  }
+
   final _scroll = ScrollController();
   List<double> _starts = const [];
   int _selected = 0;
