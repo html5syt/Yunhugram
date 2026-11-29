@@ -37,6 +37,8 @@ const zhStrings = {
   'voicePermission': '请在系统设置中允许使用麦克风。',
   'voicePause': '暂停录音',
   'voiceResume': '继续录音',
+  'voiceTrimTitle': '裁剪录音',
+  'voiceTrimResumeMessage': '继续录音将移除选区以外的内容。',
   'voicePreview': '试听录音',
   'voicePreviewFailed': '无法播放录音。',
   'voiceRecordFailed': '录音未完成，请重试。',

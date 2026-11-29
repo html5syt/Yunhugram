@@ -1,12 +1,52 @@
 import 'dart:io';
 
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:record/record.dart';
+import 'package:yunhugram/features/messages/voice_draft.dart';
+import 'package:yunhugram/features/messages/voice_preview_strip.dart';
 import 'package:yunhugram/features/messages/voice_segments.dart';
+import 'package:yunhugram/l10n/strings.dart';
 
 void main() {
   final binding = TestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets('拖动试听手柄只修改选区，至少保留一秒', (tester) async {
+    final draft = ChatVoiceDraft(
+      'voice.m4a',
+      const Duration(seconds: 2),
+      const [1, .5],
+      () {},
+    );
+    addTearDown(draft.close);
+    await tester.pumpWidget(
+      MediaQuery(
+        data: const MediaQueryData(disableAnimations: true),
+        child: Directionality(
+          textDirection: TextDirection.ltr,
+          child: ChatVoicePreviewStrip(
+            draft: draft,
+            strings: const Strings(Locale('zh')),
+            onDelete: () {},
+          ),
+        ),
+      ),
+    );
+    final target = find.byWidgetPredicate(
+      (w) => w is GestureDetector && w.onHorizontalDragUpdate != null,
+    );
+    final bounds = tester.getRect(target);
+    await tester.dragFrom(
+      Offset(bounds.left + 6, bounds.center.dy),
+      Offset(bounds.width * .8, 0),
+    );
+    await tester.pump();
+    expect(draft.left, .5);
+    expect(draft.right, 1);
+    expect(draft.selection, const Duration(seconds: 1));
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 
   test('封装首段后续录，合并成功才删除原始片段', () async {
     final temp = await Directory.systemTemp.createTemp('voice-test-');
@@ -53,6 +93,18 @@ void main() {
       false,
       false,
     ]);
+    messenger.setMockMethodCallHandler(voice, (call) async {
+      expect(call.method, 'trim');
+      expect(call.arguments['previous'], output);
+      expect(call.arguments['left'], .25);
+      expect(call.arguments['right'], .75);
+      await File(call.arguments['output'] as String).writeAsString('选区录音');
+      return null;
+    });
+    final trimmed = await segments.trim(.25, .75);
+    expect(trimmed, segments.ready);
+    expect(await File(output).exists(), isFalse);
+    expect(await File(trimmed).exists(), isTrue);
     await segments.clear();
     expect(await temp.list().isEmpty, isTrue);
   });

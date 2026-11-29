@@ -5,6 +5,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:record/record.dart';
 
+import '../../core/credentials.dart';
 import '../../l10n/strings.dart';
 import '../../ui/button.dart';
 import '../../ui/dialogs.dart';
@@ -196,15 +197,73 @@ class _ChatVoiceButtonState extends State<ChatVoiceButton>
     _task = _switchDraft();
   }
 
+  ChatVoiceDraft _makeDraft(String path) => ChatVoiceDraft(
+    path,
+    _sealedTime,
+    List<double>.of(_levels, growable: false),
+    () => _notice('voicePreviewFailed'),
+  );
+
+  Future<String> _trimDraft(ChatVoiceDraft draft) async {
+    if (!draft.trimmed) return draft.path;
+    final path = await _segments.trim(draft.left, draft.right);
+    final start = (draft.left * _levels.length).floor();
+    final end = (draft.right * _levels.length).ceil();
+    _levels.removeRange(end, _levels.length);
+    _levels.removeRange(0, start);
+    _sealedLevels = _levels.length;
+    _sealedTime = draft.selection;
+    return path;
+  }
+
+  Future<bool> _confirmTrim(ChatVoiceDraft draft) async {
+    if (draft.left <= .01 && draft.right >= .99) return true;
+    final preferences = Credentials();
+    try {
+      if (await preferences.readVoiceTrimConfirmed()) return true;
+    } on Exception {
+      // 无法读取偏好时仍提示，不直接裁剪。
+    }
+    if (!mounted || _closing || _interrupted) return false;
+    draft.pause();
+    final confirmed = await confirmTg(
+      context,
+      widget.strings,
+      widget.strings('voiceTrimTitle'),
+      widget.strings('voiceTrimResumeMessage'),
+    );
+    if (confirmed) {
+      try {
+        await preferences.saveVoiceTrimConfirmed();
+      } on Exception {
+        // 保存偏好失败不影响本次确认。
+      }
+    }
+    return confirmed;
+  }
+
   Future<void> _switchDraft() async {
     var failed = false;
     try {
       if (_draft case final draft?) {
+        if (!await _confirmTrim(draft) || _closing || _interrupted) return;
+        _draft = null;
         widget.recording.draft.value = null;
         await draft.close();
-        _draft = null;
         if (_closing || _interrupted) return;
-        await _segments.start(_recorder!);
+        try {
+          if (draft.left > .01 || draft.right < .99) await _trimDraft(draft);
+          await _segments.start(_recorder!);
+        } on Exception {
+          if (!_closing && !_interrupted) {
+            final restored = _makeDraft(_sealed!);
+            if (_sealed == draft.path) restored.restoreSelection(draft);
+            widget.recording.draft.value = restored;
+            setState(() => _draft = restored);
+            _notice('voiceRecordFailed');
+          }
+          return;
+        }
         if (_closing || _interrupted) {
           await _recorder!.cancel();
           return;
@@ -213,12 +272,7 @@ class _ChatVoiceButtonState extends State<ChatVoiceButton>
       } else {
         final path = await _sealSegment();
         if (_closing || _interrupted) return;
-        final draft = ChatVoiceDraft(
-          path,
-          _sealedTime,
-          List<double>.of(_levels, growable: false),
-          () => _notice('voicePreviewFailed'),
-        );
+        final draft = _makeDraft(path);
         widget.recording.draft.value = draft;
         setState(() => _draft = draft);
       }
@@ -249,13 +303,14 @@ class _ChatVoiceButtonState extends State<ChatVoiceButton>
 
   Future<void> _stop(bool send, {required bool live}) async {
     try {
-      await _draft?.close();
+      final draft = _draft;
       _draft = null;
+      await draft?.close();
       if (!send || _elapsed.inMilliseconds < 400) {
         if (live || await _recorder!.isRecording()) await _recorder!.cancel();
         return;
       }
-      final path = live ? await _sealSegment() : _sealed!;
+      final path = live ? await _sealSegment() : await _trimDraft(draft!);
       if (!_closing) {
         await widget.onSend(
           path,

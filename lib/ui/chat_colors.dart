@@ -8,6 +8,14 @@ typedef TgBubbleColors = ({
   List<Color>? gradient,
 });
 
+/// 语音草稿选区、外侧遮罩、波形和手柄颜色。
+typedef TgVoiceTimelineColors = ({
+  Color fill,
+  Color shade,
+  Color wave,
+  Color handle,
+});
+
 /// 编辑器与发送键配色，不沿用主页底栏的玻璃颜色。
 typedef TgComposerColors = ({
   TgGlassColors glass,
@@ -23,6 +31,7 @@ typedef TgChatColors = ({
   TgBubbleColors incoming,
   TgBubbleColors outgoing,
   TgComposerColors composer,
+  TgVoiceTimelineColors voiceTimeline,
   TgGlassColors header,
 });
 
@@ -88,6 +97,12 @@ const TgChatColors _dayChat = (
     time: Color(0xff70b15c),
     gradient: null,
   ),
+  voiceTimeline: (
+    fill: Color(0xff5dade8),
+    shade: Color(0xff1f89db),
+    wave: Color(0xffb1deff),
+    handle: Tg.background,
+  ),
   composer: (
     glass: (
       solid: Tg.background,
@@ -131,6 +146,12 @@ const TgChatColors _nightChat = (
       Color(0xff4272df),
       Color(0xff258de5),
     ],
+  ),
+  voiceTimeline: (
+    fill: Color(0xff4d9eee),
+    shade: Color(0xff1f89db),
+    wave: Color(0xffb1deff),
+    handle: Tg.background,
   ),
   composer: (
     glass: (

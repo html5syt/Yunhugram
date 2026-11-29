@@ -15,13 +15,43 @@ class ChatVoiceDraft extends ChangeNotifier {
   AudioPlayer? _player;
   Future<void>? _pending;
   var _closed = false;
-  Duration _position = Duration.zero;
+  var _left = 0.0, _right = 1.0;
+  double? _position, _hold;
   Duration? _mediaDuration;
   bool playing = false;
 
-  double get progress {
+  double get left => _left;
+  double get right => _right;
+  bool get trimmed => left > 0 || right < 1;
+  bool get scrubbing => _hold != null;
+  bool get played => _position != null || scrubbing;
+  double get progress => (_hold ?? _position ?? right).clamp(left, right);
+  Duration get selection => (_mediaDuration ?? duration) * (right - left);
+
+  void trim({
+    required bool start,
+    required double fraction,
+    required double gap,
+  }) {
     final total = (_mediaDuration ?? duration).inMicroseconds;
-    return total <= 0 ? 0 : (_position.inMicroseconds / total).clamp(0, 1);
+    final minimum = (total > 0 ? 1000000 / total : 1.0).clamp(gap, 1.0);
+    if (start) {
+      _left = fraction.clamp(0.0, (right - minimum).clamp(0.0, 1.0));
+    } else {
+      _right = fraction.clamp((left + minimum).clamp(0.0, 1.0), 1.0);
+    }
+    notifyListeners();
+  }
+
+  void restoreSelection(ChatVoiceDraft previous) {
+    _left = previous.left;
+    _right = previous.right;
+    _mediaDuration = previous._mediaDuration;
+  }
+
+  void hold(double? fraction) {
+    _hold = fraction;
+    notifyListeners();
   }
 
   Future<AudioPlayer> _open() async {
@@ -37,52 +67,77 @@ class ChatVoiceDraft extends ChangeNotifier {
     }
     _subscriptions.addAll([
       player.onPositionChanged.listen((position) {
-        _position = position;
-        if (!_closed) notifyListeners();
+        if (_closed) return;
+        final total = (_mediaDuration ?? duration).inMicroseconds;
+        if (total <= 0) return;
+        _position = position.inMicroseconds / total;
+        if (playing && right < 1 && _position! >= right) {
+          playing = false;
+          _change(() async {
+            await player.pause();
+            await _seek(player, right);
+          });
+        }
+        notifyListeners();
       }),
       player.onPlayerComplete.listen((_) {
-        _position = Duration.zero;
+        if (_closed) return;
+        _position = right;
         playing = false;
-        if (!_closed) notifyListeners();
+        notifyListeners();
       }),
     ]);
     return _player = player;
   }
 
-  Future<void> _change(Future<void> Function(AudioPlayer) action) async {
-    try {
-      await action(await _open());
-      if (!_closed) notifyListeners();
-    } on Exception {
-      if (!_closed) onError();
-    } finally {
-      _pending = null;
-    }
+  Future<void> _seek(AudioPlayer player, double fraction) async {
+    final position = (_mediaDuration ?? duration) * fraction;
+    await player.seek(position);
+    _position = fraction;
   }
 
-  void toggle() {
+  void _change(Future<void> Function() action) {
     if (_closed) return;
-    _pending ??= _change((player) async {
-      if (playing) {
-        await player.pause();
-      } else {
-        await player.resume();
+    _pending = (_pending ?? Future<void>.value()).then((_) async {
+      if (_closed) return;
+      try {
+        await action();
+        if (!_closed) notifyListeners();
+      } on Exception {
+        playing = false;
+        if (!_closed) {
+          notifyListeners();
+          onError();
+        }
       }
-      playing = !playing;
     });
   }
 
-  void seek(double fraction) {
-    if (_closed) return;
-    _pending ??= _change((player) async {
-      final position = Duration(
-        microseconds: ((_mediaDuration ?? duration).inMicroseconds * fraction)
-            .round(),
-      );
-      await player.seek(position);
-      _position = position;
-    });
-  }
+  void pause() => _change(() async {
+    playing = false;
+    await _player?.pause();
+  });
+
+  void playFrom(double fraction) => _change(() async {
+    final player = await _open();
+    final start = (fraction >= right ? left : fraction).clamp(left, right);
+    await _seek(player, start);
+    await player.resume();
+    playing = true;
+  });
+
+  void toggle() => _change(() async {
+    final player = await _open();
+    if (playing) {
+      playing = false;
+      await player.pause();
+    } else {
+      final position = _position ?? right;
+      if (position < left || position >= right) await _seek(player, left);
+      await player.resume();
+      playing = true;
+    }
+  });
 
   Future<void> close() async {
     _closed = true;

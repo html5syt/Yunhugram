@@ -1,4 +1,4 @@
-﻿package com.html5syt.yunhugram
+package com.html5syt.yunhugram
 
 import android.media.MediaCodec
 import android.media.MediaExtractor
@@ -14,21 +14,26 @@ internal fun registerVoiceSegments(engine: FlutterEngine) {
     val messenger = engine.dartExecutor.binaryMessenger
     MethodChannel(messenger, "yunhugram/voice", StandardMethodCodec.INSTANCE, messenger.makeBackgroundTaskQueue())
         .setMethodCallHandler { call, result ->
-            if (call.method != "join") {
+            if (call.method != "join" && call.method != "trim") {
                 result.notImplemented()
                 return@setMethodCallHandler
             }
             val output = call.argument<String>("output")?.let(::File)
             try {
-                joinVoice(
-                    requireNotNull(call.argument<String>("previous")),
-                    requireNotNull(call.argument<String>("segment")),
-                    requireNotNull(output).path,
-                )
+                val previous = requireNotNull(call.argument<String>("previous"))
+                val path = requireNotNull(output).path
+                if (call.method == "join") {
+                    copyVoice(listOf(previous, requireNotNull(call.argument<String>("segment"))), path)
+                } else {
+                    val left = requireNotNull(call.argument<Double>("left"))
+                    val right = requireNotNull(call.argument<Double>("right"))
+                    require(left >= 0 && right <= 1 && left < right)
+                    copyVoice(listOf(previous), path, left, right)
+                }
                 result.success(null)
             } catch (_: Exception) {
                 output?.delete()
-                result.error("voice", "无法合并语音", null)
+                result.error("voice", "无法处理语音文件", null)
             }
         }
 }
@@ -44,31 +49,41 @@ private fun MediaExtractor.selectAac(): MediaFormat {
     error("找不到语音音轨")
 }
 
-/** 顺序复制 AAC 帧，不解码；去掉分段文件各自的起始时间。 */
-private fun joinVoice(previous: String, segment: String, output: String) {
-    val first = MediaExtractor()
-    val next = MediaExtractor()
+/** 逐帧复制 AAC，不解码。每段输出从零起算，裁剪精度为一个 AAC 帧。 */
+private fun copyVoice(paths: List<String>, output: String, left: Double = 0.0, right: Double = 1.0) {
+    val mux = MediaMuxer(output, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
     try {
-        first.setDataSource(previous)
-        next.setDataSource(segment)
-        val format = first.selectAac()
-        val nextFormat = next.selectAac()
-        val rate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
-        require(rate == nextFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE))
-        require(format.getInteger(MediaFormat.KEY_CHANNEL_COUNT) == nextFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT))
-        require(format.getByteBuffer("csd-0") == nextFormat.getByteBuffer("csd-0"))
+        var firstFormat: MediaFormat? = null
+        var track = 0
+        var end = 0L
         val audio = ByteBuffer.allocateDirect(64 * 1024)
         val info = MediaCodec.BufferInfo()
-        val mux = MediaMuxer(output, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
-        try {
-            val track = mux.addTrack(format)
-            mux.start()
-            var end = 0L
-            for (input in arrayOf(first, next)) {
+        for (path in paths) {
+            val input = MediaExtractor()
+            try {
+                input.setDataSource(path)
+                val format = input.selectAac()
+                val rate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+                val first = firstFormat
+                if (first == null) {
+                    firstFormat = format
+                    track = mux.addTrack(format)
+                    mux.start()
+                } else {
+                    require(rate == first.getInteger(MediaFormat.KEY_SAMPLE_RATE))
+                    require(format.getInteger(MediaFormat.KEY_CHANNEL_COUNT) == first.getInteger(MediaFormat.KEY_CHANNEL_COUNT))
+                    require(format.getByteBuffer("csd-0") == first.getByteBuffer("csd-0"))
+                }
+                val origin = input.sampleTime
+                require(origin >= 0)
+                val duration = if (left > 0 || right < 1) format.getLong(MediaFormat.KEY_DURATION) else 0L
+                val from = origin + (left * duration).toLong()
+                val until = if (right < 1) origin + (right * duration).toLong() else Long.MAX_VALUE
+                if (left > 0) input.seekTo(from, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+                while (input.sampleTime in 0 until from) input.advance()
                 val start = input.sampleTime
                 val base = end
-                require(start >= 0)
-                while (input.sampleTime >= 0) {
+                while (input.sampleTime in 0 until until) {
                     audio.clear()
                     val size = input.readSampleData(audio, 0)
                     if (size <= 0) break
@@ -79,13 +94,12 @@ private fun joinVoice(previous: String, segment: String, output: String) {
                     input.advance()
                 }
                 require(end > base)
+            } finally {
+                input.release()
             }
-            mux.stop()
-        } finally {
-            mux.release()
         }
+        mux.stop()
     } finally {
-        next.release()
-        first.release()
+        mux.release()
     }
 }

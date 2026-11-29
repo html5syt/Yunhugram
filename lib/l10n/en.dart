@@ -37,6 +37,9 @@ const enStrings = {
   'voicePermission': 'Allow microphone access in your system settings.',
   'voicePause': 'Pause Recording',
   'voiceResume': 'Resume Recording',
+  'voiceTrimTitle': 'Trim Recording',
+  'voiceTrimResumeMessage':
+      'Resuming the recording will remove audio outside the selected range.',
   'voicePreview': 'Voice Preview',
   'voicePreviewFailed': 'Could not play the recording.',
   'voiceRecordFailed': 'Could not finish recording. Try again.',

@@ -115,6 +115,12 @@ TgPalette tgAccentPalette(Brightness brightness, TgAccent accent) {
           time: bubbleTone(outgoing.time),
           gradient: outgoing.gradient?.map(bubbleTone).toList(growable: false),
         ),
+        voiceTimeline: (
+          fill: tone(base.chat.voiceTimeline.fill),
+          shade: tone(base.chat.voiceTimeline.shade),
+          wave: tone(base.chat.voiceTimeline.wave),
+          handle: base.chat.voiceTimeline.handle,
+        ),
         composer: (
           glass: base.chat.composer.glass,
           ink: base.chat.composer.ink,

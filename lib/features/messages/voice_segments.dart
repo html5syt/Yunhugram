@@ -49,6 +49,20 @@ class ChatVoiceSegments {
     return output;
   }
 
+  Future<String> trim(double left, double right) async {
+    final previous = _ready!;
+    final output = _path(++_serial);
+    await _channel.invokeMethod<void>('trim', {
+      'previous': previous,
+      'output': output,
+      'left': left,
+      'right': right,
+    });
+    _ready = output;
+    await _delete(previous);
+    return output;
+  }
+
   Future<void> _delete(String path) async {
     try {
       await File(path).delete();
