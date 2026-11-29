@@ -1,5 +1,16 @@
 /// 默认中文界面文本。
 const zhStrings = {
+  'groupSettings': '群设置',
+  'groupName': '群名称',
+  'groupDescription': '群简介',
+  'privateGroup': '私有群聊',
+  'directJoin': '无需审核即可加入',
+  'groupHistoryVisible': '新成员可查看历史消息',
+  'hideGroupMembers': '隐藏群成员',
+  'myGroupNickname': '我的群昵称',
+  'editChatRemark': '编辑联系人备注',
+  'chatRemarkName': '备注名称',
+  'chatRemarkPhone': '备注电话号码',
   'memberPermissions': '更改权限',
   'memberMuted': '已禁言',
   'memberRemove': '移出群聊',

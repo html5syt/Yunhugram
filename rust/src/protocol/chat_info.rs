@@ -20,6 +20,8 @@ pub struct GroupInfoResponse {
 #[derive(Clone, PartialEq, Message, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GroupInfo {
+    #[prost(string, tag = "1")]
+    pub group_id: String,
     #[prost(string, tag = "2")]
     pub name: String,
     #[prost(string, tag = "3")]
@@ -28,15 +30,51 @@ pub struct GroupInfo {
     pub introduction: String,
     #[prost(uint64, tag = "6")]
     pub headcount: u64,
+    #[prost(bool, tag = "8")]
+    pub direct_join: bool,
     #[prost(int32, tag = "9")]
     pub permission_level: i32,
+    #[prost(bool, tag = "10")]
+    pub history_msg: bool,
+    #[prost(string, tag = "11")]
+    pub category_name: String,
+    #[prost(uint64, tag = "12")]
+    pub category_id: u64,
+    #[prost(bool, tag = "13")]
+    pub private: bool,
     #[prost(bool, tag = "14")]
     pub do_not_disturb: bool,
     #[prost(string, repeated, tag = "20")]
     pub admin: Vec<String>,
     #[prost(string, tag = "23")]
     pub owner: String,
+    #[prost(string, tag = "28")]
+    pub my_group_nickname: String,
     #[prost(bool, tag = "30")]
+    pub hide_group_members: bool,
+}
+
+#[derive(Clone, PartialEq, Message)]
+pub struct EditGroupRequest {
+    #[prost(string, tag = "2")]
+    pub group_id: String,
+    #[prost(string, tag = "3")]
+    pub name: String,
+    #[prost(string, tag = "4")]
+    pub introduction: String,
+    #[prost(string, tag = "5")]
+    pub avatar_url: String,
+    #[prost(bool, tag = "6")]
+    pub direct_join: bool,
+    #[prost(bool, tag = "7")]
+    pub history_msg: bool,
+    #[prost(string, tag = "8")]
+    pub category_name: String,
+    #[prost(uint64, tag = "9")]
+    pub category_id: u64,
+    #[prost(bool, tag = "10")]
+    pub private: bool,
+    #[prost(bool, tag = "11")]
     pub hide_group_members: bool,
 }
 
@@ -142,4 +180,17 @@ pub struct ChatUser {
     pub do_not_disturb: bool,
     #[prost(bool, tag = "13")]
     pub is_vip: bool,
+    #[prost(message, optional, tag = "18")]
+    pub remark_info: Option<ChatRemark>,
+}
+
+#[derive(Clone, PartialEq, Message, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatRemark {
+    #[prost(string, tag = "1")]
+    pub remark_name: String,
+    #[prost(string, tag = "2")]
+    pub phone: String,
+    #[prost(string, tag = "3")]
+    pub extra_remark: String,
 }

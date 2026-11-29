@@ -1,5 +1,16 @@
 /// 英文界面文本。
 const enStrings = {
+  'groupSettings': 'Group Settings',
+  'groupName': 'Group Name',
+  'groupDescription': 'Group Description',
+  'privateGroup': 'Private Group',
+  'directJoin': 'Join Without Approval',
+  'groupHistoryVisible': 'Show History to New Members',
+  'hideGroupMembers': 'Hide Members',
+  'myGroupNickname': 'My Group Nickname',
+  'editChatRemark': 'Edit Contact Details',
+  'chatRemarkName': 'Contact Name',
+  'chatRemarkPhone': 'Contact Phone Number',
   'memberPermissions': 'Change Permissions',
   'memberMuted': 'Muted',
   'memberRemove': 'Remove from Group',

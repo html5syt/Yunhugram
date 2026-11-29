@@ -16,6 +16,7 @@ import '../profile/scroll_heading.dart';
 import '../profile/subpage.dart';
 import 'chat_board.dart';
 import 'chat_members.dart';
+import 'chat_settings.dart';
 
 Future<void> openChatInfo(
   BuildContext context,
@@ -111,6 +112,23 @@ class _ChatInfoPageState extends State<_ChatInfoPage> {
     }
   }
 
+  Future<void> _edit(ChatSettingsKind kind) async {
+    final data = _data;
+    if (data == null || _loading || _saving) return;
+    final changed = await openChatSettings(
+      context,
+      widget.client,
+      widget.peer.id,
+      widget.strings,
+      data,
+      kind,
+    );
+    if (changed == true && mounted) {
+      widget.onChanged?.call();
+      await _load();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final palette = TgTheme.of(context);
@@ -120,12 +138,27 @@ class _ChatInfoPageState extends State<_ChatInfoPage> {
     final intro = data?['introduction'] as String? ?? '';
     final muted = _muted;
     final permission = data?['permissionLevel'];
+    final remark = data?['remarkInfo'] as Map<String, dynamic>?;
+    final nameOverride = remark?['remarkName'] as String?;
+    final editKind = _group
+        ? (permission == 2 || permission == 100 ? ChatSettingsKind.group : null)
+        : (peer.type == 1 && peer.id != widget.selfId
+              ? ChatSettingsKind.remark
+              : null);
+    final actions = [
+      if (editKind != null && data != null && !_loading)
+        TgBarButton(
+          'group_edit_profile',
+          label: s(editKind.title),
+          onTap: () => _edit(editKind),
+        ),
+    ];
     final title = s(_group ? 'groupInfo' : 'chatProfile');
     final heading = <String, dynamic>{
       'id': peer.id,
-      'name': peer.remark.isEmpty
-          ? (data?['name'] as String? ?? peer.title)
-          : peer.title,
+      'name': nameOverride?.isNotEmpty == true
+          ? nameOverride
+          : (data?['name'] as String? ?? peer.title),
       'avatarUrl': data?['avatarUrl'] as String? ?? peer.avatar,
       'isVip': data?['isVip'],
     };
@@ -168,6 +201,16 @@ class _ChatInfoPageState extends State<_ChatInfoPage> {
                 leading: TgIcon('msg_mute', color: palette.secondaryText),
                 onTap: _saving ? null : _toggleMute,
               ),
+            if (_group && data != null)
+              TgDetailRow(
+                title: s('myGroupNickname'),
+                subtitle:
+                    (data['myGroupNickname'] as String?)?.isNotEmpty == true
+                    ? data['myGroupNickname'] as String
+                    : null,
+                leading: TgIcon('msg_edit', color: palette.secondaryText),
+                onTap: _loading ? null : () => _edit(ChatSettingsKind.nickname),
+              ),
             if (widget.board case final board?)
               ValueListenableBuilder(
                 valueListenable: board,
@@ -202,8 +245,14 @@ class _ChatInfoPageState extends State<_ChatInfoPage> {
                       if (mounted) _load();
                     },
                     strings: s,
-                    onMember: (context, member) =>
-                        openChatInfo(context, widget.client, member, s),
+                    onMember: (context, member) => openChatInfo(
+                      context,
+                      widget.client,
+                      member,
+                      s,
+                      selfId: widget.selfId,
+                      onChanged: widget.onChanged,
+                    ),
                   ),
                 ),
               ),
@@ -229,7 +278,12 @@ class _ChatInfoPageState extends State<_ChatInfoPage> {
       ],
     );
     if (!collapse) {
-      return ProfileSubpage(title: title, strings: s, body: load(list));
+      return ProfileSubpage(
+        title: title,
+        strings: s,
+        body: load(list),
+        actions: actions,
+      );
     }
     return ColoredBox(
       color: palette.groupedSurface,
@@ -241,6 +295,7 @@ class _ChatInfoPageState extends State<_ChatInfoPage> {
             scroll: _scroll,
             toolbar: TgBar.transparent(
               title: const SizedBox.shrink(),
+              actions: actions,
               leading: TgBarButton(
                 'ic_ab_back',
                 label: s('back'),

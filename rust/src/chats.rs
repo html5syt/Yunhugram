@@ -3,8 +3,9 @@ use crate::{
     engine::{Engine, required},
     network::{CoreError, Result},
     protocol::{
-        BoardRequest, BoardResponse, ChatUserRequest, ChatUserResponse, GroupInfoRequest,
-        GroupInfoResponse, GroupMembersRequest, GroupMembersResponse, MemberPaging,
+        BoardRequest, BoardResponse, ChatUser, ChatUserRequest, ChatUserResponse, GroupInfo,
+        GroupInfoRequest, GroupInfoResponse, GroupMembersRequest, GroupMembersResponse,
+        MemberPaging,
     },
 };
 use prost::Message;
@@ -12,41 +13,45 @@ use reqwest::Method;
 use serde_json::{Value, json};
 
 impl Engine {
+    pub async fn read_chat_user(&self, chat_id: &str) -> Result<ChatUser> {
+        let request = ChatUserRequest { id: chat_id.into() };
+        let response: ChatUserResponse = self
+            .net
+            .protobuf(
+                "v1/user/get-user",
+                &self.token,
+                Method::POST,
+                request.encode_to_vec(),
+            )
+            .await?;
+        response
+            .data
+            .ok_or_else(|| CoreError::new("protocol", "没有收到用户资料，请重试"))
+    }
+
+    pub async fn read_group_info(&self, chat_id: &str) -> Result<GroupInfo> {
+        let request = GroupInfoRequest {
+            group_id: chat_id.into(),
+        };
+        let response: GroupInfoResponse = self
+            .net
+            .protobuf(
+                "v1/group/info",
+                &self.token,
+                Method::POST,
+                request.encode_to_vec(),
+            )
+            .await?;
+        response
+            .data
+            .ok_or_else(|| CoreError::new("protocol", "没有收到群资料，请重试"))
+    }
+
     pub async fn chat_command(&self, kind: &str, args: &Value) -> Result<Value> {
         let chat_id = required(args, "chatId")?;
         match kind {
-            "getChatUser" => {
-                let request = ChatUserRequest { id: chat_id.into() };
-                let result: ChatUserResponse = self
-                    .net
-                    .protobuf(
-                        "v1/user/get-user",
-                        &self.token,
-                        Method::POST,
-                        request.encode_to_vec(),
-                    )
-                    .await?;
-                Ok(json!({"user": result.data.ok_or_else(|| CoreError::new(
-                    "protocol", "没有收到用户资料，请重试"
-                ))?}))
-            }
-            "getGroupInfo" => {
-                let request = GroupInfoRequest {
-                    group_id: chat_id.into(),
-                };
-                let result: GroupInfoResponse = self
-                    .net
-                    .protobuf(
-                        "v1/group/info",
-                        &self.token,
-                        Method::POST,
-                        request.encode_to_vec(),
-                    )
-                    .await?;
-                Ok(json!({"group": result.data.ok_or_else(|| CoreError::new(
-                    "protocol", "没有收到群资料，请重试"
-                ))?}))
-            }
+            "getChatUser" => Ok(json!({"user": self.read_chat_user(chat_id).await?})),
+            "getGroupInfo" => Ok(json!({"group": self.read_group_info(chat_id).await?})),
             "getGroupMembers" => {
                 let page = args["page"]
                     .as_i64()

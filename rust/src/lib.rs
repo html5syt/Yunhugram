@@ -2,6 +2,7 @@
 mod auth;
 mod backup;
 mod cache;
+mod chat_settings;
 mod chats;
 mod engine;
 mod ffi;

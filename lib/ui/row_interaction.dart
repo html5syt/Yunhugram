@@ -9,13 +9,14 @@ class TgRowInteraction extends StatefulWidget {
     required this.child,
     this.value,
     this.expanded,
+    this.toggled,
     this.focusNode,
     super.key,
   });
 
   final String label;
   final String? value;
-  final bool? expanded;
+  final bool? expanded, toggled;
   final FocusNode? focusNode;
   final VoidCallback? onTap;
   final ValueNotifier<bool> highlight;
@@ -40,7 +41,8 @@ class _TgRowInteractionState extends State<TgRowInteraction> {
 
   @override
   Widget build(BuildContext context) => Semantics(
-    button: true,
+    button: widget.toggled == null,
+    toggled: widget.toggled,
     enabled: widget.onTap != null,
     header: widget.expanded != null,
     label: widget.label,

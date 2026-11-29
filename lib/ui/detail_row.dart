@@ -17,6 +17,7 @@ class TgDetailRow extends StatefulWidget {
     this.onTap,
     this.accent = false,
     this.divider = false,
+    this.toggled,
     super.key,
   });
 
@@ -26,6 +27,7 @@ class TgDetailRow extends StatefulWidget {
   final double leadingExtent;
   final VoidCallback? onTap;
   final bool accent, divider;
+  final bool? toggled;
 
   @override
   State<TgDetailRow> createState() => _TgDetailRowState();
@@ -95,10 +97,16 @@ class _TgDetailRowState extends State<TgDetailRow> {
             ),
     );
     return widget.onTap == null
-        ? Semantics(label: widget.title, value: widget.subtitle, child: body)
+        ? Semantics(
+            label: widget.title,
+            value: widget.subtitle,
+            toggled: widget.toggled,
+            child: body,
+          )
         : TgRowInteraction(
             label: widget.title,
             value: widget.subtitle,
+            toggled: widget.toggled,
             onTap: widget.onTap,
             highlight: _highlight,
             child: body,

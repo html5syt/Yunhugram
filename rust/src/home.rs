@@ -16,6 +16,9 @@ impl Engine {
             "getChatUser" | "getGroupInfo" | "getGroupMembers" | "getChatBoard" | "setChatMuted" | "editGroupMember" => {
                 self.chat_command(kind, args).await
             }
+            "editGroupSettings" | "editGroupNickname" | "editChatRemark" => {
+                self.chat_settings_command(kind, args).await
+            }
             "createBot" => {
                 let request = crate::protocol::CreateBot {
                     name: required(args, "name")?.into(),

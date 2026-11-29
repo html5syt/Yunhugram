@@ -112,6 +112,25 @@ impl Network {
         check_json(&value)?;
         Ok(value.get("data").cloned().unwrap_or_else(|| json!({})))
     }
+    /// 群昵称接口的旧版响应以固定消息确认成功，不带状态码。
+    pub async fn set_group_nickname(&self, token: &str, body: Value) -> Result<()> {
+        let bytes = self
+            .bytes(
+                "v1/group/edit-my-group-nickname",
+                token,
+                Method::POST,
+                body.to_string().into_bytes(),
+                "application/json",
+            )
+            .await?;
+        let value: Value = serde_json::from_slice(&bytes)
+            .map_err(|_| CoreError::new("protocol", "服务器没有返回有效数据"))?;
+        if value.get("code").is_none() && value["msg"] == "success" {
+            return Ok(());
+        }
+        check_json(&value)
+    }
+
     /// 上传图片时不携带云湖登录凭据，不把存储服务的响应原文交给界面。
     pub async fn upload_form(
         &self,
