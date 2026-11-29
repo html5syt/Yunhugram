@@ -7,6 +7,8 @@ use serde::Serialize;
 pub struct MessageContent {
     #[prost(string, tag = "1")]
     pub text: String,
+    #[prost(string, tag = "2")]
+    pub buttons: String,
     #[prost(string, tag = "3")]
     pub image_url: String,
     #[prost(string, tag = "4")]
@@ -87,6 +89,20 @@ pub struct SendMessage {
     pub content: Option<MessageContent>,
     #[prost(int32, tag = "6")]
     pub content_type: i32,
+}
+/// 上报机器人键盘点击，身份取当前登录会话。
+#[derive(Clone, PartialEq, Message)]
+pub struct ButtonReportRequest {
+    #[prost(string, tag = "2")]
+    pub msg_id: String,
+    #[prost(int32, tag = "3")]
+    pub chat_type: i32,
+    #[prost(string, tag = "4")]
+    pub chat_id: String,
+    #[prost(string, tag = "5")]
+    pub user_id: String,
+    #[prost(string, tag = "6")]
+    pub button_value: String,
 }
 /// 创建机器人使用客户端 Protobuf，而非机器人服务端接口。
 #[derive(Clone, PartialEq, Message)]

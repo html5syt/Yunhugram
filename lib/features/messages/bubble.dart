@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import '../../l10n/strings.dart';
 import '../../ui/theme.dart';
 import 'desktop_bubble_tail.dart';
+import 'inline_action.dart';
 import 'message.dart';
 import 'render_bubble.dart';
 import 'wallpaper.dart';
@@ -17,6 +18,8 @@ class MessageBubble extends LeafRenderObjectWidget {
     this.tail,
     this.senderRole = '',
     this.onRole,
+    this.actions = const [],
+    this.onAction,
     this.joinAbove = false,
     this.joinBelow = false,
     super.key,
@@ -28,6 +31,8 @@ class MessageBubble extends LeafRenderObjectWidget {
   final String? desktopTime;
   final String senderRole;
   final VoidCallback? onRole;
+  final List<List<InlineAction>> actions;
+  final Future<void> Function(InlineAction)? onAction;
   final DesktopBubbleTail? tail;
 
   void _configure(BuildContext context, RenderMessageBubble box) {
@@ -50,6 +55,17 @@ class MessageBubble extends LeafRenderObjectWidget {
           : ChatWallpaper.gradientOf(context),
     );
     box.configureRole(onRole);
+    if (actions.isNotEmpty || box.hasKeyboard) {
+      box.configureKeyboard(
+        actions,
+        onAction,
+        reduceMotion: MediaQuery.disableAnimationsOf(context),
+        background: desktop
+            ? palette.desktopDateBackground
+            : const Color(0x58000000),
+        wallpaper: desktop ? null : ChatWallpaper.gradientOf(context),
+      );
+    }
     box.configure(
       (
         body: data.recalled

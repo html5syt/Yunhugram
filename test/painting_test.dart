@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yunhugram/features/messages/bubble.dart';
 import 'package:yunhugram/features/messages/group_roles.dart';
+import 'package:yunhugram/features/messages/inline_action.dart';
 import 'package:yunhugram/features/messages/message.dart';
 import 'package:yunhugram/features/messages/wallpaper.dart';
 import 'package:yunhugram/l10n/strings.dart';
@@ -46,6 +47,34 @@ void main() {
     expect(roles.title('b', false), 'groupAdmin');
     expect(roles.title('c', true), 'groupMember');
     expect(roles.title('c', false), isNull);
+  });
+
+  testWidgets('自绘键盘按下实际按钮，过滤不安全链接', (tester) async {
+    final rows = parseInlineActions(
+      '[[{"text":"选择","actionType":3,"value":"x"},'
+      '{"text":"链接","actionType":1,"url":"javascript:alert(1)"}]]',
+    );
+    expect(rows.single, hasLength(1));
+    String? selected;
+    final handle = tester.ensureSemantics();
+    await tester.pumpWidget(
+      _frame(
+        MessageBubble(
+          data: _message('a', '消息', DateTime(2026)),
+          strings: Strings(const Locale('zh')),
+          group: false,
+          actions: rows,
+          onAction: (action) async {
+            selected = action.value;
+          },
+        ),
+      ),
+    );
+    final button = find.semantics.byLabel('选择').evaluate().single;
+    await tester.tapAt(button.rect.center);
+    await tester.pumpAndSettle();
+    handle.dispose();
+    expect(selected, 'x');
   });
 
   testWidgets('过长标题在 16dp 内渐隐，日夜共用文字位置', (tester) async {

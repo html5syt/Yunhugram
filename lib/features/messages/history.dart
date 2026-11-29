@@ -8,9 +8,7 @@ import '../../ui/glass_sampling.dart';
 import '../../ui/load_state.dart';
 import '../../ui/service_label.dart';
 import '../../ui/theme.dart';
-import 'a2ui/page.dart';
 import 'bubble.dart';
-import 'chat_markdown.dart';
 import 'controller.dart';
 import 'desktop_bubble_tail.dart';
 import 'group_roles.dart';
@@ -18,6 +16,7 @@ import 'history_date_visibility.dart';
 import 'history_sliver.dart';
 import 'history_top_layer.dart';
 import 'message.dart';
+import 'message_actions.dart';
 import 'wallpaper.dart';
 
 /// 消息和加载提示变化时才更新列表。输入文字和发送进度不会更新列表。
@@ -202,12 +201,7 @@ class _MessageHistoryState extends State<MessageHistory>
                             );
                           }
                           final message = rows.messageAt(row);
-                          final document = !message.recalled
-                              ? message.markdown
-                              : null;
-                          final interactive =
-                              !message.recalled && message.a2ui != null;
-                          final action = interactive || document != null;
+                          final actions = messageActions(message, strings);
                           final tagged = message.senderTags.isNotEmpty;
                           final role =
                               group && !message.outgoing && !message.recalled
@@ -217,8 +211,18 @@ class _MessageHistoryState extends State<MessageHistory>
                                     ) ??
                                     (tagged ? 'groupMember' : null)
                               : null;
-                          final bubble = MessageBubble(
-                            key: action ? null : row.key,
+                          return MessageBubble(
+                            key: row.key,
+                            actions: actions,
+                            onAction: actions.isEmpty
+                                ? null
+                                : (action) => activateMessageAction(
+                                    context,
+                                    strings,
+                                    model,
+                                    message,
+                                    action,
+                                  ),
                             data: message,
                             senderRole: role == null ? '' : strings(role),
                             onRole: role == null
@@ -246,39 +250,6 @@ class _MessageHistoryState extends State<MessageHistory>
                               group: group,
                               desktop: desktop,
                             ),
-                          );
-                          if (!action) return bubble;
-                          return Column(
-                            key: row.key,
-                            children: [
-                              bubble,
-                              Align(
-                                alignment: message.outgoing
-                                    ? Alignment.centerRight
-                                    : Alignment.centerLeft,
-                                child: TgTextButton(
-                                  strings(
-                                    interactive
-                                        ? 'openChatBotCard'
-                                        : 'readChatDocument',
-                                  ),
-                                  onPressed: () => interactive
-                                      ? openA2ui(
-                                          context,
-                                          strings,
-                                          model,
-                                          message,
-                                        )
-                                      : openChatDocument(
-                                          context,
-                                          strings,
-                                          strings('readChatDocument'),
-                                          document!,
-                                          markdown: true,
-                                        ),
-                                ),
-                              ),
-                            ],
                           );
                         },
                         // 日期和渐变气泡按位置取色，只缓存固定配色的气泡。

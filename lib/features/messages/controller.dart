@@ -148,6 +148,28 @@ class MessageController extends ChangeNotifier {
     }
   }
 
+  /// 撤回或变更过的按钮不能执行旧操作。
+  bool hasCurrentButtons(ChatMessage message) =>
+      !_disposed &&
+      messages.any(
+        (m) =>
+            m.id == message.id &&
+            !m.recalled &&
+            m.senderId == message.senderId &&
+            m.buttons == message.buttons,
+      );
+
+  Future<void> reportButton(ChatMessage message, String value) async {
+    if (!hasCurrentButtons(message)) return;
+    await client.request('reportMessageButton', {
+      'generation': generation,
+      'chatId': peer.id,
+      'chatType': peer.type,
+      'msgId': message.id,
+      'buttonValue': value,
+    });
+  }
+
   /// 用原消息标识上报操作，不接受卡片填写的聊天对象或发送者。
   Future<void> submitA2ui(
     ChatMessage message,

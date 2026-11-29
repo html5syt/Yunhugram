@@ -9,6 +9,7 @@ typedef ChatMessage = ({
   String time,
   String text,
   String? markdown,
+  String buttons,
   (String?, String)? a2ui,
   String senderId,
   String senderAvatar,
@@ -40,6 +41,7 @@ ChatMessage parseChatMessage(
     time: '${two(date.hour)}:${two(date.minute)}',
     text: markdown == null ? text : (markdownPreview ?? ''),
     markdown: markdown,
+    buttons: (content?['buttons'] as String?) ?? '',
     a2ui: a2ui,
     sender: (sender?['name'] as String?) ?? '',
     senderTags: _tags(sender),
@@ -85,6 +87,8 @@ bool joinsMessage(
       a.outgoing != b.outgoing ||
       !a.supported ||
       !b.supported ||
+      a.buttons.isNotEmpty ||
+      b.buttons.isNotEmpty ||
       a.markdown != null ||
       a.a2ui != null ||
       b.a2ui != null ||

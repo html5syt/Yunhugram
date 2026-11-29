@@ -4,6 +4,8 @@ import '../../ui/painting/text_layout.dart';
 import '../../ui/theme.dart';
 import 'bubble_layout.dart';
 import 'desktop_bubble_tail.dart';
+import 'inline_action.dart';
+import 'inline_keyboard.dart';
 import 'wallpaper_gradient.dart';
 
 /// 测量和绘制使用同一份布局结果。最后一行放不下时间时才另起一行。
@@ -16,6 +18,12 @@ class RenderMessageBubble extends RenderBox {
       _role = TgTextLayout();
   TapGestureRecognizer? _roleTap;
   VoidCallback? _openRole;
+  InlineKeyboard? _keyboard;
+  TapGestureRecognizer? _buttonTap;
+  InlineKeyboard? _pressedKeyboard;
+  int _pressedIndex = -1;
+
+  bool get hasKeyboard => _keyboard != null;
   final _paint = Paint();
   TgBubbleColors? _colors;
   late Color _senderColor, _dimmedColor;
@@ -28,7 +36,8 @@ class RenderMessageBubble extends RenderBox {
 
   // 固定配色可缓存整行。共享渐变随滚动位置取色，不能缓存整行。
   @override
-  bool get isRepaintBoundary => _surface == null;
+  bool get isRepaintBoundary =>
+      _surface == null && _keyboard?.wallpaper == null;
 
   void configureColors(
     TgBubbleColors colors, {
@@ -59,6 +68,47 @@ class RenderMessageBubble extends RenderBox {
     _openRole = onTap;
   }
 
+  void configureKeyboard(
+    List<List<InlineAction>> rows,
+    Future<void> Function(InlineAction)? action, {
+    required bool reduceMotion,
+    required Color background,
+    WallpaperGradient? wallpaper,
+  }) {
+    final wasBoundary = isRepaintBoundary;
+    final old = _keyboard;
+    if (old?.matches(rows) != true && (old != null || rows.isNotEmpty)) {
+      _cancelButton();
+      old?.wallpaper?.removeListener(markNeedsPaint);
+      old?.dispose();
+      _keyboard = rows.isEmpty ? null : InlineKeyboard(this, rows);
+      markNeedsLayout();
+      markNeedsSemanticsUpdate();
+    }
+    final keyboard = _keyboard;
+    if (keyboard == null) {
+      if (wasBoundary != isRepaintBoundary) markNeedsCompositingBitsUpdate();
+      return;
+    }
+    keyboard.activate = action;
+    if (keyboard.reduceMotion != reduceMotion) {
+      keyboard.reduceMotion = reduceMotion;
+      if (reduceMotion) keyboard.detach();
+      if (!reduceMotion && attached) keyboard.attach();
+    }
+    if (keyboard.wallpaper != wallpaper) {
+      keyboard.wallpaper?.removeListener(markNeedsPaint);
+      keyboard.wallpaper = wallpaper;
+      if (attached) wallpaper?.addListener(markNeedsPaint);
+      markNeedsPaint();
+    }
+    if (wasBoundary != isRepaintBoundary) markNeedsCompositingBitsUpdate();
+    if (keyboard.background != background) {
+      keyboard.background = background;
+      markNeedsPaint();
+    }
+  }
+
   void configure(
     BubbleData data,
     CellEnvironment env, {
@@ -83,12 +133,17 @@ class RenderMessageBubble extends RenderBox {
   @override
   void attach(PipelineOwner owner) {
     super.attach(owner);
+    _keyboard?.wallpaper?.addListener(markNeedsPaint);
+    _keyboard?.attach();
     _tail?.addListener(markNeedsPaint);
   }
 
   @override
   void detach() {
     _tail?.removeListener(markNeedsPaint);
+    _cancelButton();
+    _keyboard?.wallpaper?.removeListener(markNeedsPaint);
+    _keyboard?.detach();
     super.detach();
   }
 
@@ -111,8 +166,9 @@ class RenderMessageBubble extends RenderBox {
   @override
   Size computeDryLayout(BoxConstraints constraints) {
     final width = constraints.maxWidth;
+    final controls = _keyboard?.height ?? 0;
     if (_width == width && _layout != null) {
-      return constraints.constrain(Size(width, _layout!.height));
+      return constraints.constrain(Size(width, _layout!.height + controls));
     }
     final body = TgTextLayout(singleLine: false);
     final sender = TgTextLayout();
@@ -120,7 +176,10 @@ class RenderMessageBubble extends RenderBox {
     final role = TgTextLayout();
     try {
       return constraints.constrain(
-        Size(width, _measure(width, body, sender, time, role).height),
+        Size(
+          width,
+          _measure(width, body, sender, time, role).height + controls,
+        ),
       );
     } finally {
       body.dispose();
@@ -137,7 +196,20 @@ class RenderMessageBubble extends RenderBox {
       _layout = _measure(width, _body, _sender, _time, _role);
       _width = width;
     }
-    size = constraints.constrain(Size(width, _layout!.height));
+    final layout = _layout!;
+    if (_keyboard case final keyboard?) {
+      final bubble = layout.desktop?.outerRect ?? layout.android!.getBounds();
+      keyboard.layout(
+        bubble,
+        layout.height,
+        _env,
+        right: _desktop ? layout.right : _data!.outgoing,
+        desktop: _desktop,
+      );
+    }
+    size = constraints.constrain(
+      Size(width, layout.height + (_keyboard?.height ?? 0)),
+    );
   }
 
   @override
@@ -175,21 +247,54 @@ class RenderMessageBubble extends RenderBox {
       color: data.dimmed ? _dimmedColor : colors.text,
     );
     _time.paint(canvas, layout.time, color: colors.time);
+    _keyboard?.paint(canvas);
     canvas.restore();
   }
 
   @override
   bool hitTestSelf(Offset position) =>
-      _openRole != null &&
-      (_layout?.role?.inflate(6).contains(position) ?? false);
+      (_keyboard?.indexAt(position) ?? -1) >= 0 ||
+      (_openRole != null &&
+          (_layout?.role?.inflate(6).contains(position) ?? false));
 
   @override
   void handleEvent(PointerEvent event, BoxHitTestEntry entry) {
     if (event is PointerDownEvent) {
+      if ((_keyboard?.indexAt(event.localPosition) ?? -1) >= 0) {
+        (_buttonTap ??= TapGestureRecognizer()
+              ..onTapDown = _pressButton
+              ..onTapUp = _releaseButton
+              ..onTapCancel = _cancelButton)
+            .addPointer(event);
+        return;
+      }
       (_roleTap ??= TapGestureRecognizer()..onTap = _activateRole).addPointer(
         event,
       );
     }
+  }
+
+  void _pressButton(TapDownDetails details) {
+    _pressedKeyboard = _keyboard;
+    _pressedIndex = _keyboard?.indexAt(details.localPosition) ?? -1;
+    _keyboard?.press(_pressedIndex);
+  }
+
+  void _releaseButton(TapUpDetails details) {
+    final keyboard = _pressedKeyboard;
+    final index = _pressedIndex;
+    _cancelButton();
+    if (keyboard != null &&
+        keyboard == _keyboard &&
+        keyboard.indexAt(details.localPosition) == index) {
+      keyboard.tap(index);
+    }
+  }
+
+  void _cancelButton() {
+    _pressedKeyboard?.release();
+    _pressedKeyboard = null;
+    _pressedIndex = -1;
   }
 
   void _activateRole() => _openRole?.call();
@@ -199,6 +304,7 @@ class RenderMessageBubble extends RenderBox {
     super.describeSemanticsConfiguration(config);
     final data = _data!;
     config.isSemanticBoundary = true;
+    config.explicitChildNodes = _keyboard != null;
     config.textDirection = _env.direction;
     if (_layout?.role != null && _openRole != null) {
       config.onTap = _activateRole;
@@ -212,7 +318,25 @@ class RenderMessageBubble extends RenderBox {
   }
 
   @override
+  void assembleSemanticsNode(
+    SemanticsNode node,
+    SemanticsConfiguration config,
+    Iterable<SemanticsNode> children,
+  ) {
+    if (_keyboard case final keyboard?) {
+      node.updateWith(
+        config: config,
+        childrenInInversePaintOrder: keyboard.semantics(_env.direction),
+      );
+    } else {
+      super.assembleSemanticsNode(node, config, children);
+    }
+  }
+
+  @override
   void dispose() {
+    _buttonTap?.dispose();
+    _keyboard?.dispose();
     _roleTap?.dispose();
     _role.dispose();
     _sender.dispose();

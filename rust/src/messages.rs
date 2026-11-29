@@ -2,7 +2,10 @@
 use crate::{
     engine::{Engine, required},
     network::{CoreError, Result},
-    protocol::{MessageContent, MessageList, MessageListRequest, SendMessage, StatusResponse},
+    protocol::{
+        ButtonReportRequest, MessageContent, MessageList, MessageListRequest, SendMessage,
+        StatusResponse,
+    },
 };
 use prost::Message;
 use reqwest::Method;
@@ -15,6 +18,11 @@ impl Engine {
             .filter(|v| (1..=3).contains(v))
             .ok_or_else(|| CoreError::new("request", "聊天对象类别无效"))?
             as i32;
+        if matches!(kind, "submitA2ui" | "reportMessageButton")
+            && args["generation"].as_u64() != Some(self.generation)
+        {
+            return Err(CoreError::new("request", "请在当前账号中重新打开这条消息"));
+        }
         match kind {
             "getMessages" => {
                 let request = MessageListRequest {
@@ -34,10 +42,35 @@ impl Engine {
                     .await?;
                 Ok(json!({"list":response.data,"hasMore":response.data.len()>=30}))
             }
+            "reportMessageButton" => {
+                let user_id = self
+                    .user
+                    .as_ref()
+                    .ok_or_else(|| CoreError::new("request", "请先登录"))?
+                    .id
+                    .clone();
+                let request = ButtonReportRequest {
+                    msg_id: required(args, "msgId")?.into(),
+                    chat_type,
+                    chat_id,
+                    user_id,
+                    button_value: args["buttonValue"]
+                        .as_str()
+                        .ok_or_else(|| CoreError::new("request", "缺少按钮值"))?
+                        .into(),
+                };
+                let _: StatusResponse = self
+                    .net
+                    .protobuf(
+                        "v1/msg/button-report",
+                        &self.token,
+                        Method::POST,
+                        request.encode_to_vec(),
+                    )
+                    .await?;
+                Ok(json!({}))
+            }
             "submitA2ui" => {
-                if args["generation"].as_u64() != Some(self.generation) {
-                    return Err(CoreError::new("request", "请在当前账号中重新打开这条消息"));
-                }
                 let values = args["formContext"]
                     .as_object()
                     .filter(|v| {
