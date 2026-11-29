@@ -3,13 +3,16 @@ import 'package:flutter/widgets.dart';
 
 import '../../core/client.dart';
 import '../../l10n/strings.dart';
+import '../../ui/bar.dart';
 import '../../ui/detail_row.dart';
 import '../../ui/dialogs.dart';
 import '../../ui/load_state.dart';
 import '../../ui/page_route.dart';
+import '../../ui/platform.dart';
 import '../../ui/theme.dart';
 import '../home/models.dart';
 import '../profile/heading.dart';
+import '../profile/scroll_heading.dart';
 import '../profile/subpage.dart';
 import 'chat_board.dart';
 import 'chat_members.dart';
@@ -113,116 +116,143 @@ class _ChatInfoPageState extends State<_ChatInfoPage> {
     final intro = data?['introduction'] as String? ?? '';
     final muted = _muted;
     final permission = data?['permissionLevel'];
-    return ProfileSubpage(
-      title: s(_group ? 'groupInfo' : 'chatProfile'),
-      strings: s,
-      body: LoadState(
-        strings: s,
-        loading: _loading,
-        error: _error,
-        emptyLabel: 'chatProfile',
-        isEmpty: false,
-        onRetry: _load,
-        palette: palette,
-        child: ListView(
-          padding: EdgeInsets.zero,
+    final title = s(_group ? 'groupInfo' : 'chatProfile');
+    final heading = <String, dynamic>{
+      'id': peer.id,
+      'name': peer.remark.isEmpty
+          ? (data?['name'] as String? ?? peer.title)
+          : peer.title,
+      'avatarUrl': data?['avatarUrl'] as String? ?? peer.avatar,
+      'isVip': data?['isVip'],
+    };
+    final collapse = !tgUsesDesktopUi;
+    final rows = <Widget>[
+      if (collapse)
+        const ProfileHeadingSpace()
+      else
+        ProfileHeading(user: heading, strings: s),
+      const SizedBox(height: 8),
+      ColoredBox(
+        color: palette.surface,
+        child: Column(
           children: [
-            ProfileHeading(
-              user: {
-                'id': peer.id,
-                'name': peer.remark.isEmpty
-                    ? (data?['name'] as String? ?? peer.title)
-                    : peer.title,
-                'avatarUrl': data?['avatarUrl'] as String? ?? peer.avatar,
-                'isVip': data?['isVip'],
-              },
-              strings: s,
-            ),
-            const SizedBox(height: 8),
-            ColoredBox(
-              color: palette.surface,
-              child: Column(
-                children: [
-                  if (intro.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(23, 14, 23, 14),
-                      child: Align(
-                        alignment: AlignmentDirectional.centerStart,
-                        child: SelectableRegion(
-                          focusNode: _descriptionFocus,
-                          selectionControls: emptyTextSelectionControls,
-                          child: Text(
-                            intro,
-                            style: Tg.text(16, color: palette.primaryText),
-                          ),
-                        ),
-                      ),
+            if (intro.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(23, 14, 23, 14),
+                child: Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: SelectableRegion(
+                    focusNode: _descriptionFocus,
+                    selectionControls: emptyTextSelectionControls,
+                    child: Text(
+                      intro,
+                      style: Tg.text(16, color: palette.primaryText),
                     ),
-                  TgDetailRow(
-                    title: peer.id,
-                    subtitle: s('accountId'),
-                    divider: muted != null,
-                    onTap: () =>
-                        Clipboard.setData(ClipboardData(text: peer.id)),
                   ),
-                  if (muted != null)
-                    TgDetailRow(
-                      title: s('chatNotifications'),
-                      subtitle: s(muted ? 'chatMuted' : 'chatUnmuted'),
-                      leading: TgIcon('msg_mute', color: palette.secondaryText),
-                      onTap: _saving ? null : _toggleMute,
-                    ),
-                  if (widget.board case final board?)
-                    ValueListenableBuilder(
-                      valueListenable: board,
-                      builder: (context, data, _) => data == null
-                          ? const SizedBox.shrink()
-                          : TgDetailRow(
-                              title: s('chatBoard'),
-                              leading: TgIcon(
-                                'msg_pin',
-                                color: palette.secondaryText,
-                              ),
-                              onTap: () => openChatBoard(context, s, data),
-                            ),
-                    ),
-                  if (_group &&
-                      data != null &&
-                      (data['hideGroupMembers'] != true ||
-                          permission == 100 ||
-                          permission == 2))
-                    TgDetailRow(
-                      title: s('groupMembers'),
-                      subtitle: '${data['headcount']}',
-                      leading: TgIcon(
-                        'msg_groups',
-                        color: palette.secondaryText,
-                      ),
-                      onTap: () => pushTgPage<void>(
-                        context,
-                        (_) => ChatMembersPage(
-                          client: widget.client,
-                          groupId: peer.id,
-                          strings: s,
-                          onMember: (context, member) =>
-                              openChatInfo(context, widget.client, member, s),
+                ),
+              ),
+            TgDetailRow(
+              title: peer.id,
+              subtitle: s('accountId'),
+              divider: muted != null,
+              onTap: () => Clipboard.setData(ClipboardData(text: peer.id)),
+            ),
+            if (muted != null)
+              TgDetailRow(
+                title: s('chatNotifications'),
+                subtitle: s(muted ? 'chatMuted' : 'chatUnmuted'),
+                leading: TgIcon('msg_mute', color: palette.secondaryText),
+                onTap: _saving ? null : _toggleMute,
+              ),
+            if (widget.board case final board?)
+              ValueListenableBuilder(
+                valueListenable: board,
+                builder: (context, data, _) => data == null
+                    ? const SizedBox.shrink()
+                    : TgDetailRow(
+                        title: s('chatBoard'),
+                        leading: TgIcon(
+                          'msg_pin',
+                          color: palette.secondaryText,
                         ),
+                        onTap: () => openChatBoard(context, s, data),
                       ),
-                    ),
-                ],
+              ),
+            if (_group &&
+                data != null &&
+                (data['hideGroupMembers'] != true ||
+                    permission == 100 ||
+                    permission == 2))
+              TgDetailRow(
+                title: s('groupMembers'),
+                subtitle: '${data['headcount']}',
+                leading: TgIcon('msg_groups', color: palette.secondaryText),
+                onTap: () => pushTgPage<void>(
+                  context,
+                  (_) => ChatMembersPage(
+                    client: widget.client,
+                    groupId: peer.id,
+                    strings: s,
+                    onMember: (context, member) =>
+                        openChatInfo(context, widget.client, member, s),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    ];
+    Widget load(Widget child) => LoadState(
+      strings: s,
+      loading: _loading,
+      error: _error,
+      emptyLabel: 'chatProfile',
+      isEmpty: false,
+      onRetry: _load,
+      palette: palette,
+      child: child,
+    );
+    final list = CustomScrollView(
+      controller: _scroll,
+      slivers: [
+        SliverList.list(children: rows),
+        if (collapse) const ProfileHeadingFooter(),
+      ],
+    );
+    if (!collapse) {
+      return ProfileSubpage(title: title, strings: s, body: load(list));
+    }
+    return ColoredBox(
+      color: palette.groupedSurface,
+      child: SafeArea(
+        child: load(
+          ProfileScrollHeading(
+            user: heading,
+            strings: s,
+            scroll: _scroll,
+            toolbar: TgBar.transparent(
+              title: const SizedBox.shrink(),
+              leading: TgBarButton(
+                'ic_ab_back',
+                label: s('back'),
+                onTap: () => Navigator.maybePop(context),
               ),
             ),
-          ],
+            child: list,
+          ),
         ),
       ),
     );
   }
+
+  final _scroll = ScrollController();
 
   final _descriptionFocus = FocusNode();
 
   @override
   void dispose() {
     _descriptionFocus.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 }

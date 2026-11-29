@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter/widgets.dart';
@@ -17,6 +15,7 @@ import 'birthday.dart';
 import 'bot_console.dart';
 import 'edit_page.dart';
 import 'heading.dart';
+import 'scroll_heading.dart';
 import 'phone_page.dart';
 import 'photo_icon.dart';
 import 'subpage.dart';
@@ -204,7 +203,7 @@ class _ProfileViewState extends State<ProfileView> {
       if (toolbar == null)
         ProfileHeading(user: _user, strings: s)
       else
-        const SizedBox(height: Tg.barHeight + ProfileHeading.expandedHeight),
+        const ProfileHeadingSpace(),
       _ProfileActions(
         photo: s('setProfilePhoto'),
         edit: s('profile'),
@@ -321,38 +320,20 @@ class _ProfileViewState extends State<ProfileView> {
         controller: _scroll,
         slivers: [
           SliverList.list(children: rows),
-          SliverLayoutBuilder(
-            builder: (_, constraints) => SliverToBoxAdapter(
-              // 内容较少时也保留收拢资料抬头所需的滚动距离。
-              child: SizedBox(
-                height: toolbar == null
-                    ? widget.bottomPadding
-                    : math.max(
-                        widget.bottomPadding,
-                        constraints.viewportMainAxisExtent +
-                            ProfileHeading.expandedHeight -
-                            constraints.precedingScrollExtent,
-                      ),
-              ),
-            ),
-          ),
+          if (toolbar == null)
+            SliverToBoxAdapter(child: SizedBox(height: widget.bottomPadding))
+          else
+            ProfileHeadingFooter(minimum: widget.bottomPadding),
         ],
       ),
     );
     if (toolbar == null) return list;
-    return Stack(
-      children: [
-        Positioned.fill(child: list),
-        Positioned(
-          left: 0,
-          right: 0,
-          top: 0,
-          child: RepaintBoundary(
-            child: ProfileHeading(user: _user, strings: s, scroll: _scroll),
-          ),
-        ),
-        Positioned(left: 0, right: 0, top: 0, child: toolbar),
-      ],
+    return ProfileScrollHeading(
+      user: _user,
+      strings: s,
+      scroll: _scroll,
+      toolbar: toolbar,
+      child: list,
     );
   }
 }
