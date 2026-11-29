@@ -23,6 +23,7 @@ typedef ChatMessage = ({
 ChatMessage parseChatMessage(
   Map<String, dynamic> data, {
   String? markdownPreview,
+  bool local = false,
 }) {
   final timestamp = (data['sendTimestampMs'] as num).toInt();
   final date = DateTime.fromMillisecondsSinceEpoch(timestamp);
@@ -32,7 +33,9 @@ ChatMessage parseChatMessage(
   final text = (content?['text'] as String?) ?? '';
   final kind = data['contentType'];
   final markdown = kind == 3 ? text : null;
-  final a2ui = kind == 14 ? (content?['form'] as String?, text) : null;
+  final a2ui = !local && kind == 14
+      ? (content?['form'] as String?, text)
+      : null;
   return (
     id: data['msgId'] as String,
     sequence: (data['msgSeq'] as num).toInt(),
@@ -41,12 +44,12 @@ ChatMessage parseChatMessage(
     time: '${two(date.hour)}:${two(date.minute)}',
     text: markdown == null ? text : (markdownPreview ?? ''),
     markdown: markdown,
-    buttons: (content?['buttons'] as String?) ?? '',
+    buttons: local ? '' : (content?['buttons'] as String?) ?? '',
     a2ui: a2ui,
     sender: (sender?['name'] as String?) ?? '',
     senderTags: _tags(sender),
     senderId: (sender?['chatId'] as String?) ?? '',
-    senderAvatar: (sender?['avatarUrl'] as String?) ?? '',
+    senderAvatar: local ? '' : (sender?['avatarUrl'] as String?) ?? '',
     outgoing: data['direction'] == 'right',
     recalled: (data['recallTimestamp'] as num) > 0,
     supported: kind == 1 || markdown != null || a2ui != null,

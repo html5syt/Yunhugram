@@ -28,10 +28,10 @@ impl Engine {
                 let request = MessageListRequest {
                     msg_count: 30,
                     msg_id: args["before"].as_str().unwrap_or_default().into(),
-                    chat_id,
+                    chat_id: chat_id.clone(),
                     chat_type,
                 };
-                let response: MessageList = self
+                let response: Result<MessageList> = self
                     .net
                     .protobuf(
                         "v1/msg/list-message",
@@ -39,8 +39,33 @@ impl Engine {
                         Method::POST,
                         request.encode_to_vec(),
                     )
-                    .await?;
-                Ok(json!({"list":response.data,"hasMore":response.data.len()>=30}))
+                    .await;
+                let response = match response {
+                    Ok(response) => response,
+                    Err(error) if error.kind == "network" && args["includeOffline"] == true => {
+                        let rows = self
+                            .local_messages(chat_type, chat_id)
+                            .await
+                            .unwrap_or_default();
+                        if rows.is_empty() {
+                            return Err(error);
+                        }
+                        return Ok(json!({"list":[], "archive":rows, "offline":error.message}));
+                    }
+                    Err(error) => return Err(error),
+                };
+                let has_more = response.data.len() >= 30;
+                let mut result = json!({"list":response.data,"hasMore":has_more});
+                self.remember_messages(chat_type, chat_id.clone(), response.data)
+                    .await;
+                if !has_more && args["includeArchive"] == true {
+                    result["archive"] = json!(
+                        self.local_messages(chat_type, chat_id)
+                            .await
+                            .unwrap_or_default()
+                    );
+                }
+                Ok(result)
             }
             "reportMessageButton" => {
                 let user_id = self

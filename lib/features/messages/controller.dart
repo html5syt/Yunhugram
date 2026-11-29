@@ -73,13 +73,36 @@ class MessageController extends ChangeNotifier {
       final data = await client.request('getMessages', {
         'chatId': peer.id,
         'chatType': peer.type,
-        if (older && messages.isNotEmpty) 'before': messages.last.id,
+        if (older && _loadedLatest && messages.isNotEmpty)
+          'before': messages.last.id,
+        if (!_loadedLatest) 'includeOffline': true,
+        if (older || !_loadedLatest) 'includeArchive': true,
       });
       if (_disposed) return;
-      final byId = {for (final m in messages) m.id: m};
+      final offline = data['offline'] as String?;
+      final byId = {
+        if (_loadedLatest || offline != null)
+          for (final m in messages) m.id: m,
+      };
       final rows = (data['list'] as List<dynamic>).cast<Map<String, dynamic>>();
+      final archived = (data['archive'] as List?)?.cast<Map<String, dynamic>>();
+      int? oldest;
+      if (offline == null && archived != null && archived.isNotEmpty) {
+        oldest = _loadedLatest ? messages.lastOrNull?.sequence : null;
+        for (final row in rows) {
+          final sequence = (row['msgSeq'] as num).toInt();
+          if (oldest == null || sequence < oldest) oldest = sequence;
+        }
+      }
+      final entries = [
+        for (final row in rows) (row: row, local: false),
+        if (archived != null)
+          for (final row in archived)
+            if (oldest == null || (row['msgSeq'] as num) < oldest)
+              (row: row, local: true),
+      ];
       final newMarkdown = <String, String>{};
-      for (final row in rows) {
+      for (final (:row, local: _) in entries) {
         if (row['contentType'] != 3 || (row['recallTimestamp'] as num) > 0) {
           continue;
         }
@@ -96,14 +119,17 @@ class MessageController extends ChangeNotifier {
       final lastSequence = messages.firstOrNull?.sequence;
       final isLatestUpdate = !older && _loadedLatest;
       var animateWallpaper = false;
-      for (final row in rows) {
+      for (final (:row, :local) in entries) {
         final id = row['msgId'] as String;
+        if (local && byId.containsKey(id)) continue;
         final message = parseChatMessage(
           row,
+          local: local,
           markdownPreview: previews[id] ?? byId[id]?.text,
         );
         animateWallpaper |=
             isLatestUpdate &&
+            !local &&
             message.outgoing &&
             (lastSequence == null || message.sequence > lastSequence) &&
             !byId.containsKey(message.id);
@@ -117,12 +143,18 @@ class MessageController extends ChangeNotifier {
         _historyRows = HistoryRows(next);
       }
       // 已到历史末尾时，刷新新消息不会重新启用历史翻页。
-      if (older || wasEmpty) {
+      if (older || !_loadedLatest) {
         final nextHasMore = data['hasMore'] == true;
         changed |= hasMore != nextHasMore;
         hasMore = nextHasMore;
       }
-      if (!older) _loadedLatest = true;
+      if (offline != null) {
+        error = offline;
+        _failedOlder = false;
+        changed = true;
+      } else if (!older) {
+        _loadedLatest = true;
+      }
       if (animateWallpaper) _wallpaperUpdates.value++;
     } on ClientError catch (e) {
       error = e.message;

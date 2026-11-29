@@ -98,3 +98,7 @@ Android 以 [DrKLO/Telegram 的固定提交](https://github.com/DrKLO/Telegram/t
 群看板入口使用 Telegram 的置顶条样式。现有云湖协议仅标记文本、Markdown 和 HTML；尚无可验证的 A2UI 看板样例，不把 HTML 当作卡片执行。若后续确认看板有 A2UI 格式，再复用聊天卡片的解析与渲染组件。
 
 聊天文件夹参考同一 Android 提交的 `FiltersSetupActivity`、`FilterCreateActivity`、`FilterTabsView` 和 `DialogsActivity`，使用原件 `filters.json`、`filter_new.json`、`list_reorder`、`msg_actions`、`msg_edit`、`msg_delete` 和 `poll_add_*`。没有云湖归档、文件夹共享和 Premium 标签接口；本地设置不显示这些操作。
+
+## 本机备份
+
+备份只含本机留存的记录，每个会话最多 1000 条、2 MiB，不含附件文件。单个备份的加密前大小上限为 16 MiB；聊天记录部分超过限制时不会生成不完整的备份。导入只更新本机数据，不补写服务器历史；已下载的同编号记录优先于导入记录。

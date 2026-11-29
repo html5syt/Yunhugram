@@ -1,5 +1,23 @@
 /// 英文界面文本。
 const enStrings = {
+  'dataStorage': 'Data and Storage',
+  'backupImport': 'Import Backup',
+  'backupExport': 'Export Backup',
+  'backup_preferences': 'App Settings',
+  'backup_chats': 'Chat History and Folders',
+  'backup_accounts': 'Sign-in Information',
+  'backupPassword': 'Backup Password',
+  'backupRepeatPassword': 'Repeat Password',
+  'backupPasswordLength': 'Use at least 8 characters.',
+  'backupImported': 'Backup imported.',
+  'backupExported': 'Encrypted backup exported.',
+  'backupFileError':
+      'Could not read or write the backup file. Check file permissions and available space.',
+  'backupInvalid':
+      'This backup format is not supported, or the file is damaged.',
+  'backupFailed': 'Could not complete the backup operation. Try again.',
+  'backupScope':
+      'Backup files are encrypted. Only locally retained messages are included, without attachment files. Import replaces the current account’s chat folders.',
   'inviteCopied': 'Invitation link copied. Send it to your friend.',
   'dismiss': 'Close',
   'idRequired': 'Enter a Yunhu ID',

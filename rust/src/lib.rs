@@ -6,6 +6,7 @@ mod chats;
 mod engine;
 mod ffi;
 mod home;
+mod message_history;
 mod messages;
 mod network;
 mod profile;

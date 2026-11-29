@@ -1,8 +1,8 @@
 //! 文本消息与历史记录协议；非文本内容保留类别，不伪装成文本。
 use super::Status;
 use prost::Message;
-use serde::Serialize;
-#[derive(Clone, PartialEq, Message, Serialize)]
+use serde::{Deserialize, Serialize};
+#[derive(Clone, PartialEq, Message, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MessageContent {
     #[prost(string, tag = "1")]
@@ -16,7 +16,7 @@ pub struct MessageContent {
     #[prost(string, tag = "7")]
     pub form: String,
 }
-#[derive(Clone, PartialEq, Message, Serialize)]
+#[derive(Clone, PartialEq, Message, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Sender {
     #[prost(string, tag = "1")]
@@ -32,12 +32,12 @@ pub struct Sender {
     #[prost(message, repeated, tag = "7")]
     pub tag: Vec<SenderTag>,
 }
-#[derive(Clone, PartialEq, Message, Serialize)]
+#[derive(Clone, PartialEq, Message, Serialize, Deserialize)]
 pub struct SenderTag {
     #[prost(string, tag = "3")]
     pub text: String,
 }
-#[derive(Clone, PartialEq, Message, Serialize)]
+#[derive(Clone, PartialEq, Message, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MessageData {
     #[prost(string, tag = "1")]

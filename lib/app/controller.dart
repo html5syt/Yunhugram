@@ -122,6 +122,29 @@ class AppController extends ChangeNotifier {
     });
   }
 
+  /// 备份只包含已保存的会话，不包含设备标识。
+  AccountVault get accountBackup => _vault ?? const AccountVault();
+
+  /// 不覆盖本机凭据或切换账号；启用其他账号时由服务端核验。
+  Future<void> restoreAccountBackup(AccountVault incoming, int source) =>
+      _changeAccount(() async {
+        if (generation != source || phase != AppPhase.home) {
+          throw SessionClient.changed;
+        }
+        final current = accountBackup;
+        final merged = AccountVault(
+          activeId: current.activeId,
+          sessions: {...incoming.sessions, ...current.sessions},
+        );
+        try {
+          await credentials.saveAccounts(merged);
+        } catch (_) {
+          throw const ClientError('storage', '无法保存登录信息，请检查系统安全存储权限');
+        }
+        if (_disposed || generation != source) throw SessionClient.changed;
+        _vault = merged;
+      });
+
   Future<void> logout() => _changeAccount(() => _leaveAccount('logout'));
 
   Future<void> clearLocal() =>
@@ -141,6 +164,18 @@ class AppController extends ChangeNotifier {
       _vault = _vault!.activate(profile, session.token);
       unawaited(_saveAccounts());
     }
+    notifyListeners();
+  }
+
+  Future<void> setLanguage(String value) async {
+    if (locale.languageCode == value) return;
+    try {
+      await credentials.saveLanguage(value);
+    } catch (_) {
+      throw const ClientError('storage', '无法保存语言选择，请检查系统安全存储权限');
+    }
+    if (_disposed) return;
+    locale = Locale(value);
     notifyListeners();
   }
 

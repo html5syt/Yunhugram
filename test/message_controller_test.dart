@@ -48,6 +48,28 @@ Map<String, dynamic> _page(
 };
 
 void main() {
+  test('离线记录不开放机器人按钮，恢复联网后使用服务端记录', () async {
+    final archive = _page(3, more: false)['list'] as List<Map<String, dynamic>>;
+    archive.single['content'] = {'text': 'hello', 'buttons': 'saved'};
+    final client = _HistoryClient()
+      ..latest.addAll([
+        {'list': [], 'archive': archive, 'offline': '离线'},
+        _page(4, more: true),
+      ]);
+    final controller = MessageController(
+      client,
+      Peer.fromJson({'chatId': 'a', 'chatType': 1, 'name': '好友'}),
+      1,
+    );
+    addTearDown(controller.dispose);
+    await controller.load();
+    expect(controller.messages.single.buttons, isEmpty);
+    expect(controller.error, '离线');
+    await controller.retry();
+    expect(controller.messages.single.id, '4');
+    expect(controller.hasMore, isTrue);
+  });
+
   test('壁纸只随最新的本人消息变化，不随旧记录、重复刷新或收到的消息变化', () async {
     final client = _HistoryClient()
       ..latest.addAll([

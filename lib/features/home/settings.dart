@@ -1,6 +1,5 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
-import 'package:vector_graphics/vector_graphics.dart';
 import '../../app/controller.dart';
 import '../../core/client.dart';
 import '../../l10n/strings.dart';
@@ -16,8 +15,10 @@ import '../profile/activity_page.dart';
 import '../profile/subpage.dart';
 import 'accent_picker.dart';
 import 'account_selector.dart';
+import 'backup/page.dart';
 import 'controller.dart';
 import 'folders/settings.dart';
+import 'settings_row.dart';
 
 /// 在窄屏打开独立设置页。
 Future<void> openSettings(
@@ -117,7 +118,18 @@ class SettingsView extends StatelessWidget {
         padding: const EdgeInsets.only(bottom: 8),
         children: [
           _section(context, [
-            _SettingsRow(
+            if (app.client != null && app.activeAccountId != null)
+              SettingsRow(
+                title: s('dataStorage'),
+                icon: 'data',
+                colors: const (0xff59bf6e, 0xff39a952),
+                onTap: () => openProfilePage<void>(
+                  context,
+                  app,
+                  (_) => DataStoragePage(app: app, folders: home.folders),
+                ),
+              ),
+            SettingsRow(
               title: s('appearance'),
               subtitle: s(_themeLabel(app.theme)),
               icon: 'chat',
@@ -128,7 +140,7 @@ class SettingsView extends StatelessWidget {
                 (_) => _AppearanceView(app: app),
               ),
             ),
-            _SettingsRow(
+            SettingsRow(
               title: s('chatFolders'),
               icon: 'folders',
               colors: const (0xff54b5ed, 0xff298ee2),
@@ -138,7 +150,7 @@ class SettingsView extends StatelessWidget {
                 (_) => FolderSettings(app: app, home: home, strings: s),
               ),
             ),
-            _SettingsRow(
+            SettingsRow(
               title: s('language'),
               value: app.locale.languageCode == 'zh' ? '中文' : 'English',
               icon: 'language',
@@ -160,7 +172,7 @@ class SettingsView extends StatelessWidget {
                 0xffefa612,
                 0xffe77512,
               )),
-              _SettingsRow(
+              SettingsRow(
                 title: s('profileInvite'),
                 icon: 'invite',
                 colors: const (0xff1ca5ed, 0xff1488e1),
@@ -182,7 +194,7 @@ class SettingsView extends StatelessWidget {
     ProfileActivity activity,
     String icon,
     (int, int) colors,
-  ) => _SettingsRow(
+  ) => SettingsRow(
     title: s(activity.name),
     icon: icon,
     colors: colors,
@@ -300,7 +312,7 @@ class _AppearanceViewState extends State<_AppearanceView> {
             for (final theme in AppTheme.values)
               Semantics(
                 selected: theme == widget.app.theme,
-                child: _SettingsRow(
+                child: SettingsRow(
                   title: s(_themeLabel(theme)),
                   value: theme == widget.app.theme ? '✓' : null,
                   onTap: _saving
@@ -321,132 +333,4 @@ class _AppearanceViewState extends State<_AppearanceView> {
       ),
     );
   }
-}
-
-/// 对应 Telegram 设置行的尺寸；图标底板由画布绘制。
-class _SettingsRow extends StatelessWidget {
-  const _SettingsRow({
-    required this.title,
-    this.icon,
-    this.colors,
-    this.subtitle,
-    this.value,
-    this.onTap,
-  });
-  final String title;
-  final String? icon, subtitle, value;
-  final (int, int)? colors;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = TgTheme.of(context);
-    return ConstrainedBox(
-      constraints: BoxConstraints(minHeight: subtitle == null ? 50 : 60),
-      child: TgButton(
-        onPressed: onTap,
-        padding: const EdgeInsetsDirectional.fromSTEB(
-          18,
-          4,
-          20,
-          4,
-        ).resolve(Directionality.of(context)),
-        child: Row(
-          children: [
-            if (icon case final icon?) ...[
-              SizedBox.square(
-                dimension: 28,
-                child: CustomPaint(
-                  painter: _IconBackground(
-                    colors!,
-                    p.brightness == Brightness.dark,
-                  ),
-                  child: Center(
-                    child: VectorGraphic(
-                      loader: AssetBytesLoader(
-                        'assets/telegram/settings_$icon.vec',
-                      ),
-                      width: 24,
-                      height: 24,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 18),
-            ],
-            Expanded(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Tg.text(16, color: p.primaryText),
-                  ),
-                  if (subtitle case final subtitle?) ...[
-                    const SizedBox(height: 4),
-                    Text(
-                      subtitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Tg.text(13, color: p.secondaryText),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-            if (value case final value?) ...[
-              const SizedBox(width: 20),
-              Flexible(
-                child: Text(
-                  value,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Tg.text(16, color: p.accentText),
-                ),
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _IconBackground extends CustomPainter {
-  const _IconBackground(this.colors, this.dark);
-  final (int, int) colors;
-  final bool dark;
-  static const _edge = LinearGradient(
-    begin: Alignment.topCenter,
-    end: Alignment.bottomCenter,
-    colors: [Color(0x4dffffff), Color(0x00ffffff), Color(0x1affffff)],
-  );
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final rect = Offset.zero & size;
-    final background = RRect.fromRectAndRadius(rect, const Radius.circular(10));
-    final fill = LinearGradient(
-      begin: Alignment.topCenter,
-      end: Alignment.bottomCenter,
-      colors: [Color(colors.$1), Color(colors.$2)],
-    );
-    canvas.drawRRect(background, Paint()..shader = fill.createShader(rect));
-    if (dark) {
-      canvas.drawRRect(
-        background.deflate(.5),
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1
-          ..shader = _edge.createShader(rect),
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(_IconBackground old) =>
-      colors != old.colors || dark != old.dark;
 }
