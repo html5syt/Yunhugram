@@ -54,7 +54,7 @@ class _ProfileViewState extends State<ProfileView> {
   int _photoPlay = 0;
   AppController get _app => widget.app;
   Strings get s => widget.strings;
-  CoreClient get _client => _app.client!;
+  late final CoreClient _client = _app.client!;
   Map<String, dynamic> get _user => _app.user!;
   int get _birthday => (_details?['birthday'] as num?)?.toInt() ?? 0;
   String get _intro => _details?['introduction'] as String? ?? '';

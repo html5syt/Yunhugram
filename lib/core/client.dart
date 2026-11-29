@@ -22,6 +22,41 @@ class ClientError implements Exception {
   String toString() => message;
 }
 
+/// 旧页面持有固定账号的接口，不能在切换后请求或消费新会话的数据。
+class SessionClient implements CoreClient {
+  SessionClient(this._client, this.generation, this._isCurrent);
+  final CoreClient _client;
+  final int generation;
+  final bool Function() _isCurrent;
+  static const changed = ClientError('accountChanged', '账号已切换，请重试');
+
+  @override
+  Stream<Map<String, dynamic>> get updates => _client.updates.where(
+    (event) => _isCurrent() && event['generation'] == generation,
+  );
+
+  @override
+  Future<Map<String, dynamic>> request(
+    String type, [
+    Map<String, dynamic> args = const {},
+  ]) async {
+    if (!_isCurrent()) throw changed;
+    try {
+      final result = await _client.request(type, {
+        ...args,
+        '@generation': generation,
+      });
+      if (_isCurrent()) return result;
+    } catch (_) {
+      if (_isCurrent()) rethrow;
+    }
+    throw changed;
+  }
+
+  @override
+  void dispose() {}
+}
+
 /// 请求编号对应 Future，服务端更新单独广播；轮询不等待网络。
 class YhClient implements CoreClient {
   YhClient(Map<String, dynamic> config) {
@@ -71,6 +106,17 @@ class YhClient implements CoreClient {
       calloc.free(input);
     }
     try {
+      // 修改会话的命令已入队后，必须等核心确认结果，不能在超时后迟到换号。
+      if (const {
+        'emailLogin',
+        'phoneLogin',
+        'registerPhone',
+        'restoreSession',
+        'logout',
+        'forgetSession',
+      }.contains(type)) {
+        return await completion.future;
+      }
       return await completion.future.timeout(
         const Duration(seconds: 40),
         onTimeout: () => throw const ClientError('network', '请求超时，请重试'),

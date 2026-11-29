@@ -27,13 +27,14 @@ class HomePage extends StatefulWidget {
 }
 
 class _HomePageState extends State<HomePage> {
+  late final _client = widget.app.client!;
   late final _home = HomeController(
-    widget.app.client!,
+    _client,
     widget.app.generation,
     accountId: widget.app.user!['id'] as String,
     initialConnection: widget.app.currentConnection,
   )..refresh();
-  late final _search = HomeSearch(widget.app.client!);
+  late final _search = HomeSearch(_client);
   final _input = TextEditingController();
   final _focus = FocusNode();
   int _tab = 0;
@@ -108,7 +109,7 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> _markRead(Peer p) async {
     try {
-      await widget.app.client!.request('markRead', {'chatId': p.id});
+      await _client.request('markRead', {'chatId': p.id});
       if (mounted) {
         await _home.refresh();
       }
@@ -130,9 +131,7 @@ class _HomePageState extends State<HomePage> {
       return;
     }
     try {
-      await widget.app.client!.request('removeConversation', {
-        'chatId': c.peer.id,
-      });
+      await _client.request('removeConversation', {'chatId': c.peer.id});
       if (mounted) {
         await _home.refresh(force: true);
       }
@@ -157,7 +156,7 @@ class _HomePageState extends State<HomePage> {
         final created = await showTgPanel<bool>(
           context,
           (_) => BotPanel(
-            client: widget.app.client!,
+            client: _client,
             strings: s,
             avatar: widget.app.user!['avatarUrl'] as String,
           ),
@@ -184,7 +183,7 @@ class _HomePageState extends State<HomePage> {
         )
       : MessagePage(
           key: ValueKey(_selected!.key),
-          client: widget.app.client!,
+          client: _client,
           peer: _selected!,
           generation: widget.app.generation,
           strings: s,

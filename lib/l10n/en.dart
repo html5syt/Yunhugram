@@ -114,6 +114,8 @@ const enStrings = {
   'noOwnedBots': 'You have not created any bots yet.',
   'profile': 'Profile',
   'back': 'Back',
+  'switchAccount': 'Switch account',
+  'addAccount': 'Add account',
   'settings': 'Settings',
   'groupInfo': 'Group Info',
   'chatProfile': 'Chat Info',

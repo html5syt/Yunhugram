@@ -14,40 +14,29 @@ import '../../ui/theme.dart';
 import '../contacts/invitations.dart';
 import '../profile/activity_page.dart';
 import '../profile/subpage.dart';
+import 'account_selector.dart';
 import 'controller.dart';
 import 'folders/settings.dart';
 
-/// 在窄屏打开独立设置页。登录失效时关闭设置页及其弹窗。
+/// 在窄屏打开独立设置页。
 Future<void> openSettings(
   BuildContext context,
   AppController app,
   HomeController home,
 ) async {
-  final navigator = Navigator.of(context);
-  void closeOnLogout() {
-    if (app.phase != AppPhase.home && navigator.mounted) {
-      navigator.popUntil((route) => route.isFirst);
-    }
-  }
-
-  app.addListener(closeOnLogout);
-  try {
-    await pushTgPage<void>(
-      context,
-      (context) => ColoredBox(
-        color: TgTheme.of(context).surface,
-        child: SafeArea(
-          child: SettingsView(
-            app: app,
-            home: home,
-            onBack: () => Navigator.pop(context),
-          ),
+  await pushTgPage<void>(
+    context,
+    (context) => ColoredBox(
+      color: TgTheme.of(context).surface,
+      child: SafeArea(
+        child: SettingsView(
+          app: app,
+          home: home,
+          onBack: () => Navigator.pop(context),
         ),
       ),
-    );
-  } finally {
-    app.removeListener(closeOnLogout);
-  }
+    ),
+  );
 }
 
 /// 设置主列表。宽屏时放在详情栏内。
@@ -90,6 +79,8 @@ class SettingsView extends StatelessWidget {
                         ),
                   title: TgBarTitle(s('settings')),
                   actions: [
+                    if (app.activeAccountId != null && app.accounts.isNotEmpty)
+                      SettingsAccountSelector(app: app, strings: s),
                     Builder(
                       builder: (anchor) => TgMoreButton(
                         key: const ValueKey('settings_more'),

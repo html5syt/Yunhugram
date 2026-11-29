@@ -18,6 +18,7 @@ class YunhugramApp extends StatelessWidget {
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: controller,
     builder: (context, _) => WidgetsApp(
+      key: ValueKey((controller, controller.generation)),
       color: Tg.blue,
       debugShowCheckedModeBanner: false,
       title: 'Yunhugram',
@@ -41,7 +42,10 @@ class YunhugramApp extends StatelessWidget {
       },
       onGenerateRoute: (settings) => PageRouteBuilder<void>(
         settings: settings,
-        pageBuilder: (context, animation, secondary) => _Root(controller),
+        pageBuilder: (context, animation, secondary) => ListenableBuilder(
+          listenable: controller,
+          builder: (context, _) => _Root(controller),
+        ),
       ),
     ),
   );

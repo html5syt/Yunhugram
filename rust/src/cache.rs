@@ -16,19 +16,36 @@ pub struct Entry {
     pub data: Value,
 }
 impl Cache {
-    pub fn open(directory: &str) -> Self {
-        let path = PathBuf::from(directory).join("yhlib-cache.json");
-        let mut cache = std::fs::read(&path)
-            .ok()
-            .and_then(|b| serde_json::from_slice::<Self>(&b).ok())
-            .unwrap_or_default();
-        cache.path = path;
-        cache
-    }
-    pub fn set_owner(&mut self, owner: &str) {
-        if self.owner != owner {
-            self.entries.clear();
-            self.owner = owner.to_owned();
+    pub fn open_account(directory: &str, owner: &str) -> Self {
+        let directory = PathBuf::from(directory);
+        let key: String = owner
+            .as_bytes()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        let path = directory.join("accounts").join(format!("{key}.json"));
+        let legacy = directory.join("yhlib-cache.json");
+        let read = |path: &PathBuf| {
+            std::fs::read(path)
+                .ok()
+                .and_then(|b| serde_json::from_slice::<Self>(&b).ok())
+                .filter(|cache| cache.owner == owner)
+        };
+        if let Some(mut cache) = read(&path) {
+            cache.path = path;
+            return cache;
+        }
+        if let Some(mut cache) = read(&legacy) {
+            cache.path = path;
+            if cache.save().is_ok() {
+                let _ = std::fs::remove_file(legacy);
+            }
+            return cache;
+        }
+        Self {
+            owner: owner.to_owned(),
+            path,
+            ..Self::default()
         }
     }
     pub fn hash(&self, key: &str) -> String {
@@ -80,11 +97,10 @@ mod tests {
         assert_eq!(c.merge("chats", "a", "b".into(), json!([])), json!([]));
     }
     #[test]
-    fn a_different_account_cannot_read_previous_contacts() {
-        let mut c = Cache::default();
-        c.set_owner("1");
-        c.merge("contacts", "", "a".into(), json!([1]));
-        c.set_owner("2");
-        assert!(c.entries.is_empty());
+    fn a_different_account_has_a_different_cache_path() {
+        let first = Cache::open_account("unused-test-folder", "../1");
+        let second = Cache::open_account("unused-test-folder", "2");
+        assert_ne!(first.path, second.path);
+        assert_eq!(first.path.parent(), second.path.parent());
     }
 }

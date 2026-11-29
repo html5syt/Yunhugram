@@ -113,6 +113,8 @@ const zhStrings = {
   'noOwnedBots': '还没有创建任何机器人',
   'profile': '个人资料',
   'back': '返回',
+  'switchAccount': '切换账号',
+  'addAccount': '添加账号',
   'settings': '设置',
   'groupInfo': '群组资料',
   'chatProfile': '聊天资料',

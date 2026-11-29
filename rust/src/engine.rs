@@ -31,7 +31,7 @@ impl Engine {
         if config.device_id.is_empty() || config.cache_dir.is_empty() {
             return Err(CoreError::new("configuration", "缺少设备或保存目录设置"));
         }
-        let cache = Cache::open(&config.cache_dir);
+        let cache = Cache::default();
         Ok(Self {
             net: Network::new()?,
             config,
@@ -45,12 +45,47 @@ impl Engine {
         })
     }
     pub async fn execute(&mut self, args: &Value) -> Result<Value> {
+        ensure_generation(self.generation, args)?;
         let kind = args["@type"].as_str().unwrap_or_default();
-        let result = self.dispatch(kind, args).await;
-        if result.as_ref().is_err_and(|e| e.kind == "sessionExpired") {
-            self.clear_session();
+        let auth_request = auth::request(kind, args, &self.config.device_id, &self.config.platform);
+        if let Some((path, body)) = auth_request {
+            let data = self.net.json(path, "", body).await?;
+            if kind == "sendCode" {
+                return Ok(data);
+            }
+            if let Some(token) = data["token"].as_str() {
+                return self.open_session(token.to_owned(), None).await;
+            }
+            if kind == "registerPhone" {
+                return Ok(json!({"registered":true}));
+            }
+            return Err(CoreError::new("protocol", "登录响应缺少账号凭据"));
         }
-        result
+        match kind {
+            "restoreSession" => {
+                self.open_session(
+                    required(args, "token")?.to_owned(),
+                    args["accountId"].as_str(),
+                )
+                .await
+            }
+            "forgetSession" => Ok(json!({"generation": self.clear_session()})),
+            _ => {
+                let result = self.dispatch(kind, args).await;
+                if self.user.is_some()
+                    && kind != "getCaptcha"
+                    && result.as_ref().is_err_and(|e| e.kind == "sessionExpired")
+                {
+                    let previous = self.generation;
+                    self.clear_session();
+                    socket::publish(
+                        &self.updates,
+                        json!({"@type":"updateAuthorization","state":"loginRequired","generation":self.generation,"previousGeneration":previous}),
+                    );
+                }
+                result
+            }
+        }
     }
     async fn dispatch(&mut self, kind: &str, args: &Value) -> Result<Value> {
         if kind == "getCaptcha" {
@@ -67,34 +102,23 @@ impl Engine {
                 )
                 .await;
         }
-        if let Some((path, body)) =
-            auth::request(kind, args, &self.config.device_id, &self.config.platform)
-        {
-            let data = self.net.json(path, "", body).await?;
-            if kind == "sendCode" {
-                return Ok(data);
-            }
-            if let Some(token) = data["token"].as_str() {
-                return self.open_session(token.to_owned()).await;
-            }
-            if kind == "registerPhone" {
-                return Ok(json!({"registered":true}));
-            }
-            return Err(CoreError::new("protocol", "登录响应缺少账号凭据"));
-        }
         match kind {
-            "restoreSession" => self.open_session(required(args, "token")?.to_owned()).await,
             "logout" => {
                 self.require_session()?;
-                self.net
+                let result = self
+                    .net
                     .json(
                         "v1/user/logout",
                         &self.token,
                         json!({"device-id":self.config.device_id}),
                     )
-                    .await?;
-                self.clear_session();
-                Ok(json!({}))
+                    .await;
+                if let Err(error) = result {
+                    if error.kind != "sessionExpired" {
+                        return Err(error);
+                    }
+                }
+                Ok(json!({"generation": self.clear_session()}))
             }
             "getProfile" | "saveProfile" | "setProfilePhoto" | "setProfilePhone"
             | "getOwnedBots" | "editOwnedBot" => {
@@ -118,26 +142,31 @@ impl Engine {
             Ok(())
         }
     }
-    pub fn clear_session(&mut self) {
+    fn clear_session(&mut self) -> u64 {
         self.retry.clear();
         self.socket = None;
         self.token.clear();
         self.user = None;
         self.generation += 1;
-        self.cache.set_owner("");
-        self.save_cache();
-        socket::publish(
-            &self.updates,
-            json!({"@type":"updateAuthorization","state":"loginRequired","generation":self.generation}),
-        );
+        self.cache = Cache::default();
+        self.generation
     }
     pub fn save_cache(&self) {
         if self.cache.save().is_err() {
             socket::publish(
                 &self.updates,
-                json!({"@type":"updateWarning","kind":"storage","message":"无法保存到本地，请检查可用空间和目录权限"}),
+                json!({"@type":"updateWarning","kind":"storage","generation":self.generation,"message":"无法保存到本地，请检查可用空间和目录权限"}),
             );
         }
+    }
+}
+
+// 在出队时判断，避免账号切换之前排队的命令使用新账号的凭据。
+fn ensure_generation(current: u64, args: &Value) -> Result<()> {
+    if args["@generation"].as_u64() == Some(current) {
+        Ok(())
+    } else {
+        Err(CoreError::new("accountChanged", "账号已切换，请重试"))
     }
 }
 
@@ -146,4 +175,21 @@ pub fn required<'a>(args: &'a Value, key: &str) -> Result<&'a str> {
         .as_str()
         .filter(|s| !s.is_empty())
         .ok_or_else(|| CoreError::new("request", "操作参数不完整，请重试"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn queued_command_cannot_run_under_another_account() {
+        assert!(ensure_generation(2, &json!({"@generation": 2})).is_ok());
+        assert_eq!(
+            ensure_generation(2, &json!({"@generation": 1}))
+                .unwrap_err()
+                .kind,
+            "accountChanged"
+        );
+        assert!(ensure_generation(2, &json!({})).is_err());
+    }
 }

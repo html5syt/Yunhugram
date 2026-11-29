@@ -1,5 +1,6 @@
 import 'dart:math';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'account_vault.dart';
 
 /// 会话保存与清除按顺序执行；失败结果返回调用方，但后续操作仍可重试。
 class SerialWrites {
@@ -15,20 +16,24 @@ class SerialWrites {
 /// 仅使用系统安全存储，键名包含应用命名空间，避免与其他应用冲突。
 class Credentials {
   static const _storage = FlutterSecureStorage();
-  static const _session = 'yunhugram.session.v1',
+  static const _legacySession = 'yunhugram.session.v1',
+      _accounts = 'yunhugram.accounts.v1',
       _device = 'yunhugram.device.v1',
       _language = 'yunhugram.language.v1',
       _theme = 'yunhugram.theme.v1';
   final _writes = SerialWrites();
-  Future<String?> readToken() async {
+  Future<AccountVault> readAccounts() async {
     await _writes.settled;
-    return _storage.read(key: _session);
+    final saved = await _storage.read(key: _accounts);
+    if (saved != null) return AccountVault.decode(saved);
+    return AccountVault(legacy: await _storage.read(key: _legacySession));
   }
 
-  Future<void> saveToken(String value) =>
-      _writes.run(() => _storage.write(key: _session, value: value));
-  Future<void> clearToken() =>
-      _writes.run(() => _storage.delete(key: _session));
+  Future<void> saveAccounts(AccountVault value) => _writes.run(() async {
+    await _storage.write(key: _accounts, value: value.encode());
+    await _storage.delete(key: _legacySession);
+  });
+
   Future<String?> readLanguage() => _storage.read(key: _language);
   Future<void> saveLanguage(String value) =>
       _writes.run(() => _storage.write(key: _language, value: value));

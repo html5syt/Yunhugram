@@ -11,9 +11,19 @@ part 'desktop_menu.dart';
 
 /// 同一条操作按平台选用原版图标。
 class TgMenuItem {
-  const TgMenuItem(this.key, this.title, this.icon, {this.desktopIcon});
+  const TgMenuItem(
+    this.key,
+    this.title,
+    this.icon, {
+    this.desktopIcon,
+    this.leading,
+    this.selected = false,
+    this.groupStart = false,
+  });
   final String key, title, icon;
   final String? desktopIcon;
+  final Widget? leading;
+  final bool selected, groupStart;
 }
 
 const _rim = 8.0, _rowHeight = 48.0, _minimumWidth = 196.0;
@@ -24,6 +34,7 @@ Future<String?> showTgMenu(
   List<TgMenuItem> items, {
   required String label,
   Color dimColor = const Color(0x00000000),
+  double minimumWidth = _minimumWidth,
 }) {
   final nav = Navigator.of(anchorContext, rootNavigator: true);
   final overlay = nav.overlay!.context.findRenderObject()! as RenderBox;
@@ -34,7 +45,7 @@ Future<String?> showTgMenu(
   final reduced = MediaQuery.disableAnimationsOf(anchorContext);
   if (items.isEmpty) return Future.value();
   final theme = InheritedTheme.capture(from: anchorContext, to: nav.context);
-  if (tgUsesDesktopUi) {
+  if (tgUsesDesktopUi && !items.any((item) => item.leading != null)) {
     return nav.push<String>(
       _DesktopMenuRoute(
         label,
@@ -50,7 +61,7 @@ Future<String?> showTgMenu(
     );
   }
   final painter = TextPainter(textDirection: direction, textScaler: textScaler);
-  var width = _minimumWidth;
+  var width = minimumWidth;
   for (final item in items) {
     painter.text = TextSpan(text: item.title, style: Tg.text(16));
     painter.layout();
@@ -241,23 +252,45 @@ class _MenuSurfaceState extends State<_MenuSurface> {
                   final start = widget.timing._rowStart(index);
                   return AnimatedBuilder(
                     animation: widget.animation,
-                    child: TgButton(
-                      padding: const EdgeInsets.symmetric(horizontal: 18),
-                      onPressed: () => Navigator.pop(context, item.key),
-                      highlightColor: colors.selector,
-                      child: Row(
-                        children: [
-                          TgIcon(item.icon, color: colors.icon),
-                          const SizedBox(width: 19),
-                          Expanded(
-                            child: Text(
-                              item.title,
-                              style: Tg.text(16, color: colors.ink),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        border: item.groupStart
+                            ? Border(
+                                top: BorderSide(
+                                  color: TgTheme.of(context).divider,
+                                  width:
+                                      1 /
+                                      MediaQuery.devicePixelRatioOf(context),
+                                ),
+                              )
+                            : null,
+                      ),
+                      child: Semantics(
+                        selected: item.selected ? true : null,
+                        child: TgButton(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: item.leading == null ? 18 : 12,
                           ),
-                        ],
+                          onPressed: item.selected
+                              ? null
+                              : () => Navigator.pop(context, item.key),
+                          highlightColor: colors.selector,
+                          child: Row(
+                            children: [
+                              item.leading ??
+                                  TgIcon(item.icon, color: colors.icon),
+                              SizedBox(width: item.leading == null ? 19 : 13),
+                              Expanded(
+                                child: Text(
+                                  item.title,
+                                  style: Tg.text(16, color: colors.ink),
+                                  maxLines: item.leading == null ? 1 : 2,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
                     ),
                     builder: (_, child) {

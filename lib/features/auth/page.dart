@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import '../../core/client.dart';
 import '../../l10n/strings.dart';
+import '../../ui/bar.dart';
 import '../../ui/button.dart';
 import '../../ui/dialogs.dart';
 import '../../ui/floating_button.dart';
@@ -21,12 +22,14 @@ class AuthPage extends StatefulWidget {
     required this.strings,
     required this.onAuthenticated,
     required this.onLanguage,
+    this.canCancel = false,
     super.key,
   });
   final CoreClient client;
   final Strings strings;
   final Future<void> Function(Map<String, dynamic>) onAuthenticated;
   final VoidCallback onLanguage;
+  final bool canCancel;
   @override
   State<AuthPage> createState() => _AuthPageState();
 }
@@ -86,8 +89,35 @@ class _AuthPageState extends State<AuthPage> {
         ),
         child: ListenableBuilder(
           listenable: _auth,
-          builder: (context, _) =>
-              _buildStep(showIllustration, TgTheme.of(context)),
+          builder: (context, _) {
+            final step = _buildStep(showIllustration, TgTheme.of(context));
+            if (!widget.canCancel) return step;
+            final canPop = !_auth.busy && !_auth.sending;
+            return PopScope(
+              canPop: canPop,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  step,
+                  if (canPop)
+                    PositionedDirectional(
+                      start: 0,
+                      top: 0,
+                      child: TgBarButton(
+                        'ic_ab_back',
+                        width: 56,
+                        label: widget.strings('back'),
+                        onTap: () {
+                          if (!_auth.busy && !_auth.sending) {
+                            Navigator.maybePop(context);
+                          }
+                        },
+                      ),
+                    ),
+                ],
+              ),
+            );
+          },
         ),
       ),
     );
