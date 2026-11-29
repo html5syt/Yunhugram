@@ -230,6 +230,7 @@ const enStrings = {
   'chatBotCardSent': 'Sent to the bot.',
   'chatBotCardFailed': 'Could not send. Return to the chat and try again.',
   'chatBotCardInvalid': 'Some values are too long or invalid.',
+  'chatBoardWebPreview': 'View Web Board',
   'chatBoardRichUnsupported': 'This rich board cannot be previewed yet',
   'search': 'Search',
   'searchHint': 'Search',

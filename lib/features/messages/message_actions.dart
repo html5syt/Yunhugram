@@ -94,7 +94,7 @@ Future<void> activateMessageAction(
         s,
         action.label,
         message.markdown!,
-        markdown: true,
+        format: ChatDocumentFormat.markdown,
       );
       return;
     case InlineActionKind.report:

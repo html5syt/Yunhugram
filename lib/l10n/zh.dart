@@ -225,6 +225,7 @@ const zhStrings = {
   'chatBotCardSent': '已发送给机器人。',
   'chatBotCardFailed': '发送失败，请返回聊天后重试。',
   'chatBotCardInvalid': '填写的内容过多，或格式不正确。',
+  'chatBoardWebPreview': '查看网页看板',
   'chatBoardRichUnsupported': '此富媒体看板暂不支持预览',
   'search': '搜索',
   'searchHint': '搜索',

@@ -11,6 +11,7 @@ import '../../ui/dialogs.dart';
 import '../../ui/page_route.dart';
 import '../../ui/theme.dart';
 import '../profile/subpage.dart';
+import 'chat_html.dart';
 
 List<md.Node> _parse(String source) => md.Document(
   encodeHtml: false,
@@ -35,17 +36,21 @@ String _preview(String source) {
       : clipped;
 }
 
+enum ChatDocumentFormat { text, markdown, html }
+
 Future<void> openChatDocument(
   BuildContext context,
   Strings strings,
   String title,
   String source, {
-  bool markdown = false,
+  ChatDocumentFormat format = ChatDocumentFormat.text,
   String author = '',
 }) async {
-  final parsed = markdown
-      ? compute(_parse, source)
-      : Future.value(<md.Node>[md.Text(source)]);
+  final parsed = switch (format) {
+    ChatDocumentFormat.markdown => compute(_parse, source),
+    ChatDocumentFormat.html => compute(readChatHtml, source),
+    ChatDocumentFormat.text => Future.value(<md.Node>[md.Text(source)]),
+  };
   await pushTgPage<void>(
     context,
     (_) => ProfileSubpage(
@@ -64,7 +69,9 @@ Future<void> openChatDocument(
               ),
             );
           }
-          final rows = blocks ?? [md.Text(source)];
+          final rows = blocks == null || blocks.isEmpty
+              ? [md.Text(strings('chatBoardRichUnsupported'))]
+              : blocks;
           return ColoredBox(
             color: palette.surface,
             child: ListView.builder(
@@ -169,6 +176,14 @@ class _DocumentBlockState extends State<_DocumentBlock> {
     final level = node.tag.length == 2 && node.tag.startsWith('h')
         ? int.tryParse(node.tag.substring(1))
         : null;
+    if (node.tag == 'p' && depth > 0) {
+      return TextSpan(
+        children: [
+          for (final child in children) _span(child, p, tap, depth + 1),
+          const TextSpan(text: '\n'),
+        ],
+      );
+    }
     if (node.tag == 'br') return const TextSpan(text: '\n');
     if (node.tag == 'img') return TextSpan(text: node.attributes['alt'] ?? '');
     if (node.tag == 'hr') {

@@ -74,11 +74,15 @@ Future<void> openChatBoard(
     context,
     strings,
     title,
-    kind == 1 || kind == 2
+    kind == 1 || kind == 2 || kind == 3
         ? board['content'] as String
         : strings('chatBoardRichUnsupported'),
     author: board['botName'] as String? ?? '',
-    markdown: kind == 2,
+    format: switch (kind) {
+      2 => ChatDocumentFormat.markdown,
+      3 => ChatDocumentFormat.html,
+      _ => ChatDocumentFormat.text,
+    },
   );
 }
 
@@ -116,7 +120,7 @@ class _ChatBoardBarState extends State<ChatBoardBar> {
     final line = end < 0 ? content : content.substring(0, end);
     final preview = kind == 1 || kind == 2
         ? String.fromCharCodes(line.trim().runes.take(256))
-        : s('chatBoardRichUnsupported');
+        : s(kind == 3 ? 'chatBoardWebPreview' : 'chatBoardRichUnsupported');
     final env = (
       direction: Directionality.of(context),
       scale: MediaQuery.textScalerOf(context),
