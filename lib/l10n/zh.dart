@@ -2,6 +2,8 @@
 const zhStrings = {
   'attach': '添加附件',
   'gallery': '相册',
+  'gallerySelect': '选择',
+  'galleryDeselect': '取消选择',
   'galleryAllowAccess': '允许访问照片和视频',
   'galleryManageAccess': '管理权限',
   'galleryEmpty': '暂无照片或视频',

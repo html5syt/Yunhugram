@@ -10,6 +10,7 @@ import '../../../ui/menu.dart';
 import '../../../ui/progress.dart';
 import '../../../ui/theme.dart';
 import '../attachment_kind.dart';
+import 'preview.dart';
 import 'tile.dart';
 
 typedef GalleryResult = ({List<ChatAttachment> items, bool browseFiles});
@@ -60,6 +61,8 @@ class _GalleryState extends State<_Gallery> {
   int _album = 0, _page = 0;
   bool _more = true, _loading = false, _exporting = false, _failed = false;
   String? _error;
+  Future<void>? _paging;
+  bool _previewing = false;
 
   @override
   void initState() {
@@ -110,8 +113,14 @@ class _GalleryState extends State<_Gallery> {
     unawaited(_loadPage());
   }
 
-  Future<void> _loadPage() async {
-    if (_loading || !_more || _albums.isEmpty) return;
+  Future<void> _loadPage() {
+    // 预览和网格接近末尾时等待同一页请求。
+    if (_paging case final pending?) return pending;
+    if (_loading || !_more || _albums.isEmpty) return Future.value();
+    return _paging = _fetchPage().whenComplete(() => _paging = null);
+  }
+
+  Future<void> _fetchPage() async {
     setState(() => _loading = true);
     try {
       final page = await _albums[_album].getAssetListPaged(
@@ -151,10 +160,29 @@ class _GalleryState extends State<_Gallery> {
 
   void _toggle(AssetEntity asset) => setState(() {
     _error = null;
-    if (_chosen.remove(asset.id) == null && _chosen.length < _selectionLimit) {
-      _chosen[asset.id] = asset;
-    }
+    toggleGallerySelection(_chosen, asset, _selectionLimit);
   });
+
+  Future<void> _preview(int index) async {
+    if (_previewing || _exporting) return;
+    _previewing = true;
+    try {
+      final send = await showGalleryPreview(
+        context,
+        widget.s,
+        assets: _assets,
+        initialIndex: index,
+        chosen: _chosen,
+        selectionLimit: _selectionLimit,
+        loadMore: _loadPage,
+      );
+      if (!mounted) return;
+      setState(() => _error = null);
+      if (send == true) await _send();
+    } finally {
+      _previewing = false;
+    }
+  }
 
   Future<void> _send() async {
     setState(() {
@@ -328,9 +356,17 @@ class _GalleryState extends State<_Gallery> {
                                           ? 'attachmentVideo'
                                           : 'attachmentPhoto',
                                     ),
-                                    onTap: _exporting
+                                    selectionLabel: s(
+                                      selected == 0
+                                          ? 'gallerySelect'
+                                          : 'galleryDeselect',
+                                    ),
+                                    onSelect: _exporting
                                         ? null
                                         : () => _toggle(asset),
+                                    onPreview: _exporting
+                                        ? null
+                                        : () => _preview(index),
                                   );
                                 },
                               ),

@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:photo_manager/photo_manager.dart';
 
 import '../../../ui/theme.dart';
+import 'selection_mark.dart';
 
 /// 缩略图、时长和选中序号共用一个绘制层，滚出缓存范围即释放图片。
 class GalleryTile extends StatefulWidget {
@@ -12,14 +13,16 @@ class GalleryTile extends StatefulWidget {
     required this.asset,
     required this.order,
     required this.label,
-    required this.onTap,
+    required this.onPreview,
+    required this.onSelect,
+    required this.selectionLabel,
     super.key,
   });
 
   final AssetEntity asset;
-  final String label;
+  final String label, selectionLabel;
   final int order;
-  final VoidCallback? onTap;
+  final VoidCallback? onPreview, onSelect;
 
   @override
   State<GalleryTile> createState() => _GalleryTileState();
@@ -64,34 +67,56 @@ class _GalleryTileState extends State<GalleryTile> {
     final duration = widget.asset.type == AssetType.video
         ? widget.asset.duration
         : null;
-    return Semantics(
-      button: true,
-      selected: selected,
-      label: widget.label,
-      onTap: widget.onTap,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        excludeFromSemantics: true,
-        onTap: widget.onTap,
-        child: TweenAnimationBuilder<double>(
-          tween: Tween(end: selected ? 1 : 0),
-          duration: MediaQuery.disableAnimationsOf(context)
-              ? Duration.zero
-              : const Duration(milliseconds: 200),
-          curve: Curves.easeOutCubic,
-          builder: (_, amount, _) => CustomPaint(
-            painter: _TilePainter(
-              _thumb,
-              widget.order,
-              amount,
-              duration,
-              p.panel.surface,
-              p.divider,
-              p.floating.fill,
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        Semantics(
+          button: true,
+          label: widget.label,
+          onTap: widget.onPreview,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            excludeFromSemantics: true,
+            onTap: widget.onPreview,
+            child: TweenAnimationBuilder<double>(
+              tween: Tween(end: selected ? 1 : 0),
+              duration: MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero
+                  : const Duration(milliseconds: 200),
+              curve: Curves.easeOutCubic,
+              builder: (_, amount, _) => CustomPaint(
+                painter: _TilePainter(
+                  _thumb,
+                  widget.order,
+                  amount,
+                  duration,
+                  p.panel.surface,
+                  p.divider,
+                  p.floating.fill,
+                  Directionality.of(context),
+                ),
+              ),
             ),
           ),
         ),
-      ),
+        PositionedDirectional(
+          top: 0,
+          end: 0,
+          width: 40,
+          height: 40,
+          child: Semantics(
+            button: true,
+            selected: selected,
+            label: widget.selectionLabel,
+            onTap: widget.onSelect,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              excludeFromSemantics: true,
+              onTap: widget.onSelect,
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -105,6 +130,7 @@ class _TilePainter extends CustomPainter {
     this.background,
     this.placeholder,
     this.selected,
+    this.direction,
   );
 
   final ui.Image? image;
@@ -112,6 +138,7 @@ class _TilePainter extends CustomPainter {
   final double progress;
   final int? duration;
   final Color background, placeholder, selected;
+  final TextDirection direction;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -159,25 +186,11 @@ class _TilePainter extends CustomPainter {
       );
       label.dispose();
     }
-    final center = Offset(box.right - 17, 17);
-    canvas.drawCircle(
-      center,
-      11,
-      paint..color = Color.lerp(const Color(0x66000000), selected, progress)!,
+    final center = Offset(
+      direction == TextDirection.rtl ? 17 : box.right - 17,
+      17,
     );
-    canvas.drawCircle(
-      center,
-      10.5,
-      paint
-        ..color = white
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.2,
-    );
-    if (order > 0) {
-      final label = _text('$order', 12);
-      label.paint(canvas, center - Offset(label.width / 2, label.height / 2));
-      label.dispose();
-    }
+    paintGallerySelection(canvas, center, 11, order, progress, selected, paint);
   }
 
   TextPainter _text(String text, double size) => TextPainter(
@@ -200,5 +213,6 @@ class _TilePainter extends CustomPainter {
       old.duration != duration ||
       old.background != background ||
       old.placeholder != placeholder ||
-      old.selected != selected;
+      old.selected != selected ||
+      old.direction != direction;
 }

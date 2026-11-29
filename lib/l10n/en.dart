@@ -2,6 +2,8 @@
 const enStrings = {
   'attach': 'Attach',
   'gallery': 'Gallery',
+  'gallerySelect': 'Select',
+  'galleryDeselect': 'Deselect',
   'galleryAllowAccess': 'Allow access to photos and videos',
   'galleryManageAccess': 'Manage access',
   'galleryEmpty': 'No photos or videos',
