@@ -32,6 +32,10 @@ pub struct GroupInfo {
     pub permission_level: i32,
     #[prost(bool, tag = "14")]
     pub do_not_disturb: bool,
+    #[prost(string, repeated, tag = "20")]
+    pub admin: Vec<String>,
+    #[prost(string, tag = "23")]
+    pub owner: String,
     #[prost(bool, tag = "30")]
     pub hide_group_members: bool,
 }

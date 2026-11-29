@@ -124,6 +124,8 @@ const enStrings = {
   'noGroupMembers': 'No members found',
   'groupOwner': 'Owner',
   'groupAdmin': 'Admin',
+  'groupTags': 'Group Tags',
+  'groupTagsEmpty': 'This member has no group tags',
   'groupMember': 'Member',
   'readChatDocument': 'Read More',
   'openChatLink': 'Open Link',

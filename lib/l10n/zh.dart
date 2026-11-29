@@ -123,6 +123,8 @@ const zhStrings = {
   'noGroupMembers': '未找到成员',
   'groupOwner': '群主',
   'groupAdmin': '管理员',
+  'groupTags': '群内标签',
+  'groupTagsEmpty': '该成员没有群内标签',
   'groupMember': '成员',
   'readChatDocument': '展开全文',
   'openChatLink': '打开链接',

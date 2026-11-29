@@ -15,6 +15,8 @@ class MessageBubble extends LeafRenderObjectWidget {
     this.desktop = false,
     this.desktopTime,
     this.tail,
+    this.senderRole = '',
+    this.onRole,
     this.joinAbove = false,
     this.joinBelow = false,
     super.key,
@@ -24,6 +26,8 @@ class MessageBubble extends LeafRenderObjectWidget {
   final Strings strings;
   final bool group, joinAbove, joinBelow, desktop;
   final String? desktopTime;
+  final String senderRole;
+  final VoidCallback? onRole;
   final DesktopBubbleTail? tail;
 
   void _configure(BuildContext context, RenderMessageBubble box) {
@@ -45,6 +49,7 @@ class MessageBubble extends LeafRenderObjectWidget {
           ? null
           : ChatWallpaper.gradientOf(context),
     );
+    box.configureRole(onRole);
     box.configure(
       (
         body: data.recalled
@@ -55,6 +60,7 @@ class MessageBubble extends LeafRenderObjectWidget {
             ? strings('messageUnsupported')
             : data.text,
         sender: group && !data.outgoing && !joinAbove ? data.sender : '',
+        role: joinAbove ? '' : senderRole,
         time: desktopTime ?? data.time,
         group: group,
         outgoing: data.outgoing,

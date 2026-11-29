@@ -9,6 +9,7 @@ import 'bubble_outline.dart';
 typedef BubbleData = ({
   String body,
   String sender,
+  String role,
   String time,
   bool outgoing,
   bool group,
@@ -21,6 +22,7 @@ typedef BubbleLayout = ({
   double height,
   Offset text,
   Offset sender,
+  Rect? role,
   Offset time,
   Path? android,
   RRect? desktop,
@@ -28,6 +30,35 @@ typedef BubbleLayout = ({
 });
 
 const _side = 11.0, _top = 7.0, _bottom = 5.0, _gap = 8.0;
+
+double _roleWidth(
+  BubbleData data,
+  CellEnvironment env,
+  TgTextLayout role,
+  double maxText,
+  double fontSize,
+) {
+  if (data.role.isEmpty || data.sender.isEmpty || maxText < 42) return 0;
+  role.layout(data.role, Tg.text(fontSize), env, maxText * .44 - 8);
+  return role.width + 8;
+}
+
+Rect? _roleBox(
+  double width,
+  double trailing,
+  double y,
+  double senderHeight,
+  TgTextLayout role,
+  TextDirection direction,
+  double leading,
+) => width == 0
+    ? null
+    : Rect.fromLTWH(
+        direction == TextDirection.ltr ? trailing - width + 8 : leading,
+        y + (senderHeight - role.height) / 2,
+        width - 8,
+        role.height,
+      );
 
 /// Android 沿用窄气泡的最大宽度和独立的时间字号。
 BubbleLayout measureAndroidBubble(
@@ -37,17 +68,19 @@ BubbleLayout measureAndroidBubble(
   TgTextLayout body,
   TgTextLayout sender,
   TgTextLayout time,
+  TgTextLayout role,
 ) {
   final maxText = math.max(
     0.0,
     math.min(width - 40.0, width * .84 - _side * 2),
   );
   final hasSender = data.sender.isNotEmpty;
+  final roleWidth = _roleWidth(data, env, role, maxText, 12);
   sender.layout(
     data.sender,
     Tg.text(14, weight: FontWeight.w500),
     env,
-    maxText,
+    maxText - roleWidth,
   );
   time.layout(data.time, Tg.text(12), env, maxText);
   body.layout(data.body, Tg.text(16), env, maxText);
@@ -59,7 +92,7 @@ BubbleLayout measureAndroidBubble(
       (lines.isEmpty || lines.last.left < 1) &&
       lastLine + _gap + time.width <= maxText;
   final textWidth = math.max(
-    math.max(body.width, sender.width),
+    math.max(body.width, sender.width + roleWidth),
     inline ? lastLine + _gap + time.width : time.width,
   );
   final bubbleWidth = math.min(width, textWidth + _side * 2);
@@ -76,7 +109,19 @@ BubbleLayout measureAndroidBubble(
   return (
     height: bottom + (data.joinBelow ? 1 : 3),
     text: Offset(x + _side, textY),
-    sender: Offset(x + _side, y + _top),
+    sender: Offset(
+      x + _side + (env.direction == TextDirection.rtl ? roleWidth : 0),
+      y + _top,
+    ),
+    role: _roleBox(
+      roleWidth,
+      x + bubbleWidth - _side,
+      y + _top,
+      sender.height,
+      role,
+      env.direction,
+      x + _side,
+    ),
     time: Offset(x + bubbleWidth - _side - time.width, timeY),
     android: bubbleOutline(
       Rect.fromLTRB(x, y, x + bubbleWidth, bottom),
@@ -100,6 +145,7 @@ BubbleLayout measureDesktopBubble(
   TgTextLayout body,
   TgTextLayout sender,
   TgTextLayout time,
+  TgTextLayout role,
 ) {
   const pad = 11.0, vertical = 8.0, dateDx = 2.0, dateDy = 5.0;
   const maxWidth = TgDesktopChatMetrics.messageMaxWidth;
@@ -115,7 +161,8 @@ BubbleLayout measureDesktopBubble(
   );
   final available = math.max(0.0, width - left - rightMargin);
   final maxText = math.max(0.0, math.min(available, maxWidth) - 2 * pad);
-  sender.layout(data.sender, _desktopName, env, maxText);
+  final roleWidth = _roleWidth(data, env, role, maxText, 11);
+  sender.layout(data.sender, _desktopName, env, maxText - roleWidth);
   time.layout(data.time, _desktopText, env, maxText);
   body.layout(data.body, _desktopText, env, maxText);
   final lines = body.lines;
@@ -126,7 +173,7 @@ BubbleLayout measureDesktopBubble(
       (lines.isEmpty || lines.last.left < 1) &&
       lastLine + skip <= maxText;
   final contentWidth = math.max(
-    math.max(body.width, sender.width),
+    math.max(body.width, sender.width + roleWidth),
     inline ? lastLine + skip : time.width,
   );
   final bubbleWidth = math.min(available, contentWidth.ceil() + 2 * pad);
@@ -144,7 +191,19 @@ BubbleLayout measureDesktopBubble(
   return (
     height: bottom + TgDesktopChatMetrics.messageBottom,
     text: Offset(x + pad, textY),
-    sender: Offset(x + pad, y + vertical),
+    sender: Offset(
+      x + pad + (env.direction == TextDirection.rtl ? roleWidth : 0),
+      y + vertical,
+    ),
+    role: _roleBox(
+      roleWidth,
+      x + bubbleWidth - pad,
+      y + vertical,
+      sender.height,
+      role,
+      env.direction,
+      x + pad,
+    ),
     time: Offset(
       x + bubbleWidth - pad + dateDx - time.width,
       bottom - vertical + dateDy - time.height,

@@ -25,6 +25,15 @@ pub struct Sender {
     pub name: String,
     #[prost(string, tag = "4")]
     pub avatar_url: String,
+    #[prost(string, repeated, tag = "6")]
+    pub tag_old: Vec<String>,
+    #[prost(message, repeated, tag = "7")]
+    pub tag: Vec<SenderTag>,
+}
+#[derive(Clone, PartialEq, Message, Serialize)]
+pub struct SenderTag {
+    #[prost(string, tag = "3")]
+    pub text: String,
 }
 #[derive(Clone, PartialEq, Message, Serialize)]
 #[serde(rename_all = "camelCase")]

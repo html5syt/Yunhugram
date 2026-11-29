@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 /// 收到消息后先提取显示所需的数据，绘制时直接使用。
 typedef ChatMessage = ({
   String id,
@@ -11,6 +13,7 @@ typedef ChatMessage = ({
   String senderId,
   String senderAvatar,
   String sender,
+  String senderTags,
   bool outgoing,
   bool recalled,
   bool supported,
@@ -39,6 +42,7 @@ ChatMessage parseChatMessage(
     markdown: markdown,
     a2ui: a2ui,
     sender: (sender?['name'] as String?) ?? '',
+    senderTags: _tags(sender),
     senderId: (sender?['chatId'] as String?) ?? '',
     senderAvatar: (sender?['avatarUrl'] as String?) ?? '',
     outgoing: data['direction'] == 'right',
@@ -46,6 +50,29 @@ ChatMessage parseChatMessage(
     supported: kind == 1 || markdown != null || a2ui != null,
   );
 }
+
+String _tags(Map<String, dynamic>? sender) {
+  final modern = sender?['tag'] as List? ?? const [];
+  final legacy = sender?['tagOld'] as List? ?? const [];
+  if (modern.isEmpty && legacy.isEmpty) return '';
+  final labels = <String>{};
+  for (final tag in modern) {
+    if (tag case {'text': String text} when text.trim().isNotEmpty) {
+      labels.add(text);
+    }
+  }
+  if (labels.isEmpty) {
+    for (final tag in legacy) {
+      if (tag is String && tag.trim().isNotEmpty) labels.add(tag);
+    }
+  }
+  // 只有点开头衔时才拆出标签；相同消息重复刷新时仍可直接比较。
+  return labels.isEmpty ? '' : jsonEncode(labels.toList(growable: false));
+}
+
+List<String> chatMessageTags(ChatMessage message) => message.senderTags.isEmpty
+    ? const []
+    : (jsonDecode(message.senderTags) as List).cast<String>();
 
 /// 同日、同一发送者的相邻消息可连在一起。Android 最多五分钟，桌面少于十五分钟。
 bool joinsMessage(

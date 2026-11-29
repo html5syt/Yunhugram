@@ -4,6 +4,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yunhugram/features/messages/bubble.dart';
+import 'package:yunhugram/features/messages/group_roles.dart';
 import 'package:yunhugram/features/messages/message.dart';
 import 'package:yunhugram/features/messages/wallpaper.dart';
 import 'package:yunhugram/l10n/strings.dart';
@@ -36,6 +37,17 @@ ChatMessage _message(
 });
 
 void main() {
+  test('群主优先于管理员，自定义标签不会提升权限', () {
+    final roles = GroupRoles({
+      'owner': 'a',
+      'admin': ['a', 'b'],
+    });
+    expect(roles.title('a', false), 'groupOwner');
+    expect(roles.title('b', false), 'groupAdmin');
+    expect(roles.title('c', true), 'groupMember');
+    expect(roles.title('c', false), isNull);
+  });
+
   testWidgets('过长标题在 16dp 内渐隐，日夜共用文字位置', (tester) async {
     await tester.runAsync(() async {
       final line = TgTextLayout.fadingLine();

@@ -13,9 +13,11 @@ import 'bubble.dart';
 import 'chat_markdown.dart';
 import 'controller.dart';
 import 'desktop_bubble_tail.dart';
+import 'group_roles.dart';
 import 'history_date_visibility.dart';
 import 'history_sliver.dart';
 import 'history_top_layer.dart';
+import 'message.dart';
 import 'wallpaper.dart';
 
 /// 消息和加载提示变化时才更新列表。输入文字和发送进度不会更新列表。
@@ -206,9 +208,27 @@ class _MessageHistoryState extends State<MessageHistory>
                           final interactive =
                               !message.recalled && message.a2ui != null;
                           final action = interactive || document != null;
+                          final tagged = message.senderTags.isNotEmpty;
+                          final role =
+                              group && !message.outgoing && !message.recalled
+                              ? model.groupRoles?.title(
+                                      message.senderId,
+                                      tagged,
+                                    ) ??
+                                    (tagged ? 'groupMember' : null)
+                              : null;
                           final bubble = MessageBubble(
                             key: action ? null : row.key,
                             data: message,
+                            senderRole: role == null ? '' : strings(role),
+                            onRole: role == null
+                                ? null
+                                : () => showGroupTags(
+                                    context,
+                                    strings,
+                                    message.sender,
+                                    chatMessageTags(message),
+                                  ),
                             strings: strings,
                             group: group,
                             desktop: desktop,

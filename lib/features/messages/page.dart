@@ -60,7 +60,10 @@ class _MessagePageState extends State<MessagePage> {
         widget.peer,
         widget.generation,
       );
-      history.then((_) => board.refresh());
+      history.then((_) async {
+        await board.refresh();
+        await _model.loadGroupRoles();
+      });
     }
   }
 

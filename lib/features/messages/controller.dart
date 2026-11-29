@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import '../../core/client.dart';
 import '../home/models.dart';
 import 'chat_markdown.dart';
+import 'group_roles.dart';
 import 'history_rows.dart';
 import 'message.dart';
 
@@ -23,6 +24,7 @@ class MessageController extends ChangeNotifier {
   List<ChatMessage> messages = const [];
   HistoryRows _historyRows = HistoryRows(const []);
   HistoryRows get historyRows => _historyRows;
+  GroupRoles? groupRoles;
   final sending = ValueNotifier(false);
   final _wallpaperUpdates = ValueNotifier(0);
   bool _loadedLatest = false;
@@ -129,6 +131,20 @@ class MessageController extends ChangeNotifier {
     } finally {
       loading = false;
       if (!_disposed && (changed || wasEmpty)) notifyListeners();
+    }
+  }
+
+  Future<void> loadGroupRoles() async {
+    if (_disposed || peer.type != 2) return;
+    try {
+      final result = await client.request('getGroupInfo', {'chatId': peer.id});
+      if (_disposed) return;
+      if (result['group'] case final Map<String, dynamic> group) {
+        groupRoles = GroupRoles(group);
+        notifyListeners();
+      }
+    } on ClientError {
+      // 群资料暂不可用时不猜测管理员身份。
     }
   }
 

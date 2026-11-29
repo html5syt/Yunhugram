@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import '../../ui/painting/text_layout.dart';
 import '../../ui/theme.dart';
@@ -11,7 +12,10 @@ class RenderMessageBubble extends RenderBox {
   late CellEnvironment _env;
   final _body = TgTextLayout(singleLine: false),
       _sender = TgTextLayout(),
-      _time = TgTextLayout();
+      _time = TgTextLayout(),
+      _role = TgTextLayout();
+  TapGestureRecognizer? _roleTap;
+  VoidCallback? _openRole;
   final _paint = Paint();
   TgBubbleColors? _colors;
   late Color _senderColor, _dimmedColor;
@@ -48,6 +52,11 @@ class RenderMessageBubble extends RenderBox {
     _shadow = shadow;
     if (wasBoundary != isRepaintBoundary) markNeedsCompositingBitsUpdate();
     markNeedsPaint();
+  }
+
+  void configureRole(VoidCallback? onTap) {
+    if ((_openRole == null) != (onTap == null)) markNeedsSemanticsUpdate();
+    _openRole = onTap;
   }
 
   void configure(
@@ -88,6 +97,7 @@ class RenderMessageBubble extends RenderBox {
     TgTextLayout body,
     TgTextLayout sender,
     TgTextLayout time,
+    TgTextLayout role,
   ) => (_desktop ? measureDesktopBubble : measureAndroidBubble)(
     _data!,
     _env,
@@ -95,6 +105,7 @@ class RenderMessageBubble extends RenderBox {
     body,
     sender,
     time,
+    role,
   );
 
   @override
@@ -106,14 +117,16 @@ class RenderMessageBubble extends RenderBox {
     final body = TgTextLayout(singleLine: false);
     final sender = TgTextLayout();
     final time = TgTextLayout();
+    final role = TgTextLayout();
     try {
       return constraints.constrain(
-        Size(width, _measure(width, body, sender, time).height),
+        Size(width, _measure(width, body, sender, time, role).height),
       );
     } finally {
       body.dispose();
       sender.dispose();
       time.dispose();
+      role.dispose();
     }
   }
 
@@ -121,7 +134,7 @@ class RenderMessageBubble extends RenderBox {
   void performLayout() {
     final width = constraints.maxWidth;
     if (_width != width || _layout == null) {
-      _layout = _measure(width, _body, _sender, _time);
+      _layout = _measure(width, _body, _sender, _time, _role);
       _width = width;
     }
     size = constraints.constrain(Size(width, _layout!.height));
@@ -153,6 +166,9 @@ class RenderMessageBubble extends RenderBox {
     if (data.sender.isNotEmpty) {
       _sender.paint(canvas, layout.sender, color: _senderColor);
     }
+    if (layout.role case final role?) {
+      _role.paint(canvas, role.topLeft, color: _dimmedColor);
+    }
     _body.paint(
       canvas,
       layout.text,
@@ -163,13 +179,33 @@ class RenderMessageBubble extends RenderBox {
   }
 
   @override
+  bool hitTestSelf(Offset position) =>
+      _openRole != null &&
+      (_layout?.role?.inflate(6).contains(position) ?? false);
+
+  @override
+  void handleEvent(PointerEvent event, BoxHitTestEntry entry) {
+    if (event is PointerDownEvent) {
+      (_roleTap ??= TapGestureRecognizer()..onTap = _activateRole).addPointer(
+        event,
+      );
+    }
+  }
+
+  void _activateRole() => _openRole?.call();
+
+  @override
   void describeSemanticsConfiguration(SemanticsConfiguration config) {
     super.describeSemanticsConfiguration(config);
     final data = _data!;
     config.isSemanticBoundary = true;
     config.textDirection = _env.direction;
+    if (_layout?.role != null && _openRole != null) {
+      config.onTap = _activateRole;
+    }
     config.label = [
       if (data.sender.isNotEmpty) data.sender,
+      if (_layout?.role != null) data.role,
       data.body,
       data.time,
     ].join(', ');
@@ -177,6 +213,8 @@ class RenderMessageBubble extends RenderBox {
 
   @override
   void dispose() {
+    _roleTap?.dispose();
+    _role.dispose();
     _sender.dispose();
     _body.dispose();
     _time.dispose();
