@@ -1,5 +1,7 @@
 //! 按职责组织云湖客户端 Protobuf 协议。
 mod account;
+mod chat_info;
+pub use chat_info::*;
 mod lists;
 mod messages;
 mod websocket;

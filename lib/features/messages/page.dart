@@ -8,6 +8,8 @@ import '../../ui/glass_sampling.dart';
 import '../../ui/theme.dart';
 import '../home/models.dart';
 import 'android_header.dart';
+import 'chat_board.dart';
+import 'chat_info.dart';
 import 'controller.dart';
 import 'desktop_header.dart';
 import 'desktop_wallpaper.dart';
@@ -44,13 +46,37 @@ class _MessagePageState extends State<MessagePage> {
     widget.client,
     widget.peer,
     widget.generation,
-  )..load();
+  );
   final _input = TextEditingController();
+  ChatBoard? _board;
+
+  @override
+  void initState() {
+    super.initState();
+    final history = _model.load();
+    if (widget.peer.type == 2) {
+      final board = _board = ChatBoard(
+        widget.client,
+        widget.peer,
+        widget.generation,
+      );
+      history.then((_) => board.refresh());
+    }
+  }
+
+  void _openInfo() => openChatInfo(
+    context,
+    widget.client,
+    widget.peer,
+    widget.strings,
+    onChanged: widget.onSent,
+  );
   static const _transparent = Color(0x00000000);
   @override
   void dispose() {
     _model.dispose();
     _input.dispose();
+    _board?.dispose();
     super.dispose();
   }
 
@@ -114,7 +140,7 @@ class _MessagePageState extends State<MessagePage> {
     ),
   );
 
-  Widget _androidChat(BuildContext context) {
+  Widget _androidChat(BuildContext context, Widget? board) {
     final window = MediaQuery.sizeOf(context);
     final height = window.shortestSide >= 600
         ? 58.0
@@ -140,18 +166,28 @@ class _MessagePageState extends State<MessagePage> {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              _androidHistory(context, statusBar + height),
+              _androidHistory(
+                context,
+                statusBar + height + (board == null ? 0 : ChatBoardBar.height),
+              ),
               Positioned(
                 left: 0,
                 right: 0,
                 top: 0,
                 child: Padding(
                   padding: EdgeInsets.only(top: statusBar),
-                  child: ChatAndroidHeader(
-                    height: height,
-                    peer: widget.peer,
-                    backLabel: widget.strings('back'),
-                    onBack: widget.onBack,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      ChatAndroidHeader(
+                        height: height,
+                        peer: widget.peer,
+                        backLabel: widget.strings('back'),
+                        onBack: widget.onBack,
+                        onInfo: _openInfo,
+                      ),
+                      _boardTransition(board),
+                    ],
                   ),
                 ),
               ),
@@ -162,7 +198,20 @@ class _MessagePageState extends State<MessagePage> {
     );
   }
 
-  Widget _desktopChat(BuildContext context) {
+  Widget _boardTransition(Widget? board) => AnimatedSwitcher(
+    duration: MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 180),
+    switchInCurve: Curves.easeOutCubic,
+    transitionBuilder: (child, animation) => SizeTransition(
+      alignment: Alignment.topCenter,
+      sizeFactor: animation,
+      child: FadeTransition(opacity: animation, child: child),
+    ),
+    child: board,
+  );
+
+  Widget _desktopChat(BuildContext context, Widget? board) {
     final palette = TgTheme.of(context);
     return ColoredBox(
       color: palette.groupedSurface,
@@ -179,7 +228,9 @@ class _MessagePageState extends State<MessagePage> {
                     peer: widget.peer,
                     backLabel: widget.strings('back'),
                     onBack: widget.onBack,
+                    onInfo: _openInfo,
                   ),
+                  _boardTransition(board),
                   Expanded(child: _desktopHistory(context)),
                 ],
               ),
@@ -201,7 +252,22 @@ class _MessagePageState extends State<MessagePage> {
   }
 
   @override
-  Widget build(BuildContext context) => MessagePage.usesWindowInsets
-      ? _androidChat(context)
-      : _desktopChat(context);
+  Widget build(BuildContext context) {
+    Widget chat(BuildContext context, Map<String, dynamic>? value) {
+      final board = value == null
+          ? null
+          : ChatBoardBar(strings: widget.strings, board: value);
+      return MessagePage.usesWindowInsets
+          ? _androidChat(context, board)
+          : _desktopChat(context, board);
+    }
+
+    final board = _board;
+    return board == null
+        ? chat(context, null)
+        : ValueListenableBuilder(
+            valueListenable: board,
+            builder: (context, value, _) => chat(context, value),
+          );
+  }
 }

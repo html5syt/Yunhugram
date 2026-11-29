@@ -120,6 +120,9 @@ async fn run(
                             if let Some(cmd)=command {
                                 last=tokio::time::Instant::now();
                                 // 只有收到已登录账号可获得的确认／推送，才显示已连接。
+                                if cmd == "bot_board_message" {
+                                    publish(&queue, json!({"@type":"updateChatBoard","generation":generation}));
+                                }
                                 if matches!(cmd.as_str(),"heartbeat_ack"|"push_message"|"invite_apply"|"edit_message") {
                                     if !online {online=true;delay=1;publish(&queue,json!({"@type":"updateConnection","state":"online","generation":generation}));}
                                     if cmd!="heartbeat_ack" {publish(&queue,json!({"@type":"updateRefresh","generation":generation,"reason":cmd}));}

@@ -1,6 +1,7 @@
 //! YunhuLib：独立于 Flutter 的云湖客户端核心库。
 mod auth;
 mod cache;
+mod chats;
 mod engine;
 mod ffi;
 mod home;

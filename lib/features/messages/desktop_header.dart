@@ -11,6 +11,7 @@ class ChatDesktopHeader extends StatelessWidget {
     required this.peer,
     required this.backLabel,
     this.onBack,
+    this.onInfo,
     super.key,
   });
 
@@ -18,25 +19,37 @@ class ChatDesktopHeader extends StatelessWidget {
 
   final Peer peer;
   final String backLabel;
-  final VoidCallback? onBack;
+  final VoidCallback? onBack, onInfo;
+
+  Widget _clickable(Widget child) => onInfo == null
+      ? child
+      : Semantics(
+          button: true,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: onInfo,
+            child: child,
+          ),
+        );
 
   @override
   Widget build(BuildContext context) {
     final colors = TgTheme.of(context).desktopHeader;
     final back = onBack;
-    // 尚未接入会话内搜索、菜单、资料入口和状态副标题。
     return SizedBox(
       height: height,
       child: Stack(
         fit: StackFit.expand,
         children: [
-          TgPeerHeading(
-            id: peer.key,
-            title: peer.title,
-            avatar: peer.avatar,
-            style: back == null
-                ? TgPeerHeadingStyle.desktopSplit
-                : TgPeerHeadingStyle.desktopSingle,
+          _clickable(
+            TgPeerHeading(
+              id: peer.key,
+              title: peer.title,
+              avatar: peer.avatar,
+              style: back == null
+                  ? TgPeerHeadingStyle.desktopSplit
+                  : TgPeerHeadingStyle.desktopSingle,
+            ),
           ),
           if (back != null)
             PositionedDirectional(

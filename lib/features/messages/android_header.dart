@@ -13,20 +13,31 @@ class ChatAndroidHeader extends StatelessWidget {
     required this.peer,
     required this.backLabel,
     this.onBack,
+    this.onInfo,
     super.key,
   });
 
   final double height;
   final Peer peer;
   final String backLabel;
-  final VoidCallback? onBack;
+  final VoidCallback? onBack, onInfo;
+
+  Widget _clickable(Widget child) => onInfo == null
+      ? child
+      : Semantics(
+          button: true,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: onInfo,
+            child: child,
+          ),
+        );
 
   @override
   Widget build(BuildContext context) {
     const pill = TgGlassBackButton.diameter;
     final colors = TgTheme.of(context).chat.header;
     final back = onBack;
-    // 尚未接入会话菜单、资料入口和状态副标题，不创建不可用按钮。
     return SizedBox(
       height: height,
       child: Row(
@@ -51,10 +62,12 @@ class ChatAndroidHeader extends StatelessWidget {
                 rimWidth: .55,
                 colors: colors,
                 solid: TgGlassSurface.prefersSolidOf(context),
-                child: TgPeerHeading(
-                  id: peer.key,
-                  title: peer.title,
-                  avatar: peer.avatar,
+                child: _clickable(
+                  TgPeerHeading(
+                    id: peer.key,
+                    title: peer.title,
+                    avatar: peer.avatar,
+                  ),
                 ),
               ),
             ),

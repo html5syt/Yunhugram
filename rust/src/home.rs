@@ -12,6 +12,9 @@ impl Engine {
     pub async fn home_command(&mut self, kind: &str, args: &Value) -> Result<Value> {
         match kind {
             "getMessages" | "sendMessage" => self.message_command(kind, args).await,
+            "getChatUser" | "getGroupInfo" | "getGroupMembers" | "getChatBoard" | "setChatMuted" => {
+                self.chat_command(kind, args).await
+            }
             "createBot" => {
                 let request = crate::protocol::CreateBot {
                     name: required(args, "name")?.into(),

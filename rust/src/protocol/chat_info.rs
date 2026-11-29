@@ -1,0 +1,141 @@
+//! 群资料、成员列表和会话看板的客户端协议。
+use super::Status;
+use prost::Message;
+use serde::Serialize;
+
+#[derive(Clone, PartialEq, Message)]
+pub struct GroupInfoRequest {
+    #[prost(string, tag = "2")]
+    pub group_id: String,
+}
+
+#[derive(Clone, PartialEq, Message)]
+pub struct GroupInfoResponse {
+    #[prost(message, optional, tag = "1")]
+    pub status: Option<Status>,
+    #[prost(message, optional, tag = "2")]
+    pub data: Option<GroupInfo>,
+}
+
+#[derive(Clone, PartialEq, Message, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GroupInfo {
+    #[prost(string, tag = "2")]
+    pub name: String,
+    #[prost(string, tag = "3")]
+    pub avatar_url: String,
+    #[prost(string, tag = "5")]
+    pub introduction: String,
+    #[prost(uint64, tag = "6")]
+    pub headcount: u64,
+    #[prost(int32, tag = "9")]
+    pub permission_level: i32,
+    #[prost(bool, tag = "14")]
+    pub do_not_disturb: bool,
+    #[prost(bool, tag = "30")]
+    pub hide_group_members: bool,
+}
+
+#[derive(Clone, PartialEq, Message)]
+pub struct GroupMembersRequest {
+    #[prost(message, optional, tag = "2")]
+    pub paging: Option<MemberPaging>,
+    #[prost(string, tag = "3")]
+    pub group_id: String,
+    #[prost(string, tag = "4")]
+    pub keywords: String,
+}
+
+#[derive(Clone, PartialEq, Message)]
+pub struct MemberPaging {
+    #[prost(int32, tag = "1")]
+    pub size: i32,
+    #[prost(int32, tag = "2")]
+    pub page: i32,
+}
+
+#[derive(Clone, PartialEq, Message)]
+pub struct GroupMembersResponse {
+    #[prost(message, optional, tag = "1")]
+    pub status: Option<Status>,
+    #[prost(message, repeated, tag = "2")]
+    pub members: Vec<GroupMember>,
+    #[prost(int32, tag = "3")]
+    pub total: i32,
+}
+
+#[derive(Clone, PartialEq, Message, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GroupMember {
+    #[prost(message, optional, tag = "2")]
+    pub user_info: Option<MemberUser>,
+    #[prost(int32, tag = "3")]
+    pub permission_level: i32,
+    #[prost(bool, tag = "5")]
+    pub is_gag: bool,
+}
+
+#[derive(Clone, PartialEq, Message, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MemberUser {
+    #[prost(string, tag = "1")]
+    pub user_id: String,
+    #[prost(string, tag = "2")]
+    pub name: String,
+    #[prost(string, tag = "4")]
+    pub avatar_url: String,
+}
+
+#[derive(Clone, PartialEq, Message)]
+pub struct BoardRequest {
+    #[prost(string, tag = "3")]
+    pub id: String,
+    #[prost(int32, tag = "4")]
+    pub chat_type: i32,
+}
+
+#[derive(Clone, PartialEq, Message)]
+pub struct BoardResponse {
+    #[prost(message, optional, tag = "1")]
+    pub status: Option<Status>,
+    #[prost(message, optional, tag = "2")]
+    pub data: Option<Board>,
+}
+
+#[derive(Clone, PartialEq, Message, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Board {
+    #[prost(string, tag = "4")]
+    pub content: String,
+    #[prost(int32, tag = "5")]
+    pub content_type: i32,
+    #[prost(string, tag = "7")]
+    pub bot_name: String,
+}
+
+#[derive(Clone, PartialEq, Message)]
+pub struct ChatUserRequest {
+    #[prost(string, tag = "2")]
+    pub id: String,
+}
+
+#[derive(Clone, PartialEq, Message)]
+pub struct ChatUserResponse {
+    #[prost(message, optional, tag = "1")]
+    pub status: Option<Status>,
+    #[prost(message, optional, tag = "2")]
+    pub data: Option<ChatUser>,
+}
+
+#[derive(Clone, PartialEq, Message, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatUser {
+    #[prost(string, tag = "2")]
+    pub name: String,
+    #[prost(string, tag = "4")]
+    pub avatar_url: String,
+    #[prost(bool, tag = "8")]
+    pub do_not_disturb: bool,
+    #[prost(bool, tag = "13")]
+    pub is_vip: bool,
+}
