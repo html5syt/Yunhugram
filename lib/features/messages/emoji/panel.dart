@@ -7,6 +7,7 @@ import '../../../l10n/strings.dart';
 import '../../../ui/button.dart';
 import '../../../ui/theme.dart';
 import 'data.dart';
+import 'preferences.dart';
 import 'row.dart';
 import 'tabs.dart';
 
@@ -26,10 +27,12 @@ class ChatEmojiPanel extends StatefulWidget {
 }
 
 class _ChatEmojiPanelState extends State<ChatEmojiPanel> {
-  static final _recent = <int>[];
-  static final _selectedTones = <int, int>{};
-  late final _recentSnapshot = List<int>.of(_recent);
-  late final _data = ChatEmojiData.load();
+  final _prefs = ChatEmojiPreferences.instance;
+  late final _recentSnapshot = _prefs.recent;
+  late final _data = ChatEmojiData.load().then((data) async {
+    await _prefs.load(data);
+    return data;
+  });
   final _scroll = ScrollController();
   List<double> _starts = const [];
   int _selected = 0;
@@ -81,10 +84,8 @@ class _ChatEmojiPanelState extends State<ChatEmojiPanel> {
     }
   }
 
-  void _pick(ChatEmojiData data, int id) {
-    _recent.remove(id);
-    _recent.insert(0, id);
-    if (_recent.length > 48) _recent.removeLast();
+  void _pick(ChatEmojiData data, int id, {int? base}) {
+    _prefs.record(data, id, base: base);
     widget.onEdit(data.symbols[id]);
   }
 
@@ -138,8 +139,7 @@ class _ChatEmojiPanelState extends State<ChatEmojiPanel> {
           FadeTransition(opacity: animation, child: child),
     );
     if (!mounted || picked == null) return;
-    setState(() => _selectedTones[base] = picked);
-    _pick(data, picked);
+    setState(() => _pick(data, picked, base: base));
   }
 
   Widget _grid(ChatEmojiData data, double width, bool tablet, Color ink) {
@@ -149,7 +149,7 @@ class _ChatEmojiPanelState extends State<ChatEmojiPanel> {
       [
         ..._recentSnapshot,
         ...data.recent.where((id) => !_recentSnapshot.contains(id)),
-      ].take(48).toList(),
+      ].take(ChatEmojiPreferences.recentLimit).toList(),
       ...data.groups,
     ];
     final starts = <double>[];
@@ -193,11 +193,11 @@ class _ChatEmojiPanelState extends State<ChatEmojiPanel> {
                   math.min((row + 1) * columns, section.length),
                 );
                 final variants = {
-                  for (final id in base) ?_selectedTones[id]: id,
+                  for (final id in base) _prefs.toneFor(id): id,
                 };
                 return ChatEmojiRow(
                   data: data,
-                  ids: [for (final id in base) _selectedTones[id] ?? id],
+                  ids: [for (final id in base) _prefs.toneFor(id)],
                   cell: cell,
                   glyph: math.min(cell, tablet ? 40 : 32),
                   onTap: (id) => _pick(data, id),
