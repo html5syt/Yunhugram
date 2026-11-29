@@ -6,6 +6,7 @@ typedef ChatMessage = ({
   int day,
   String time,
   String text,
+  String? markdown,
   String senderId,
   String senderAvatar,
   String sender,
@@ -14,25 +15,31 @@ typedef ChatMessage = ({
   bool supported,
 });
 
-ChatMessage parseChatMessage(Map<String, dynamic> data) {
+ChatMessage parseChatMessage(
+  Map<String, dynamic> data, {
+  String? markdownPreview,
+}) {
   final timestamp = (data['sendTimestampMs'] as num).toInt();
   final date = DateTime.fromMillisecondsSinceEpoch(timestamp);
   String two(int value) => value.toString().padLeft(2, '0');
   final sender = data['sender'] as Map<String, dynamic>?;
   final content = data['content'] as Map<String, dynamic>?;
+  final text = (content?['text'] as String?) ?? '';
+  final markdown = data['contentType'] == 3 ? text : null;
   return (
     id: data['msgId'] as String,
     sequence: (data['msgSeq'] as num).toInt(),
     sentAt: date,
     day: date.year * 10000 + date.month * 100 + date.day,
     time: '${two(date.hour)}:${two(date.minute)}',
-    text: (content?['text'] as String?) ?? '',
+    text: markdown == null ? text : (markdownPreview ?? ''),
+    markdown: markdown,
     sender: (sender?['name'] as String?) ?? '',
     senderId: (sender?['chatId'] as String?) ?? '',
     senderAvatar: (sender?['avatarUrl'] as String?) ?? '',
     outgoing: data['direction'] == 'right',
     recalled: (data['recallTimestamp'] as num) > 0,
-    supported: data['contentType'] == 1,
+    supported: data['contentType'] == 1 || markdown != null,
   );
 }
 
@@ -47,6 +54,8 @@ bool joinsMessage(
       a.outgoing != b.outgoing ||
       !a.supported ||
       !b.supported ||
+      a.markdown != null ||
+      b.markdown != null ||
       a.recalled ||
       b.recalled) {
     return false;

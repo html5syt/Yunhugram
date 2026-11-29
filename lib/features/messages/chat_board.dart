@@ -5,10 +5,9 @@ import 'package:flutter/widgets.dart';
 import '../../core/client.dart';
 import '../../l10n/strings.dart';
 import '../../ui/detail_row.dart';
-import '../../ui/page_route.dart';
 import '../../ui/theme.dart';
 import '../home/models.dart';
-import '../profile/subpage.dart';
+import 'chat_markdown.dart';
 
 /// 看板独立更新，不会刷新消息历史。
 class ChatBoard extends ValueNotifier<Map<String, dynamic>?> {
@@ -85,28 +84,13 @@ class ChatBoardBar extends StatelessWidget {
             subtitle: preview,
             leading: TgIcon('msg_openprofile', color: palette.accentText),
             divider: true,
-            onTap: () => pushTgPage<void>(
+            onTap: () => openChatDocument(
               context,
-              (context) => ProfileSubpage(
-                title: title,
-                strings: strings,
-                body: ListView(
-                  padding: const EdgeInsets.all(20),
-                  children: [
-                    if (author.isNotEmpty) ...[
-                      Text(
-                        author,
-                        style: Tg.text(14, color: palette.secondaryText),
-                      ),
-                      const SizedBox(height: 12),
-                    ],
-                    Text(
-                      content,
-                      style: Tg.text(16, color: palette.primaryText),
-                    ),
-                  ],
-                ),
-              ),
+              strings,
+              title,
+              content,
+              author: author,
+              markdown: board['contentType'] == 2,
             ),
           ),
         ),

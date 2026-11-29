@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import '../../core/client.dart';
 import '../home/models.dart';
+import 'chat_markdown.dart';
 import 'history_rows.dart';
 import 'message.dart';
 
@@ -73,12 +74,31 @@ class MessageController extends ChangeNotifier {
       });
       if (_disposed) return;
       final byId = {for (final m in messages) m.id: m};
+      final rows = (data['list'] as List<dynamic>).cast<Map<String, dynamic>>();
+      final newMarkdown = <String, String>{};
+      for (final row in rows) {
+        if (row['contentType'] != 3 || (row['recallTimestamp'] as num) > 0) {
+          continue;
+        }
+        final text = (row['content'] as Map?)?['text'];
+        final id = row['msgId'] as String;
+        if (text is String && byId[id]?.markdown != text) {
+          newMarkdown[id] = text;
+        }
+      }
+      final previews = newMarkdown.isEmpty
+          ? const <String, String>{}
+          : await compute(chatMarkdownPreviews, newMarkdown);
+      if (_disposed) return;
       final lastSequence = messages.firstOrNull?.sequence;
       final isLatestUpdate = !older && _loadedLatest;
       var animateWallpaper = false;
-      for (final row
-          in (data['list'] as List<dynamic>).cast<Map<String, dynamic>>()) {
-        final message = parseChatMessage(row);
+      for (final row in rows) {
+        final id = row['msgId'] as String;
+        final message = parseChatMessage(
+          row,
+          markdownPreview: previews[id] ?? byId[id]?.text,
+        );
         animateWallpaper |=
             isLatestUpdate &&
             message.outgoing &&

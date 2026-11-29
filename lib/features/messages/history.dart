@@ -9,6 +9,7 @@ import '../../ui/load_state.dart';
 import '../../ui/service_label.dart';
 import '../../ui/theme.dart';
 import 'bubble.dart';
+import 'chat_markdown.dart';
 import 'controller.dart';
 import 'desktop_bubble_tail.dart';
 import 'history_date_visibility.dart';
@@ -198,8 +199,11 @@ class _MessageHistoryState extends State<MessageHistory>
                             );
                           }
                           final message = rows.messageAt(row);
-                          return MessageBubble(
-                            key: row.key,
+                          final document = !message.recalled
+                              ? message.markdown
+                              : null;
+                          final bubble = MessageBubble(
+                            key: document == null ? row.key : null,
                             data: message,
                             strings: strings,
                             group: group,
@@ -218,6 +222,28 @@ class _MessageHistoryState extends State<MessageHistory>
                               group: group,
                               desktop: desktop,
                             ),
+                          );
+                          if (document == null) return bubble;
+                          return Column(
+                            key: row.key,
+                            children: [
+                              bubble,
+                              Align(
+                                alignment: message.outgoing
+                                    ? Alignment.centerRight
+                                    : Alignment.centerLeft,
+                                child: TgTextButton(
+                                  strings('readChatDocument'),
+                                  onPressed: () => openChatDocument(
+                                    context,
+                                    strings,
+                                    strings('readChatDocument'),
+                                    document,
+                                    markdown: true,
+                                  ),
+                                ),
+                              ),
+                            ],
                           );
                         },
                         // 日期和渐变气泡按位置取色，只缓存固定配色的气泡。

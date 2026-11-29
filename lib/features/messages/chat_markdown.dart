@@ -1,0 +1,242 @@
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/widgets.dart';
+import 'package:markdown/markdown.dart' as md;
+import 'package:url_launcher/url_launcher.dart';
+
+import '../../l10n/strings.dart';
+import '../../ui/dialogs.dart';
+import '../../ui/page_route.dart';
+import '../../ui/theme.dart';
+import '../profile/subpage.dart';
+
+List<md.Node> _parse(String source) => md.Document(
+  encodeHtml: false,
+).parseLines(const LineSplitter().convert(source));
+
+/// 每页消息只把新增长文交给后台处理，不在滚动时解析。
+Map<String, String> chatMarkdownPreviews(Map<String, String> sources) => {
+  for (final entry in sources.entries) entry.key: _preview(entry.value),
+};
+
+String _preview(String source) {
+  const inputLimit = 4096, outputLimit = 200;
+  final excerpt = String.fromCharCodes(source.runes.take(inputLimit));
+  final plain = _parse(excerpt)
+      .take(3)
+      .map((n) => n.textContent.trim())
+      .where((line) => line.isNotEmpty)
+      .join('\n');
+  final clipped = String.fromCharCodes(plain.runes.take(outputLimit));
+  return plain.length > clipped.length || source != excerpt
+      ? '$clipped…'
+      : clipped;
+}
+
+Future<void> openChatDocument(
+  BuildContext context,
+  Strings strings,
+  String title,
+  String source, {
+  bool markdown = false,
+  String author = '',
+}) async {
+  final parsed = markdown
+      ? compute(_parse, source)
+      : Future.value(<md.Node>[md.Text(source)]);
+  await pushTgPage<void>(
+    context,
+    (_) => ProfileSubpage(
+      title: title,
+      strings: strings,
+      body: FutureBuilder<List<md.Node>>(
+        future: parsed,
+        builder: (context, state) {
+          final palette = TgTheme.of(context);
+          final blocks = state.data;
+          if (blocks == null && state.connectionState != ConnectionState.done) {
+            return Center(
+              child: Text(
+                strings('loading'),
+                style: Tg.text(15, color: palette.secondaryText),
+              ),
+            );
+          }
+          final rows = blocks ?? [md.Text(source)];
+          return ColoredBox(
+            color: palette.surface,
+            child: ListView.builder(
+              padding: const EdgeInsets.all(20),
+              itemCount: rows.length + (author.isEmpty ? 0 : 1),
+              itemBuilder: (context, index) {
+                if (author.isNotEmpty && index == 0) {
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Text(
+                      author,
+                      style: Tg.text(14, color: palette.secondaryText),
+                    ),
+                  );
+                }
+                final block = rows[index - (author.isEmpty ? 0 : 1)];
+                return _DocumentBlock(block: block, strings: strings);
+              },
+            ),
+          );
+        },
+      ),
+    ),
+  );
+}
+
+class _DocumentBlock extends StatefulWidget {
+  const _DocumentBlock({required this.block, required this.strings});
+  final md.Node block;
+  final Strings strings;
+
+  @override
+  State<_DocumentBlock> createState() => _DocumentBlockState();
+}
+
+class _DocumentBlockState extends State<_DocumentBlock> {
+  final _links = <Uri, TapGestureRecognizer>{};
+
+  @override
+  void didUpdateWidget(covariant _DocumentBlock oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.block != widget.block) _disposeLinks();
+  }
+
+  void _disposeLinks() {
+    for (final link in _links.values) {
+      link.dispose();
+    }
+    _links.clear();
+  }
+
+  @override
+  void dispose() {
+    _disposeLinks();
+    super.dispose();
+  }
+
+  TapGestureRecognizer? _link(String? value) {
+    final uri = Uri.tryParse(value ?? '');
+    if (uri == null ||
+        !const {'http', 'https'}.contains(uri.scheme) ||
+        uri.host.isEmpty ||
+        uri.userInfo.isNotEmpty) {
+      return null;
+    }
+    return _links.putIfAbsent(
+      uri,
+      () => TapGestureRecognizer()
+        ..onTap = () async {
+          if (!await confirmTg(
+                context,
+                widget.strings,
+                widget.strings('openChatLink'),
+                uri.toString(),
+                action: 'openChatLink',
+              ) ||
+              !mounted) {
+            return;
+          }
+          if (!await launchUrl(uri, mode: LaunchMode.externalApplication) &&
+              mounted) {
+            await noticeTg(
+              context,
+              widget.strings,
+              widget.strings('openChatLinkFailed'),
+            );
+          }
+        },
+    );
+  }
+
+  TextSpan _span(
+    md.Node node,
+    TgPalette p, [
+    TapGestureRecognizer? tap,
+    int depth = 0,
+  ]) {
+    if (node is! md.Element || depth >= 32) {
+      return TextSpan(text: node.textContent, recognizer: tap);
+    }
+    final children = node.children ?? const [];
+    final level = node.tag.length == 2 && node.tag.startsWith('h')
+        ? int.tryParse(node.tag.substring(1))
+        : null;
+    if (node.tag == 'br') return const TextSpan(text: '\n');
+    if (node.tag == 'img') return TextSpan(text: node.attributes['alt'] ?? '');
+    if (node.tag == 'hr') {
+      return TextSpan(
+        text: '────────',
+        style: TextStyle(color: p.secondaryText),
+      );
+    }
+    final link = node.tag == 'a' ? _link(node.attributes['href']) : tap;
+    final style = switch (node.tag) {
+      'strong' => const TextStyle(fontWeight: FontWeight.w700),
+      'em' => const TextStyle(fontStyle: FontStyle.italic),
+      'del' => const TextStyle(decoration: TextDecoration.lineThrough),
+      'code' || 'pre' => TextStyle(
+        fontFamily: 'monospace',
+        backgroundColor: p.groupedSurface,
+      ),
+      'a' when link != null => TextStyle(
+        color: p.accentText,
+        decoration: TextDecoration.underline,
+      ),
+      _ when level != null => TextStyle(
+        fontSize: level == 1 ? 24 : 20,
+        fontWeight: FontWeight.w700,
+      ),
+      _ => null,
+    };
+    final list = node.tag == 'ol' || node.tag == 'ul';
+    final start = int.tryParse(node.attributes['start'] ?? '') ?? 1;
+    final separate = list || node.tag == 'blockquote';
+    return TextSpan(
+      style: style,
+      children: [
+        for (var i = 0; i < children.length; i++) ...[
+          if (i > 0 && separate) const TextSpan(text: '\n'),
+          if (list) TextSpan(text: node.tag == 'ol' ? '${start + i}. ' : '• '),
+          _span(children[i], p, link, depth + 1),
+        ],
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = TgTheme.of(context);
+    final quote =
+        widget.block is md.Element &&
+        (widget.block as md.Element).tag == 'blockquote';
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          border: quote
+              ? BorderDirectional(
+                  start: BorderSide(color: p.accentText, width: 3),
+                )
+              : null,
+        ),
+        child: Padding(
+          padding: EdgeInsetsDirectional.only(start: quote ? 10 : 0),
+          child: Text.rich(
+            TextSpan(
+              style: Tg.text(16, color: p.primaryText),
+              children: [_span(widget.block, p)],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
