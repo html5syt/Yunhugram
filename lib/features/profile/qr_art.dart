@@ -101,6 +101,7 @@ class QrArtwork {
     Rect card,
     TextDirection direction, {
     double intro = 1,
+    bool withPlane = true,
   }) {
     if (card.isEmpty) return;
     final ink = qrColors(brightness).ink;
@@ -113,22 +114,12 @@ class QrArtwork {
       ..color = _white
       ..maskFilter = null;
     canvas.drawRRect(bounds, _paint);
-    final side = card.width * .70;
-    final code = Rect.fromLTWH(
-      card.center.dx - side / 2,
-      card.top + card.width * .12,
-      side,
-      side,
-    );
+    final code = _codeBounds(card);
     _paint.color = ink;
     _modules.paint(canvas, code, _paint, qrBloomProgress(intro));
-    final radius = _modules.logoRadius(side);
-    canvas.drawCircle(code.center, radius, _paint);
-    final planeTime = math.min(
-      1.0,
-      intro * qrIntroDuration.inMilliseconds / 500,
-    );
-    if (planeTime > 0) _paintPlane(canvas, code.center, radius, planeTime);
+    final logo = planeBounds(card);
+    canvas.drawCircle(logo.center, logo.width / 2, _paint);
+    if (withPlane) paintPlane(canvas, logo, intro: intro);
     _layoutCaption(card.width, direction, ink);
     _caption.paint(
       canvas,
@@ -139,10 +130,37 @@ class QrArtwork {
     );
   }
 
-  void _paintPlane(Canvas canvas, Offset center, double radius, double time) {
-    final bounds = Rect.fromCircle(center: center, radius: radius);
-    final frames = _plane.composition.durationFrames;
-    _plane.setProgress((time * 33 / frames).clamp(0.0, 1.0));
+  Rect _codeBounds(Rect card) {
+    final side = card.width * .70;
+    return Rect.fromLTWH(
+      card.center.dx - side / 2,
+      card.top + card.width * .12,
+      side,
+      side,
+    );
+  }
+
+  Rect planeBounds(Rect card) {
+    final code = _codeBounds(card);
+    return Rect.fromCircle(
+      center: code.center,
+      radius: _modules.logoRadius(code.width),
+    );
+  }
+
+  /// 实时飞机单独绘制，导出时固定使用原版的标志帧。
+  void paintPlane(
+    Canvas canvas,
+    Rect bounds, {
+    double intro = 1,
+    double? frame,
+  }) {
+    final radius = bounds.width / 2, center = bounds.center;
+    final time = math.min(1.0, intro * qrIntroDuration.inMilliseconds / 500);
+    if (time <= 0 || radius <= 0) return;
+    _plane.setProgress(
+      frame ?? (33 / _plane.composition.durationFrames).clamp(0.0, 1.0),
+    );
     if (time == 1) {
       _plane.draw(canvas, bounds, fit: BoxFit.contain);
       return;
