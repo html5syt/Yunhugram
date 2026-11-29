@@ -1,6 +1,6 @@
 //! 核心状态和命令调度；同一客户端的业务命令依次执行。
 use crate::{
-    auth,
+    auth, backup,
     cache::Cache,
     network::{CoreError, Network, Result},
     protocol::User,
@@ -68,6 +68,22 @@ impl Engine {
                     args["accountId"].as_str(),
                 )
                 .await
+            }
+            "sealBackup" | "openBackup" => {
+                self.require_session()?;
+                let password = required(args, "password")?.to_owned();
+                let data = required(args, "data")?.to_owned();
+                let seal = kind == "sealBackup";
+                let result = tokio::task::spawn_blocking(move || {
+                    if seal {
+                        backup::seal(&password, data.as_bytes())
+                    } else {
+                        backup::open(&password, &data)
+                    }
+                })
+                .await
+                .map_err(|_| CoreError::new("backupEncryption", "无法处理备份，请重试"))??;
+                Ok(json!({"data": result}))
             }
             "forgetSession" => Ok(json!({"generation": self.clear_session()})),
             _ => {
