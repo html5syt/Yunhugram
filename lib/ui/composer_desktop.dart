@@ -15,6 +15,7 @@ class TgDesktopComposerFrame extends StatelessWidget {
     required this.sending,
     required this.sendLabel,
     required this.onSend,
+    this.leading,
     this.onAttach,
     this.attachLabel = '',
     super.key,
@@ -23,6 +24,7 @@ class TgDesktopComposerFrame extends StatelessWidget {
   final double availableHeight;
   final TgDesktopComposerColors colors;
   final Widget field;
+  final Widget? leading;
   final ValueListenable<bool> hasDraft, sending;
   final String sendLabel;
   final VoidCallback onSend;
@@ -53,6 +55,7 @@ class TgDesktopComposerFrame extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
+            ?leading,
             SizedBox(
               width: _edge + _buttonWidth,
               height: _rowHeight,

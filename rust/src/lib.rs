@@ -2,6 +2,7 @@
 mod attachments;
 mod auth;
 mod backup;
+mod bot_commands;
 mod cache;
 mod chat_settings;
 mod chats;

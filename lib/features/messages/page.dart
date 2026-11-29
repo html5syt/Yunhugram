@@ -12,6 +12,10 @@ import '../../ui/theme.dart';
 import '../home/models.dart';
 import 'android_header.dart';
 import 'attachment.dart';
+import 'bot_command.dart';
+import 'bot_command_sheet.dart';
+import 'bot_form.dart';
+import 'bot_menu_button.dart';
 import 'chat_board.dart';
 import 'chat_info.dart';
 import 'controller.dart';
@@ -54,12 +58,19 @@ class _MessagePageState extends State<MessagePage> {
     widget.generation,
   );
   final _input = TextEditingController();
+  final _inputFocus = FocusNode();
   ChatBoard? _board;
+  List<ChatBotCommand>? _commands;
+  ChatBotCommand? _selectedCommand;
+  bool _commandMenuOpen = false, _commandLoadFailed = false;
+  Future<void>? _commandLoad;
+  bool get _botChat => widget.peer.type == 3 || widget.peer.type == 2;
 
   @override
   void initState() {
     super.initState();
     final history = _model.load();
+
     if (widget.peer.type == 2) {
       final board = _board = ChatBoard(
         widget.client,
@@ -69,7 +80,10 @@ class _MessagePageState extends State<MessagePage> {
       history.then((_) async {
         await board.refresh();
         await _model.loadGroupRoles();
+        await _loadCommands();
       });
+    } else if (_botChat) {
+      history.then((_) => _loadCommands());
     }
   }
 
@@ -87,18 +101,122 @@ class _MessagePageState extends State<MessagePage> {
   void dispose() {
     _model.dispose();
     _input.dispose();
+    _inputFocus.dispose();
     _board?.dispose();
     super.dispose();
   }
 
   Future<void> _send() async {
     final draft = _input.text;
-    if (await _model.send(draft) && mounted) {
+    final command = _selectedCommand;
+    if (await _model.send(draft, commandId: command?.id) && mounted) {
       // 请求期间输入的新草稿留给下一条消息。
-      if (_input.text == draft) _input.clear();
+      if (identical(command, _selectedCommand)) {
+        if (_input.text == draft) _input.clear();
+        if (command != null) setState(() => _selectedCommand = null);
+      }
       widget.onSent?.call();
     }
   }
+
+  Future<void> _loadCommands() =>
+      _commandLoad ??= Future<void>.microtask(() async {
+        try {
+          if (!mounted) return;
+          final commands = await _model.loadBotCommands();
+          if (mounted) {
+            setState(() {
+              _commands = commands;
+              _commandLoadFailed = false;
+            });
+          }
+        } on ClientError {
+          if (mounted) setState(() => _commandLoadFailed = true);
+        } finally {
+          _commandLoad = null;
+        }
+      });
+
+  Future<void> _showCommands() async {
+    if (_commandMenuOpen || _model.sending.value) return;
+    setState(() => _commandMenuOpen = true);
+    ChatBotCommand? command;
+    try {
+      if (_commands == null) await _loadCommands();
+      if (!mounted || _model.sending.value) return;
+      if (_commands == null) {
+        await noticeTg(
+          context,
+          widget.strings,
+          widget.strings('botCommandsLoadFailed'),
+        );
+        return;
+      }
+      if (_commands!.isEmpty) {
+        await noticeTg(
+          context,
+          widget.strings,
+          widget.strings('noBotCommands'),
+        );
+        return;
+      }
+      _inputFocus.unfocus();
+      command = await showBotCommands(
+        context,
+        _commands!,
+        widget.strings('botCommands'),
+      );
+    } finally {
+      if (mounted) setState(() => _commandMenuOpen = false);
+    }
+    if (!mounted || command == null || _model.sending.value) return;
+    if (command.kind == 1) {
+      setState(() => _selectedCommand = command);
+      if (_input.text.trim().isEmpty) {
+        final text = command.defaultText;
+        _input.value = TextEditingValue(
+          text: text,
+          selection: TextSelection.collapsed(offset: text.length),
+        );
+      }
+      _inputFocus.requestFocus();
+      return;
+    }
+    final form = command.kind == 5
+        ? await showBotForm(context, widget.strings, command)
+        : null;
+    if (!mounted || (command.kind == 5 && form == null)) return;
+    final text = command.defaultText.isEmpty
+        ? command.label
+        : command.defaultText;
+    if (await _model.send(text, commandId: command.id, commandForm: form) &&
+        mounted) {
+      widget.onSent?.call();
+    }
+  }
+
+  Widget? _commandButton() {
+    final selected = _selectedCommand;
+    if (selected != null) {
+      return BotMenuButton(
+        label: selected.label,
+        open: true,
+        onTap: () => setState(() => _selectedCommand = null),
+      );
+    }
+    return !_botChat || (_commands?.isNotEmpty != true && !_commandLoadFailed)
+        ? null
+        : BotMenuButton(
+            label: widget.strings('botCommands'),
+            open: _commandMenuOpen,
+            onTap: _showCommands,
+          );
+  }
+
+  String get _hint => switch (_selectedCommand?.hint) {
+    final String hint when hint.isNotEmpty => hint,
+    _ => widget.strings('message'),
+  };
 
   bool _choosingAttachment = false;
 
@@ -154,7 +272,9 @@ class _MessagePageState extends State<MessagePage> {
             child: TgComposer(
               controller: _input,
               sending: _model.sending,
-              hint: widget.strings('message'),
+              hint: _hint,
+              leading: _commandButton(),
+              focusNode: _inputFocus,
               sendLabel: widget.strings('send'),
               onSend: _send,
               onAttach: _attach,
@@ -174,7 +294,9 @@ class _MessagePageState extends State<MessagePage> {
             availableHeight: constraints.maxHeight,
             controller: _input,
             sending: _model.sending,
-            hint: widget.strings('message'),
+            hint: _hint,
+            leading: _commandButton(),
+            focusNode: _inputFocus,
             sendLabel: widget.strings('send'),
             onSend: _send,
             onAttach: _attach,

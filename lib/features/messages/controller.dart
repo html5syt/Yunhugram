@@ -8,6 +8,7 @@ import 'group_roles.dart';
 import 'history_rows.dart';
 import 'message.dart';
 import 'attachment.dart';
+import 'bot_command.dart';
 
 /// 按消息编号合并历史记录。刷新时更新已有消息，不重复添加。
 class MessageController extends ChangeNotifier {
@@ -262,8 +263,28 @@ class MessageController extends ChangeNotifier {
     }
   }
 
-  Future<bool> send(String text) async {
-    if (_disposed || sending.value || text.trim().isEmpty) return false;
+  Future<List<ChatBotCommand>> loadBotCommands() async {
+    final result = await client.request('getBotCommands', {
+      'chatId': peer.id,
+      'chatType': peer.type,
+      'generation': generation,
+    });
+    return (result['commands'] as List? ?? const [])
+        .cast<Map<String, dynamic>>()
+        .map(ChatBotCommand.fromJson)
+        .toList(growable: false);
+  }
+
+  Future<bool> send(
+    String text, {
+    int? commandId,
+    Map<String, Object>? commandForm,
+  }) async {
+    if (_disposed ||
+        sending.value ||
+        (commandForm == null && text.trim().isEmpty)) {
+      return false;
+    }
     sending.value = true;
     if (error != null) {
       error = null;
@@ -274,6 +295,9 @@ class MessageController extends ChangeNotifier {
         'chatId': peer.id,
         'chatType': peer.type,
         'text': text,
+        'commandId': ?commandId,
+        'commandForm': ?commandForm,
+        if (commandId != null) 'generation': generation,
       });
       await load();
       return true;

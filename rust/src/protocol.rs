@@ -14,6 +14,17 @@ mod tests {
     use super::*;
     use prost::Message;
     #[test]
+    fn send_command_id_uses_field_seven() {
+        assert_eq!(
+            SendMessage {
+                command_id: 42,
+                ..Default::default()
+            }
+            .encode_to_vec(),
+            [0x38, 42]
+        );
+    }
+    #[test]
     fn cache_hash_uses_field_two_not_one() {
         let encode = |md5: &str| {
             ListRequest {

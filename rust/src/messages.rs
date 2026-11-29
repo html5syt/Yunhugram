@@ -124,8 +124,27 @@ impl Engine {
                 Ok(json!({}))
             }
             "sendMessage" | "sendChatAttachment" => {
+                let command_id = match args.get("commandId") {
+                    None => 0,
+                    Some(v) if kind == "sendMessage" && chat_type != 1 => v
+                        .as_i64()
+                        .filter(|id| *id > 0)
+                        .ok_or_else(|| CoreError::new("request", "??????"))?,
+                    _ => return Err(CoreError::new("request", "??????")),
+                };
                 let (content_type, content) = if kind == "sendChatAttachment" {
                     crate::attachments::prepare(self, args).await?
+                } else if args.get("commandForm").is_some() {
+                    if command_id == 0 {
+                        return Err(CoreError::new("request", "??????"));
+                    }
+                    (
+                        5,
+                        MessageContent {
+                            form: crate::bot_commands::form_payload(args)?,
+                            ..Default::default()
+                        },
+                    )
                 } else {
                     (
                         1,
@@ -142,6 +161,7 @@ impl Engine {
                     chat_type,
                     content: Some(content),
                     content_type,
+                    command_id,
                 };
                 let _: StatusResponse = self
                     .net

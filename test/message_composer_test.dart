@@ -11,10 +11,12 @@ import 'package:yunhugram/l10n/strings.dart';
 import 'package:yunhugram/ui/composer.dart';
 
 class _ChatClient implements CoreClient {
-  _ChatClient({this.history = const []});
+  _ChatClient({this.history = const [], this.commands = const []});
 
   final List<Map<String, dynamic>> history;
+  final List<Map<String, dynamic>> commands;
   final sent = <String>[];
+  final commandIds = <int?>[];
   final response = Completer<Map<String, dynamic>>();
 
   @override
@@ -25,7 +27,9 @@ class _ChatClient implements CoreClient {
     String type, [
     Map<String, dynamic> args = const {},
   ]) async {
+    if (type == 'getBotCommands') return {'commands': commands};
     if (type == 'sendMessage') {
+      commandIds.add(args['commandId'] as int?);
       sent.add(args['text']! as String);
       return response.future;
     }
@@ -37,6 +41,62 @@ class _ChatClient implements CoreClient {
 }
 
 void main() {
+  testWidgets('选择普通机器人指令后按原编号发送输入内容', (tester) async {
+    final semantics = tester.ensureSemantics();
+    final client = _ChatClient(
+      commands: const [
+        {
+          'id': 42,
+          'kind': 1,
+          'name': 'weather',
+          'description': '查天气',
+          'botName': '',
+          'hint': '城市',
+          'defaultText': '上海',
+          'form': '',
+        },
+      ],
+    )..response.complete({});
+    await tester.pumpWidget(
+      WidgetsApp(
+        color: const Color(0xff229af0),
+        builder: (_, child) => MediaQuery(
+          data: const MediaQueryData(
+            size: Size(800, 600),
+            disableAnimations: true,
+          ),
+          child: Directionality(
+            textDirection: TextDirection.ltr,
+            child: child!,
+          ),
+        ),
+        onGenerateRoute: (_) => PageRouteBuilder<void>(
+          pageBuilder: (_, _, _) => MessagePage(
+            client: client,
+            peer: const Peer(id: 'bot', type: 3, name: '机器人'),
+            generation: 1,
+            strings: const Strings(Locale('zh')),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.bySemanticsLabel('指令菜单'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.bySemanticsLabel('/weather'));
+    await tester.pumpAndSettle();
+    final editor = find.byType(EditableText);
+    expect(tester.widget<EditableText>(editor).controller.text, '上海');
+    await tester.enterText(editor, '杭州');
+    await tester.pump();
+    await tester.tap(find.bySemanticsLabel('发送'));
+    await tester.pumpAndSettle();
+    expect(client.commandIds, [42]);
+    expect(client.sent, ['杭州']);
+    expect(tester.takeException(), isNull);
+    semantics.dispose();
+  });
+
   testWidgets('历史延伸到输入栏下方，键盘与草稿高度不改变壁纸的取样范围', (tester) async {
     final client = _ChatClient(
       history: [

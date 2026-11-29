@@ -98,6 +98,8 @@ pub struct SendMessage {
     pub content: Option<MessageContent>,
     #[prost(int32, tag = "6")]
     pub content_type: i32,
+    #[prost(int64, tag = "7")]
+    pub command_id: i64,
 }
 /// 上报机器人键盘点击，身份取当前登录会话。
 #[derive(Clone, PartialEq, Message)]
@@ -140,6 +142,7 @@ mod tests {
                 ..Default::default()
             }),
             content_type: 1,
+            command_id: 0,
         };
         let bytes = msg.encode_to_vec();
         assert_eq!(&bytes[..3], &[0x12, 1, b'm']);

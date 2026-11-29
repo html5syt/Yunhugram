@@ -18,6 +18,8 @@ class TgComposer extends StatefulWidget {
     required this.hint,
     required this.sendLabel,
     required this.onSend,
+    this.leading,
+    this.focusNode,
     this.onAttach,
     this.attachLabel = '',
     super.key,
@@ -30,6 +32,8 @@ class TgComposer extends StatefulWidget {
     required this.hint,
     required this.sendLabel,
     required this.onSend,
+    this.leading,
+    this.focusNode,
     this.onAttach,
     this.attachLabel = '',
     required double availableHeight,
@@ -40,6 +44,8 @@ class TgComposer extends StatefulWidget {
   final ValueListenable<bool> sending;
   final String hint, sendLabel;
   final VoidCallback onSend;
+  final Widget? leading;
+  final FocusNode? focusNode;
   final ValueChanged<BuildContext>? onAttach;
   final String attachLabel;
   final double? _desktopHeight;
@@ -49,11 +55,12 @@ class TgComposer extends StatefulWidget {
 }
 
 class _TgComposerState extends State<TgComposer> {
-  final _focus = FocusNode();
+  final _defaultFocus = FocusNode();
+  FocusNode get _focus => widget.focusNode ?? _defaultFocus;
   final _hintLayout = TgTextLayout();
   final _empty = ValueNotifier(true);
   final _hasDraft = ValueNotifier(false);
-  late final _desktopHintChanges = Listenable.merge([_empty, _focus]);
+  late Listenable _desktopHintChanges = Listenable.merge([_empty, _focus]);
   String? _lastText;
 
   @override
@@ -66,6 +73,9 @@ class _TgComposerState extends State<TgComposer> {
   @override
   void didUpdateWidget(TgComposer oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.focusNode != oldWidget.focusNode) {
+      _desktopHintChanges = Listenable.merge([_empty, _focus]);
+    }
     if (widget.controller != oldWidget.controller) {
       oldWidget.controller.removeListener(_updateDraft);
       widget.controller.addListener(_updateDraft);
@@ -113,7 +123,7 @@ class _TgComposerState extends State<TgComposer> {
     _empty.dispose();
     _hasDraft.dispose();
     _hintLayout.dispose();
-    _focus.dispose();
+    _defaultFocus.dispose();
     super.dispose();
   }
 
@@ -182,9 +192,12 @@ class _TgComposerState extends State<TgComposer> {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
+          ?widget.leading,
           Expanded(
             child: Padding(
-              padding: const EdgeInsetsDirectional.only(start: 16),
+              padding: EdgeInsetsDirectional.only(
+                start: widget.leading == null ? 16 : 8,
+              ),
               child: _field(
                 context,
                 style: Tg.text(18, color: colors.ink),
@@ -228,6 +241,7 @@ class _TgComposerState extends State<TgComposer> {
         : TgDesktopComposerFrame(
             availableHeight: widget._desktopHeight!,
             colors: desktop,
+            leading: widget.leading,
             hasDraft: _hasDraft,
             sending: widget.sending,
             sendLabel: widget.sendLabel,
