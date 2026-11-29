@@ -16,6 +16,15 @@ pub struct MessageContent {
     pub buttons: String,
     #[prost(string, tag = "3")]
     pub image_url: String,
+    #[prost(string, tag = "9")]
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub image: String,
+    #[prost(int32, tag = "33")]
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub width: i32,
+    #[prost(int32, tag = "34")]
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub height: i32,
     #[prost(string, tag = "4")]
     pub file_name: String,
     #[prost(string, tag = "5")]

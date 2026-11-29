@@ -2,26 +2,28 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/widgets.dart';
-import 'package:url_launcher/url_launcher.dart';
 import 'package:video_player/video_player.dart';
 
 import '../../../l10n/strings.dart';
-import '../../../ui/bar.dart';
-import '../../../ui/dialogs.dart';
 import '../../../ui/progress.dart';
 import '../../../ui/theme.dart';
+import '../attachment_kind.dart';
+import '../media/page.dart';
+import '../media/viewer_chrome.dart';
 import 'controls.dart';
 
-/// 在应用内全屏播放；没有可用播放器的平台交给系统打开。
-Future<void> openChatVideo(BuildContext context, Strings s, Uri uri) async {
+/// 在应用内全屏播放；没有可用播放器的平台提供下载。
+Future<void> openChatVideo(
+  BuildContext context,
+  Strings s,
+  ChatMedia media,
+) async {
+  final uri = media.uri!;
   if (!(Platform.isAndroid ||
       Platform.isIOS ||
       Platform.isWindows ||
       Platform.isMacOS)) {
-    if (!await launchUrl(uri, mode: LaunchMode.externalApplication) &&
-        context.mounted) {
-      await noticeTg(context, s, s('attachmentOpenFailed'));
-    }
+    await openChatMedia(context, s, media);
     return;
   }
   final navigator = Navigator.of(context, rootNavigator: true);
@@ -51,7 +53,10 @@ class _VideoPage extends StatefulWidget {
 }
 
 class _VideoPageState extends State<_VideoPage> {
-  late final _player = VideoPlayerController.networkUrl(widget.uri);
+  late final _player = VideoPlayerController.networkUrl(
+    widget.uri,
+    httpHeaders: chatMediaHeaders,
+  );
   bool _ready = false, _failed = false, _controls = true;
 
   @override
@@ -83,58 +88,41 @@ class _VideoPageState extends State<_VideoPage> {
   Widget build(BuildContext context) {
     const white = Color(0xffffffff);
     final s = widget.s;
-    return ColoredBox(
-      color: const Color(0xff000000),
-      child: SafeArea(
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            Center(
-              child: switch ((_ready, _failed)) {
-                (_, true) => Text(
-                  s('attachmentOpenFailed'),
-                  style: Tg.text(16, color: white),
+    return ChatMediaViewer(
+      strings: s,
+      title: s('attachmentVideo'),
+      controlsVisible: _controls,
+      footer: _ready && !_failed
+          ? IgnorePointer(
+              ignoring: !_controls,
+              child: ExcludeSemantics(
+                excluding: !_controls,
+                child: AnimatedOpacity(
+                  opacity: _controls ? 1 : 0,
+                  duration: MediaQuery.disableAnimationsOf(context)
+                      ? Duration.zero
+                      : const Duration(milliseconds: 200),
+                  child: VideoControls(player: _player, strings: s),
                 ),
-                (false, _) => const TgProgress(color: white),
-                _ => AspectRatio(
-                  aspectRatio: _player.value.aspectRatio,
-                  child: VideoPlayer(_player),
-                ),
-              },
+              ),
+            )
+          : null,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        excludeFromSemantics: true,
+        onTap: _ready && !_failed ? _toggleControls : null,
+        child: Center(
+          child: switch ((_ready, _failed)) {
+            (_, true) => Text(
+              s('attachmentOpenFailed'),
+              style: Tg.text(16, color: white),
             ),
-            if (_ready && !_failed)
-              GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                excludeFromSemantics: true,
-                onTap: _toggleControls,
-              ),
-            if (_ready && !_failed)
-              Align(
-                alignment: Alignment.bottomCenter,
-                child: IgnorePointer(
-                  ignoring: !_controls,
-                  child: ExcludeSemantics(
-                    excluding: !_controls,
-                    child: AnimatedOpacity(
-                      opacity: _controls ? 1 : 0,
-                      duration: MediaQuery.disableAnimationsOf(context)
-                          ? Duration.zero
-                          : Tg.duration,
-                      child: VideoControls(player: _player, strings: s),
-                    ),
-                  ),
-                ),
-              ),
-            Align(
-              alignment: AlignmentDirectional.topStart,
-              child: TgBarButton(
-                'ic_ab_back',
-                label: s('back'),
-                iconColor: white,
-                onTap: () => Navigator.pop(context),
-              ),
+            (false, _) => const TgProgress(color: white),
+            _ => AspectRatio(
+              aspectRatio: _player.value.aspectRatio,
+              child: VideoPlayer(_player),
             ),
-          ],
+          },
         ),
       ),
     );

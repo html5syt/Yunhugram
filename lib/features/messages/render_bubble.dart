@@ -2,10 +2,12 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import '../../ui/painting/text_layout.dart';
 import '../../ui/theme.dart';
+import 'attachment_kind.dart';
 import 'bubble_layout.dart';
 import 'desktop_bubble_tail.dart';
 import 'inline_action.dart';
 import 'inline_keyboard.dart';
+import 'media/bubble_content.dart';
 import 'wallpaper_gradient.dart';
 
 /// 测量和绘制使用同一份布局结果。最后一行放不下时间时才另起一行。
@@ -16,7 +18,12 @@ class RenderMessageBubble extends RenderBox {
       _sender = TgTextLayout(),
       _time = TgTextLayout(),
       _role = TgTextLayout();
-  TapGestureRecognizer? _roleTap;
+  TapGestureRecognizer? _roleTap, _mediaTap;
+  BubbleMediaContent? _mediaContent;
+  ChatMedia? _media;
+  Color? _mediaAccent;
+  ImageConfiguration? _imageConfiguration;
+  VoidCallback? _openMedia;
   VoidCallback? _openRole;
   InlineKeyboard? _keyboard;
   TapGestureRecognizer? _buttonTap;
@@ -66,6 +73,38 @@ class RenderMessageBubble extends RenderBox {
   void configureRole(VoidCallback? onTap) {
     if ((_openRole == null) != (onTap == null)) markNeedsSemanticsUpdate();
     _openRole = onTap;
+  }
+
+  void configureMedia(
+    ChatMedia? media,
+    Color accent,
+    VoidCallback? onTap,
+    ImageConfiguration imageConfiguration,
+  ) {
+    final tap = media == null ? null : onTap;
+    if ((_openMedia == null) != (tap == null)) markNeedsSemanticsUpdate();
+    _openMedia = tap;
+    if (_media == media &&
+        _mediaAccent == accent &&
+        _imageConfiguration == imageConfiguration) {
+      return;
+    }
+    _media = media;
+    _mediaAccent = accent;
+    _imageConfiguration = imageConfiguration;
+    if (attached) _bindMedia();
+    markNeedsPaint();
+  }
+
+  void _bindMedia() {
+    if (_media case final media?) {
+      (_mediaContent ??= BubbleMediaContent(
+        markNeedsPaint,
+      )).bind(media, _imageConfiguration!);
+    } else {
+      _mediaContent?.dispose();
+      _mediaContent = null;
+    }
   }
 
   void configureKeyboard(
@@ -133,6 +172,7 @@ class RenderMessageBubble extends RenderBox {
   @override
   void attach(PipelineOwner owner) {
     super.attach(owner);
+    _bindMedia();
     _keyboard?.wallpaper?.addListener(markNeedsPaint);
     _keyboard?.attach();
     _tail?.addListener(markNeedsPaint);
@@ -140,6 +180,7 @@ class RenderMessageBubble extends RenderBox {
 
   @override
   void detach() {
+    _mediaContent?.unbind();
     _tail?.removeListener(markNeedsPaint);
     _cancelButton();
     _keyboard?.wallpaper?.removeListener(markNeedsPaint);
@@ -241,12 +282,29 @@ class RenderMessageBubble extends RenderBox {
     if (layout.role case final role?) {
       _role.paint(canvas, role.topLeft, color: _dimmedColor);
     }
-    _body.paint(
-      canvas,
-      layout.text,
-      color: data.dimmed ? _dimmedColor : colors.text,
-    );
-    _time.paint(canvas, layout.time, color: colors.time);
+    if (layout.media case final bounds? when _media != null) {
+      _mediaContent?.paint(
+        canvas,
+        bounds,
+        _media!,
+        data.body,
+        layout.time,
+        _time,
+        _env,
+        _mediaAccent!,
+        colors,
+      );
+      if (_media!.kind != ChatAttachmentKind.image) {
+        _time.paint(canvas, layout.time, color: colors.time);
+      }
+    } else {
+      _body.paint(
+        canvas,
+        layout.text,
+        color: data.dimmed ? _dimmedColor : colors.text,
+      );
+      _time.paint(canvas, layout.time, color: colors.time);
+    }
     _keyboard?.paint(canvas);
     canvas.restore();
   }
@@ -254,8 +312,12 @@ class RenderMessageBubble extends RenderBox {
   @override
   bool hitTestSelf(Offset position) =>
       (_keyboard?.indexAt(position) ?? -1) >= 0 ||
+      _mediaAt(position) ||
       (_openRole != null &&
           (_layout?.role?.inflate(6).contains(position) ?? false));
+
+  bool _mediaAt(Offset position) =>
+      _openMedia != null && (_layout?.media?.contains(position) ?? false);
 
   @override
   void handleEvent(PointerEvent event, BoxHitTestEntry entry) {
@@ -265,6 +327,14 @@ class RenderMessageBubble extends RenderBox {
               ..onTapDown = _pressButton
               ..onTapUp = _releaseButton
               ..onTapCancel = _cancelButton)
+            .addPointer(event);
+        return;
+      }
+      if (_mediaAt(event.localPosition)) {
+        (_mediaTap ??= TapGestureRecognizer()
+              ..onTapUp = (details) {
+                if (_mediaAt(details.localPosition)) _openMedia?.call();
+              })
             .addPointer(event);
         return;
       }
@@ -306,7 +376,9 @@ class RenderMessageBubble extends RenderBox {
     config.isSemanticBoundary = true;
     config.explicitChildNodes = _keyboard != null;
     config.textDirection = _env.direction;
-    if (_layout?.role != null && _openRole != null) {
+    if (_layout?.media != null && _openMedia != null) {
+      config.onTap = _openMedia;
+    } else if (_layout?.role != null && _openRole != null) {
       config.onTap = _activateRole;
     }
     config.label = [
@@ -335,6 +407,8 @@ class RenderMessageBubble extends RenderBox {
 
   @override
   void dispose() {
+    _mediaTap?.dispose();
+    _mediaContent?.dispose();
     _buttonTap?.dispose();
     _keyboard?.dispose();
     _roleTap?.dispose();

@@ -10,6 +10,7 @@ import '../../ui/service_label.dart';
 import '../../ui/theme.dart';
 import 'bubble.dart';
 import 'attachment_kind.dart';
+import 'media/page.dart';
 import 'controller.dart';
 import 'desktop_bubble_tail.dart';
 import 'group_roles.dart';
@@ -229,6 +230,16 @@ class _MessageHistoryState extends State<MessageHistory>
                                       message,
                                       action,
                                     ),
+                              onMedia:
+                                  message.recalled || message.media?.uri == null
+                                  ? null
+                                  : () {
+                                      openChatMedia(
+                                        context,
+                                        strings,
+                                        message.media!,
+                                      );
+                                    },
                               data: message,
                               senderRole: role == null ? '' : strings(role),
                               onRole: role == null

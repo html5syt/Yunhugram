@@ -50,6 +50,9 @@ ChatMessage parseChatMessage(
     ChatAttachmentKind.audio => content?['audioUrl'],
     null => null,
   };
+  final fallbackImage = content?['image'];
+  final pixelWidth = content?['width'];
+  final pixelHeight = content?['height'];
   final media = mediaKind == null
       ? null
       : (
@@ -60,7 +63,24 @@ ChatMessage parseChatMessage(
             ChatAttachmentKind.video => content?['videoTime'] as int? ?? 0,
             _ => 0,
           },
-          uri: local ? null : mediaKind.resolve(key is String ? key : null),
+          bytes: mediaKind == ChatAttachmentKind.file
+              ? (content?['fileSize'] as num?)?.toInt() ?? 0
+              : 0,
+          uri: local
+              ? null
+              : mediaKind.resolve(key is String ? key : null) ??
+                    (mediaKind == ChatAttachmentKind.image &&
+                            fallbackImage is String
+                        ? mediaKind.resolve(fallbackImage)
+                        : null),
+          aspect:
+              mediaKind == ChatAttachmentKind.image &&
+                  pixelWidth is num &&
+                  pixelWidth > 0 &&
+                  pixelHeight is num &&
+                  pixelHeight > 0
+              ? pixelWidth / pixelHeight
+              : null,
           name: mediaKind == ChatAttachmentKind.file
               ? (content?['fileName'] as String? ?? '')
               : '',

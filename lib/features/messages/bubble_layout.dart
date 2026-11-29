@@ -16,6 +16,7 @@ typedef BubbleData = ({
   bool dimmed,
   bool joinAbove,
   bool joinBelow,
+  ({bool photo, double? aspect})? media,
 });
 
 typedef BubbleLayout = ({
@@ -23,6 +24,7 @@ typedef BubbleLayout = ({
   Offset text,
   Offset sender,
   Rect? role,
+  Rect? media,
   Offset time,
   Path? android,
   RRect? desktop,
@@ -30,6 +32,15 @@ typedef BubbleLayout = ({
 });
 
 const _side = 11.0, _top = 7.0, _bottom = 5.0, _gap = 8.0;
+
+Size? _mediaSize(BubbleData data, double available) {
+  final media = data.media;
+  if (media == null || available < 1) return null;
+  if (!media.photo) return Size(math.min(available, 268), 46);
+  final ratio = (media.aspect ?? 1.5).clamp(.56, 2.5);
+  final width = math.min(available, math.min(340.0, 294 * ratio));
+  return Size(width, width / ratio);
+}
 
 double _roleWidth(
   BubbleData data,
@@ -83,16 +94,18 @@ BubbleLayout measureAndroidBubble(
     maxText - roleWidth,
   );
   time.layout(data.time, Tg.text(12), env, maxText);
-  body.layout(data.body, Tg.text(16), env, maxText);
-  final lines = body.lines;
+  body.layout(data.media == null ? data.body : '', Tg.text(16), env, maxText);
+  final media = _mediaSize(data, maxText);
+  final lines = media == null ? body.lines : const <LineMetrics>[];
   final lastLine = lines.isEmpty ? 0.0 : lines.last.width;
   // 从右向左书写时，时间另起一行，避免与文字重叠。
   final inline =
+      media == null &&
       env.direction == TextDirection.ltr &&
       (lines.isEmpty || lines.last.left < 1) &&
       lastLine + _gap + time.width <= maxText;
   final textWidth = math.max(
-    math.max(body.width, sender.width + roleWidth),
+    math.max(media?.width ?? body.width, sender.width + roleWidth),
     inline ? lastLine + _gap + time.width : time.width,
   );
   final bubbleWidth = math.min(width, textWidth + _side * 2);
@@ -101,14 +114,17 @@ BubbleLayout measureAndroidBubble(
       : math.min(8.0, math.max(0.0, width - bubbleWidth));
   final y = data.joinAbove ? 1.0 : 3.0;
   final textY = y + _top + (hasSender ? sender.height + 2 : 0);
-  final bodyEnd = textY + body.height;
-  final timeY = inline
+  final bodyEnd = textY + (media?.height ?? body.height);
+  final timeY = data.media?.photo == true && media != null
+      ? bodyEnd - time.height - 6
+      : inline
       ? math.max(textY, bodyEnd - time.height + 1)
       : bodyEnd + 1;
   final bottom = math.max(bodyEnd, timeY + time.height) + _bottom;
   return (
     height: bottom + (data.joinBelow ? 1 : 3),
     text: Offset(x + _side, textY),
+    media: media == null ? null : Offset(x + _side, textY) & media,
     sender: Offset(
       x + _side + (env.direction == TextDirection.rtl ? roleWidth : 0),
       y + _top,
@@ -122,7 +138,12 @@ BubbleLayout measureAndroidBubble(
       env.direction,
       x + _side,
     ),
-    time: Offset(x + bubbleWidth - _side - time.width, timeY),
+    time: Offset(
+      data.media?.photo == true && media != null
+          ? x + _side + media.width - time.width - 8
+          : x + bubbleWidth - _side - time.width,
+      timeY,
+    ),
     android: bubbleOutline(
       Rect.fromLTRB(x, y, x + bubbleWidth, bottom),
       outgoing: data.outgoing,
@@ -164,16 +185,18 @@ BubbleLayout measureDesktopBubble(
   final roleWidth = _roleWidth(data, env, role, maxText, 11);
   sender.layout(data.sender, _desktopName, env, maxText - roleWidth);
   time.layout(data.time, _desktopText, env, maxText);
-  body.layout(data.body, _desktopText, env, maxText);
-  final lines = body.lines;
+  body.layout(data.media == null ? data.body : '', _desktopText, env, maxText);
+  final media = _mediaSize(data, maxText);
+  final lines = media == null ? body.lines : const <LineMetrics>[];
   final lastLine = lines.isEmpty ? 0.0 : lines.last.width;
   final skip = 12.0 + time.width - dateDx;
   final inline =
+      media == null &&
       env.direction == TextDirection.ltr &&
       (lines.isEmpty || lines.last.left < 1) &&
       lastLine + skip <= maxText;
   final contentWidth = math.max(
-    math.max(body.width, sender.width + roleWidth),
+    math.max(media?.width ?? body.width, sender.width + roleWidth),
     inline ? lastLine + skip : time.width,
   );
   final bubbleWidth = math.min(available, contentWidth.ceil() + 2 * pad);
@@ -182,8 +205,10 @@ BubbleLayout measureDesktopBubble(
       : left + (hasAvatar ? avatarSkip : 0);
   final y = TgDesktopChatMetrics.messageTop(data.joinAbove);
   final textY = y + vertical + (data.sender.isEmpty ? 0.0 : sender.height);
-  final bodyEnd = textY + body.height;
-  final extra = inline ? 0.0 : math.max(0.0, time.height - dateDy);
+  final bodyEnd = textY + (media?.height ?? body.height);
+  final extra = inline || data.media?.photo == true
+      ? 0.0
+      : math.max(0.0, time.height - dateDy);
   final bottom = bodyEnd + extra + vertical;
   const large = Radius.circular(16), small = Radius.circular(6);
   final top = data.joinAbove ? small : large;
@@ -191,6 +216,7 @@ BubbleLayout measureDesktopBubble(
   return (
     height: bottom + TgDesktopChatMetrics.messageBottom,
     text: Offset(x + pad, textY),
+    media: media == null ? null : Offset(x + pad, textY) & media,
     sender: Offset(
       x + pad + (env.direction == TextDirection.rtl ? roleWidth : 0),
       y + vertical,
@@ -205,8 +231,12 @@ BubbleLayout measureDesktopBubble(
       x + pad,
     ),
     time: Offset(
-      x + bubbleWidth - pad + dateDx - time.width,
-      bottom - vertical + dateDy - time.height,
+      data.media?.photo == true && media != null
+          ? x + pad + media.width - time.width - 8
+          : x + bubbleWidth - pad + dateDx - time.width,
+      data.media?.photo == true && media != null
+          ? bodyEnd - time.height - 6
+          : bottom - vertical + dateDy - time.height,
     ),
     android: null,
     desktop: RRect.fromRectAndCorners(

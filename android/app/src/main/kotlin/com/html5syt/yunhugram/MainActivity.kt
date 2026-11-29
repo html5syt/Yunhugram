@@ -14,6 +14,7 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         registerGallery(flutterEngine)
+        registerDownloads(flutterEngine, contentResolver, cacheDir)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "yunhugram/sharing")
             .setMethodCallHandler { call, result ->
                 val target = when (call.argument<String>("target")) {

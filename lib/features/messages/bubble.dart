@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import '../../l10n/strings.dart';
 import '../../ui/theme.dart';
 import 'desktop_bubble_tail.dart';
+import 'attachment_kind.dart';
 import 'inline_action.dart';
 import 'message.dart';
 import 'render_bubble.dart';
@@ -20,6 +21,7 @@ class MessageBubble extends LeafRenderObjectWidget {
     this.onRole,
     this.actions = const [],
     this.onAction,
+    this.onMedia,
     this.joinAbove = false,
     this.joinBelow = false,
     super.key,
@@ -30,7 +32,7 @@ class MessageBubble extends LeafRenderObjectWidget {
   final bool group, joinAbove, joinBelow, desktop;
   final String? desktopTime;
   final String senderRole;
-  final VoidCallback? onRole;
+  final VoidCallback? onRole, onMedia;
   final List<List<InlineAction>> actions;
   final Future<void> Function(InlineAction)? onAction;
   final DesktopBubbleTail? tail;
@@ -67,6 +69,21 @@ class MessageBubble extends LeafRenderObjectWidget {
       );
     }
     final media = data.media;
+    final card =
+        !data.recalled &&
+            media?.uri != null &&
+            (media!.kind == ChatAttachmentKind.image ||
+                media.kind == ChatAttachmentKind.file)
+        ? media
+        : null;
+    box.configureMedia(
+      card,
+      palette.accentText,
+      onMedia,
+      card == null
+          ? const ImageConfiguration()
+          : createLocalImageConfiguration(context),
+    );
     box.configure(
       (
         body: data.recalled
@@ -78,6 +95,12 @@ class MessageBubble extends LeafRenderObjectWidget {
             : !data.supported
             ? strings('messageUnsupported')
             : data.text,
+        media: card == null
+            ? null
+            : (
+                photo: card.kind == ChatAttachmentKind.image,
+                aspect: card.aspect,
+              ),
         sender: group && !data.outgoing && !joinAbove ? data.sender : '',
         role: joinAbove ? '' : senderRole,
         time: desktopTime ?? data.time,

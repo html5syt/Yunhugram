@@ -5,13 +5,13 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../core/client.dart';
 import '../../l10n/strings.dart';
 import '../../ui/dialogs.dart';
-import '../../ui/theme.dart';
 import 'a2ui/page.dart';
 import 'attachment_kind.dart';
 import 'chat_markdown.dart';
 import 'controller.dart';
 import 'inline_action.dart';
 import 'message.dart';
+import 'media/page.dart';
 import 'video/viewer.dart';
 
 List<List<InlineAction>> messageActions(
@@ -23,13 +23,17 @@ List<List<InlineAction>> messageActions(
   final rows = parseInlineActions(message.buttons);
   final card = message.a2ui != null;
   if (message.media case final media? when media.uri != null) {
+    if (media.kind == ChatAttachmentKind.image ||
+        media.kind == ChatAttachmentKind.file) {
+      return rows;
+    }
     var label = s('attachmentOpen');
     if (media.kind == ChatAttachmentKind.video) label = s('videoPlay');
     if (media.kind == ChatAttachmentKind.audio) {
       label = s(playing ? 'voiceStop' : 'voicePlay');
       if (media.seconds > 0) {
         final seconds = (media.seconds % 60).toString().padLeft(2, '0');
-        label = '$label · ${media.seconds ~/ 60}:$seconds';
+        label = '$label  ${media.seconds ~/ 60}:$seconds';
       }
     }
     return [
@@ -69,24 +73,9 @@ Future<void> activateMessageAction(
           if (context.mounted) await noticeTg(context, s, s('voicePlayFailed'));
         }
       } else if (media.kind == ChatAttachmentKind.video) {
-        await openChatVideo(context, s, uri);
-      } else if (media.kind == ChatAttachmentKind.image) {
-        await showTgPanel<void>(
-          context,
-          (_) => Image.network(
-            uri.toString(),
-            fit: BoxFit.contain,
-            cacheWidth: 800,
-            errorBuilder: (context, _, _) => Text(
-              s('attachmentOpenFailed'),
-              style: Tg.text(15, color: TgTheme.of(context).primaryText),
-            ),
-          ),
-          label: s('attachmentPhoto'),
-        );
-      } else if (!await launchUrl(uri, mode: LaunchMode.externalApplication) &&
-          context.mounted) {
-        await noticeTg(context, s, s('attachmentOpenFailed'));
+        await openChatVideo(context, s, media);
+      } else {
+        await openChatMedia(context, s, media);
       }
       return;
     case InlineActionKind.card:
