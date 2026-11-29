@@ -30,6 +30,7 @@ class _HomePageState extends State<HomePage> {
   late final _home = HomeController(
     widget.app.client!,
     widget.app.generation,
+    accountId: widget.app.user!['id'] as String,
     initialConnection: widget.app.currentConnection,
   )..refresh();
   late final _search = HomeSearch(widget.app.client!);
@@ -81,7 +82,7 @@ class _HomePageState extends State<HomePage> {
     if (_wide) {
       setState(() => _settingsOpen = true);
     } else {
-      unawaited(openSettings(context, widget.app));
+      unawaited(openSettings(context, widget.app, _home));
     }
   }
 
@@ -175,7 +176,12 @@ class _HomePageState extends State<HomePage> {
   }
 
   Widget _details(bool back) => _settingsOpen
-      ? SettingsView(app: widget.app, onBack: _back, inColumn: !back)
+      ? SettingsView(
+          app: widget.app,
+          home: _home,
+          onBack: _back,
+          inColumn: !back,
+        )
       : MessagePage(
           key: ValueKey(_selected!.key),
           client: widget.app.client!,

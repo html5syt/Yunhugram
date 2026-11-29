@@ -22,9 +22,11 @@ class HomeMobileTabs extends StatefulWidget {
     required this.onChanged,
     required this.pages,
     required this.layer,
+    this.layoutInactive = true,
     super.key,
   });
 
+  final bool layoutInactive;
   final int index;
   final ValueChanged<int> onChanged;
   final List<Widget> pages;
@@ -177,6 +179,9 @@ class _HomeMobileTabsState extends State<HomeMobileTabs>
               child: widget.pages[i],
               builder: (_, pages, page) {
                 final visible = i == pages.$1 || i == pages.$2;
+                if (!visible && !widget.layoutInactive) {
+                  return const SizedBox.shrink();
+                }
                 return Offstage(
                   offstage: !visible,
                   child: TickerMode(

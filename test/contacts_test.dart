@@ -58,7 +58,7 @@ void main() {
     final semantics = tester.ensureSemantics();
     final invited = <InviteTarget>[];
     var addCount = 0;
-    final home = HomeController(ContactsFake(), 1);
+    final home = HomeController(ContactsFake(), 1, accountId: 'test');
     await home.refresh();
     await tester.runAsync(
       () => AssetLottie('assets/telegram/write_contacts_fab_icon.json').load(),
@@ -175,7 +175,7 @@ void main() {
   testWidgets(
     '桌面联系人用原版行高与悬停色，日夜切换不重排行',
     (tester) async {
-      final home = HomeController(ContactsFake(), 1);
+      final home = HomeController(ContactsFake(), 1, accountId: 'test');
       addTearDown(home.dispose);
       await home.refresh();
       tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;

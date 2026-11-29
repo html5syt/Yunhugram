@@ -96,3 +96,5 @@ Android 以 [DrKLO/Telegram 的固定提交](https://github.com/DrKLO/Telegram/t
 本人二维码场景参考同一提交的 `QrShareView`、`QrCodeLayer` 和 `TelegramQRCodeWriter`，码点从中心向外展开，动画结束后释放绘制用的图像。复用 `plane_logo_plain.json`、`msg_qr_scan`、`msg_share`、`msg_download`。不接入依赖 Telegram 服务的付费消息、主题和临时码；Linux 分享和旧版 Android 保存分别由文件选择器和系统分享面板提供。
 
 群看板入口使用 Telegram 的置顶条样式。现有云湖协议仅标记文本、Markdown 和 HTML；尚无可验证的 A2UI 看板样例，不把 HTML 当作卡片执行。若后续确认看板有 A2UI 格式，再复用聊天卡片的解析与渲染组件。
+
+聊天文件夹参考同一 Android 提交的 `FiltersSetupActivity`、`FilterCreateActivity`、`FilterTabsView` 和 `DialogsActivity`，使用原件 `filters.json`、`filter_new.json`、`list_reorder`、`msg_actions`、`msg_edit`、`msg_delete` 和 `poll_add_*`。没有云湖归档、文件夹共享和 Premium 标签接口；本地设置不显示这些操作。

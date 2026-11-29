@@ -11,8 +11,8 @@ import '../../ui/platform.dart';
 import '../../ui/theme.dart';
 import '../../ui/avatar.dart';
 import 'bottom_fade.dart';
-import 'chats.dart';
 import 'controller.dart';
+import 'folders/view.dart';
 import 'mobile_tabs.dart';
 import 'models.dart';
 import 'navigation.dart';
@@ -210,8 +210,8 @@ class HomePanel extends StatelessWidget {
     TgPalette palette,
     double bottomPadding,
   ) => [
-    ChatsView(
-      controller: home,
+    FolderChatsView(
+      home: home,
       strings: strings,
       onOpen: onOpen,
       onDelete: onDelete,

@@ -8,6 +8,7 @@ import '../../ui/load_state.dart';
 import '../../ui/painting/desktop_dialog_style.dart';
 import '../../ui/theme.dart';
 import 'controller.dart';
+import 'folders/store.dart';
 import 'models.dart';
 import 'conversation_cell.dart';
 import 'navigation.dart';
@@ -30,6 +31,9 @@ class ChatsView extends StatefulWidget {
     required this.controller,
     required this.strings,
     required this.onOpen,
+    required this.slice,
+    required this.folderId,
+    this.topPadding = 0,
     this.bottomPadding = HomeNavigation.clearance,
     this.selected,
     this.onDelete,
@@ -40,7 +44,9 @@ class ChatsView extends StatefulWidget {
   final ValueChanged<Peer> onOpen;
   final ValueChanged<Conversation>? onDelete;
   final String? selected;
-  final double bottomPadding;
+  final double bottomPadding, topPadding;
+  final FolderRows slice;
+  final String folderId;
 
   @override
   State<ChatsView> createState() => _ChatsViewState();
@@ -90,12 +96,11 @@ class _ChatsViewState extends State<ChatsView> with WidgetsBindingObserver {
     final palette = TgTheme.of(context);
     final list = AnimatedBuilder(
       animation: Listenable.merge([
-        controller.conversations,
         controller.chatLoading,
         controller.chatError,
       ]),
       builder: (context, _) {
-        final rows = controller.conversations.value;
+        final rows = widget.slice.rows;
         final platform = defaultTargetPlatform;
         final android = platform == TargetPlatform.android;
         final calendar = _desktop && rows.isNotEmpty
@@ -115,10 +120,15 @@ class _ChatsViewState extends State<ChatsView> with WidgetsBindingObserver {
           isEmpty: rows.isEmpty,
           onRetry: () => controller.refresh(force: true),
           child: ListView.builder(
-            key: const PageStorageKey('chats'),
-            padding: EdgeInsets.only(bottom: widget.bottomPadding),
+            key: widget.folderId.isEmpty
+                ? const PageStorageKey('chats')
+                : PageStorageKey(('chats', widget.folderId)),
+            padding: EdgeInsets.only(
+              top: widget.topPadding,
+              bottom: widget.bottomPadding,
+            ),
             itemExtent: TgListCell.extent(context),
-            findChildIndexCallback: controller.conversationIndex,
+            findChildIndexCallback: widget.slice.indexOf,
             itemCount: rows.length,
             itemBuilder: (context, i) {
               final c = rows[i];

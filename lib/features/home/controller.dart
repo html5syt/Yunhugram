@@ -3,14 +3,17 @@ import 'package:flutter/foundation.dart';
 import '../../core/client.dart';
 import '../../core/connection_status.dart';
 import 'models.dart';
+import 'folders/store.dart';
 
 /// 列表和连接状态独立通知，推送只触发摘要更新，不重建整个应用。
 class HomeController {
   HomeController(
     this.client,
     this.generation, {
+    required String accountId,
     ConnectionStatus? initialConnection,
-  }) : connection = ValueNotifier(initialConnection) {
+  }) : folders = ChatFolderStore(accountId),
+       connection = ValueNotifier(initialConnection) {
     _events = client.updates.listen((v) {
       if (v['generation'] != generation) return;
       if (v['@type'] == 'updateConnection') {
@@ -26,9 +29,7 @@ class HomeController {
   final int generation;
   final _conversations = ValueNotifier<List<Conversation>>(const []);
   ValueListenable<List<Conversation>> get conversations => _conversations;
-  Map<String, int> _conversationIndices = const {};
-  int? conversationIndex(Key key) =>
-      key is ValueKey<String> ? _conversationIndices[key.value] : null;
+  final ChatFolderStore folders;
   final contacts = ValueNotifier<List<ContactGroup>>(ContactGroup.parse([]));
   final chatError = ValueNotifier<String?>(null),
       contactError = ValueNotifier<String?>(null);
@@ -63,10 +64,6 @@ class HomeController {
             .map(Conversation.fromJson)
             .toList(growable: false);
         if (!listEquals(next, _conversations.value)) {
-          // 只在数据变化时更新位置，加载提示不需要遍历列表。
-          _conversationIndices = {
-            for (var i = 0; i < next.length; i++) next[i].peer.key: i,
-          };
           _conversations.value = next;
         }
       }

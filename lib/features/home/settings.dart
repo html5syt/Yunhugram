@@ -14,9 +14,15 @@ import '../../ui/theme.dart';
 import '../contacts/invitations.dart';
 import '../profile/activity_page.dart';
 import '../profile/subpage.dart';
+import 'controller.dart';
+import 'folders/settings.dart';
 
 /// 在窄屏打开独立设置页。登录失效时关闭设置页及其弹窗。
-Future<void> openSettings(BuildContext context, AppController app) async {
+Future<void> openSettings(
+  BuildContext context,
+  AppController app,
+  HomeController home,
+) async {
   final navigator = Navigator.of(context);
   void closeOnLogout() {
     if (app.phase != AppPhase.home && navigator.mounted) {
@@ -31,7 +37,11 @@ Future<void> openSettings(BuildContext context, AppController app) async {
       (context) => ColoredBox(
         color: TgTheme.of(context).surface,
         child: SafeArea(
-          child: SettingsView(app: app, onBack: () => Navigator.pop(context)),
+          child: SettingsView(
+            app: app,
+            home: home,
+            onBack: () => Navigator.pop(context),
+          ),
         ),
       ),
     );
@@ -44,11 +54,13 @@ Future<void> openSettings(BuildContext context, AppController app) async {
 class SettingsView extends StatelessWidget {
   const SettingsView({
     required this.app,
+    required this.home,
     required this.onBack,
     this.inColumn = false,
     super.key,
   });
   final AppController app;
+  final HomeController home;
   final VoidCallback onBack;
   final bool inColumn;
 
@@ -122,6 +134,16 @@ class SettingsView extends StatelessWidget {
                 context,
                 app,
                 (_) => _AppearanceView(app: app),
+              ),
+            ),
+            _SettingsRow(
+              title: s('chatFolders'),
+              icon: 'folders',
+              colors: const (0xff54b5ed, 0xff298ee2),
+              onTap: () => openProfilePage<void>(
+                context,
+                app,
+                (_) => FolderSettings(app: app, home: home, strings: s),
               ),
             ),
             _SettingsRow(
