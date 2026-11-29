@@ -15,6 +15,7 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         registerGallery(flutterEngine)
         registerDownloads(flutterEngine, this)
+        registerVoiceSegments(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "yunhugram/sharing")
             .setMethodCallHandler { call, result ->
                 val target = when (call.argument<String>("target")) {

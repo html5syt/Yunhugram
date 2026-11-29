@@ -5,12 +5,15 @@ import 'package:flutter/widgets.dart';
 import '../../l10n/strings.dart';
 import '../../ui/painting/text_layout.dart';
 import '../../ui/theme.dart';
+import 'voice_draft.dart';
+import 'voice_preview_strip.dart';
 
 /// 输入栏只监听模式变化，录音反馈直接重绘。
 class ChatVoiceRecording extends ValueNotifier<bool> {
   ChatVoiceRecording() : super(false);
 
   final frames = ValueNotifier<Duration>(Duration.zero);
+  final draft = ValueNotifier<ChatVoiceDraft?>(null);
   double level = 0, slide = 0, lift = 0;
   bool locked = false;
   VoidCallback? cancel;
@@ -30,6 +33,7 @@ class ChatVoiceRecording extends ValueNotifier<bool> {
 
   @override
   void dispose() {
+    draft.dispose();
     frames.dispose();
     super.dispose();
   }
@@ -61,7 +65,20 @@ class _ChatVoiceStripState extends State<ChatVoiceStrip> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: widget.recording.draft,
+    builder: (context, draft, child) => draft == null
+        ? child!
+        : ChatVoicePreviewStrip(
+            key: ObjectKey(draft),
+            draft: draft,
+            strings: widget.strings,
+            onDelete: () => widget.recording.cancel?.call(),
+          ),
+    child: _live(context),
+  );
+
+  Widget _live(BuildContext context) {
     final palette = TgTheme.of(context);
     final cancel = widget.strings('voiceCancel');
     void onCancel() => widget.recording.cancel?.call();

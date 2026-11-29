@@ -1,16 +1,17 @@
 import 'dart:async';
-import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
 
 import '../../l10n/strings.dart';
+import '../../ui/button.dart';
 import '../../ui/dialogs.dart';
 import '../../ui/theme.dart';
+import 'voice_draft.dart';
 import 'voice_recording.dart';
+import 'voice_segments.dart';
 
 /// 按住录音，松开发送，向前拖动取消。也可点击开始，再点击发送。
 class ChatVoiceButton extends StatefulWidget {
@@ -34,7 +35,11 @@ class ChatVoiceButton extends StatefulWidget {
 class _ChatVoiceButtonState extends State<ChatVoiceButton>
     with WidgetsBindingObserver, SingleTickerProviderStateMixin {
   AudioRecorder? _recorder;
-  Directory? _directory;
+  final _segments = ChatVoiceSegments();
+  final _levels = <double>[];
+  int _sealedLevels = 0;
+  String? get _sealed => _segments.ready;
+  Duration _sealedTime = Duration.zero;
   Future<void>? _task;
   final _clock = Stopwatch();
   final _link = LayerLink();
@@ -46,7 +51,9 @@ class _ChatVoiceButtonState extends State<ChatVoiceButton>
   static const _cancelDistance = 80.0, _lockDistance = 57.0;
   Timer? _limit;
   bool _holding = false, _cancelled = false;
-  bool get _active => _clock.isRunning;
+  bool _active = false, _closing = false, _interrupted = false;
+  ChatVoiceDraft? _draft;
+  Duration get _elapsed => _sealedTime + _clock.elapsed;
 
   @override
   void initState() {
@@ -57,7 +64,10 @@ class _ChatVoiceButtonState extends State<ChatVoiceButton>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state != AppLifecycleState.resumed && _active) _finish(send: false);
+    if (state != AppLifecycleState.resumed && _active) {
+      _interrupted = true;
+      _finish(send: false);
+    }
   }
 
   @override
@@ -67,14 +77,16 @@ class _ChatVoiceButtonState extends State<ChatVoiceButton>
   }
 
   void _tick(Duration _) {
-    final time = _clock.elapsed;
+    final time = _elapsed;
     final ms = time.inMilliseconds;
     final recording = widget.recording;
+    if ((!_reduced || ChatVoiceSegments.canPreview) &&
+        ms >= _nextSample &&
+        !_sampling) {
+      _nextSample = ms + 66;
+      unawaited(_sample());
+    }
     if (!_reduced) {
-      if (ms >= _nextSample && !_sampling) {
-        _nextSample = ms + 66;
-        unawaited(_sample());
-      }
       recording.level += (_targetLevel - recording.level) * .18;
     }
     if (!_reduced || ms - recording.frames.value.inMilliseconds >= 32) {
@@ -86,10 +98,11 @@ class _ChatVoiceButtonState extends State<ChatVoiceButton>
     _sampling = true;
     try {
       final db = (await _recorder!.getAmplitude()).current;
-      if (mounted && _active && db.isFinite) {
+      if (!_closing && _clock.isRunning && db.isFinite) {
         _targetLevel = ((math.pow(10, db / 40) - .06) / .94)
             .clamp(0, 1)
             .toDouble();
+        if (ChatVoiceSegments.canPreview) _levels.add(_targetLevel);
       }
     } on Exception {
       // 读不到响度时继续录音，不显示声波变化。
@@ -107,41 +120,27 @@ class _ChatVoiceButtonState extends State<ChatVoiceButton>
         return;
       }
       if (!mounted || _cancelled) return;
-      final cache = await getTemporaryDirectory();
-      final directory = _directory = await cache.createTemp('yunhugram-voice-');
-      if (!mounted || _cancelled) return;
-      await recorder.start(
-        const RecordConfig(
-          encoder: AudioEncoder.aacLc,
-          numChannels: 1,
-          sampleRate: 44100,
-          bitRate: 64000,
-        ),
-        path: '${directory.path}${Platform.pathSeparator}voice.m4a',
-      );
+      await _segments.start(recorder);
       if (!mounted || _cancelled) {
         await recorder.cancel();
         return;
       }
-      setState(
-        () => _clock
-          ..reset()
-          ..start(),
-      );
-      _nextSample = 0;
-      _targetLevel = 0;
+      setState(() => _active = true);
+      _interrupted = false;
+      _sealedTime = Duration.zero;
+      _sealedLevels = 0;
+      _levels.clear();
       widget.onStart();
       widget.recording.begin(
         handsFree: !_holding,
         onCancel: () => _finish(send: false),
       );
       _portal.show();
-      _ticker.start();
-      _limit = Timer(const Duration(hours: 1), () => _finish(send: true));
+      _startSegmentClock();
     } on Exception {
       _notice('voiceRecordFailed');
     } finally {
-      if (!_active) await _clear();
+      if (!_active) await _segments.clear();
       _task = null;
     }
   }
@@ -153,58 +152,126 @@ class _ChatVoiceButtonState extends State<ChatVoiceButton>
     _task = _start();
   }
 
+  void _startSegmentClock() {
+    _clock
+      ..reset()
+      ..start();
+    _targetLevel = widget.recording.level = 0;
+    _nextSample = _sealedTime.inMilliseconds;
+    _ticker.start();
+    _limit = Timer(
+      const Duration(hours: 1) - _sealedTime,
+      () => _finish(send: true),
+    );
+  }
+
+  void _stopSegmentClock() {
+    _clock.stop();
+    _ticker.stop();
+    _limit?.cancel();
+  }
+
+  Future<String> _sealSegment() async {
+    final recorder = _recorder!;
+    // 续录后立即停止时，编码器可能还没有输出 AAC 帧。
+    if (_sealed case final previous? when _clock.elapsedMilliseconds < 160) {
+      await recorder.cancel();
+      _levels.length = _sealedLevels;
+      _clock.reset();
+      return previous;
+    }
+    final path = await _segments.seal(recorder);
+    _sealedTime = _elapsed;
+    _sealedLevels = _levels.length;
+    _clock.reset();
+    return path;
+  }
+
+  void _pauseControl() {
+    if (_task != null || !_active || _closing) return;
+    if (_draft == null) {
+      if (_elapsed.inMilliseconds < 400) return;
+      _stopSegmentClock();
+    }
+    _task = _switchDraft();
+  }
+
+  Future<void> _switchDraft() async {
+    var failed = false;
+    try {
+      if (_draft case final draft?) {
+        widget.recording.draft.value = null;
+        await draft.close();
+        _draft = null;
+        if (_closing || _interrupted) return;
+        await _segments.start(_recorder!);
+        if (_closing || _interrupted) {
+          await _recorder!.cancel();
+          return;
+        }
+        setState(_startSegmentClock);
+      } else {
+        final path = await _sealSegment();
+        if (_closing || _interrupted) return;
+        final draft = ChatVoiceDraft(
+          path,
+          _sealedTime,
+          List<double>.of(_levels, growable: false),
+          () => _notice('voicePreviewFailed'),
+        );
+        widget.recording.draft.value = draft;
+        setState(() => _draft = draft);
+      }
+    } on Exception {
+      failed = true;
+      _notice('voiceRecordFailed');
+    } finally {
+      _task = null;
+      if (!_closing && (_interrupted || failed)) _finish(send: false);
+    }
+  }
+
   void _finish({required bool send}) {
     _holding = false;
     if (!_active) {
       if (_task != null) _cancelled = true;
       return;
     }
-    if (_task != null) return;
-    _limit?.cancel();
-    _ticker.stop();
+    if (_task != null || _closing) return;
+    final live = _clock.isRunning;
+    _stopSegmentClock();
     _portal.hide();
     widget.recording.end();
-    setState(() => _clock.stop());
-    _task = _stop(send);
+    widget.recording.draft.value = null;
+    setState(() => _active = false);
+    _task = _stop(send, live: live);
   }
 
-  Future<void> _stop(bool send) async {
-    final recorder = _recorder!;
+  Future<void> _stop(bool send, {required bool live}) async {
     try {
-      final millis = _clock.elapsedMilliseconds;
-      if (!send || millis < 400) {
-        await recorder.cancel();
+      await _draft?.close();
+      _draft = null;
+      if (!send || _elapsed.inMilliseconds < 400) {
+        if (live || await _recorder!.isRecording()) await _recorder!.cancel();
         return;
       }
-      final path = await recorder.stop();
-      if (path == null) {
-        _notice('voiceRecordFailed');
-      } else if (mounted) {
-        await widget.onSend(path, ((millis + 500) ~/ 1000).clamp(1, 3600));
+      final path = live ? await _sealSegment() : _sealed!;
+      if (!_closing) {
+        await widget.onSend(
+          path,
+          ((_elapsed.inMilliseconds + 500) ~/ 1000).clamp(1, 3600),
+        );
       }
     } on Exception {
       _notice('voiceRecordFailed');
     } finally {
-      await _clear();
+      await _segments.clear();
       _task = null;
     }
   }
 
-  Future<void> _clear() async {
-    final directory = _directory;
-    _directory = null;
-    if (directory == null) return;
-    try {
-      final file = File('${directory.path}${Platform.pathSeparator}voice.m4a');
-      if (await file.exists()) await file.delete();
-      await directory.delete();
-    } on FileSystemException {
-      // 系统会清理缓存目录中未能移除的文件。
-    }
-  }
-
   void _notice(String key) {
-    if (mounted) {
+    if (mounted && !_closing) {
       unawaited(noticeTg(context, widget.strings, widget.strings(key)));
     }
   }
@@ -216,12 +283,13 @@ class _ChatVoiceButtonState extends State<ChatVoiceButton>
     final recorder = _recorder;
     if (recorder == null) return;
     try {
-      if (_active) await recorder.cancel();
+      await _draft?.close();
+      if (await recorder.isRecording()) await recorder.cancel();
     } on Exception {
       // 录音设备可能已经断开。
     } finally {
       _clock.stop();
-      await _clear();
+      await _segments.clear();
       try {
         await recorder.dispose();
       } on Exception {
@@ -232,6 +300,7 @@ class _ChatVoiceButtonState extends State<ChatVoiceButton>
 
   @override
   void dispose() {
+    _closing = true;
     WidgetsBinding.instance.removeObserver(this);
     _limit?.cancel();
     _ticker.dispose();
@@ -257,7 +326,57 @@ class _ChatVoiceButtonState extends State<ChatVoiceButton>
     }
   }
 
-  Widget _overlay(TgPalette p) => Positioned(
+  Widget _overlay(TgPalette p) => Stack(
+    children: [
+      if (_draft == null) _circle(p),
+      if (widget.recording.locked && ChatVoiceSegments.canPreview)
+        Positioned(
+          width: 44,
+          height: 44,
+          left: 0,
+          top: 0,
+          child: CompositedTransformFollower(
+            link: _link,
+            showWhenUnlinked: false,
+            targetAnchor: Alignment.center,
+            followerAnchor: Alignment.center,
+            offset: const Offset(0, -96),
+            child: TgButton(
+              label: widget.strings(
+                _draft == null ? 'voicePause' : 'voiceResume',
+              ),
+              padding: EdgeInsets.zero,
+              onPressed: _pauseControl,
+              child: Center(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: p.surface,
+                    shape: BoxShape.circle,
+                  ),
+                  child: SizedBox.square(
+                    dimension: 36,
+                    child: Center(
+                      child: _draft == null
+                          ? CustomPaint(
+                              size: const Size.square(16),
+                              painter: _PauseGlyph(p.chat.composer.send),
+                            )
+                          : TgIcon(
+                              'input_mic',
+                              size: 20,
+                              color: p.chat.composer.send,
+                            ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+    ],
+  );
+
+  Widget _circle(TgPalette p) => Positioned(
     width: ChatVoiceCirclePainter.diameter,
     height: 310,
     left: 0,
@@ -337,7 +456,9 @@ class _ChatVoiceButtonState extends State<ChatVoiceButton>
                 child: SizedBox.square(
                   dimension: 44,
                   child: Center(
-                    child: TgIcon('input_mic', color: p.chat.composer.hint),
+                    child: _draft == null
+                        ? TgIcon('input_mic', color: p.chat.composer.hint)
+                        : TgIcon('msg_send', color: p.chat.composer.send),
                   ),
                 ),
               ),
@@ -347,4 +468,27 @@ class _ChatVoiceButtonState extends State<ChatVoiceButton>
       ),
     );
   }
+}
+
+class _PauseGlyph extends CustomPainter {
+  const _PauseGlyph(this.color);
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()..color = color;
+    for (final x in [3.0, 10.0]) {
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(x, 2, 3, 12),
+          const Radius.circular(1),
+        ),
+        paint,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_PauseGlyph old) => color != old.color;
 }
