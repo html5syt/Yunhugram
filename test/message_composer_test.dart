@@ -5,9 +5,12 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yunhugram/core/client.dart';
 import 'package:yunhugram/features/home/models.dart';
+import 'package:yunhugram/features/messages/emoji/data.dart';
+import 'package:yunhugram/features/messages/emoji/row.dart';
 import 'package:yunhugram/features/messages/page.dart';
 import 'package:yunhugram/features/messages/wallpaper.dart';
 import 'package:yunhugram/l10n/strings.dart';
+import 'package:yunhugram/ui/button.dart';
 import 'package:yunhugram/ui/composer.dart';
 
 class _ChatClient implements CoreClient {
@@ -41,6 +44,54 @@ class _ChatClient implements CoreClient {
 }
 
 void main() {
+  testWidgets('表情面板使用原版表情替换选区并整字退格', (tester) async {
+    final data = await tester.runAsync(ChatEmojiData.load);
+    final emoji = data!.symbols[data.recent.first];
+    await tester.pumpWidget(
+      MediaQuery(
+        data: const MediaQueryData(
+          size: Size(800, 600),
+          disableAnimations: true,
+        ),
+        child: Directionality(
+          textDirection: TextDirection.ltr,
+          child: MessagePage(
+            client: _ChatClient(),
+            peer: const Peer(id: 'friend', type: 1, name: '好友'),
+            generation: 1,
+            strings: const Strings(Locale('zh')),
+          ),
+        ),
+      ),
+    );
+    final editor = tester.widget<EditableText>(find.byType(EditableText));
+    editor.controller.value = const TextEditingValue(
+      text: 'abc',
+      selection: TextSelection(baseOffset: 1, extentOffset: 2),
+    );
+    await tester.tap(
+      find.byWidgetPredicate(
+        (widget) => widget is TgButton && widget.label == '表情',
+      ),
+    );
+    await tester.pumpAndSettle();
+    final firstRow = find.byType(ChatEmojiRow).first;
+    final cell = tester.widget<ChatEmojiRow>(firstRow).cell;
+    await tester.tapAt(
+      tester.getTopLeft(firstRow) + Offset(cell / 2, cell / 2),
+    );
+    expect(editor.controller.text, 'a${emoji}c');
+    await tester.pumpAndSettle();
+    expect(editor.controller.selection.baseOffset, 1 + emoji.length);
+    final back = find.byWidgetPredicate(
+      (widget) => widget is TgButton && widget.label == '删除上一个字符',
+    );
+    await tester.tap(back);
+    await tester.pump();
+    expect(editor.controller.text, 'ac');
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('选择普通机器人指令后按原编号发送输入内容', (tester) async {
     final semantics = tester.ensureSemantics();
     final client = _ChatClient(

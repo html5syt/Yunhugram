@@ -21,6 +21,9 @@ import 'chat_info.dart';
 import 'controller.dart';
 import 'desktop_header.dart';
 import 'desktop_wallpaper.dart';
+import 'emoji/data.dart';
+import 'emoji/dock.dart';
+import 'emoji/panel.dart';
 import 'history.dart';
 import 'input_edge.dart';
 import 'wallpaper.dart';
@@ -59,6 +62,8 @@ class _MessagePageState extends State<MessagePage> {
   );
   final _input = TextEditingController();
   final _inputFocus = FocusNode();
+  bool _emojiOpen = false;
+  double? _keyboardHeight;
   ChatBoard? _board;
   List<ChatBotCommand>? _commands;
   ChatBotCommand? _selectedCommand;
@@ -69,6 +74,7 @@ class _MessagePageState extends State<MessagePage> {
   @override
   void initState() {
     super.initState();
+    _inputFocus.addListener(_inputFocusChanged);
     final history = _model.load();
 
     if (widget.peer.type == 2) {
@@ -101,6 +107,7 @@ class _MessagePageState extends State<MessagePage> {
   void dispose() {
     _model.dispose();
     _input.dispose();
+    _inputFocus.removeListener(_inputFocusChanged);
     _inputFocus.dispose();
     _board?.dispose();
     super.dispose();
@@ -261,32 +268,85 @@ class _MessagePageState extends State<MessagePage> {
     desktop: desktop,
   );
 
-  Widget _androidHistory(BuildContext context, double topObstruction) =>
-      Padding(
-        padding: EdgeInsets.only(
-          bottom: MediaQuery.viewInsetsOf(context).bottom,
-        ),
-        child: _history(
-          topObstruction: topObstruction,
-          input: ChatInputEdge(
-            child: TgComposer(
-              controller: _input,
-              sending: _model.sending,
-              hint: _hint,
-              leading: _commandButton(),
-              focusNode: _inputFocus,
-              sendLabel: widget.strings('send'),
-              onSend: _send,
-              onAttach: _attach,
-              attachLabel: widget.strings('attach'),
-            ),
-          ),
-        ),
-      );
+  void _closeEmoji() {
+    if (_emojiOpen) setState(() => _emojiOpen = false);
+  }
 
-  Widget _desktopHistory(BuildContext context) => Padding(
-    padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-    child: LayoutBuilder(
+  void _inputFocusChanged() {
+    if (_inputFocus.hasFocus) _closeEmoji();
+  }
+
+  void _toggleEmoji() {
+    if (_emojiOpen) {
+      _closeEmoji();
+      _inputFocus.requestFocus();
+    } else {
+      _inputFocus.unfocus();
+      setState(() => _emojiOpen = true);
+    }
+  }
+
+  Widget _emojiButton(BuildContext context, {bool desktop = false}) {
+    final palette = TgTheme.of(context);
+    return ChatEmojiToggle(
+      open: _emojiOpen,
+      color: desktop
+          ? palette.desktopComposer.hint
+          : palette.chat.composer.hint,
+      label: widget.strings(_emojiOpen ? 'emojiKeyboard' : 'emojiPicker'),
+      onTap: _toggleEmoji,
+    );
+  }
+
+  Widget _dock(BuildContext context, Widget child, {bool desktop = false}) {
+    final inset = MediaQuery.viewInsetsOf(context).bottom;
+    final size = MediaQuery.sizeOf(context);
+    final landscape = size.width > size.height;
+    if (inset > 100 && !_emojiOpen) _keyboardHeight = inset;
+    final desired = _keyboardHeight ?? (desktop ? 280.0 : 200.0);
+    return LayoutBuilder(
+      builder: (context, constraints) => ChatEmojiDock(
+        open: _emojiOpen,
+        height: desired.clamp(
+          0.0,
+          constraints.maxHeight * (landscape ? .65 : .55),
+        ),
+        onClose: _closeEmoji,
+        panel: ChatEmojiPanel(
+          strings: widget.strings,
+          onEdit: (value) => editChatEmoji(_input, value),
+        ),
+        child: child,
+      ),
+    );
+  }
+
+  Widget _androidHistory(BuildContext context, double topObstruction) => _dock(
+    context,
+    _history(
+      topObstruction: topObstruction,
+      input: ChatInputEdge(
+        child: TgComposer(
+          controller: _input,
+          sending: _model.sending,
+          hint: _hint,
+          leading: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [?_commandButton(), _emojiButton(context)],
+          ),
+          focusNode: _inputFocus,
+          sendLabel: widget.strings('send'),
+          onSend: _send,
+          onAttach: _attach,
+          attachLabel: widget.strings('attach'),
+        ),
+      ),
+    ),
+  );
+
+  Widget _desktopHistory(BuildContext context) => _dock(
+    context,
+    LayoutBuilder(
       builder: (context, constraints) => Column(
         children: [
           Expanded(child: _history(desktop: true)),
@@ -296,6 +356,7 @@ class _MessagePageState extends State<MessagePage> {
             sending: _model.sending,
             hint: _hint,
             leading: _commandButton(),
+            trailing: _emojiButton(context, desktop: true),
             focusNode: _inputFocus,
             sendLabel: widget.strings('send'),
             onSend: _send,
@@ -305,6 +366,7 @@ class _MessagePageState extends State<MessagePage> {
         ],
       ),
     ),
+    desktop: true,
   );
 
   Widget _androidChat(BuildContext context, Widget? board) {

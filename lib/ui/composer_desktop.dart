@@ -16,6 +16,7 @@ class TgDesktopComposerFrame extends StatelessWidget {
     required this.sendLabel,
     required this.onSend,
     this.leading,
+    this.trailing,
     this.onAttach,
     this.attachLabel = '',
     super.key,
@@ -24,7 +25,7 @@ class TgDesktopComposerFrame extends StatelessWidget {
   final double availableHeight;
   final TgDesktopComposerColors colors;
   final Widget field;
-  final Widget? leading;
+  final Widget? leading, trailing;
   final ValueListenable<bool> hasDraft, sending;
   final String sendLabel;
   final VoidCallback onSend;
@@ -78,10 +79,10 @@ class TgDesktopComposerFrame extends StatelessWidget {
             ),
             Expanded(
               child: Padding(
-                padding: const EdgeInsetsDirectional.fromSTEB(
+                padding: EdgeInsetsDirectional.fromSTEB(
                   0,
                   _fieldPadding,
-                  _buttonWidth,
+                  trailing == null ? _buttonWidth : 0,
                   _fieldPadding,
                 ),
                 child: ConstrainedBox(
@@ -93,6 +94,7 @@ class TgDesktopComposerFrame extends StatelessWidget {
                 ),
               ),
             ),
+            ?trailing,
             _desktopSend(),
           ],
         ),

@@ -23,7 +23,8 @@ class TgComposer extends StatefulWidget {
     this.onAttach,
     this.attachLabel = '',
     super.key,
-  }) : _desktopHeight = null;
+  }) : _desktopHeight = null,
+       trailing = null;
 
   /// 桌面输入区独立于历史。编辑器高度随聊天区剩余空间变化。
   const TgComposer.desktop({
@@ -36,6 +37,7 @@ class TgComposer extends StatefulWidget {
     this.focusNode,
     this.onAttach,
     this.attachLabel = '',
+    this.trailing,
     required double availableHeight,
     super.key,
   }) : _desktopHeight = availableHeight;
@@ -44,7 +46,7 @@ class TgComposer extends StatefulWidget {
   final ValueListenable<bool> sending;
   final String hint, sendLabel;
   final VoidCallback onSend;
-  final Widget? leading;
+  final Widget? leading, trailing;
   final FocusNode? focusNode;
   final ValueChanged<BuildContext>? onAttach;
   final String attachLabel;
@@ -242,6 +244,7 @@ class _TgComposerState extends State<TgComposer> {
             availableHeight: widget._desktopHeight!,
             colors: desktop,
             leading: widget.leading,
+            trailing: widget.trailing,
             hasDraft: _hasDraft,
             sending: widget.sending,
             sendLabel: widget.sendLabel,
