@@ -154,4 +154,6 @@ Android 主页横滑时，顶栏随页移动，底栏选中背景和渐隐按页
 
 聊天照片在应用内缩放预览，可保存原文件；普通文件支持常见图片和小型纯文本预览，压缩包等其他格式只下载，不自动执行。桌面可选择保存路径，下载后可在文件夹中显示。Android 10 及以上写入系统下载目录，PDF 和常见办公文档可在保存后交给系统关联应用。旧版 Android 和 iOS 使用系统分享面板。
 
+Android 聊天照片显示发送者和时间；更多菜单使用原版 `media_more.webp`。Android 10 及以上把照片保存到系统相册，普通文件仍保存到下载目录。
+
 媒体预览参考 Android `PhotoViewer.java` 与 Telegram Desktop `media_view.style`；`desktop_media_*.png` 来自后者的 `Telegram/Resources/icons/mediaview/`。

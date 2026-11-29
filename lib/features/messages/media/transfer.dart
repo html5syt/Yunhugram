@@ -44,7 +44,11 @@ class ChatMediaTransfer {
   }
 
   /// 下载大文件时只保留当前数据块，不整份载入内存。
-  Future<void> save(Uri uri, File file, void Function(double?) progress) async {
+  Future<String?> save(
+    Uri uri,
+    File file,
+    void Function(double?) progress,
+  ) async {
     final response = await _open(uri);
     final total =
         response.compressionState ==
@@ -75,6 +79,7 @@ class ChatMediaTransfer {
     }
     if (size == 0 || total >= 0 && total != size) throw const FormatException();
     progress(1);
+    return response.headers.contentType?.mimeType;
   }
 
   void close() => _client.close(force: true);

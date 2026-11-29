@@ -75,7 +75,12 @@ Future<void> activateMessageAction(
       } else if (media.kind == ChatAttachmentKind.video) {
         await openChatVideo(context, s, media);
       } else {
-        await openChatMedia(context, s, media);
+        await openChatMedia(
+          context,
+          s,
+          media,
+          details: (sender: message.sender, sentAt: message.sentAt),
+        );
       }
       return;
     case InlineActionKind.card:

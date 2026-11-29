@@ -75,6 +75,36 @@ String desktopDialogDateLabel(
 
 String _two(int value) => value.toString().padLeft(2, '0');
 
+/// 媒体查看器在发送者下显示消息日期和时刻。
+String chatMediaDateLabel(
+  Strings strings,
+  DateTime date,
+  DateTime now, {
+  required bool use24h,
+}) {
+  final offset = _calendarDay(now).difference(_calendarDay(date)).inDays;
+  final time = _clockLabel(strings, date, use24h);
+  if (offset == 0 || offset == 1) {
+    return strings(
+      offset == 0 ? 'mediaTodayAt' : 'mediaYesterdayAt',
+    ).replaceFirst('{time}', time);
+  }
+  return strings('mediaDateAt')
+      .replaceFirst('{date}', chatDateLabel(strings, date, now))
+      .replaceFirst('{time}', time);
+}
+
+String _clockLabel(Strings strings, DateTime date, bool use24h) {
+  final minute = _two(date.minute);
+  if (use24h) return '${_two(date.hour)}:$minute';
+  final hour = (date.hour + 11) % 12 + 1;
+  final pm = date.hour >= 12;
+  if (strings.locale.languageCode == 'en') {
+    return '$hour:$minute ${pm ? 'PM' : 'AM'}';
+  }
+  return '${pm ? '下午' : '上午'}$hour:$minute';
+}
+
 int _dayOfYear(DateTime d) => DateTime.utc(
   d.year,
   d.month,

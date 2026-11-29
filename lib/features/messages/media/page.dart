@@ -1,7 +1,9 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/widgets.dart';
 
+import '../../../l10n/calendar.dart';
 import '../../../l10n/strings.dart';
 import '../../../ui/button.dart';
 import '../../../ui/platform.dart';
@@ -22,16 +24,18 @@ Future<void> openChatMedia(
   Strings s,
   ChatMedia media, {
   MediaOriginReader? origin,
+  ({String sender, DateTime sentAt})? details,
 }) => pushMediaViewer<void>(
   context,
   origin: origin,
-  builder: (_) => _MediaPage(s, media),
+  builder: (_) => _MediaPage(s, media, details),
 );
 
 class _MediaPage extends StatefulWidget {
-  const _MediaPage(this.s, this.media);
+  const _MediaPage(this.s, this.media, this.details);
   final Strings s;
   final ChatMedia media;
+  final ({String sender, DateTime sentAt})? details;
 
   @override
   State<_MediaPage> createState() => _MediaPageState();
@@ -47,6 +51,8 @@ class _MediaPageState extends State<_MediaPage> {
   bool get _photo =>
       widget.media.kind == ChatAttachmentKind.image ||
       const {'jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp'}.contains(_ext);
+  bool get _androidPhoto =>
+      defaultTargetPlatform == TargetPlatform.android && _photo;
   bool get _plain => const {
     'txt',
     'log',
@@ -118,7 +124,7 @@ class _MediaPageState extends State<_MediaPage> {
         value,
       ) {
         if (mounted) _status.value = ('attachmentDownloading', value);
-      });
+      }, toGallery: _androidPhoto);
       if (mounted) {
         if (saved != null) _saved = saved;
         _status.value = saved == null ? null : ('attachmentSaved', null);
@@ -243,14 +249,27 @@ class _MediaPageState extends State<_MediaPage> {
   @override
   Widget build(BuildContext context) {
     final s = widget.s;
+    final details = _androidPhoto ? widget.details : null;
+    final sender = details?.sender;
     return ChatMediaViewer(
       strings: s,
-      title: widget.media.kind == ChatAttachmentKind.image
+      title: sender != null && sender.isNotEmpty
+          ? sender
+          : widget.media.kind == ChatAttachmentKind.image
           ? s('attachmentPhoto')
           : _name,
+      subtitle: details == null
+          ? null
+          : chatMediaDateLabel(
+              s,
+              details.sentAt,
+              DateTime.now(),
+              use24h: MediaQuery.alwaysUse24HourFormatOf(context),
+            ),
+      photoMenu: _androidPhoto,
       controlsVisible: _controls,
       onDownload:
-          _saving ||
+          (_saving && !_androidPhoto) ||
               (tgUsesDesktopUi && !_photo && !_plain && _saved?.path == null)
           ? null
           : _save,

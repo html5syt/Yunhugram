@@ -36,6 +36,7 @@ Future<String?> showTgMenu(
   required String label,
   Color dimColor = const Color(0x00000000),
   double minimumWidth = _minimumWidth,
+  TgMenuColors? colors,
 }) {
   final nav = Navigator.of(anchorContext, rootNavigator: true);
   final overlay = nav.overlay!.context.findRenderObject()! as RenderBox;
@@ -111,6 +112,7 @@ Future<String?> showTgMenu(
                     animation: animation,
                     items: items,
                     timing: motion,
+                    colors: colors,
                   ),
                 ),
               ],
@@ -175,7 +177,10 @@ class _MenuSurface extends StatefulWidget {
     required this.items,
     required this.animation,
     required this.timing,
+    required this.colors,
   });
+
+  final TgMenuColors? colors;
   final List<TgMenuItem> items;
   final Animation<double> animation;
   final _MenuTiming timing;
@@ -210,7 +215,7 @@ class _MenuSurfaceState extends State<_MenuSurface> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = TgTheme.of(context).menu;
+    final colors = widget.colors ?? TgTheme.of(context).menu;
     return AnimatedBuilder(
       animation: widget.animation,
       child: Stack(

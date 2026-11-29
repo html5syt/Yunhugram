@@ -14,13 +14,14 @@ const _downloads = MethodChannel('yunhugram/downloads');
 /// 分享完成时可能拿不到最终保存位置。
 typedef SavedChatMedia = ({String? path, String? androidUri});
 
-/// 桌面选择保存位置。Android 写入下载目录，iOS 由系统提供存储位置。
+/// 桌面选择保存位置。Android 保存到相册或下载目录，iOS 由系统提供存储位置。
 Future<SavedChatMedia?> exportChatMedia(
   ChatMediaTransfer transfer,
   ChatMedia media,
   Rect origin,
-  void Function(double?) progress,
-) async {
+  void Function(double?) progress, {
+  bool toGallery = false,
+}) async {
   final name = chatMediaFilename(media);
   final mobile = Platform.isAndroid || Platform.isIOS;
   final location = mobile ? null : await getSaveLocation(suggestedName: name);
@@ -31,7 +32,7 @@ Future<SavedChatMedia?> exportChatMedia(
   final folder = await parent.createTemp('.yunhugram-download-');
   final file = File('${folder.path}${Platform.pathSeparator}$name');
   try {
-    await transfer.save(media.uri!, file, progress);
+    final mime = await transfer.save(media.uri!, file, progress);
     if (location != null) {
       await file.rename(location.path);
       return (path: location.path, androidUri: null);
@@ -40,6 +41,8 @@ Future<SavedChatMedia?> exportChatMedia(
       try {
         final uri = await _downloads.invokeMethod<String>('save', {
           'path': file.path,
+          'gallery': toGallery,
+          'mime': mime,
         });
         return (path: null, androidUri: uri);
       } on MissingPluginException {

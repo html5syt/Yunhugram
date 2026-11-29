@@ -239,6 +239,10 @@ class _MessageHistoryState extends State<MessageHistory>
                                         strings,
                                         message.media!,
                                         origin: origin,
+                                        details: (
+                                          sender: message.sender,
+                                          sentAt: message.sentAt,
+                                        ),
                                       );
                                     },
                               data: message,

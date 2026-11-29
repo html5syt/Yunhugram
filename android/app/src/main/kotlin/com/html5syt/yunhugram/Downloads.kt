@@ -14,7 +14,7 @@ import io.flutter.plugin.common.StandardMethodCodec
 import java.io.File
 import java.util.Locale
 
-/** 在后台把已经下载的临时文件写入系统下载目录。 */
+/** 在后台把已经下载的临时文件写入系统相册或下载目录。 */
 internal fun registerDownloads(engine: FlutterEngine, activity: Activity) {
     val resolver = activity.contentResolver
     val cache = activity.cacheDir
@@ -51,20 +51,39 @@ internal fun registerDownloads(engine: FlutterEngine, activity: Activity) {
                 val file = File(checkNotNull(call.argument<String>("path"))).canonicalFile
                 val directory = checkNotNull(file.parentFile)
                 check(directory.parentFile == cache.canonicalFile && directory.name.startsWith(".yunhugram-download-"))
-                val values = ContentValues().apply {
-                    put(MediaStore.Downloads.DISPLAY_NAME, file.name)
-                    put(MediaStore.Downloads.MIME_TYPE, MimeTypeMap.getSingleton()
-                        .getMimeTypeFromExtension(file.extension.lowercase(Locale.ROOT)) ?: "application/octet-stream")
-                    put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/Yunhugram")
-                    put(MediaStore.Downloads.IS_PENDING, 1)
+                val gallery = call.argument<Boolean>("gallery") == true
+                val types = MimeTypeMap.getSingleton()
+                val extension = file.extension.lowercase(Locale.ROOT)
+                val fileMime = types.getMimeTypeFromExtension(extension)
+                val responseMime = call.argument<String>("mime")
+                val mime = if (gallery) {
+                    responseMime?.takeIf { it.startsWith("image/") }
+                        ?: fileMime?.takeIf { it.startsWith("image/") }
+                        ?: "image/jpeg"
+                } else {
+                    fileMime ?: responseMime ?: "application/octet-stream"
                 }
-                val uri = checkNotNull(resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values))
+                val name = if (gallery && mime != fileMime) {
+                    val imageExtension = types.getExtensionFromMimeType(mime) ?: "jpg"
+                    "${file.nameWithoutExtension}.$imageExtension"
+                } else file.name
+                val collection = if (gallery) MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+                    else MediaStore.Downloads.EXTERNAL_CONTENT_URI
+                val destination = if (gallery) Environment.DIRECTORY_PICTURES
+                    else Environment.DIRECTORY_DOWNLOADS
+                val values = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+                    put(MediaStore.MediaColumns.MIME_TYPE, mime)
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, "$destination/Yunhugram")
+                    put(MediaStore.MediaColumns.IS_PENDING, 1)
+                }
+                val uri = checkNotNull(resolver.insert(collection, values))
                 try {
                     checkNotNull(resolver.openOutputStream(uri)).use { output ->
                         file.inputStream().use { input -> input.copyTo(output) }
                     }
                     values.clear()
-                    values.put(MediaStore.Downloads.IS_PENDING, 0)
+                    values.put(MediaStore.MediaColumns.IS_PENDING, 0)
                     check(resolver.update(uri, values, null, null) == 1)
                 } catch (error: Exception) {
                     resolver.delete(uri, null, null)

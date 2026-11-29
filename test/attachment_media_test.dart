@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:yunhugram/features/messages/bubble.dart';
 import 'package:yunhugram/features/messages/media/page.dart';
 import 'package:yunhugram/features/messages/media/transfer.dart';
+import 'package:yunhugram/features/messages/media/viewer_chrome.dart';
 import 'package:yunhugram/features/messages/message.dart';
 import 'package:yunhugram/l10n/strings.dart';
 
@@ -43,6 +44,38 @@ void main() {
       isNull,
     );
   });
+
+  testWidgets(
+    'Android 照片从更多菜单保存到相册',
+    (tester) async {
+      var saved = false;
+      await tester.pumpWidget(
+        WidgetsApp(
+          color: const Color(0xffffffff),
+          home: ChatMediaViewer(
+            strings: const Strings(Locale('zh')),
+            title: '发送者',
+            subtitle: '今天 12:00',
+            photoMenu: true,
+            onDownload: () => saved = true,
+            child: const SizedBox.expand(),
+          ),
+          pageRouteBuilder: <T>(settings, builder) => PageRouteBuilder<T>(
+            settings: settings,
+            pageBuilder: (context, _, _) => builder(context),
+          ),
+        ),
+      );
+      expect(find.text('发送者'), findsOneWidget);
+      expect(find.bySemanticsLabel('下载'), findsNothing);
+      await tester.tap(find.bySemanticsLabel('更多'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('保存到相册'));
+      await tester.pumpAndSettle();
+      expect(saved, isTrue);
+    },
+    variant: const TargetPlatformVariant({TargetPlatform.android}),
+  );
 
   testWidgets(
     '压缩包可从文件气泡进入应用内下载页',

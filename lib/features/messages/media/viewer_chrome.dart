@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import '../../../l10n/strings.dart';
 import '../../../ui/bar.dart';
 import '../../../ui/button.dart';
+import '../../../ui/menu.dart';
 import '../../../ui/platform.dart';
 import '../../../ui/theme.dart';
 import 'viewer_transition.dart';
@@ -14,6 +15,8 @@ class ChatMediaViewer extends StatelessWidget {
     required this.strings,
     required this.child,
     this.title,
+    this.subtitle,
+    this.photoMenu = false,
     this.controlsVisible = true,
     this.onDownload,
     this.footer,
@@ -22,7 +25,8 @@ class ChatMediaViewer extends StatelessWidget {
 
   final Strings strings;
   final Widget child;
-  final String? title;
+  final String? title, subtitle;
+  final bool photoMenu;
   final bool controlsVisible;
   final VoidCallback? onDownload;
   final Widget? footer;
@@ -116,16 +120,7 @@ class ChatMediaViewer extends StatelessWidget {
                             bottom: false,
                             child: TgBar.transparent(
                               height: height,
-                              title: Text(
-                                title ?? '',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: Tg.text(
-                                  20,
-                                  color: white,
-                                  weight: FontWeight.w500,
-                                ),
-                              ),
+                              title: _MediaTitle(title ?? '', subtitle),
                               leading: TgBarButton(
                                 'ic_ab_back',
                                 label: strings('back'),
@@ -135,7 +130,9 @@ class ChatMediaViewer extends StatelessWidget {
                                 onTap: close,
                               ),
                               actions: [
-                                if (onDownload != null)
+                                if (onDownload != null && photoMenu)
+                                  _PhotoMenu(strings, height, onDownload!)
+                                else if (onDownload != null)
                                   TgBarButton(
                                     'msg_download',
                                     label: strings('attachmentDownload'),
@@ -188,5 +185,78 @@ class ChatMediaViewer extends StatelessWidget {
         ),
       ),
     ),
+  );
+}
+
+class _MediaTitle extends StatelessWidget {
+  const _MediaTitle(this.title, this.subtitle);
+
+  final String title;
+  final String? subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    final header = Text(
+      title,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: Tg.text(
+        20,
+        color: ChatMediaViewer.white,
+        weight: subtitle == null ? FontWeight.w500 : FontWeight.w700,
+      ),
+    );
+    final detail = subtitle;
+    if (detail == null) return header;
+    return Padding(
+      padding: const EdgeInsetsDirectional.only(start: 16),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Flexible(flex: 3, child: header),
+          Flexible(
+            flex: 2,
+            child: Text(
+              detail,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Tg.text(14, color: ChatMediaViewer.white),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 查看器的菜单在日间和夜间均使用原版深色配色。
+class _PhotoMenu extends StatelessWidget {
+  const _PhotoMenu(this.strings, this.height, this.onSave);
+
+  final Strings strings;
+  final double height;
+  final VoidCallback onSave;
+
+  @override
+  Widget build(BuildContext context) => TgBarButton(
+    'media_more',
+    label: strings('more'),
+    height: height,
+    iconColor: ChatMediaViewer.white,
+    onTap: () async {
+      final result = await showTgMenu(
+        context,
+        [TgMenuItem('save', strings('attachmentSaveToGallery'), 'msg_gallery')],
+        label: strings('more'),
+        colors: const (
+          fill: Color(0xf9222222),
+          ink: Color(0xfffafafa),
+          icon: Color(0xfffafafa),
+          selector: Color(0x19ffffff),
+        ),
+      );
+      if (context.mounted && result == 'save') onSave();
+    },
   );
 }
