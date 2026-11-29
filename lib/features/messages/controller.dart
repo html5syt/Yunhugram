@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import '../../core/client.dart';
 import '../home/models.dart';
@@ -129,6 +130,48 @@ class MessageController extends ChangeNotifier {
       loading = false;
       if (!_disposed && (changed || wasEmpty)) notifyListeners();
     }
+  }
+
+  /// 用原消息标识上报操作，不接受卡片填写的聊天对象或发送者。
+  Future<void> submitA2ui(
+    ChatMessage message,
+    String surface,
+    String action,
+    String component,
+    Map<String, Object?> values,
+  ) async {
+    if (_disposed ||
+        message.recalled ||
+        message.senderId.isEmpty ||
+        !messages.any(
+          (m) =>
+              m.id == message.id &&
+              m.senderId == message.senderId &&
+              !m.recalled &&
+              m.a2ui == message.a2ui,
+        )) {
+      throw const ClientError('messageChanged', '此消息已变化，请重新打开');
+    }
+    await client.request('submitA2ui', {
+      'generation': generation,
+      'chatId': peer.id,
+      'chatType': peer.type,
+      'msgId': message.id,
+      'senderId': message.senderId,
+      'actionName': action,
+      'sourceComponentId': component,
+      'formContext': values,
+      'interactionJson': jsonEncode({
+        'version': 'v0.9',
+        'action': {
+          'name': action,
+          'surfaceId': surface,
+          'sourceComponentId': component,
+          'timestamp': DateTime.now().toUtc().toIso8601String(),
+          'context': values,
+        },
+      }),
+    });
   }
 
   Future<bool> send(String text) async {

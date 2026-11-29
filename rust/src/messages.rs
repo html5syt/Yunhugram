@@ -34,6 +34,37 @@ impl Engine {
                     .await?;
                 Ok(json!({"list":response.data,"hasMore":response.data.len()>=30}))
             }
+            "submitA2ui" => {
+                if args["generation"].as_u64() != Some(self.generation) {
+                    return Err(CoreError::new("request", "请在当前账号中重新打开这条消息"));
+                }
+                let values = args["formContext"]
+                    .as_object()
+                    .filter(|v| {
+                        v.len() <= 32
+                            && v.values().all(|item| !item.is_array() && !item.is_object())
+                    })
+                    .ok_or_else(|| CoreError::new("request", "无法发送这些表单内容"))?;
+                let interaction = required(args, "interactionJson")?;
+                if interaction.len() > 65536 {
+                    return Err(CoreError::new("request", "填写的内容过多"));
+                }
+                self.net
+                    .json(
+                        "v1/msg/a2ui-form-report",
+                        &self.token,
+                        json!({
+                            "chatId": chat_id, "chatType": chat_type,
+                            "msgId": required(args, "msgId")?,
+                            "senderId": required(args, "senderId")?,
+                            "actionName": required(args, "actionName")?,
+                            "sourceComponentId": required(args, "sourceComponentId")?,
+                            "formContext": values, "interactionJson": interaction,
+                        }),
+                    )
+                    .await?;
+                Ok(json!({}))
+            }
             "sendMessage" => {
                 let msg_id = uuid::Uuid::new_v4().simple().to_string();
                 let request = SendMessage {

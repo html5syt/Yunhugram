@@ -8,6 +8,7 @@ import '../../ui/glass_sampling.dart';
 import '../../ui/load_state.dart';
 import '../../ui/service_label.dart';
 import '../../ui/theme.dart';
+import 'a2ui/page.dart';
 import 'bubble.dart';
 import 'chat_markdown.dart';
 import 'controller.dart';
@@ -202,8 +203,11 @@ class _MessageHistoryState extends State<MessageHistory>
                           final document = !message.recalled
                               ? message.markdown
                               : null;
+                          final interactive =
+                              !message.recalled && message.a2ui != null;
+                          final action = interactive || document != null;
                           final bubble = MessageBubble(
-                            key: document == null ? row.key : null,
+                            key: action ? null : row.key,
                             data: message,
                             strings: strings,
                             group: group,
@@ -223,7 +227,7 @@ class _MessageHistoryState extends State<MessageHistory>
                               desktop: desktop,
                             ),
                           );
-                          if (document == null) return bubble;
+                          if (!action) return bubble;
                           return Column(
                             key: row.key,
                             children: [
@@ -233,14 +237,25 @@ class _MessageHistoryState extends State<MessageHistory>
                                     ? Alignment.centerRight
                                     : Alignment.centerLeft,
                                 child: TgTextButton(
-                                  strings('readChatDocument'),
-                                  onPressed: () => openChatDocument(
-                                    context,
-                                    strings,
-                                    strings('readChatDocument'),
-                                    document,
-                                    markdown: true,
+                                  strings(
+                                    interactive
+                                        ? 'openChatBotCard'
+                                        : 'readChatDocument',
                                   ),
+                                  onPressed: () => interactive
+                                      ? openA2ui(
+                                          context,
+                                          strings,
+                                          model,
+                                          message,
+                                        )
+                                      : openChatDocument(
+                                          context,
+                                          strings,
+                                          strings('readChatDocument'),
+                                          document!,
+                                          markdown: true,
+                                        ),
                                 ),
                               ),
                             ],

@@ -11,6 +11,8 @@ pub struct MessageContent {
     pub image_url: String,
     #[prost(string, tag = "4")]
     pub file_name: String,
+    #[prost(string, tag = "7")]
+    pub form: String,
 }
 #[derive(Clone, PartialEq, Message, Serialize)]
 #[serde(rename_all = "camelCase")]

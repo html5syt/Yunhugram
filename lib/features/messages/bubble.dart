@@ -49,6 +49,8 @@ class MessageBubble extends LeafRenderObjectWidget {
       (
         body: data.recalled
             ? strings('recalled')
+            : data.a2ui != null
+            ? strings('chatBotCard')
             : !data.supported
             ? strings('messageUnsupported')
             : data.text,

@@ -7,6 +7,7 @@ typedef ChatMessage = ({
   String time,
   String text,
   String? markdown,
+  (String?, String)? a2ui,
   String senderId,
   String senderAvatar,
   String sender,
@@ -25,7 +26,9 @@ ChatMessage parseChatMessage(
   final sender = data['sender'] as Map<String, dynamic>?;
   final content = data['content'] as Map<String, dynamic>?;
   final text = (content?['text'] as String?) ?? '';
-  final markdown = data['contentType'] == 3 ? text : null;
+  final kind = data['contentType'];
+  final markdown = kind == 3 ? text : null;
+  final a2ui = kind == 14 ? (content?['form'] as String?, text) : null;
   return (
     id: data['msgId'] as String,
     sequence: (data['msgSeq'] as num).toInt(),
@@ -34,12 +37,13 @@ ChatMessage parseChatMessage(
     time: '${two(date.hour)}:${two(date.minute)}',
     text: markdown == null ? text : (markdownPreview ?? ''),
     markdown: markdown,
+    a2ui: a2ui,
     sender: (sender?['name'] as String?) ?? '',
     senderId: (sender?['chatId'] as String?) ?? '',
     senderAvatar: (sender?['avatarUrl'] as String?) ?? '',
     outgoing: data['direction'] == 'right',
     recalled: (data['recallTimestamp'] as num) > 0,
-    supported: data['contentType'] == 1 || markdown != null,
+    supported: kind == 1 || markdown != null || a2ui != null,
   );
 }
 
@@ -55,6 +59,8 @@ bool joinsMessage(
       !a.supported ||
       !b.supported ||
       a.markdown != null ||
+      a.a2ui != null ||
+      b.a2ui != null ||
       b.markdown != null ||
       a.recalled ||
       b.recalled) {
