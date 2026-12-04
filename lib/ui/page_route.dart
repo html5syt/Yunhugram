@@ -6,9 +6,11 @@ typedef TgPageTransition = ({
   RouteTransitionsBuilder build,
 });
 
-const tgPageDuration = Duration(milliseconds: 150);
+/// 对照 Telegram `ActionBarLayout` 的标准切页时长与缓动曲线。
+const tgPageDuration = Duration(milliseconds: 220);
+const tgPageCurve = Cubic(0.23, 1.0, 0.32, 1.0);
 
-/// 打开独立页面，使用与聊天详情相同的平移和淡入动画。
+/// 打开独立页面，复刻 Telegram 前后页协同视差平移与淡入过渡。
 Future<T?> pushTgPage<T>(
   BuildContext context,
   WidgetBuilder builder, {
@@ -22,40 +24,55 @@ Future<T?> pushTgPage<T>(
           : (motion?.enter ?? tgPageDuration),
       reverseTransitionDuration: reduce
           ? Duration.zero
-          : (motion?.exit ?? tgPageDuration),
+          : (motion?.exit ?? const Duration(milliseconds: 190)),
       pageBuilder: (context, _, _) => builder(context),
       transitionsBuilder:
           motion?.build ??
-          (_, animation, _, child) =>
-              TgPageMotion(animation: animation, child: child),
+          (_, animation, secondary, child) => TgPageMotion(
+            animation: animation,
+            secondaryAnimation: secondary,
+            child: child,
+          ),
     ),
   );
 }
 
-/// 采用 ActionBarLayout 的 48dp 位移以及普通页面的减速曲线。
+/// 复刻 `ActionBarLayout` 的 48 dp 入场平移及底层页面轻微左移视差效果。
 class TgPageMotion extends StatelessWidget {
-  const TgPageMotion({required this.animation, required this.child, super.key});
+  const TgPageMotion({
+    required this.animation,
+    required this.child,
+    this.secondaryAnimation,
+    super.key,
+  });
+
   final Animation<double> animation;
+  final Animation<double>? secondaryAnimation;
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
-    final distance = Directionality.of(context) == TextDirection.rtl
-        ? -48.0
-        : 48.0;
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    final distance = rtl ? -48.0 : 48.0;
+    final secondary = secondaryAnimation;
+    final listenable = secondary == null
+        ? animation
+        : Listenable.merge([animation, secondary]);
     return AnimatedBuilder(
-      animation: animation,
+      animation: listenable,
       child: child,
       builder: (context, child) {
         final p = animation.value;
-        final left = 1 - p;
         final t = animation.status == AnimationStatus.reverse
-            ? p * p * p
-            : 1 - left * left * left;
+            ? Curves.easeInCubic.transform(p)
+            : tgPageCurve.transform(p);
+        final outShift = secondary == null
+            ? 0.0
+            : -distance * 0.32 * tgPageCurve.transform(secondary.value);
         return Opacity(
-          opacity: t,
+          opacity: t.clamp(0.0, 1.0),
           child: Transform.translate(
-            offset: Offset(distance * (1 - t), 0),
+            offset: Offset(distance * (1 - t) + outShift, 0),
             child: child,
           ),
         );

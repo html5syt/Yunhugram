@@ -157,10 +157,12 @@ class _PeerHeadingBox extends RenderBox {
       textWidth,
       fadeWidth: _desktop ? 0 : _dp(16),
     );
-    if (_desktop && _subtitleText.isNotEmpty) {
+    if (_subtitleText.isNotEmpty) {
       _subtitle.layout(
         _subtitleText,
-        tgDesktopText(13, const Color(0xff7f91a4)),
+        _desktop
+            ? tgDesktopText(13, const Color(0xff7f91a4))
+            : Tg.text(12.5, color: const Color(0xff808384)),
         _environment,
         textWidth,
       );
@@ -195,22 +197,24 @@ class _PeerHeadingBox extends RenderBox {
       }
     }
     if (size.width > _titleLeft + _titleRight) {
-      final hasSub = _desktop && _subtitleText.isNotEmpty;
+      final hasSub = _subtitleText.isNotEmpty;
+      final stackHeight = hasSub ? _title.height + 1 + _subtitle.height : _title.height;
+      final topY = _desktop
+          ? (hasSub ? 8.0 : (size.height - _title.height) / 2)
+          : (size.height - stackHeight) / 2;
       _title.paint(
         canvas,
-        offset +
-            Offset(
-              _fromStart(_titleLeft, _title.width),
-              _desktop
-                  ? (hasSub ? 8 : (size.height - _title.height) / 2)
-                  : (size.height - _title.height) / 2,
-            ),
+        offset + Offset(_fromStart(_titleLeft, _title.width), topY),
         color: _ink,
       );
       if (hasSub) {
         _subtitle.paint(
           canvas,
-          offset + Offset(_fromStart(_titleLeft, _subtitle.width), 28),
+          offset +
+              Offset(
+                _fromStart(_titleLeft, _subtitle.width),
+                _desktop ? 28.0 : topY + _title.height + 1,
+              ),
           color: _subInk,
         );
       }

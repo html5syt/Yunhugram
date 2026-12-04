@@ -10,7 +10,11 @@ import '../../ui/dialogs.dart';
 import '../../ui/theme/theme.dart';
 import '../home/models.dart';
 import 'attachment.dart';
+import 'package:intl/intl.dart';
+
+import 'chat_search_bar.dart';
 import 'chat_shells.dart';
+import 'desktop_info_sidebar.dart';
 import 'composer_banner.dart';
 import 'mention_bar.dart';
 
@@ -76,6 +80,12 @@ class _MessagePageState extends State<MessagePage> {
   ChatBotCommand? _selectedCommand;
   ChatMessage? _replyTo, _editing;
   final _mentions = <String, String>{};
+  final _chatSearchInput = TextEditingController();
+  final _chatSearchFocus = FocusNode();
+  final _jumpToIndex = ValueNotifier<int?>(null);
+  bool _chatSearching = false, _desktopInfoOpen = false;
+  List<int> _searchMatches = const [];
+  int _activeMatch = 0;
   bool _commandMenuOpen = false, _commandLoadFailed = false;
   Future<void>? _commandLoad;
   bool get _botChat => widget.peer.type == 3 || widget.peer.type == 2;
@@ -85,6 +95,7 @@ class _MessagePageState extends State<MessagePage> {
   void initState() {
     super.initState();
     _inputFocus.addListener(_inputFocusChanged);
+    _chatSearchInput.addListener(_updateChatSearch);
     final history = _model.load();
 
     if (widget.peer.type == 2) {
@@ -119,6 +130,9 @@ class _MessagePageState extends State<MessagePage> {
     _inputFocus.removeListener(_inputFocusChanged);
     _inputFocus.dispose();
     _recording.dispose();
+    _chatSearchInput.dispose();
+    _chatSearchFocus.dispose();
+    _jumpToIndex.dispose();
     _board?.dispose();
     super.dispose();
   }
@@ -333,33 +347,123 @@ class _MessagePageState extends State<MessagePage> {
 
   bool _choosingAttachment = false;
 
-  Widget _androidChat(BuildContext context, Widget? board) => AndroidChatShell(
-    peer: widget.peer,
-    backLabel: widget.strings('back'),
-    wallpaperUpdates: _model.wallpaperUpdates,
-    board: board,
-    onBack: widget.onBack,
-    onInfo: _openInfo,
-    historyBuilder: _androidHistory,
+  String _chatSubtitle() {
+    if (widget.peer.type == 2) {
+      final count = _model.groupHeadcount;
+      if (count != null && count > 0) {
+        final formatted = NumberFormat.decimalPattern(
+          widget.strings.locale.languageCode,
+        ).format(count);
+        return widget.strings('groupMemberCount').replaceFirst('{count}', formatted);
+      }
+      return widget.strings('groupLabel');
+    }
+    return widget.peer.type == 3
+        ? widget.strings('botLabel')
+        : widget.strings('people');
+  }
+
+  void _toggleChatSearch() {
+    setState(() {
+      _chatSearching = !_chatSearching;
+      if (!_chatSearching) {
+        _chatSearchInput.clear();
+        _searchMatches = const [];
+        _activeMatch = 0;
+        _jumpToIndex.value = null;
+      }
+    });
+    if (_chatSearching) _chatSearchFocus.requestFocus();
+  }
+
+  void _updateChatSearch() {
+    if (!_chatSearching) return;
+    final hits = findChatMessageMatches(_model.messages, _chatSearchInput.text);
+    setState(() {
+      _searchMatches = hits;
+      _activeMatch = 0;
+    });
+    _jumpToIndex.value = hits.isEmpty ? null : hits.first;
+  }
+
+  void _stepSearchMatch(int delta) {
+    if (_searchMatches.isEmpty) return;
+    final next = (_activeMatch + delta) % _searchMatches.length;
+    setState(() => _activeMatch = next);
+    _jumpToIndex.value = _searchMatches[next];
+  }
+
+  Widget _searchBar({required bool desktop}) => ChatSearchBar(
+    visible: _chatSearching,
+    controller: _chatSearchInput,
+    focusNode: _chatSearchFocus,
+    strings: widget.strings,
+    desktop: desktop,
+    matchCount: _searchMatches.length,
+    activeMatch: _activeMatch,
+    onPrev: () => _stepSearchMatch(1),
+    onNext: () => _stepSearchMatch(-1),
+    onClose: _toggleChatSearch,
   );
 
-  String get _desktopSubtitle => switch (widget.peer.type) {
-    2 => widget.strings('groupLabel'),
-    3 => widget.strings('botLabel'),
-    _ => widget.strings('people'),
-  };
+  void _toggleDesktopInfo(double chatWidth) {
+    if (chatWidth >= 720) {
+      setState(() => _desktopInfoOpen = !_desktopInfoOpen);
+    } else {
+      _openInfo();
+    }
+  }
 
-  Widget _desktopChat(BuildContext context, Widget? board) => DesktopChatShell(
-    peer: widget.peer,
-    subtitle: _desktopSubtitle,
-    strings: widget.strings,
-    backLabel: widget.strings('back'),
-    wallpaperUpdates: _model.wallpaperUpdates,
-    board: board,
-    onBack: widget.onBack,
-    onInfo: _openInfo,
-    onRefresh: () => _model.load(),
-    history: _desktopHistory(context),
+  Widget _androidChat(BuildContext context, Widget? board) => ListenableBuilder(
+    listenable: _model,
+    builder: (context, _) => AndroidChatShell(
+      peer: widget.peer,
+      subtitle: _chatSubtitle(),
+      searchLabel: widget.strings('chatSearch'),
+      searching: _chatSearching,
+      searchBar: _searchBar(desktop: false),
+      backLabel: widget.strings('back'),
+      wallpaperUpdates: _model.wallpaperUpdates,
+      board: board,
+      onBack: widget.onBack,
+      onInfo: _openInfo,
+      onSearch: _toggleChatSearch,
+      historyBuilder: _androidHistory,
+    ),
+  );
+
+  Widget _desktopChat(BuildContext context, Widget? board) => LayoutBuilder(
+    builder: (context, constraints) => ListenableBuilder(
+      listenable: _model,
+      builder: (context, _) {
+        final sub = _chatSubtitle();
+        final showSidebar = _desktopInfoOpen && constraints.maxWidth >= 720;
+        return DesktopChatShell(
+          peer: widget.peer,
+          subtitle: sub,
+          strings: widget.strings,
+          backLabel: widget.strings('back'),
+          wallpaperUpdates: _model.wallpaperUpdates,
+          searchBar: _searchBar(desktop: true),
+          board: board,
+          rightSidebar: showSidebar
+              ? DesktopChatInfoSidebar(
+                  peer: widget.peer,
+                  subtitle: sub,
+                  strings: widget.strings,
+                  board: _board,
+                  onClose: () => setState(() => _desktopInfoOpen = false),
+                  onOpenFullInfo: _openInfo,
+                )
+              : null,
+          onBack: widget.onBack,
+          onInfo: () => _toggleDesktopInfo(constraints.maxWidth),
+          onSearch: _toggleChatSearch,
+          onRefresh: () => _model.load(),
+          history: _desktopHistory(context),
+        );
+      },
+    ),
   );
 
   @override

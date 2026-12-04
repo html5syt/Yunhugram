@@ -6,6 +6,7 @@ import '../../ui/glass/glass_sampling.dart';
 import '../../ui/theme/theme.dart';
 import '../home/models.dart';
 import 'android_header.dart';
+import 'chat_search_bar.dart';
 import 'desktop_header.dart';
 import 'info/chat_board.dart';
 import 'wallpaper/desktop_wallpaper.dart';
@@ -32,7 +33,7 @@ class ChatBoardTransition extends StatelessWidget {
   );
 }
 
-/// Android 聊天壳层，处理透明系统栏、聊天壁纸、玻璃顶栏与顶部遮挡高度。
+/// Android 聊天壳层，处理透明系统栏、聊天壁纸、玻璃顶栏、搜索条与顶部遮挡高度。
 class AndroidChatShell extends StatelessWidget {
   const AndroidChatShell({
     required this.peer,
@@ -41,6 +42,11 @@ class AndroidChatShell extends StatelessWidget {
     required this.board,
     required this.onInfo,
     required this.historyBuilder,
+    this.subtitle = '',
+    this.searchLabel = '',
+    this.searching = false,
+    this.searchBar,
+    this.onSearch,
     this.onBack,
     super.key,
   });
@@ -48,10 +54,11 @@ class AndroidChatShell extends StatelessWidget {
   static const _transparent = Color(0x00000000);
 
   final Peer peer;
-  final String backLabel;
+  final String backLabel, subtitle, searchLabel;
+  final bool searching;
   final Listenable wallpaperUpdates;
-  final Widget? board;
-  final VoidCallback? onBack;
+  final Widget? board, searchBar;
+  final VoidCallback? onBack, onSearch;
   final VoidCallback onInfo;
   final Widget Function(BuildContext context, double topObstruction)
   historyBuilder;
@@ -76,7 +83,10 @@ class AndroidChatShell extends StatelessWidget {
               systemNavigationBarColor: _transparent,
             );
     final topObstruction =
-        statusBar + height + (board == null ? 0 : ChatBoardBar.height);
+        statusBar +
+        height +
+        (searching ? ChatSearchBar.height : 0) +
+        (board == null ? 0 : ChatBoardBar.height);
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: bars,
       child: TgGlassScene(
@@ -98,10 +108,14 @@ class AndroidChatShell extends StatelessWidget {
                       ChatAndroidHeader(
                         height: height,
                         peer: peer,
+                        subtitle: subtitle,
+                        searchLabel: searchLabel,
                         backLabel: backLabel,
                         onBack: onBack,
                         onInfo: onInfo,
+                        onSearch: onSearch,
                       ),
+                      ?searchBar,
                       ChatBoardTransition(board: board),
                     ],
                   ),
@@ -115,7 +129,7 @@ class AndroidChatShell extends StatelessWidget {
   }
 }
 
-/// 桌面端聊天壳层，对照 Telegram Desktop 组织顶栏、分割阴影线、壁纸与消息区。
+/// 桌面端聊天壳层，对照 Telegram Desktop 组织顶栏、搜索条、右侧可滑出资料栏与消息区。
 class DesktopChatShell extends StatelessWidget {
   const DesktopChatShell({
     required this.peer,
@@ -126,7 +140,10 @@ class DesktopChatShell extends StatelessWidget {
     required this.history,
     this.subtitle = '',
     this.strings,
+    this.searchBar,
+    this.rightSidebar,
     this.onBack,
+    this.onSearch,
     this.onRefresh,
     super.key,
   });
@@ -135,50 +152,70 @@ class DesktopChatShell extends StatelessWidget {
   final String backLabel, subtitle;
   final Strings? strings;
   final Listenable wallpaperUpdates;
-  final Widget? board;
-  final VoidCallback? onBack, onRefresh;
+  final Widget? board, searchBar, rightSidebar;
+  final VoidCallback? onBack, onSearch, onRefresh;
   final VoidCallback onInfo;
   final Widget history;
 
   @override
   Widget build(BuildContext context) {
     final palette = TgTheme.of(context);
+    final duration = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 200);
     return ColoredBox(
       color: palette.groupedSurface,
       child: SafeArea(
         bottom: false,
-        child: DesktopChatWallpaper(
-          updates: wallpaperUpdates,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              Column(
-                children: [
-                  ChatDesktopHeader(
-                    peer: peer,
-                    subtitle: subtitle,
-                    strings: strings,
-                    backLabel: backLabel,
-                    onBack: onBack,
-                    onInfo: onInfo,
-                    onRefresh: onRefresh,
-                  ),
-                  ChatBoardTransition(board: board),
-                  Expanded(child: history),
-                ],
-              ),
-              // 顶栏下方细阴影压在历史区域上方，不占用历史或顶栏高度。
-              PositionedDirectional(
-                start: onBack == null ? 1 : 0,
-                end: 0,
-                top: ChatDesktopHeader.height,
-                height: 1,
-                child: IgnorePointer(
-                  child: ColoredBox(color: palette.desktopHeader.shadow),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: DesktopChatWallpaper(
+                updates: wallpaperUpdates,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    Column(
+                      children: [
+                        ChatDesktopHeader(
+                          peer: peer,
+                          subtitle: subtitle,
+                          strings: strings,
+                          backLabel: backLabel,
+                          onBack: onBack,
+                          onInfo: onInfo,
+                          onSearch: onSearch,
+                          onRefresh: onRefresh,
+                        ),
+                        ?searchBar,
+                        ChatBoardTransition(board: board),
+                        Expanded(child: history),
+                      ],
+                    ),
+                    // 顶栏下方细阴影压在历史区域上方，不占用历史或顶栏高度。
+                    PositionedDirectional(
+                      start: onBack == null ? 1 : 0,
+                      end: 0,
+                      top: ChatDesktopHeader.height,
+                      height: 1,
+                      child: IgnorePointer(
+                        child: ColoredBox(color: palette.desktopHeader.shadow),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-            ],
-          ),
+            ),
+            ClipRect(
+              child: AnimatedSize(
+                duration: duration,
+                curve: Curves.easeOutCubic,
+                alignment: AlignmentDirectional.centerStart,
+                child: rightSidebar ?? const SizedBox.shrink(),
+              ),
+            ),
+          ],
         ),
       ),
     );

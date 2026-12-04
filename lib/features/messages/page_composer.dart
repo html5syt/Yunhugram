@@ -47,6 +47,7 @@ extension _MessagePageComposer on _MessagePageState {
     input: input,
     desktop: desktop,
     selfId: widget.selfId ?? '',
+    jumpToMessageIndex: _jumpToIndex,
     onReply: _startReply,
     onEdit: _startEdit,
   );

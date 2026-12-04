@@ -1,26 +1,30 @@
 import 'package:flutter/widgets.dart';
 
+import '../../ui/controls/peer_heading.dart';
+import '../../ui/glass/glass_action.dart';
 import '../../ui/glass/glass_back_button.dart';
 import '../../ui/glass/glass_surface.dart';
-import '../../ui/controls/peer_heading.dart';
 import '../../ui/theme/theme.dart';
 import '../home/models.dart';
 
-/// 安卓聊天顶栏的两个独立玻璃面，标题区域不拦截历史滚动。
+/// 安卓聊天顶栏的独立玻璃面，支持副标题显示与右侧玻璃搜索键。
 class ChatAndroidHeader extends StatelessWidget {
   const ChatAndroidHeader({
     required this.height,
     required this.peer,
     required this.backLabel,
+    this.subtitle = '',
+    this.searchLabel = '',
     this.onBack,
     this.onInfo,
+    this.onSearch,
     super.key,
   });
 
   final double height;
   final Peer peer;
-  final String backLabel;
-  final VoidCallback? onBack, onInfo;
+  final String backLabel, subtitle, searchLabel;
+  final VoidCallback? onBack, onInfo, onSearch;
 
   Widget _clickable(Widget child) => onInfo == null
       ? child
@@ -36,8 +40,10 @@ class ChatAndroidHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     const pill = TgGlassBackButton.diameter;
-    final colors = TgTheme.of(context).chat.header;
+    final palette = TgTheme.of(context);
+    final colors = palette.chat.header;
     final back = onBack;
+    final search = onSearch;
     return SizedBox(
       height: height,
       child: Row(
@@ -66,12 +72,26 @@ class ChatAndroidHeader extends StatelessWidget {
                   TgPeerHeading(
                     id: peer.key,
                     title: peer.title,
+                    subtitle: subtitle,
                     avatar: peer.avatar,
                   ),
                 ),
               ),
             ),
           ),
+          if (search != null) ...[
+            const SizedBox(width: 6),
+            SizedBox(
+              width: pill,
+              height: pill,
+              child: TgGlassAction(
+                icon: 'msg_search',
+                label: searchLabel,
+                onTap: search,
+                colors: colors,
+              ),
+            ),
+          ],
           const SizedBox(width: 6),
         ],
       ),

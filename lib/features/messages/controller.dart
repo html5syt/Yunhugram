@@ -30,6 +30,7 @@ class MessageController extends ChangeNotifier {
   HistoryRows _historyRows = HistoryRows(const []);
   HistoryRows get historyRows => _historyRows;
   GroupRoles? groupRoles;
+  int? groupHeadcount;
   final sending = ValueNotifier(false);
   final voice = ChatVoicePlayback();
   final _wallpaperUpdates = ValueNotifier(0);
@@ -180,6 +181,8 @@ class MessageController extends ChangeNotifier {
       if (_disposed) return;
       if (result['group'] case final Map<String, dynamic> group) {
         groupRoles = GroupRoles(group);
+        final count = (group['headcount'] as num?)?.toInt();
+        if (count != null && count > 0) groupHeadcount = count;
         notifyListeners();
       }
     } on ClientError {

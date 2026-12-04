@@ -1,21 +1,24 @@
 import 'package:flutter/widgets.dart';
 
 import '../../../ui/button.dart';
+import '../../../ui/painting/desktop_text.dart';
 import '../../../ui/theme/theme.dart';
 
-/// 复刻 Telegram `ChatActivity.pagedownButton`：向上浏览历史时在右下角显示回到底部圆钮。
+/// 复刻 Telegram `ChatActivity.pagedownButton`：向上浏览历史时在右下角显示回到底部圆钮与未读角标。
 class ChatPageDownButton extends StatelessWidget {
   const ChatPageDownButton({
     required this.visible,
     required this.label,
     required this.desktop,
     required this.onPressed,
+    this.unreadCount = 0,
     super.key,
   });
 
   final bool visible;
   final String label;
   final bool desktop;
+  final int unreadCount;
   final VoidCallback onPressed;
 
   @override
@@ -40,34 +43,75 @@ class ChatPageDownButton extends StatelessWidget {
           scale: visible ? 1 : 0.72,
           duration: duration,
           curve: Curves.easeOutCubic,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: fill,
-              shape: BoxShape.circle,
-              border: Border.all(color: palette.divider, width: 0.5),
-              boxShadow: const [
-                BoxShadow(
-                  color: Color(0x24000000),
-                  blurRadius: 6,
-                  offset: Offset(0, 2),
+          child: Stack(
+            clipBehavior: Clip.none,
+            alignment: Alignment.center,
+            children: [
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  color: fill,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: palette.divider, width: 0.5),
+                  boxShadow: const [
+                    BoxShadow(
+                      color: Color(0x24000000),
+                      blurRadius: 6,
+                      offset: Offset(0, 2),
+                    ),
+                  ],
                 ),
-              ],
-            ),
-            child: SizedBox.square(
-              dimension: 42,
-              child: TgButton(
-                label: label,
-                radius: 21,
-                padding: EdgeInsets.zero,
-                onPressed: onPressed,
-                child: Center(
-                  child: CustomPaint(
-                    size: const Size.square(18),
-                    painter: _DownChevronPainter(iconColor),
+                child: SizedBox.square(
+                  dimension: 42,
+                  child: TgButton(
+                    label: label,
+                    radius: 21,
+                    padding: EdgeInsets.zero,
+                    onPressed: onPressed,
+                    child: Center(
+                      child: CustomPaint(
+                        size: const Size.square(18),
+                        painter: _DownChevronPainter(iconColor),
+                      ),
+                    ),
                   ),
                 ),
               ),
-            ),
+              if (unreadCount > 0)
+                Positioned(
+                  top: -12,
+                  child: IgnorePointer(
+                    child: Container(
+                      constraints: const BoxConstraints(
+                        minWidth: 22,
+                        minHeight: 20,
+                      ),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 1,
+                      ),
+                      decoration: BoxDecoration(
+                        color: palette.accentText,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      alignment: Alignment.center,
+                      child: Text(
+                        '$unreadCount',
+                        style: desktop
+                            ? tgDesktopText(
+                                11,
+                                const Color(0xffffffff),
+                                semibold: true,
+                              )
+                            : Tg.text(
+                                11,
+                                color: const Color(0xffffffff),
+                                weight: FontWeight.w600,
+                              ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
           ),
         ),
       ),

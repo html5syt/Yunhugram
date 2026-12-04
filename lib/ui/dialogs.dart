@@ -18,15 +18,24 @@ Future<T?> showTgPanel<T>(
     barrierDismissible: true,
     barrierLabel: label,
     barrierColor: const Color(0x66000000),
-    transitionDuration: Tg.duration,
+    transitionDuration: MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 180),
     pageBuilder: (_, _, _) => themes.wrap(_TgPanel(builder)),
-    transitionBuilder: (_, animation, _, child) => FadeTransition(
-      opacity: animation,
-      child: ScaleTransition(
-        scale: Tween<double>(begin: .95, end: 1).animate(animation),
-        child: child,
-      ),
-    ),
+    transitionBuilder: (_, animation, _, child) {
+      final curved = CurvedAnimation(
+        parent: animation,
+        curve: Curves.easeOutCubic,
+        reverseCurve: Curves.easeInCubic,
+      );
+      return FadeTransition(
+        opacity: curved,
+        child: ScaleTransition(
+          scale: Tween<double>(begin: 0.90, end: 1.0).animate(curved),
+          child: child,
+        ),
+      );
+    },
   );
 }
 

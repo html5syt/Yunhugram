@@ -655,7 +655,7 @@ void main() {
       expect(tester.getRect(history), window);
       expect(tester.getRect(back).top, 24);
       expect(tester.getRect(backGlass), const Rect.fromLTWH(6, 29, 46, 46));
-      expect(tester.getRect(titleGlass), const Rect.fromLTWH(58, 29, 296, 46));
+      expect(tester.getRect(titleGlass), const Rect.fromLTWH(58, 29, 244, 46));
       Color? titleTint() =>
           tester.widget<TgGlassSurface>(titleGlass).colors?.liquidTint;
       expect(titleTint(), const Color(0xffffffff));

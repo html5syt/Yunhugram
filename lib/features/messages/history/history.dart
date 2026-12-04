@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart' show defaultTargetPlatform;
+import 'package:flutter/foundation.dart' show ValueListenable, defaultTargetPlatform;
 import 'package:flutter/widgets.dart';
 import '../../../l10n/calendar.dart';
 import '../../../l10n/desktop_calendar.dart';
@@ -41,6 +41,7 @@ class MessageHistory extends StatefulWidget {
     this.topObstruction = 0,
     this.desktop = false,
     this.selfId = '',
+    this.jumpToMessageIndex,
     this.onReply,
     this.onEdit,
     super.key,
@@ -52,6 +53,7 @@ class MessageHistory extends StatefulWidget {
   final double topObstruction;
   final bool desktop;
   final String selfId;
+  final ValueListenable<int?>? jumpToMessageIndex;
   final ValueChanged<ChatMessage>? onReply;
   final ValueChanged<ChatMessage>? onEdit;
 
@@ -65,6 +67,47 @@ class _MessageHistoryState extends State<MessageHistory>
   DesktopBubbleTail? _tail;
   final _scroll = ScrollController();
   final _showPageDown = ValueNotifier(false);
+  final _pendingUnread = ValueNotifier(0);
+  int? _lastTopSeq;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.jumpToMessageIndex?.addListener(_onJumpRequest);
+    widget.model.addListener(_trackIncomingUnread);
+  }
+
+  void _trackIncomingUnread() {
+    final top = widget.model.messages.firstOrNull?.sequence;
+    final prev = _lastTopSeq;
+    _lastTopSeq = top;
+    if (top == null || prev == null || top <= prev) return;
+    if (!_showPageDown.value) return;
+    var added = 0;
+    for (final m in widget.model.messages) {
+      if (m.sequence <= prev) break;
+      if (!m.outgoing) added++;
+    }
+    if (added > 0) _pendingUnread.value += added;
+  }
+
+  void _onJumpRequest() {
+    final msgIndex = widget.jumpToMessageIndex?.value;
+    if (msgIndex == null || !_scroll.hasClients) return;
+    final total = widget.model.messages.length;
+    if (total == 0) return;
+    final ratio = (msgIndex / total).clamp(0.0, 1.0);
+    final target = _scroll.position.maxScrollExtent * ratio;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _scroll.jumpTo(target);
+    } else {
+      _scroll.animateTo(
+        target,
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOutCubic,
+      );
+    }
+  }
   final _floatingDate = HistoryFloatingDate();
   late final _dateVisibility = HistoryDateVisibility(vsync: this);
 
@@ -79,6 +122,16 @@ class _MessageHistoryState extends State<MessageHistory>
   void didUpdateWidget(MessageHistory oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.desktop != oldWidget.desktop) _resolveTail();
+    if (widget.jumpToMessageIndex != oldWidget.jumpToMessageIndex) {
+      oldWidget.jumpToMessageIndex?.removeListener(_onJumpRequest);
+      widget.jumpToMessageIndex?.addListener(_onJumpRequest);
+    }
+    if (widget.model != oldWidget.model) {
+      oldWidget.model.removeListener(_trackIncomingUnread);
+      widget.model.addListener(_trackIncomingUnread);
+      _lastTopSeq = widget.model.messages.firstOrNull?.sequence;
+      _pendingUnread.value = 0;
+    }
   }
 
   void _resolveTail() {
@@ -92,7 +145,10 @@ class _MessageHistoryState extends State<MessageHistory>
   bool _onScroll(ScrollNotification event) {
     if (event.depth != 0) return false;
     final away = event.metrics.pixels > 160;
-    if (_showPageDown.value != away) _showPageDown.value = away;
+    if (_showPageDown.value != away) {
+      _showPageDown.value = away;
+      if (!away && _pendingUnread.value != 0) _pendingUnread.value = 0;
+    }
     final delta = event is ScrollUpdateNotification
         ? event.scrollDelta ?? 0.0
         : 0.0;
@@ -138,8 +194,11 @@ class _MessageHistoryState extends State<MessageHistory>
 
   @override
   void dispose() {
+    widget.jumpToMessageIndex?.removeListener(_onJumpRequest);
+    widget.model.removeListener(_trackIncomingUnread);
     _scroll.dispose();
     _showPageDown.dispose();
+    _pendingUnread.dispose();
     _tail?.dispose();
     _dateVisibility.dispose();
     _floatingDate.dispose();
@@ -257,10 +316,11 @@ class _MessageHistoryState extends State<MessageHistory>
             PositionedDirectional(
               end: 12,
               bottom: widget.input != null ? 72 : 14,
-              child: ValueListenableBuilder<bool>(
-                valueListenable: _showPageDown,
-                builder: (_, visible, _) => ChatPageDownButton(
-                  visible: visible && messages.isNotEmpty,
+              child: ListenableBuilder(
+                listenable: Listenable.merge([_showPageDown, _pendingUnread]),
+                builder: (_, _) => ChatPageDownButton(
+                  visible: _showPageDown.value && messages.isNotEmpty,
+                  unreadCount: _pendingUnread.value,
                   label: strings('scrollToBottom'),
                   desktop: desktop,
                   onPressed: _scrollToBottom,
