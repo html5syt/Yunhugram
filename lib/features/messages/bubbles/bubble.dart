@@ -106,6 +106,7 @@ class MessageBubble extends LeafRenderObjectWidget {
             : !data.supported
             ? strings('messageUnsupported')
             : data.text,
+        markdown: data.recalled ? null : data.markdown,
         media: card == null
             ? null
             : (

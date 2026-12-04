@@ -80,7 +80,12 @@ class RenderMessageBubble extends RenderBox {
     _surface = surface;
     _shadow = shadow;
     if (wasBoundary != isRepaintBoundary) markNeedsCompositingBitsUpdate();
-    markNeedsPaint();
+    if (_data?.markdown != null) {
+      _layout = null;
+      markNeedsLayout();
+    } else {
+      markNeedsPaint();
+    }
   }
 
   void configureRole(VoidCallback? onTap) {
@@ -220,16 +225,28 @@ class RenderMessageBubble extends RenderBox {
     TgTextLayout time,
     TgTextLayout role,
     TgTextLayout quote,
-  ) => (_desktop ? measureDesktopBubble : measureAndroidBubble)(
-    _data!,
-    _env,
-    width,
-    body,
-    sender,
-    time,
-    role,
-    quote,
-  );
+  ) {
+    final data = _data!;
+    final colors = _colors!;
+    final bodyColor = data.dimmed ? _dimmedColor : colors.text;
+    final linkColor = data.outgoing && _dark
+        ? const Color(0xffffffff)
+        : _senderColor;
+    final codeBg = bodyColor.withValues(alpha: 0.10);
+    return (_desktop ? measureDesktopBubble : measureAndroidBubble)(
+      data,
+      _env,
+      width,
+      body,
+      sender,
+      time,
+      role,
+      quote,
+      bodyColor: bodyColor,
+      linkColor: linkColor,
+      codeBg: codeBg,
+    );
+  }
 
   @override
   Size computeDryLayout(BoxConstraints constraints) {

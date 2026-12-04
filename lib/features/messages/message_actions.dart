@@ -7,6 +7,7 @@ import '../../l10n/strings.dart';
 import '../../ui/dialogs.dart';
 import 'a2ui/page.dart';
 import 'attachment_kind.dart';
+import 'bubbles/bubble_markdown.dart';
 import 'bubbles/chat_markdown.dart';
 import 'controller.dart';
 import 'bubbles/inline_action.dart';
@@ -26,7 +27,9 @@ List<List<InlineAction>> messageActions(
   if (message.media?.uri != null) {
     return rows;
   }
-  if (!card && message.markdown == null) return rows;
+  final longMarkdown =
+      message.markdown != null && isLongMarkdownDocument(message.markdown!);
+  if (!card && !longMarkdown) return rows;
   return [
     [
       (

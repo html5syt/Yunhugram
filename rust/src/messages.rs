@@ -26,6 +26,7 @@ impl Engine {
                 | "editMessage"
                 | "recallMessage"
                 | "deleteMessage"
+                | "forwardMessage"
         ) && args["generation"].as_u64() != Some(self.generation)
         {
             return Err(CoreError::new("request", "请在当前账号中重新打开这条消息"));
@@ -236,6 +237,37 @@ impl Engine {
                         "v1/msg/delete",
                         &self.token,
                         json!({"chatId": chat_id, "msgId": msg_id, "chatType": chat_type}),
+                    )
+                    .await?;
+                Ok(json!({}))
+            }
+            "forwardMessage" => {
+                let msg_id = required(args, "msgId")?;
+                let targets = args["receive"]
+                    .as_array()
+                    .filter(|list| !list.is_empty())
+                    .ok_or_else(|| CoreError::new("request", "请选择要转发的目标聊天"))?;
+                let mut receive = Vec::with_capacity(targets.len());
+                for item in targets {
+                    let target_id = item["chatId"]
+                        .as_str()
+                        .filter(|s| !s.is_empty())
+                        .ok_or_else(|| CoreError::new("request", "目标聊天编号无效"))?;
+                    let target_type = item["chatType"]
+                        .as_i64()
+                        .filter(|v| (1..=3).contains(v))
+                        .ok_or_else(|| CoreError::new("request", "目标聊天类别无效"))?;
+                    receive.push(json!({"chatId": target_id, "chatType": target_type}));
+                }
+                self.net
+                    .json(
+                        "v1/msg/msg-forward",
+                        &self.token,
+                        json!({
+                            "msgId": msg_id,
+                            "chatType": chat_type,
+                            "receive": receive,
+                        }),
                     )
                     .await?;
                 Ok(json!({}))

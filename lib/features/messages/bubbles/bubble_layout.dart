@@ -4,10 +4,12 @@ import '../../../ui/desktop/desktop_chat_metrics.dart';
 import '../../../ui/painting/desktop_text.dart';
 import '../../../ui/painting/text_layout.dart';
 import '../../../ui/theme/theme.dart';
+import 'bubble_markdown.dart';
 import 'bubble_outline.dart';
 
 typedef BubbleData = ({
   String body,
+  String? markdown,
   String sender,
   String role,
   String quote,
@@ -76,6 +78,39 @@ Rect? _roleBox(
       );
 
 /// Android 沿用窄气泡的最大宽度和独立的时间字号。
+void _layoutBubbleBody(
+  BubbleData data,
+  TextStyle baseStyle,
+  CellEnvironment env,
+  double maxText,
+  TgTextLayout body, {
+  required Color linkColor,
+  required Color codeBg,
+}) {
+  if (data.media != null) {
+    body.layout('', baseStyle, env, maxText);
+    return;
+  }
+  final mdSource = data.markdown;
+  if (mdSource != null && mdSource.isNotEmpty) {
+    final span = buildBubbleMarkdownSpan(
+      mdSource,
+      baseStyle,
+      linkColor: linkColor,
+      codeBackground: codeBg,
+    );
+    body.layoutRich(
+      '$mdSource|${linkColor.toARGB32()}|${codeBg.toARGB32()}',
+      span,
+      baseStyle,
+      env,
+      maxText,
+    );
+    return;
+  }
+  body.layout(data.body, baseStyle, env, maxText);
+}
+
 BubbleLayout measureAndroidBubble(
   BubbleData data,
   CellEnvironment env,
@@ -84,8 +119,11 @@ BubbleLayout measureAndroidBubble(
   TgTextLayout sender,
   TgTextLayout time,
   TgTextLayout role,
-  TgTextLayout quote,
-) {
+  TgTextLayout quote, {
+  required Color bodyColor,
+  required Color linkColor,
+  required Color codeBg,
+}) {
   final maxText = math.max(
     0.0,
     math.min(width - 40.0, width * .84 - _side * 2),
@@ -105,7 +143,7 @@ BubbleLayout measureAndroidBubble(
   final quoteHeight = hasQuote ? quote.height + 10.0 : 0.0;
   final quoteWidth = hasQuote ? math.min(maxText, quote.width + 16.0) : 0.0;
   time.layout(data.time, Tg.text(12), env, maxText);
-  body.layout(data.media == null ? data.body : '', Tg.text(16), env, maxText);
+  _layoutBubbleBody(data, Tg.text(16, color: bodyColor), env, maxText, body, linkColor: linkColor, codeBg: codeBg);
   final media = _mediaSize(data, maxText);
   final lines = media == null ? body.lines : const <LineMetrics>[];
   final lastLine = lines.isEmpty ? 0.0 : lines.last.width;
@@ -185,8 +223,11 @@ BubbleLayout measureDesktopBubble(
   TgTextLayout sender,
   TgTextLayout time,
   TgTextLayout role,
-  TgTextLayout quote,
-) {
+  TgTextLayout quote, {
+  required Color bodyColor,
+  required Color linkColor,
+  required Color codeBg,
+}) {
   const pad = 11.0, vertical = 8.0, dateDx = 2.0, dateDy = 5.0;
   const maxWidth = TgDesktopChatMetrics.messageMaxWidth;
   const left = TgDesktopChatMetrics.messageLeft;
@@ -210,7 +251,7 @@ BubbleLayout measureDesktopBubble(
   final quoteHeight = hasQuote ? quote.height + 8.0 : 0.0;
   final quoteWidth = hasQuote ? math.min(maxText, quote.width + 16.0) : 0.0;
   time.layout(data.time, _desktopText, env, maxText);
-  body.layout(data.media == null ? data.body : '', _desktopText, env, maxText);
+  _layoutBubbleBody(data, _desktopText.copyWith(color: bodyColor), env, maxText, body, linkColor: linkColor, codeBg: codeBg);
   final media = _mediaSize(data, maxText);
   final lines = media == null ? body.lines : const <LineMetrics>[];
   final lastLine = lines.isEmpty ? 0.0 : lines.last.width;

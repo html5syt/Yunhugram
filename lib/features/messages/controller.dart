@@ -375,6 +375,24 @@ class MessageController extends ChangeNotifier {
     await load();
   }
 
+  /// 将指定消息转发至一个或多个目标会话。
+  Future<void> forward(
+    ChatMessage message,
+    List<({String chatId, int chatType})> targets,
+  ) async {
+    if (_disposed || targets.isEmpty) return;
+    await client.request('forwardMessage', {
+      'generation': generation,
+      'chatId': peer.id,
+      'chatType': peer.type,
+      'msgId': message.id,
+      'receive': [
+        for (final target in targets)
+          {'chatId': target.chatId, 'chatType': target.chatType},
+      ],
+    });
+  }
+
   /// 从本账号记录中删除指定消息（不撤回对方消息）。
   Future<void> deleteForMe(ChatMessage message) async {
     if (_disposed) return;

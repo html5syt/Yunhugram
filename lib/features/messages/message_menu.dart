@@ -6,6 +6,7 @@ import '../../l10n/strings.dart';
 import '../../ui/controls/menu.dart';
 import '../../ui/dialogs.dart';
 import 'controller.dart';
+import 'forward_sheet.dart';
 import 'message.dart';
 
 /// 返回消息的单行摘要，供引用回复、编辑预览与复制文本共用。
@@ -47,6 +48,7 @@ Future<void> showMessageContextMenu({
       message.text.trim().isNotEmpty;
   final items = <TgMenuItem>[
     TgMenuItem('reply', strings('reply'), 'msg_arrow_forward'),
+    TgMenuItem('forward', strings('forward'), 'msg_arrow_forward'),
     if (copyable.isNotEmpty)
       TgMenuItem('copy', strings('copy'), 'menu_copy_s'),
     if (editable) TgMenuItem('edit', strings('edit'), 'msg_edit'),
@@ -76,6 +78,13 @@ Future<void> showMessageContextMenu({
   switch (action) {
     case 'reply':
       onReply(message);
+    case 'forward':
+      await showForwardSheet(
+        context: context,
+        strings: strings,
+        model: model,
+        message: message,
+      );
     case 'copy':
       await Clipboard.setData(ClipboardData(text: copyable));
     case 'edit':

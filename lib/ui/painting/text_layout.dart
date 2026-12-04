@@ -11,6 +11,7 @@ class TgTextLayout {
   late final TextPainter _painter = _newPainter();
   Map<Color, TextPainter>? _tints;
   _TextLayoutKey? _key;
+  bool _isRich = false;
 
   TextPainter _newPainter() => TextPainter(
     maxLines: _singleLine ? 1 : null,
@@ -43,10 +44,41 @@ class TgTextLayout {
       maxWidth: maxWidth,
       fadeWidth: fadeWidth,
     );
-    if (_key == key) return;
+    if (!_isRich && _key == key) return;
+    _isRich = false;
     _key = key;
     _clearTints();
     _shape(_painter, key, style);
+  }
+
+  /// 为富文本（如气泡内联 Markdown）排版并按源文本、基准样式和宽度缓存。
+  void layoutRich(
+    String sourceKey,
+    TextSpan span,
+    TextStyle baseStyle,
+    CellEnvironment env,
+    double width,
+  ) {
+    final maxWidth = width.clamp(0.0, double.infinity);
+    final key = (
+      text: sourceKey,
+      style: baseStyle,
+      scale: env.scale,
+      direction: env.direction,
+      locale: env.locale,
+      maxWidth: maxWidth,
+      fadeWidth: 0.0,
+    );
+    if (_isRich && _key == key) return;
+    _isRich = true;
+    _key = key;
+    _clearTints();
+    _painter
+      ..text = span
+      ..textDirection = env.direction
+      ..textScaler = env.scale
+      ..locale = env.locale
+      ..layout(maxWidth: maxWidth);
   }
 
   void _shape(TextPainter painter, _TextLayoutKey key, TextStyle style) {
@@ -85,7 +117,7 @@ class TgTextLayout {
       canvas.restore();
       return;
     }
-    if (color == null || color == key.style.color) {
+    if (_isRich || color == null || color == key.style.color) {
       _painter.paint(canvas, offset);
       return;
     }
