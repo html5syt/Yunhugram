@@ -1,10 +1,10 @@
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
-import '../../l10n/calendar.dart';
-import '../../l10n/strings.dart';
-import '../../ui/desktop_chat_metrics.dart';
-import '../../ui/painting/text_layout.dart';
-import '../../ui/service_label.dart';
+import '../../../l10n/calendar.dart';
+import '../../../l10n/strings.dart';
+import '../../../ui/desktop_chat_metrics.dart';
+import '../../../ui/painting/text_layout.dart';
+import '../../../ui/service_label.dart';
 import 'history_avatars.dart';
 import 'history_rows.dart';
 import 'history_top_layer.dart';

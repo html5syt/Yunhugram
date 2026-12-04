@@ -1,25 +1,25 @@
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/widgets.dart';
-import '../../l10n/calendar.dart';
-import '../../l10n/desktop_calendar.dart';
-import '../../l10n/strings.dart';
-import '../../ui/button.dart';
-import '../../ui/glass_sampling.dart';
-import '../../ui/load_state.dart';
-import '../../ui/service_label.dart';
-import '../../ui/theme.dart';
-import 'bubble.dart';
-import 'attachment_kind.dart';
-import 'media/page.dart';
-import 'controller.dart';
-import 'desktop_bubble_tail.dart';
-import 'group_roles.dart';
+import '../../../l10n/calendar.dart';
+import '../../../l10n/desktop_calendar.dart';
+import '../../../l10n/strings.dart';
+import '../../../ui/button.dart';
+import '../../../ui/glass_sampling.dart';
+import '../../../ui/load_state.dart';
+import '../../../ui/service_label.dart';
+import '../../../ui/theme.dart';
+import '../bubbles/bubble.dart';
+import '../attachment_kind.dart';
+import '../media/page.dart';
+import '../controller.dart';
+import '../bubbles/desktop_bubble_tail.dart';
+import '../info/group_roles.dart';
 import 'history_date_visibility.dart';
 import 'history_sliver.dart';
 import 'history_top_layer.dart';
-import 'message.dart';
-import 'message_actions.dart';
-import 'wallpaper.dart';
+import '../message.dart';
+import '../message_actions.dart';
+import '../wallpaper/wallpaper.dart';
 
 /// 消息和加载提示变化时才更新列表。输入文字和发送进度不会更新列表。
 class MessageHistory extends StatefulWidget {

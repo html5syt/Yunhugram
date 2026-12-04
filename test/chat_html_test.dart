@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:markdown/markdown.dart' as md;
-import 'package:yunhugram/features/messages/chat_html.dart';
+import 'package:yunhugram/features/messages/bubbles/chat_html.dart';
 
 void main() {
   test('reads board text and links without active or remote content', () {

@@ -12,24 +12,24 @@ import '../../ui/theme.dart';
 import '../home/models.dart';
 import 'android_header.dart';
 import 'attachment.dart';
-import 'bot_command.dart';
-import 'bot_command_sheet.dart';
-import 'bot_form.dart';
-import 'bot_menu_button.dart';
-import 'chat_board.dart';
-import 'chat_info.dart';
+import 'bots/bot_command.dart';
+import 'bots/bot_command_sheet.dart';
+import 'bots/bot_form.dart';
+import 'bots/bot_menu_button.dart';
+import 'info/chat_board.dart';
+import 'info/chat_info.dart';
 import 'controller.dart';
 import 'desktop_header.dart';
-import 'desktop_wallpaper.dart';
+import 'wallpaper/desktop_wallpaper.dart';
 import 'emoji/data.dart';
 import 'emoji/desktop_popup.dart';
 import 'emoji/dock.dart';
 import 'emoji/panel.dart';
-import 'history.dart';
+import 'history/history.dart';
 import 'input_edge.dart';
-import 'voice_button.dart';
-import 'voice_recording.dart';
-import 'wallpaper.dart';
+import 'voice/voice_button.dart';
+import 'voice/voice_recording.dart';
+import 'wallpaper/wallpaper.dart';
 
 /// 移动端完整页面、桌面右侧详情共用同一聊天实现。
 class MessagePage extends StatefulWidget {

@@ -1,5 +1,5 @@
 import 'package:flutter/foundation.dart';
-import 'message.dart';
+import '../message.dart';
 
 typedef HistoryRow = ({
   int messageIndex,

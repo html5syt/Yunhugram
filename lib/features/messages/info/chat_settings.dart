@@ -1,15 +1,15 @@
 import 'package:flutter/widgets.dart';
 
-import '../../core/client.dart';
-import '../../l10n/strings.dart';
-import '../../ui/bar.dart';
-import '../../ui/detail_row.dart';
-import '../../ui/field.dart';
-import '../../ui/page_route.dart';
-import '../../ui/progress.dart';
-import '../../ui/switch_mark.dart';
-import '../../ui/theme.dart';
-import '../profile/subpage.dart';
+import '../../../core/client.dart';
+import '../../../l10n/strings.dart';
+import '../../../ui/bar.dart';
+import '../../../ui/detail_row.dart';
+import '../../../ui/field.dart';
+import '../../../ui/page_route.dart';
+import '../../../ui/progress.dart';
+import '../../../ui/switch_mark.dart';
+import '../../../ui/theme.dart';
+import '../../profile/subpage.dart';
 import 'group_permissions.dart';
 
 /// 资料编辑只发送有改动的字段，保存失败时保留输入。

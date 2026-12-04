@@ -6,11 +6,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:yunhugram/core/client.dart';
 import 'package:yunhugram/features/home/models.dart';
 import 'package:yunhugram/features/messages/controller.dart';
-import 'package:yunhugram/features/messages/history.dart';
-import 'package:yunhugram/features/messages/history_sliver.dart';
-import 'package:yunhugram/features/messages/history_top_layer.dart';
-import 'package:yunhugram/features/messages/wallpaper.dart';
-import 'package:yunhugram/features/messages/wallpaper_edge_fade.dart';
+import 'package:yunhugram/features/messages/history/history.dart';
+import 'package:yunhugram/features/messages/history/history_sliver.dart';
+import 'package:yunhugram/features/messages/history/history_top_layer.dart';
+import 'package:yunhugram/features/messages/wallpaper/wallpaper.dart';
+import 'package:yunhugram/features/messages/wallpaper/wallpaper_edge_fade.dart';
 import 'package:yunhugram/l10n/strings.dart';
 import 'package:yunhugram/ui/theme.dart';
 

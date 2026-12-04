@@ -4,9 +4,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:record/record.dart';
-import 'package:yunhugram/features/messages/voice_draft.dart';
-import 'package:yunhugram/features/messages/voice_preview_strip.dart';
-import 'package:yunhugram/features/messages/voice_segments.dart';
+import 'package:yunhugram/features/messages/voice/voice_draft.dart';
+import 'package:yunhugram/features/messages/voice/voice_preview_strip.dart';
+import 'package:yunhugram/features/messages/voice/voice_segments.dart';
 import 'package:yunhugram/l10n/strings.dart';
 
 void main() {

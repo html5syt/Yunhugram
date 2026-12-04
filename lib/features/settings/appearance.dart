@@ -5,7 +5,7 @@ import '../../core/client.dart';
 import '../../l10n/strings.dart';
 import '../../ui/dialogs.dart';
 import '../../ui/theme.dart';
-import '../messages/wallpaper.dart';
+import '../messages/wallpaper/wallpaper.dart';
 import '../profile/subpage.dart';
 import 'accent_picker.dart';
 import 'card.dart';

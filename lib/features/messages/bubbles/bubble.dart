@@ -1,13 +1,13 @@
 import 'package:flutter/widgets.dart';
-import '../../l10n/strings.dart';
-import '../../ui/theme.dart';
+import '../../../l10n/strings.dart';
+import '../../../ui/theme.dart';
 import 'desktop_bubble_tail.dart';
-import 'attachment_kind.dart';
+import '../attachment_kind.dart';
 import 'inline_action.dart';
-import 'media/viewer_transition.dart';
-import 'message.dart';
+import '../media/viewer_transition.dart';
+import '../message.dart';
 import 'render_bubble.dart';
-import 'wallpaper.dart';
+import '../wallpaper/wallpaper.dart';
 
 /// 同一个绘制对象负责文字、时间和气泡，不为它们创建子控件。
 class MessageBubble extends LeafRenderObjectWidget {

@@ -6,12 +6,12 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
-import '../../ui/desktop_chat_metrics.dart';
-import '../../ui/painting/desktop_text.dart';
-import '../../ui/painting/text_layout.dart';
-import '../../ui/theme.dart';
+import '../../../ui/desktop_chat_metrics.dart';
+import '../../../ui/painting/desktop_text.dart';
+import '../../../ui/painting/text_layout.dart';
+import '../../../ui/theme.dart';
 import 'inline_action.dart';
-import 'wallpaper_gradient.dart';
+import '../wallpaper/wallpaper_gradient.dart';
 
 /// 在气泡的画布绘制按钮，只在有操作的消息中创建。
 class InlineKeyboard {

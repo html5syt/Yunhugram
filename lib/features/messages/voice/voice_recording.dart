@@ -2,9 +2,9 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
-import '../../l10n/strings.dart';
-import '../../ui/painting/text_layout.dart';
-import '../../ui/theme.dart';
+import '../../../l10n/strings.dart';
+import '../../../ui/painting/text_layout.dart';
+import '../../../ui/theme.dart';
 import 'voice_draft.dart';
 import 'voice_preview_strip.dart';
 

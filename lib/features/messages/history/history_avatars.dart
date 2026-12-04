@@ -1,13 +1,13 @@
 import 'dart:math' as math;
 
 import 'package:flutter/rendering.dart';
-import '../../ui/desktop_chat_metrics.dart';
-import '../../ui/painting/avatar_image.dart';
-import '../../ui/painting/avatar_layout.dart';
-import '../../ui/painting/cell_image.dart';
-import '../../ui/painting/text_layout.dart';
+import '../../../ui/desktop_chat_metrics.dart';
+import '../../../ui/painting/avatar_image.dart';
+import '../../../ui/painting/avatar_layout.dart';
+import '../../../ui/painting/cell_image.dart';
+import '../../../ui/painting/text_layout.dart';
 import 'history_rows.dart';
-import 'message.dart';
+import '../message.dart';
 
 typedef _AvatarSlot = ({ChatMessage message, double top});
 typedef _Sender = ({String id, String name, String url});

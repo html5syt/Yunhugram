@@ -1,15 +1,15 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
-import '../../ui/painting/text_layout.dart';
-import '../../ui/theme.dart';
-import 'attachment_kind.dart';
+import '../../../ui/painting/text_layout.dart';
+import '../../../ui/theme.dart';
+import '../attachment_kind.dart';
 import 'bubble_layout.dart';
 import 'desktop_bubble_tail.dart';
 import 'inline_action.dart';
 import 'inline_keyboard.dart';
-import 'media/bubble_content.dart';
-import 'media/viewer_transition.dart';
-import 'wallpaper_gradient.dart';
+import '../media/bubble_content.dart';
+import '../media/viewer_transition.dart';
+import '../wallpaper/wallpaper_gradient.dart';
 
 /// 测量和绘制使用同一份布局结果。最后一行放不下时间时才另起一行。
 class RenderMessageBubble extends RenderBox {

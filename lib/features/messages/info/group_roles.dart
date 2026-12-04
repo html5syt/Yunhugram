@@ -1,9 +1,9 @@
 import 'package:flutter/widgets.dart';
 
-import '../../l10n/strings.dart';
-import '../../ui/button.dart';
-import '../../ui/dialogs.dart';
-import '../../ui/theme.dart';
+import '../../../l10n/strings.dart';
+import '../../../ui/button.dart';
+import '../../../ui/dialogs.dart';
+import '../../../ui/theme.dart';
 
 /// 头衔由群资料决定；自定义标签不代表群权限。
 class GroupRoles {

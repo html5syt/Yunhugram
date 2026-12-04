@@ -3,14 +3,14 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
-import '../../core/client.dart';
-import '../../l10n/strings.dart';
-import '../../ui/painting/text_layout.dart';
-import '../../ui/platform.dart';
-import '../../ui/row_interaction.dart';
-import '../../ui/theme.dart';
-import '../home/models.dart';
-import 'chat_markdown.dart';
+import '../../../core/client.dart';
+import '../../../l10n/strings.dart';
+import '../../../ui/painting/text_layout.dart';
+import '../../../ui/platform.dart';
+import '../../../ui/row_interaction.dart';
+import '../../../ui/theme.dart';
+import '../../home/models.dart';
+import '../bubbles/chat_markdown.dart';
 
 /// 看板独立更新，不会刷新消息历史。
 class ChatBoard extends ValueNotifier<Map<String, dynamic>?> {

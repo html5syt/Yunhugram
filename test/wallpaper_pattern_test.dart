@@ -1,9 +1,9 @@
 import 'dart:ui' as ui;
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:yunhugram/features/messages/desktop_wallpaper_pattern.dart';
-import 'package:yunhugram/features/messages/wallpaper_edge_fade.dart';
-import 'package:yunhugram/features/messages/wallpaper_pattern.dart';
+import 'package:yunhugram/features/messages/wallpaper/desktop_wallpaper_pattern.dart';
+import 'package:yunhugram/features/messages/wallpaper/wallpaper_edge_fade.dart';
+import 'package:yunhugram/features/messages/wallpaper/wallpaper_pattern.dart';
 
 void main() {
   testWidgets('上下边缘取样纯渐变，沿相反方向使用原版四个色标', (tester) async {

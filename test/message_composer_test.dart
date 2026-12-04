@@ -12,7 +12,7 @@ import 'package:yunhugram/features/messages/emoji/row.dart';
 import 'package:yunhugram/features/messages/emoji/search.dart';
 import 'package:yunhugram/features/messages/emoji/search_field.dart';
 import 'package:yunhugram/features/messages/page.dart';
-import 'package:yunhugram/features/messages/wallpaper.dart';
+import 'package:yunhugram/features/messages/wallpaper/wallpaper.dart';
 import 'package:yunhugram/l10n/strings.dart';
 import 'package:yunhugram/ui/button.dart';
 import 'package:yunhugram/ui/composer.dart';

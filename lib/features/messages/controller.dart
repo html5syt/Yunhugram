@@ -3,13 +3,13 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import '../../core/client.dart';
 import '../home/models.dart';
-import 'chat_markdown.dart';
-import 'group_roles.dart';
-import 'history_rows.dart';
+import 'bubbles/chat_markdown.dart';
+import 'info/group_roles.dart';
+import 'history/history_rows.dart';
 import 'message.dart';
 import 'attachment_kind.dart';
-import 'bot_command.dart';
-import 'voice_playback.dart';
+import 'bots/bot_command.dart';
+import 'voice/voice_playback.dart';
 
 /// 按消息编号合并历史记录。刷新时更新已有消息，不重复添加。
 class MessageController extends ChangeNotifier {

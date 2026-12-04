@@ -5,10 +5,10 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lottie/lottie.dart';
 
-import '../../l10n/strings.dart';
-import '../../ui/button.dart';
-import '../../ui/painting/text_layout.dart';
-import '../../ui/theme.dart';
+import '../../../l10n/strings.dart';
+import '../../../ui/button.dart';
+import '../../../ui/painting/text_layout.dart';
+import '../../../ui/theme.dart';
 import 'voice_draft.dart';
 
 /// 播放进度变化时只重绘波形，不重新生成输入栏。

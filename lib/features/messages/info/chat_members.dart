@@ -2,16 +2,16 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
-import '../../core/client.dart';
-import '../../l10n/strings.dart';
-import '../../ui/dialogs.dart';
-import '../../ui/list_cell.dart';
-import '../../ui/load_state.dart';
-import '../../ui/button.dart';
-import '../../ui/search_field.dart';
-import '../../ui/theme.dart';
-import '../home/models.dart';
-import '../profile/subpage.dart';
+import '../../../core/client.dart';
+import '../../../l10n/strings.dart';
+import '../../../ui/dialogs.dart';
+import '../../../ui/list_cell.dart';
+import '../../../ui/load_state.dart';
+import '../../../ui/button.dart';
+import '../../../ui/search_field.dart';
+import '../../../ui/theme.dart';
+import '../../home/models.dart';
+import '../../profile/subpage.dart';
 import 'member_actions.dart';
 
 String memberRole(Strings strings, int permission) =>

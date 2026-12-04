@@ -6,11 +6,11 @@ import 'package:flutter/widgets.dart';
 import 'package:markdown/markdown.dart' as md;
 import 'package:url_launcher/url_launcher.dart';
 
-import '../../l10n/strings.dart';
-import '../../ui/dialogs.dart';
-import '../../ui/page_route.dart';
-import '../../ui/theme.dart';
-import '../profile/subpage.dart';
+import '../../../l10n/strings.dart';
+import '../../../ui/dialogs.dart';
+import '../../../ui/page_route.dart';
+import '../../../ui/theme.dart';
+import '../../profile/subpage.dart';
 import 'chat_html.dart';
 
 List<md.Node> _parse(String source) => md.Document(

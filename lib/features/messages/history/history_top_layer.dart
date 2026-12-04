@@ -1,10 +1,10 @@
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
-import '../../ui/painting/text_layout.dart';
-import '../../ui/service_label.dart';
-import 'wallpaper_edge_fade.dart';
-import 'wallpaper_gradient.dart';
+import '../../../ui/painting/text_layout.dart';
+import '../../../ui/service_label.dart';
+import '../wallpaper/wallpaper_edge_fade.dart';
+import '../wallpaper/wallpaper_gradient.dart';
 
 typedef HistoryDatePlacement = ({double shift, bool replacesRow});
 

@@ -1,16 +1,16 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
-import '../../core/client.dart';
-import '../../l10n/strings.dart';
-import '../../ui/bar.dart';
-import '../../ui/detail_row.dart';
-import '../../ui/dialogs.dart';
-import '../../ui/page_route.dart';
-import '../../ui/progress.dart';
-import '../../ui/switch_mark.dart';
-import '../../ui/theme.dart';
-import '../profile/subpage.dart';
+import '../../../core/client.dart';
+import '../../../l10n/strings.dart';
+import '../../../ui/bar.dart';
+import '../../../ui/detail_row.dart';
+import '../../../ui/dialogs.dart';
+import '../../../ui/page_route.dart';
+import '../../../ui/progress.dart';
+import '../../../ui/switch_mark.dart';
+import '../../../ui/theme.dart';
+import '../../profile/subpage.dart';
 
 Future<void> openGroupPermissions(
   BuildContext context,

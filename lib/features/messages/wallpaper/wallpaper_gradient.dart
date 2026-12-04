@@ -2,7 +2,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
 
-import '../../ui/service_label.dart';
+import '../../../ui/service_label.dart';
 import 'wallpaper_edge_fade.dart';
 import 'wallpaper_pattern.dart';
 
