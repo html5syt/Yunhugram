@@ -5,7 +5,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/widgets.dart';
 import 'package:lottie/lottie.dart';
 
-import '../../ui/theme.dart';
+import '../../ui/theme/theme.dart';
 import 'qr_bloom.dart';
 import 'qr_modules.dart';
 

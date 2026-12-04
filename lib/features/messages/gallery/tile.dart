@@ -4,7 +4,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/widgets.dart';
 import 'package:photo_manager/photo_manager.dart';
 
-import '../../../ui/theme.dart';
+import '../../../ui/theme/theme.dart';
 import '../media/viewer_transition.dart';
 import 'selection_mark.dart';
 import 'thumbnail_size.dart';

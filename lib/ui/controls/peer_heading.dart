@@ -1,12 +1,12 @@
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
-import 'painting/avatar_image.dart';
-import 'painting/avatar_layout.dart';
-import 'painting/cell_image.dart';
-import 'painting/desktop_text.dart';
-import 'painting/text_layout.dart';
-import 'theme.dart';
+import '../painting/avatar_image.dart';
+import '../painting/avatar_layout.dart';
+import '../painting/cell_image.dart';
+import '../painting/desktop_text.dart';
+import '../painting/text_layout.dart';
+import '../theme/theme.dart';
 
 /// 单栏桌面聊天显示头像，多栏桌面主窗口只显示标题。
 enum TgPeerHeadingStyle { androidGlass, desktopSingle, desktopSplit }

@@ -7,12 +7,12 @@ import '../../core/client.dart';
 import '../../l10n/strings.dart';
 import '../../ui/avatar.dart';
 import '../../ui/bar.dart';
-import '../../ui/detail_row.dart';
+import '../../ui/controls/detail_row.dart';
 import '../../ui/dialogs.dart';
-import '../../ui/list_cell.dart';
+import '../../ui/controls/list_cell.dart';
 import '../../ui/load_state.dart';
-import '../../ui/section_row.dart';
-import '../../ui/theme.dart';
+import '../../ui/controls/section_row.dart';
+import '../../ui/theme/theme.dart';
 import '../home/bot_panel.dart';
 import 'subpage.dart';
 

@@ -7,11 +7,11 @@ import '../../l10n/calendar.dart';
 import '../../l10n/desktop_calendar.dart';
 import '../../l10n/strings.dart';
 import '../../ui/dialogs.dart';
-import '../../ui/list_cell.dart';
+import '../../ui/controls/list_cell.dart';
 import '../../ui/load_state.dart';
 import '../../ui/platform.dart';
-import '../../ui/section_row.dart';
-import '../../ui/theme.dart';
+import '../../ui/controls/section_row.dart';
+import '../../ui/theme/theme.dart';
 import 'conversation_cell.dart';
 import 'models.dart';
 

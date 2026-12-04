@@ -3,7 +3,7 @@ import 'package:lottie/lottie.dart';
 
 import '../../../l10n/strings.dart';
 import '../../../ui/button.dart';
-import '../../../ui/theme.dart';
+import '../../../ui/theme/theme.dart';
 import '../models.dart';
 import '../../../ui/avatar.dart';
 

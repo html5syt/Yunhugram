@@ -2,7 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:lottie/lottie.dart';
 
 import '../../../ui/button.dart';
-import '../../../ui/theme.dart';
+import '../../../ui/theme/theme.dart';
 
 /// 分类切换时播放 Telegram 对应的原版图标动画。
 class ChatEmojiTabs extends StatelessWidget {

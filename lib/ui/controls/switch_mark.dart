@@ -1,6 +1,6 @@
 import 'package:flutter/widgets.dart';
 
-import 'theme.dart';
+import '../theme/theme.dart';
 
 /// Telegram 开关的轨道和滑钮；外层操作行负责交互。
 class TgSwitchMark extends StatelessWidget {

@@ -1,7 +1,7 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import '../../../ui/painting/text_layout.dart';
-import '../../../ui/theme.dart';
+import '../../../ui/theme/theme.dart';
 import '../attachment_kind.dart';
 import 'bubble_layout.dart';
 import 'desktop_bubble_tail.dart';

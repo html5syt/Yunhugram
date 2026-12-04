@@ -3,10 +3,10 @@ import 'package:flutter/widgets.dart';
 import '../../app/controller.dart';
 import '../../core/client.dart';
 import '../../l10n/strings.dart';
-import '../../ui/detail_row.dart';
+import '../../ui/controls/detail_row.dart';
 import '../../ui/load_state.dart';
-import '../../ui/section_row.dart';
-import '../../ui/theme.dart';
+import '../../ui/controls/section_row.dart';
+import '../../ui/theme/theme.dart';
 import 'subpage.dart';
 
 enum ProfileActivity {

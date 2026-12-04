@@ -1,5 +1,5 @@
 import 'package:flutter/widgets.dart';
-import 'theme.dart';
+import 'theme/theme.dart';
 
 /// 统一键盘、触摸和辅助功能行为的自定义按钮。
 class TgButton extends StatefulWidget {

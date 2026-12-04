@@ -1,7 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
-import 'painting/text_layout.dart';
+import '../painting/text_layout.dart';
 
 /// 只在提示文字、焦点或主题变化时重画提示。
 class TgComposerHint extends CustomPainter {

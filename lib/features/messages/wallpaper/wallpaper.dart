@@ -2,8 +2,8 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
 
-import '../../../ui/glass_sampling.dart';
-import '../../../ui/theme.dart';
+import '../../../ui/glass/glass_sampling.dart';
+import '../../../ui/theme/theme.dart';
 import 'wallpaper_edge_fade.dart';
 import 'wallpaper_gradient.dart';
 import 'wallpaper_pattern.dart';

@@ -3,9 +3,9 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 import 'package:vector_graphics/vector_graphics.dart';
 
-import 'painting/text_layout.dart';
+import '../painting/text_layout.dart';
 import 'row_interaction.dart';
-import 'theme.dart';
+import '../theme/theme.dart';
 
 const _badgeSize = 28.0;
 const _glyphSize = 24.0;

@@ -1,7 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:yunhugram/ui/floating_button.dart';
+import 'package:yunhugram/ui/controls/floating_button.dart';
 
 void main() {
   testWidgets('键盘可激活按钮，进度隐藏后不再请求绘制', (tester) async {

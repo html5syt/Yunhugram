@@ -4,8 +4,8 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
-import 'painting/cell_image.dart';
-import 'row_interaction.dart';
+import '../painting/cell_image.dart';
+import '../controls/row_interaction.dart';
 
 /// 桌面图标按钮。显隐、悬停和按下效果只在绘制阶段更新。
 class TgDesktopIconButton extends StatefulWidget {

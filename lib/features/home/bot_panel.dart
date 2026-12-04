@@ -2,9 +2,9 @@ import 'package:flutter/widgets.dart';
 import '../../core/client.dart';
 import '../../l10n/strings.dart';
 import '../../ui/button.dart';
-import '../../ui/field.dart';
+import '../../ui/controls/field.dart';
 import '../../ui/progress.dart';
-import '../../ui/theme.dart';
+import '../../ui/theme/theme.dart';
 
 typedef BotDraft = ({
   String id,

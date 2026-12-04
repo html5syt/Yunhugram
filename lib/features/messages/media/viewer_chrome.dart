@@ -4,9 +4,9 @@ import 'package:flutter/widgets.dart';
 import '../../../l10n/strings.dart';
 import '../../../ui/bar.dart';
 import '../../../ui/button.dart';
-import '../../../ui/menu.dart';
+import '../../../ui/controls/menu.dart';
 import '../../../ui/platform.dart';
-import '../../../ui/theme.dart';
+import '../../../ui/theme/theme.dart';
 import 'viewer_transition.dart';
 
 /// 照片和视频共用全屏画布。控制层覆盖预览，不参与图像的尺寸计算。

@@ -10,13 +10,13 @@ import 'package:yunhugram/features/messages/desktop_header.dart';
 import 'package:yunhugram/features/messages/wallpaper/desktop_wallpaper.dart';
 import 'package:yunhugram/features/messages/page.dart';
 import 'package:yunhugram/features/messages/wallpaper/wallpaper.dart';
-import 'package:yunhugram/ui/composer.dart';
-import 'package:yunhugram/ui/desktop_connection_badge.dart';
-import 'package:yunhugram/ui/desktop_icon_button.dart';
-import 'package:yunhugram/ui/desktop_toolbar.dart';
-import 'package:yunhugram/ui/glass_surface.dart';
-import 'package:yunhugram/ui/peer_heading.dart';
-import 'package:yunhugram/ui/section_row.dart';
+import 'package:yunhugram/ui/composer/composer.dart';
+import 'package:yunhugram/ui/desktop/desktop_connection_badge.dart';
+import 'package:yunhugram/ui/desktop/desktop_icon_button.dart';
+import 'package:yunhugram/ui/desktop/desktop_toolbar.dart';
+import 'package:yunhugram/ui/glass/glass_surface.dart';
+import 'package:yunhugram/ui/controls/peer_heading.dart';
+import 'package:yunhugram/ui/controls/section_row.dart';
 
 class HomeFake implements CoreClient {
   HomeFake({

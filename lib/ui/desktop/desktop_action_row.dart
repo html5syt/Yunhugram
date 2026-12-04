@@ -2,10 +2,10 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
-import 'painting/cell_image.dart';
-import 'painting/desktop_text.dart';
-import 'painting/text_layout.dart';
-import 'row_interaction.dart';
+import '../painting/cell_image.dart';
+import '../painting/desktop_text.dart';
+import '../painting/text_layout.dart';
+import '../controls/row_interaction.dart';
 
 /// 自绘桌面操作行。菜单、邀请入口等可共用文字排版和图标。
 class TgDesktopActionRow extends StatefulWidget {

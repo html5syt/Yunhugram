@@ -2,7 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:lottie/lottie.dart';
 
 import '../../l10n/strings.dart';
-import '../../ui/theme.dart';
+import '../../ui/theme/theme.dart';
 import 'step_header.dart';
 
 /// 沿用原版短信页的插画、标题和号码提示。

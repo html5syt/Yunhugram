@@ -1,6 +1,6 @@
 import 'package:flutter/widgets.dart';
 import '../../../l10n/strings.dart';
-import '../../../ui/theme.dart';
+import '../../../ui/theme/theme.dart';
 import 'desktop_bubble_tail.dart';
 import '../attachment_kind.dart';
 import 'inline_action.dart';

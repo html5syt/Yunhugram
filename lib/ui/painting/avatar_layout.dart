@@ -1,5 +1,5 @@
 import 'package:flutter/widgets.dart';
-import '../theme.dart';
+import '../theme/theme.dart';
 import 'desktop_text.dart';
 import 'text_layout.dart';
 

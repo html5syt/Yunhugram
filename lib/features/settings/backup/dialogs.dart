@@ -5,8 +5,8 @@ import 'package:flutter/widgets.dart';
 import '../../../l10n/strings.dart';
 import '../../../ui/button.dart';
 import '../../../ui/dialogs.dart';
-import '../../../ui/outline_field.dart';
-import '../../../ui/theme.dart';
+import '../../../ui/controls/outline_field.dart';
+import '../../../ui/theme/theme.dart';
 import 'service.dart';
 
 /// 弹窗让用户勾选需要导入或导出的备份内容。

@@ -1,9 +1,9 @@
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
-import 'desktop_chat_metrics.dart';
+import 'desktop/desktop_chat_metrics.dart';
 import 'painting/desktop_text.dart';
 import 'painting/text_layout.dart';
-import 'theme.dart';
+import 'theme/theme.dart';
 
 /// 用同一个画布绘制聊天中的单行系统标签和圆角底色。
 class TgServiceLabel extends LeafRenderObjectWidget {

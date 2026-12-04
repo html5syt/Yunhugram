@@ -4,7 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:vector_graphics/vector_graphics.dart';
 
-import 'theme.dart';
+import '../theme/theme.dart';
 
 /// 绘制 38dp 的发送圆钮和原版纸飞机。动画帧不更新布局或辅助朗读。
 class TgComposerSend extends StatefulWidget {

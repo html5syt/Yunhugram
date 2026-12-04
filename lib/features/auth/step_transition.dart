@@ -3,7 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
-import '../../ui/floating_button.dart';
+import '../../ui/controls/floating_button.dart';
 import '../../ui/platform.dart';
 
 /// 登录与注册的表单步骤。返回时按相反方向切换。

@@ -3,8 +3,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import 'outline_field_painter.dart';
-import 'painting/text_layout.dart';
-import 'theme.dart';
+import '../painting/text_layout.dart';
+import '../theme/theme.dart';
 
 /// 按 `PhoneView` 绘制 58dp 高的描边输入框。标签上移后不占输入空间。
 class TgOutlineField extends StatefulWidget {

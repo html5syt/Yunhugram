@@ -1,9 +1,9 @@
 import 'package:flutter/widgets.dart';
 
-import '../../ui/glass_back_button.dart';
-import '../../ui/glass_surface.dart';
-import '../../ui/peer_heading.dart';
-import '../../ui/theme.dart';
+import '../../ui/glass/glass_back_button.dart';
+import '../../ui/glass/glass_surface.dart';
+import '../../ui/controls/peer_heading.dart';
+import '../../ui/theme/theme.dart';
 import '../home/models.dart';
 
 /// 安卓聊天顶栏的两个独立玻璃面，标题区域不拦截历史滚动。

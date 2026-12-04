@@ -1,7 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:lottie/lottie.dart';
 
-import '../../ui/floating_button.dart';
+import '../../ui/controls/floating_button.dart';
 
 /// 联系人入口沿用原版 44dp 图案，只绘制动画末帧。
 class ContactAddButton extends StatefulWidget {

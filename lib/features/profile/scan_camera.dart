@@ -6,7 +6,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../../l10n/strings.dart';
 import '../../ui/button.dart';
-import '../../ui/theme.dart';
+import '../../ui/theme/theme.dart';
 
 /// 摄像头只在扫码页可用且应用处于前台时运行。
 class ShareScanCamera extends StatefulWidget {

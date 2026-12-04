@@ -1,6 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'button.dart';
-import 'theme.dart';
+import 'theme/theme.dart';
 
 /// 为各页顶栏统一标题、返回按钮和操作按钮的位置。
 class TgBar extends StatelessWidget {

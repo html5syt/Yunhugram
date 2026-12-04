@@ -6,7 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../l10n/strings.dart';
 import '../../ui/button.dart';
 import '../../ui/dialogs.dart';
-import '../../ui/theme.dart';
+import '../../ui/theme/theme.dart';
 import 'card.dart';
 import 'row.dart';
 

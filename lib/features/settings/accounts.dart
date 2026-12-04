@@ -9,7 +9,7 @@ import '../../ui/button.dart';
 import '../../ui/dialogs.dart';
 import '../../ui/page_route.dart';
 import '../../ui/progress.dart';
-import '../../ui/theme.dart';
+import '../../ui/theme/theme.dart';
 import '../auth/page.dart';
 import 'card.dart';
 import 'row.dart';

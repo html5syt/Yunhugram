@@ -1,7 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import 'desktop_icon_button.dart';
-import 'theme.dart';
+import '../theme/theme.dart';
 
 /// 桌面顶栏统一底色、最小高度和按钮基线，内容可为标题或搜索框。
 class TgDesktopToolbar extends StatelessWidget {

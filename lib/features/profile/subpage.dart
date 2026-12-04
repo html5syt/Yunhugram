@@ -2,7 +2,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../ui/bar.dart';
 import '../../ui/page_route.dart';
-import '../../ui/theme.dart';
+import '../../ui/theme/theme.dart';
 import '../../app/controller.dart';
 import '../../l10n/strings.dart';
 

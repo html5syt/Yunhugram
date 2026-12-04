@@ -2,7 +2,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
 
-import '../../../ui/theme.dart';
+import '../../../ui/theme/theme.dart';
 import 'desktop_wallpaper_pattern.dart';
 
 /// 以整个聊天栏为壁纸坐标系，滚动和输入不重绘壁纸。

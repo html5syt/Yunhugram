@@ -2,9 +2,9 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
-import 'painting/text_layout.dart';
+import '../painting/text_layout.dart';
 import 'row_interaction.dart';
-import 'theme.dart';
+import '../theme/theme.dart';
 
 /// 按 Telegram 的 TextCell 与 TextDetailCell 绘制单行操作和双行资料。
 class TgDetailRow extends StatefulWidget {

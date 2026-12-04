@@ -4,7 +4,7 @@ import 'package:flutter/painting.dart';
 
 import '../../../ui/painting/cell_image.dart';
 import '../../../ui/painting/text_layout.dart';
-import '../../../ui/theme.dart';
+import '../../../ui/theme/theme.dart';
 import '../attachment_kind.dart';
 import 'photo.dart';
 

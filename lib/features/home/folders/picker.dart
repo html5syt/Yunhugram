@@ -2,8 +2,8 @@ import 'package:flutter/widgets.dart';
 
 import '../../../l10n/strings.dart';
 import '../../../ui/bar.dart';
-import '../../../ui/search_field.dart';
-import '../../../ui/theme.dart';
+import '../../../ui/controls/search_field.dart';
+import '../../../ui/theme/theme.dart';
 import '../../profile/subpage.dart';
 import '../models.dart';
 import 'rows.dart';

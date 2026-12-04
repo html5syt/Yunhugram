@@ -7,8 +7,8 @@ import '../../../core/client.dart';
 import '../../../l10n/strings.dart';
 import '../../../ui/painting/text_layout.dart';
 import '../../../ui/platform.dart';
-import '../../../ui/row_interaction.dart';
-import '../../../ui/theme.dart';
+import '../../../ui/controls/row_interaction.dart';
+import '../../../ui/theme/theme.dart';
 import '../../home/models.dart';
 import '../bubbles/chat_markdown.dart';
 

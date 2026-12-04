@@ -5,7 +5,7 @@ import 'package:photo_manager/photo_manager.dart';
 
 import '../../../l10n/strings.dart';
 import '../../../ui/button.dart';
-import '../../../ui/theme.dart';
+import '../../../ui/theme/theme.dart';
 import '../media/viewer_chrome.dart';
 import '../media/viewer_transition.dart';
 import 'preview_asset.dart';

@@ -4,8 +4,8 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
 
 import '../../l10n/strings.dart';
-import '../../ui/glass_surface.dart';
-import '../../ui/theme.dart';
+import '../../ui/glass/glass_surface.dart';
+import '../../ui/theme/theme.dart';
 import 'mobile_tabs.dart';
 import 'tab_item.dart';
 

@@ -1,11 +1,11 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
-import 'painting/desktop_dialog_style.dart';
-import 'painting/peer_cell_box.dart';
-import 'platform.dart';
-import 'theme.dart';
+import '../painting/desktop_dialog_style.dart';
+import '../painting/peer_cell_box.dart';
+import '../platform.dart';
+import '../theme/theme.dart';
 
-export 'painting/desktop_dialog_style.dart' show DesktopDialogKind;
+export '../painting/desktop_dialog_style.dart' show DesktopDialogKind;
 
 /// 对话、联系人和搜索结果共用同一种行。头像与文字直接绘制，不创建子控件。
 class TgListCell extends LeafRenderObjectWidget {

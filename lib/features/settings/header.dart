@@ -3,7 +3,7 @@ import 'package:flutter/widgets.dart';
 import '../../core/account_vault.dart';
 import '../../l10n/strings.dart';
 import '../../ui/avatar.dart';
-import '../../ui/theme.dart';
+import '../../ui/theme/theme.dart';
 
 /// 复刻 Telegram `SettingsActivity` 顶部居中头像、昵称与滚动收起动效。
 class SettingsProfileHeader extends StatelessWidget {

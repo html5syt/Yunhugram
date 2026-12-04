@@ -1,5 +1,5 @@
 import 'package:flutter/widgets.dart';
-import 'theme.dart';
+import 'theme/theme.dart';
 
 /// 使用 Flutter 图像缓存与目标像素尺寸，下载失败时绘制名字首字。
 class TgAvatar extends StatelessWidget {

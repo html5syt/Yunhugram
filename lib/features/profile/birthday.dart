@@ -6,7 +6,7 @@ import 'package:intl/intl.dart';
 import '../../l10n/strings.dart';
 import '../../ui/button.dart';
 import '../../ui/dialogs.dart';
-import '../../ui/theme.dart';
+import '../../ui/theme/theme.dart';
 
 const _firstYear = 1900;
 const _itemHeight = 38.0;

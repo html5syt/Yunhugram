@@ -6,8 +6,8 @@ import 'package:flutter/widgets.dart';
 import '../../l10n/strings.dart';
 import '../../ui/button.dart';
 import '../../ui/dialogs.dart';
-import '../../ui/menu.dart';
-import '../../ui/theme.dart';
+import '../../ui/controls/menu.dart';
+import '../../ui/theme/theme.dart';
 
 import 'attachment_kind.dart';
 import 'gallery/panel.dart';

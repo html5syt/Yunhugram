@@ -5,7 +5,7 @@ import 'package:flutter/widgets.dart';
 import '../../../l10n/strings.dart';
 import '../../../ui/button.dart';
 import '../../../ui/painting/desktop_text.dart';
-import '../../../ui/theme.dart';
+import '../../../ui/theme/theme.dart';
 import 'data.dart';
 import 'row.dart';
 

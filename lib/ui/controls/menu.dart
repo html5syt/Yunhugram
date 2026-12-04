@@ -1,11 +1,11 @@
 import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
-import 'button.dart';
-import 'desktop_action_row.dart';
-import 'painting/desktop_text.dart';
-import 'platform.dart';
-import 'theme.dart';
+import '../button.dart';
+import '../desktop/desktop_action_row.dart';
+import '../painting/desktop_text.dart';
+import '../platform.dart';
+import '../theme/theme.dart';
 
 part 'desktop_menu.dart';
 

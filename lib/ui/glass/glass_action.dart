@@ -3,8 +3,8 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 
 import 'glass_surface.dart';
-import 'row_interaction.dart';
-import 'theme.dart';
+import '../controls/row_interaction.dart';
+import '../theme/theme.dart';
 
 /// 供独立场景使用的 Telegram 玻璃圆钮或带标题的胶囊。
 class TgGlassAction extends StatefulWidget {

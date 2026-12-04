@@ -5,7 +5,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../ui/animated_tint.dart';
 import '../../ui/button.dart';
-import '../../ui/theme.dart';
+import '../../ui/theme/theme.dart';
 import 'mobile_tabs.dart';
 import 'tab_icon.dart';
 

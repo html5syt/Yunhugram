@@ -2,13 +2,13 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
-import 'bar.dart';
+import '../bar.dart';
 import 'composer_desktop.dart';
 import 'composer_hint.dart';
 import 'composer_send.dart';
-import 'glass_surface.dart';
-import 'painting/text_layout.dart';
-import 'theme.dart';
+import '../glass/glass_surface.dart';
+import '../painting/text_layout.dart';
+import '../theme/theme.dart';
 
 /// 聊天文本输入栏。提示和发送键直接绘制，系统输入由编辑器处理。
 class TgComposer extends StatefulWidget {

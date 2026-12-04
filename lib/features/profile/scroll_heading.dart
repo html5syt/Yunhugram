@@ -3,7 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 
 import '../../l10n/strings.dart';
-import '../../ui/theme.dart';
+import '../../ui/theme/theme.dart';
 import 'heading.dart';
 
 /// 本人资料、群资料和私聊资料共用头像收拢的绘制层。

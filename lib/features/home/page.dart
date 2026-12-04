@@ -6,7 +6,7 @@ import '../../core/client.dart';
 import '../../l10n/strings.dart';
 import '../../ui/platform.dart';
 import '../../ui/dialogs.dart';
-import '../../ui/theme.dart';
+import '../../ui/theme/theme.dart';
 import '../messages/page.dart';
 import 'adaptive.dart';
 import 'bot_panel.dart';

@@ -13,8 +13,8 @@ import 'package:yunhugram/features/auth/slider_puzzle.dart';
 import 'package:yunhugram/features/auth/sms_header.dart';
 import 'package:yunhugram/features/auth/challenge.dart';
 import 'package:yunhugram/l10n/strings.dart';
-import 'package:yunhugram/ui/outline_field.dart';
-import 'package:yunhugram/ui/theme.dart';
+import 'package:yunhugram/ui/controls/outline_field.dart';
+import 'package:yunhugram/ui/theme/theme.dart';
 
 class FakeClient implements CoreClient {
   final calls = <String>[];

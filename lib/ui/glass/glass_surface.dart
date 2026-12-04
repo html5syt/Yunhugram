@@ -5,7 +5,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
 import 'glass_sampling.dart';
-import 'theme.dart';
+import '../theme/theme.dart';
 
 /// 可按主题取色的玻璃面。只在圆角区域内处理背后的画面，不对内容应用滤镜。
 class TgGlassSurface extends StatefulWidget {

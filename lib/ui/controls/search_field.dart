@@ -1,8 +1,8 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:vector_graphics/vector_graphics.dart';
-import 'button.dart';
-import 'theme.dart';
+import '../button.dart';
+import '../theme/theme.dart';
 
 /// 搜索按钮和打开后的输入框共用 `FragmentSearchField` 的尺寸和图标。
 class TgSearchField extends StatelessWidget {

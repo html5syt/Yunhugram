@@ -3,7 +3,7 @@ import 'dart:convert';
 import '../../../app/controller.dart';
 import '../../../core/account_vault.dart';
 import '../../../core/client.dart';
-import '../../../ui/theme.dart';
+import '../../../ui/theme/theme.dart';
 import '../../home/folders/store.dart';
 
 /// 分类保留独立版本，文件只在加密后交给系统保存。

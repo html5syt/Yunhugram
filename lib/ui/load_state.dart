@@ -2,7 +2,7 @@ import 'package:flutter/widgets.dart';
 import '../l10n/strings.dart';
 import 'button.dart';
 import 'progress.dart';
-import 'theme.dart';
+import 'theme/theme.dart';
 
 /// 有明确原因与重试动作的列表状态；不会用空列表掩盖请求失败。
 class LoadState extends StatelessWidget {

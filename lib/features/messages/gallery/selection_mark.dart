@@ -1,6 +1,6 @@
 import 'package:flutter/widgets.dart';
 
-import '../../../ui/theme.dart';
+import '../../../ui/theme/theme.dart';
 
 /// 网格和全屏预览共用选中序号的绘制。
 void paintGallerySelection(

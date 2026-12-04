@@ -1,4 +1,4 @@
-part of '../desktop_connection_badge.dart';
+part of '../desktop/desktop_connection_badge.dart';
 
 const _desktopStatusWidth = 44.0;
 const _textInset = 40.0;

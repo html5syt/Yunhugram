@@ -6,10 +6,10 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
-import '../../../ui/desktop_chat_metrics.dart';
+import '../../../ui/desktop/desktop_chat_metrics.dart';
 import '../../../ui/painting/desktop_text.dart';
 import '../../../ui/painting/text_layout.dart';
-import '../../../ui/theme.dart';
+import '../../../ui/theme/theme.dart';
 import 'inline_action.dart';
 import '../wallpaper/wallpaper_gradient.dart';
 

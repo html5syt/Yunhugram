@@ -4,7 +4,7 @@ import 'package:flutter/widgets.dart';
 import '../../../app/controller.dart';
 import '../../../l10n/strings.dart';
 import '../../../ui/bar.dart';
-import '../../../ui/theme.dart';
+import '../../../ui/theme/theme.dart';
 import '../../profile/subpage.dart';
 import '../controller.dart';
 import '../models.dart';

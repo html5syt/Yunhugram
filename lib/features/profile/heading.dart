@@ -2,7 +2,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../l10n/strings.dart';
 import '../../ui/avatar.dart';
-import '../../ui/theme.dart';
+import '../../ui/theme/theme.dart';
 
 /// 共用资料头像与身份信息；移动端滚动时只更新绘制位置。
 class ProfileHeading extends StatelessWidget {

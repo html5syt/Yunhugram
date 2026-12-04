@@ -1,7 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
-import 'typography.dart';
+import '../typography.dart';
 
 part 'accent_palette.dart';
 part 'chat_colors.dart';

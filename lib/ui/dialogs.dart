@@ -1,7 +1,7 @@
 import 'package:flutter/widgets.dart';
 import '../l10n/strings.dart';
 import 'button.dart';
-import 'theme.dart';
+import 'theme/theme.dart';
 
 /// 自定义 Telegram 风格模态面板，支持键盘关闭和屏幕阅读器。
 Future<T?> showTgPanel<T>(

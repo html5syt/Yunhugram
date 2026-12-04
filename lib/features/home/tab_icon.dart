@@ -1,6 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:lottie/lottie.dart';
-import '../../ui/theme.dart';
+import '../../ui/theme/theme.dart';
 
 /// Android GlassTabView 中的原始矢量动画；未选中使用首帧。
 class HomeTabIcon extends StatefulWidget {

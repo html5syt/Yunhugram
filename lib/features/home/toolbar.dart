@@ -5,13 +5,13 @@ import '../../core/connection_status.dart';
 import '../../l10n/strings.dart';
 import '../../ui/bar.dart';
 import '../../ui/button.dart';
-import '../../ui/desktop_search_field.dart';
-import '../../ui/desktop_toolbar.dart';
+import '../../ui/desktop/desktop_search_field.dart';
+import '../../ui/desktop/desktop_toolbar.dart';
 import '../../ui/more_button.dart';
 import '../../ui/painting/desktop_text.dart';
 import '../../ui/platform.dart';
-import '../../ui/search_field.dart';
-import '../../ui/theme.dart';
+import '../../ui/controls/search_field.dart';
+import '../../ui/theme/theme.dart';
 import 'navigation.dart';
 
 part 'header_actions.dart';

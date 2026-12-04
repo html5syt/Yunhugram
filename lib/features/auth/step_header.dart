@@ -1,7 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:lottie/lottie.dart';
 
-import '../../ui/theme.dart';
+import '../../ui/theme/theme.dart';
 
 /// 登录步骤共用的插画、标题和说明。标题可独立调整上下间距。
 class AuthStepHeader extends StatelessWidget {

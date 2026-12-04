@@ -6,7 +6,7 @@ import 'package:video_player/video_player.dart';
 
 import '../../../l10n/strings.dart';
 import '../../../ui/progress.dart';
-import '../../../ui/theme.dart';
+import '../../../ui/theme/theme.dart';
 import '../attachment_kind.dart';
 import '../media/page.dart';
 import '../media/viewer_chrome.dart';

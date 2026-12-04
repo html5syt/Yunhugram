@@ -2,7 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:vector_graphics/vector_graphics.dart';
 
 import '../../ui/button.dart';
-import '../../ui/theme.dart';
+import '../../ui/theme/theme.dart';
 
 /// 复刻 Telegram `SettingsActivity.SettingCell` 行高与 28 dp 渐变图标底板。
 class SettingsRow extends StatelessWidget {

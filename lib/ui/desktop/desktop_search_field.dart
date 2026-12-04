@@ -3,10 +3,10 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
-import 'painting/desktop_text.dart';
-import 'painting/text_layout.dart';
-import 'row_interaction.dart';
-import 'theme.dart';
+import '../painting/desktop_text.dart';
+import '../painting/text_layout.dart';
+import '../controls/row_interaction.dart';
+import '../theme/theme.dart';
 
 const _searchHeight = 35.0;
 const _fontSize = 13.0;

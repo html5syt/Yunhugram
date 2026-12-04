@@ -2,7 +2,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
-import '../theme.dart';
+import '../theme/theme.dart';
 import 'avatar_image.dart';
 import 'avatar_layout.dart';
 import 'cell_box.dart';

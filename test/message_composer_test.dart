@@ -15,7 +15,7 @@ import 'package:yunhugram/features/messages/page.dart';
 import 'package:yunhugram/features/messages/wallpaper/wallpaper.dart';
 import 'package:yunhugram/l10n/strings.dart';
 import 'package:yunhugram/ui/button.dart';
-import 'package:yunhugram/ui/composer.dart';
+import 'package:yunhugram/ui/composer/composer.dart';
 
 class _ChatClient implements CoreClient {
   _ChatClient({this.history = const [], this.commands = const []});

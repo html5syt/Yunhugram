@@ -12,7 +12,7 @@ import 'package:yunhugram/features/messages/history/history_top_layer.dart';
 import 'package:yunhugram/features/messages/wallpaper/wallpaper.dart';
 import 'package:yunhugram/features/messages/wallpaper/wallpaper_edge_fade.dart';
 import 'package:yunhugram/l10n/strings.dart';
-import 'package:yunhugram/ui/theme.dart';
+import 'package:yunhugram/ui/theme/theme.dart';
 
 class _PagedHistory implements CoreClient {
   @override

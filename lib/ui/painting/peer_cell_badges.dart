@@ -2,7 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/painting.dart';
 
-import '../theme.dart';
+import '../theme/theme.dart';
 import 'cell_image.dart';
 import 'desktop_dialog_style.dart';
 import 'desktop_text.dart';

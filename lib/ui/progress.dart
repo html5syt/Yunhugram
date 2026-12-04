@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
-import 'theme.dart';
+import 'theme/theme.dart';
 
 /// 自绘圆形进度，只有动画绘制区域重绘。
 class TgProgress extends StatefulWidget {

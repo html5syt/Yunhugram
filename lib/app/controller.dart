@@ -6,7 +6,7 @@ import '../core/account_vault.dart';
 import '../core/client.dart';
 import '../core/connection_status.dart';
 import '../core/credentials.dart';
-import '../ui/theme.dart';
+import '../ui/theme/theme.dart';
 
 part 'account_sessions.dart';
 

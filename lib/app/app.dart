@@ -7,7 +7,7 @@ import '../l10n/strings.dart';
 import '../ui/button.dart';
 import '../ui/dialogs.dart';
 import '../ui/progress.dart';
-import '../ui/theme.dart';
+import '../ui/theme/theme.dart';
 import 'controller.dart';
 
 /// 应用顶层只在账号状态和语言切换时重建；列表更新独立处理。

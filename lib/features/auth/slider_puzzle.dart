@@ -1,7 +1,7 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import '../../l10n/strings.dart';
-import '../../ui/theme.dart';
+import '../../ui/theme/theme.dart';
 import 'challenge.dart';
 
 /// 自绘图像拼图的缩放布局；提交和键盘调整都使用同一实际位移。

@@ -3,8 +3,8 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 
 import '../../../ui/painting/text_layout.dart';
-import '../../../ui/row_interaction.dart';
-import '../../../ui/theme.dart';
+import '../../../ui/controls/row_interaction.dart';
+import '../../../ui/theme/theme.dart';
 import 'bot_command.dart';
 
 /// 指令列表以聊天区域为边界，不覆盖桌面会话列表。

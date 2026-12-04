@@ -1,7 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../../../l10n/strings.dart';
-import '../../../ui/glass_sampling.dart';
+import '../../../ui/glass/glass_sampling.dart';
 import '../../../ui/platform.dart';
 import '../chats.dart';
 import '../controller.dart';

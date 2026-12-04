@@ -7,7 +7,7 @@ import '../../../core/client.dart';
 import '../../../l10n/strings.dart';
 import '../../../ui/dialogs.dart';
 import '../../../ui/progress.dart';
-import '../../../ui/theme.dart';
+import '../../../ui/theme/theme.dart';
 import '../../profile/subpage.dart';
 import '../../home/folders/store.dart';
 import '../card.dart';

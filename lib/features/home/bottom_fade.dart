@@ -3,7 +3,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
 
-import '../../ui/theme.dart';
+import '../../ui/theme/theme.dart';
 import 'chats.dart';
 import 'mobile_tabs.dart';
 import 'navigation.dart';

@@ -1,9 +1,9 @@
 import 'dart:math' as math;
 import 'package:flutter/painting.dart';
-import '../../../ui/desktop_chat_metrics.dart';
+import '../../../ui/desktop/desktop_chat_metrics.dart';
 import '../../../ui/painting/desktop_text.dart';
 import '../../../ui/painting/text_layout.dart';
-import '../../../ui/theme.dart';
+import '../../../ui/theme/theme.dart';
 import 'bubble_outline.dart';
 
 typedef BubbleData = ({

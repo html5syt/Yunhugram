@@ -1,6 +1,6 @@
 import 'package:flutter/widgets.dart';
 import '../../l10n/strings.dart';
-import '../../ui/outline_field.dart';
+import '../../ui/controls/outline_field.dart';
 import 'step_transition.dart';
 
 /// 输入内容由表单持有，退出登录页时释放。

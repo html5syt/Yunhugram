@@ -1,8 +1,8 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:yunhugram/ui/desktop_action_row.dart';
-import 'package:yunhugram/ui/menu.dart';
+import 'package:yunhugram/ui/desktop/desktop_action_row.dart';
+import 'package:yunhugram/ui/controls/menu.dart';
 
 void main() {
   testWidgets(

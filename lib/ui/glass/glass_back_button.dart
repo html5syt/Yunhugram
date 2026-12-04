@@ -1,8 +1,8 @@
 import 'package:flutter/widgets.dart';
 
 import 'glass_surface.dart';
-import 'row_interaction.dart';
-import 'theme.dart';
+import '../controls/row_interaction.dart';
+import '../theme/theme.dart';
 
 /// 玻璃圆面内自绘返回箭头，触摸范围覆盖顶栏的完整高度。
 class TgGlassBackButton extends StatefulWidget {

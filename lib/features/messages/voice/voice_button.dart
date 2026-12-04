@@ -9,7 +9,7 @@ import '../../../core/credentials.dart';
 import '../../../l10n/strings.dart';
 import '../../../ui/button.dart';
 import '../../../ui/dialogs.dart';
-import '../../../ui/theme.dart';
+import '../../../ui/theme/theme.dart';
 import 'voice_draft.dart';
 import 'voice_recording.dart';
 import 'voice_segments.dart';

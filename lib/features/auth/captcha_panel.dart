@@ -2,9 +2,9 @@ import 'package:flutter/widgets.dart';
 import '../../core/client.dart';
 import '../../l10n/strings.dart';
 import '../../ui/button.dart';
-import '../../ui/outline_field.dart';
+import '../../ui/controls/outline_field.dart';
 import '../../ui/progress.dart';
-import '../../ui/theme.dart';
+import '../../ui/theme/theme.dart';
 import 'challenge.dart';
 import 'slider_puzzle.dart';
 

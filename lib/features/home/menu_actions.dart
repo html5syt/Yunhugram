@@ -1,6 +1,6 @@
 import 'package:flutter/widgets.dart';
 import '../../l10n/strings.dart';
-import '../../ui/menu.dart';
+import '../../ui/controls/menu.dart';
 
 /// 按当前页面提供聊天、联系人或账号操作。
 Future<String?> chooseHomeMenu(

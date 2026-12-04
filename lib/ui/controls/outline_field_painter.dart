@@ -3,8 +3,8 @@ import 'dart:ui' show ClipOp, lerpDouble;
 
 import 'package:flutter/widgets.dart';
 
-import 'painting/text_layout.dart';
-import 'theme.dart';
+import '../painting/text_layout.dart';
+import '../theme/theme.dart';
 
 /// 按 `OutlineTextContainerView` 绘制边框、缺口和标签。
 class TgOutlineFieldPainter extends CustomPainter {

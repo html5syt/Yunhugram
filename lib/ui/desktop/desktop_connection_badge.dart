@@ -4,12 +4,12 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
 
-import 'painting/cell_image.dart';
-import 'painting/desktop_text.dart';
-import 'row_interaction.dart';
-import 'theme.dart';
+import '../painting/cell_image.dart';
+import '../painting/desktop_text.dart';
+import '../controls/row_interaction.dart';
+import '../theme/theme.dart';
 
-part 'painting/desktop_connection_painter.dart';
+part '../painting/desktop_connection_painter.dart';
 
 /// 桌面列表的连接提示。短暂重连不显示，动画只重绘提示区域。
 class TgDesktopConnectionBadge extends StatefulWidget {

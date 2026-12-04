@@ -5,8 +5,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../ui/button.dart';
-import '../../../ui/glass_surface.dart';
-import '../../../ui/theme.dart';
+import '../../../ui/glass/glass_surface.dart';
+import '../../../ui/theme/theme.dart';
 import '../mobile_tabs.dart';
 import 'store.dart';
 

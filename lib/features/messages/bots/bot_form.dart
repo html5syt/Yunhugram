@@ -2,11 +2,11 @@ import 'package:flutter/widgets.dart';
 
 import '../../../l10n/strings.dart';
 import '../../../ui/button.dart';
-import '../../../ui/detail_row.dart';
+import '../../../ui/controls/detail_row.dart';
 import '../../../ui/dialogs.dart';
-import '../../../ui/field.dart';
-import '../../../ui/switch_mark.dart';
-import '../../../ui/theme.dart';
+import '../../../ui/controls/field.dart';
+import '../../../ui/controls/switch_mark.dart';
+import '../../../ui/theme/theme.dart';
 import 'bot_command.dart';
 
 /// 解析并弹出机器人指令表单，供用户填写后提交。

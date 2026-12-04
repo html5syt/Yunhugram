@@ -4,7 +4,7 @@ import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter/widgets.dart';
 
 import '../../../l10n/strings.dart';
-import '../../../ui/theme.dart';
+import '../../../ui/theme/theme.dart';
 import 'data.dart';
 import 'overlays.dart';
 import 'preferences.dart';

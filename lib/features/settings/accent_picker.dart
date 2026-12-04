@@ -2,7 +2,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../l10n/strings.dart';
 import '../../ui/button.dart';
-import '../../ui/theme.dart';
+import '../../ui/theme/theme.dart';
 import 'card.dart';
 
 /// 横向主题色选择器，按 Telegram `ThemeActivity` 绘制 62 dp 高度色块与 200 毫秒选中动效。

@@ -4,7 +4,7 @@ import 'package:flutter/widgets.dart';
 import '../../../l10n/strings.dart';
 import '../../../ui/button.dart';
 import '../../../ui/painting/desktop_text.dart';
-import '../../../ui/theme.dart';
+import '../../../ui/theme/theme.dart';
 
 /// 保留可编辑文本的输入法和辅助功能，搜索框其余部分统一绘制。
 class ChatEmojiSearchField extends StatelessWidget {

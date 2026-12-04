@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 import '../../ui/page_route.dart';
-import '../../ui/theme.dart';
+import '../../ui/theme/theme.dart';
 
 /// 栏宽和双栏切换条件取自桌面版 Telegram 的 `window.style` 和 `core_settings.h`。
 class HomeAdaptive extends StatefulWidget {

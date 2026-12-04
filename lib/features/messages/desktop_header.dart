@@ -1,8 +1,8 @@
 import 'package:flutter/widgets.dart';
 
-import '../../ui/desktop_icon_button.dart';
-import '../../ui/peer_heading.dart';
-import '../../ui/theme.dart';
+import '../../ui/desktop/desktop_icon_button.dart';
+import '../../ui/controls/peer_heading.dart';
+import '../../ui/theme/theme.dart';
 import '../home/models.dart';
 
 /// 主窗口单栏时显示头像和返回键，双栏时只绘制标题。

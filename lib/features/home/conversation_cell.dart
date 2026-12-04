@@ -1,6 +1,6 @@
 import 'package:flutter/foundation.dart';
 
-import '../../ui/list_cell.dart';
+import '../../ui/controls/list_cell.dart';
 import 'models.dart';
 
 /// 会话列表和搜索结果共用头像、群聊标记和未读状态的绘制。

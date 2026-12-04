@@ -1,9 +1,9 @@
 import 'package:flutter/widgets.dart';
 
 import 'bar.dart';
-import 'desktop_icon_button.dart';
+import 'desktop/desktop_icon_button.dart';
 import 'platform.dart';
-import 'theme.dart';
+import 'theme/theme.dart';
 
 /// 顶栏更多按钮；桌面版使用原件和独立的按下圆形范围。
 class TgMoreButton extends StatelessWidget {

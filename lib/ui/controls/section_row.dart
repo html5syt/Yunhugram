@@ -3,13 +3,13 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
 
-import 'button.dart';
-import 'painting/cell_image.dart';
-import 'painting/desktop_contact_style.dart';
-import 'painting/desktop_text.dart';
-import 'painting/text_layout.dart';
+import '../button.dart';
+import '../painting/cell_image.dart';
+import '../painting/desktop_contact_style.dart';
+import '../painting/desktop_text.dart';
+import '../painting/text_layout.dart';
 import 'row_interaction.dart';
-import 'theme.dart';
+import '../theme/theme.dart';
 
 const _height = 32.0;
 const _inset = 16.0;

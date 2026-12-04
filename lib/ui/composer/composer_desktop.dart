@@ -1,9 +1,9 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
-import 'desktop_icon_button.dart';
-import 'theme.dart';
-import 'typography.dart';
+import '../desktop/desktop_icon_button.dart';
+import '../theme/theme.dart';
+import '../typography.dart';
 
 /// 桌面输入区的实色底面、编辑器范围和发送键，不管理草稿。
 class TgDesktopComposerFrame extends StatelessWidget {

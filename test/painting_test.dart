@@ -12,8 +12,8 @@ import 'package:yunhugram/features/messages/info/member_actions.dart';
 import 'package:yunhugram/features/messages/message.dart';
 import 'package:yunhugram/features/messages/wallpaper/wallpaper.dart';
 import 'package:yunhugram/l10n/strings.dart';
-import 'package:yunhugram/ui/list_cell.dart';
-import 'package:yunhugram/ui/theme.dart';
+import 'package:yunhugram/ui/controls/list_cell.dart';
+import 'package:yunhugram/ui/theme/theme.dart';
 import 'package:yunhugram/ui/painting/text_layout.dart';
 
 Widget _frame(Widget child, {double scale = 1}) => Directionality(

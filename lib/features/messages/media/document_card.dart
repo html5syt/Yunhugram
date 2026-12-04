@@ -1,7 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../../../ui/button.dart';
-import '../../../ui/theme.dart';
+import '../../../ui/theme/theme.dart';
 
 /// 桌面媒体查看器的 340×116 文件卡片。标签和底板同一画布绘制。
 class DesktopMediaDocument extends StatelessWidget {

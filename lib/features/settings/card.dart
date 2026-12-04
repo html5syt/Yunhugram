@@ -1,6 +1,6 @@
 import 'package:flutter/widgets.dart';
 
-import '../../ui/theme.dart';
+import '../../ui/theme/theme.dart';
 
 /// 复刻 Telegram 设置页圆角分组卡片（左右 16 dp 边距、12 dp 圆角与组内分割线）。
 class SettingsSectionCard extends StatelessWidget {

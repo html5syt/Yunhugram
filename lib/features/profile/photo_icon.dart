@@ -3,7 +3,7 @@ import 'package:lottie/lottie.dart';
 import 'package:vector_graphics/vector_graphics.dart';
 
 import '../../ui/progress.dart';
-import '../../ui/theme.dart';
+import '../../ui/theme/theme.dart';
 
 /// 平时显示 Telegram 的资料相机图标，选图时播放相机动画。
 class ProfilePhotoIcon extends StatefulWidget {

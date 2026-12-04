@@ -3,8 +3,8 @@ import 'dart:ui' as ui;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:yunhugram/ui/glass_sampling.dart';
-import 'package:yunhugram/ui/glass_surface.dart';
+import 'package:yunhugram/ui/glass/glass_sampling.dart';
+import 'package:yunhugram/ui/glass/glass_surface.dart';
 
 void main() {
   testWidgets('玻璃只在边缘改动采样位置', (tester) async {

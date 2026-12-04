@@ -8,7 +8,7 @@ import '../../../l10n/strings.dart';
 import '../../../ui/button.dart';
 import '../../../ui/platform.dart';
 import '../../../ui/progress.dart';
-import '../../../ui/theme.dart';
+import '../../../ui/theme/theme.dart';
 import '../attachment_kind.dart';
 import 'document_card.dart';
 import 'export.dart';

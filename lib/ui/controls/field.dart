@@ -1,6 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
-import 'theme.dart';
+import '../theme/theme.dart';
 
 /// 弹层内带标签与底线的输入框，保留系统输入和朗读。
 class TgField extends StatefulWidget {
