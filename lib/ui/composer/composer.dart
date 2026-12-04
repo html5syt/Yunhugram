@@ -261,10 +261,28 @@ class _TgComposerState extends State<TgComposer> {
                 ListenableBuilder(
                   listenable: Listenable.merge([_hasDraft, widget.sending]),
                   child: idle,
-                  builder: (_, child) =>
-                      !_hasDraft.value && !widget.sending.value
-                      ? child!
-                      : const SizedBox.shrink(),
+                  builder: (context, child) {
+                    final visible = !_hasDraft.value && !widget.sending.value;
+                    final reduced = MediaQuery.disableAnimationsOf(context);
+                    return IgnorePointer(
+                      ignoring: !visible,
+                      child: AnimatedOpacity(
+                        opacity: visible ? 1.0 : 0.0,
+                        duration: reduced
+                            ? Duration.zero
+                            : Duration(milliseconds: visible ? 150 : 220),
+                        curve: const Cubic(0.23, 1.0, 0.32, 1.0),
+                        child: AnimatedScale(
+                          scale: visible ? 1.0 : 0.1,
+                          duration: reduced
+                              ? Duration.zero
+                              : Duration(milliseconds: visible ? 150 : 220),
+                          curve: const Cubic(0.23, 1.0, 0.32, 1.0),
+                          child: child,
+                        ),
+                      ),
+                    );
+                  },
                 ),
             ],
           ),

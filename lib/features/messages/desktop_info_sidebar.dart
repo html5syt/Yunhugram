@@ -23,7 +23,7 @@ class DesktopChatInfoSidebar extends StatelessWidget {
     super.key,
   });
 
-  static const double width = 306;
+  static const double width = 324;
 
   final Peer peer;
   final String subtitle;

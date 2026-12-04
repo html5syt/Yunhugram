@@ -27,11 +27,12 @@ class ChatPageDownButton extends StatelessWidget {
     final duration = MediaQuery.disableAnimationsOf(context)
         ? Duration.zero
         : const Duration(milliseconds: 180);
+    final dark = palette.brightness == Brightness.dark;
     final fill = desktop
-        ? palette.desktopComposer.surface
+        ? (dark ? const Color(0xff1d2b3a) : const Color(0xffffffff))
         : palette.chat.composer.glass.solid.withValues(alpha: 0.92);
     final iconColor = desktop
-        ? palette.desktopComposer.hint
+        ? (dark ? const Color(0xffadb4ba) : const Color(0xff808384))
         : palette.chat.composer.hint;
     return IgnorePointer(
       ignoring: !visible,

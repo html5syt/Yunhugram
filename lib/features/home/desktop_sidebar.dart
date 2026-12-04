@@ -35,12 +35,14 @@ class DesktopSidebar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final dark = TgTheme.of(context).brightness == Brightness.dark;
+    // 色值直接取自 tdesktop night.tdesktop-theme 与默认浅色主题定义。
     final bg = dark ? const Color(0xff0e1621) : const Color(0xff293a4c);
     final activeBg = dark ? const Color(0xff25303e) : const Color(0xff1e2c3a);
     final activeColor = const Color(0xff5eb5f7);
+    final activeTextColor = const Color(0xff64b9fa);
     final idleColor = const Color(0xff768c9e);
     final badgeBg = const Color(0xff5eb5f7);
-    final badgeMuted = dark ? const Color(0xff3e546a) : const Color(0xff52677b);
+    final badgeMuted = const Color(0xff768c9e);
 
     return ColoredBox(
       color: bg,
@@ -88,6 +90,7 @@ class DesktopSidebar extends StatelessWidget {
                         bg: bg,
                         activeBg: activeBg,
                         activeColor: activeColor,
+                        activeTextColor: activeTextColor,
                         idleColor: idleColor,
                         badgeBg: badgeBg,
                         kind: _RailIconKind.allChats,
@@ -103,6 +106,7 @@ class DesktopSidebar extends StatelessWidget {
                           bg: bg,
                           activeBg: activeBg,
                           activeColor: activeColor,
+                          activeTextColor: activeTextColor,
                           idleColor: idleColor,
                           badgeBg: badgeMuted,
                           kind: _RailIconKind.folder,
@@ -115,6 +119,7 @@ class DesktopSidebar extends StatelessWidget {
                         bg: bg,
                         activeBg: activeBg,
                         activeColor: activeColor,
+                        activeTextColor: activeTextColor,
                         idleColor: idleColor,
                         badgeBg: badgeMuted,
                         kind: _RailIconKind.edit,
@@ -150,6 +155,7 @@ class _RailItem extends StatefulWidget {
     required this.bg,
     required this.activeBg,
     required this.activeColor,
+    required this.activeTextColor,
     required this.idleColor,
     required this.badgeBg,
     required this.kind,
@@ -159,7 +165,7 @@ class _RailItem extends StatefulWidget {
   final String label;
   final bool selected;
   final int unread;
-  final Color bg, activeBg, activeColor, idleColor, badgeBg;
+  final Color bg, activeBg, activeColor, activeTextColor, idleColor, badgeBg;
   final _RailIconKind kind;
   final VoidCallback onTap;
 
@@ -255,7 +261,7 @@ class _RailItemState extends State<_RailItem> {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 textAlign: TextAlign.center,
-                style: tgDesktopText(11, ink, semibold: widget.selected),
+                style: tgDesktopText(11, widget.selected ? widget.activeTextColor : ink, semibold: widget.selected),
               ),
             ],
           ),

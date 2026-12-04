@@ -387,7 +387,10 @@ class HomePanel extends StatelessWidget {
           left: 0,
           right: 0,
           bottom: inset + HomeNavigation.margin,
-          child: HomeNavigation(
+          child: SafeArea(
+            top: false,
+            bottom: false,
+            child: HomeNavigation(
             index: tab,
             motion: motion,
             onChanged: onTap,
@@ -397,6 +400,7 @@ class HomePanel extends StatelessWidget {
               name: user['name'] as String,
               url: user['avatarUrl'] as String,
               size: 22,
+            ),
             ),
           ),
         ),

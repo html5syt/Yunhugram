@@ -107,7 +107,7 @@ class _DesktopDrawerBodyState extends State<_DesktopDrawerBody> {
       final name = (user['name'] as String?) ?? '';
       final id = (user['id'] as String?) ?? '';
       final avatar = (user['avatarUrl'] as String?) ?? '';
-      final coverBg = dark ? const Color(0xff17212b) : palette.accentText;
+      final coverBg = dark ? const Color(0xff276899) : const Color(0xff419fd9);
       final surface = dark ? const Color(0xff17212b) : const Color(0xffffffff);
       final ink = dark ? const Color(0xfff5f5f5) : const Color(0xff000000);
       final subInk = dark ? const Color(0xff7f91a4) : const Color(0xddffffff);
