@@ -12,11 +12,11 @@ import '../home/models.dart';
 import 'attachment.dart';
 import 'chat_shells.dart';
 import 'composer_banner.dart';
+import 'mention_bar.dart';
 import 'message.dart';
 import 'message_menu.dart';
 import 'bots/bot_command.dart';
-import 'bots/bot_command_sheet.dart';
-import 'bots/bot_form.dart';
+import 'bots/bot_command_runner.dart';
 import 'bots/bot_menu_button.dart';
 import 'info/chat_board.dart';
 import 'info/chat_info.dart';
@@ -72,6 +72,7 @@ class _MessagePageState extends State<MessagePage> {
   List<ChatBotCommand>? _commands;
   ChatBotCommand? _selectedCommand;
   ChatMessage? _replyTo, _editing;
+  final _mentions = <String, String>{};
   bool _commandMenuOpen = false, _commandLoadFailed = false;
   Future<void>? _commandLoad;
   bool get _botChat => widget.peer.type == 3 || widget.peer.type == 2;
@@ -163,6 +164,10 @@ class _MessagePageState extends State<MessagePage> {
     }
     final command = _selectedCommand;
     final reply = _replyTo;
+    final atIds = [
+      for (final entry in _mentions.entries)
+        if (draft.contains('@${entry.value}')) entry.key,
+    ];
     if (await _model.send(
           draft,
           commandId: command?.id,
@@ -170,10 +175,12 @@ class _MessagePageState extends State<MessagePage> {
           parentText: reply == null
               ? null
               : buildQuotePayload(reply, widget.strings),
+          atIds: atIds,
         ) &&
         mounted) {
       // 请求期间输入的新草稿留给下一条消息。
       if (identical(command, _selectedCommand) && identical(reply, _replyTo)) {
+        _mentions.clear();
         if (_input.text == draft) _input.clear();
         if (command != null || reply != null) {
           setState(() {
@@ -204,6 +211,28 @@ class _MessagePageState extends State<MessagePage> {
         }
       });
 
+  void _pickMention(Peer member, int start, int end) {
+    final text = _input.text;
+    if (start < 0 || end > text.length || start > end) return;
+    final inserted = '@${member.name} ';
+    _mentions[member.id] = member.name;
+    _input.value = TextEditingValue(
+      text: text.replaceRange(start, end, inserted),
+      selection: TextSelection.collapsed(offset: start + inserted.length),
+    );
+    _inputFocus.requestFocus();
+  }
+
+  Widget _mentionBar({required bool desktop}) => widget.peer.type != 2
+      ? const SizedBox.shrink()
+      : ChatMentionBar(
+          client: widget.client,
+          groupId: widget.peer.id,
+          controller: _input,
+          desktop: desktop,
+          onPick: _pickMention,
+        );
+
   Future<void> _showCommands() async {
     if (_commandMenuOpen || _model.sending.value) return;
     setState(() => _commandMenuOpen = true);
@@ -211,55 +240,27 @@ class _MessagePageState extends State<MessagePage> {
     try {
       if (_commands == null) await _loadCommands();
       if (!mounted || _model.sending.value) return;
-      if (_commands == null) {
-        await noticeTg(
-          context,
-          widget.strings,
-          widget.strings('botCommandsLoadFailed'),
-        );
-        return;
-      }
-      if (_commands!.isEmpty) {
-        await noticeTg(
-          context,
-          widget.strings,
-          widget.strings('noBotCommands'),
-        );
-        return;
-      }
-      _inputFocus.unfocus();
-      command = await showBotCommands(
-        context,
-        _commands!,
-        widget.strings('botCommands'),
+      command = await pickAndRunBotCommand(
+        context: context,
+        strings: widget.strings,
+        model: _model,
+        commands: _commands,
+        inputFocus: _inputFocus,
+        onSent: widget.onSent,
       );
     } finally {
       if (mounted) setState(() => _commandMenuOpen = false);
     }
-    if (!mounted || command == null || _model.sending.value) return;
-    if (command.kind == 1) {
-      setState(() => _selectedCommand = command);
-      if (_input.text.trim().isEmpty) {
-        final text = command.defaultText;
-        _input.value = TextEditingValue(
-          text: text,
-          selection: TextSelection.collapsed(offset: text.length),
-        );
-      }
-      _inputFocus.requestFocus();
-      return;
+    if (!mounted || command == null) return;
+    setState(() => _selectedCommand = command);
+    if (_input.text.trim().isEmpty) {
+      final text = command.defaultText;
+      _input.value = TextEditingValue(
+        text: text,
+        selection: TextSelection.collapsed(offset: text.length),
+      );
     }
-    final form = command.kind == 5
-        ? await showBotForm(context, widget.strings, command)
-        : null;
-    if (!mounted || (command.kind == 5 && form == null)) return;
-    final text = command.defaultText.isEmpty
-        ? command.label
-        : command.defaultText;
-    if (await _model.send(text, commandId: command.id, commandForm: form) &&
-        mounted) {
-      widget.onSent?.call();
-    }
+    _inputFocus.requestFocus();
   }
 
   Widget? _commandButton() {
@@ -438,6 +439,7 @@ class _MessagePageState extends State<MessagePage> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            _mentionBar(desktop: false),
             ComposerContextBanner(
               strings: widget.strings,
               desktop: false,
@@ -480,6 +482,7 @@ class _MessagePageState extends State<MessagePage> {
       child: Column(
       children: [
         Expanded(child: _history(desktop: true)),
+        _mentionBar(desktop: true),
         ComposerContextBanner(
           strings: widget.strings,
           desktop: true,

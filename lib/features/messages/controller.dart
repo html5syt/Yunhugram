@@ -298,6 +298,7 @@ class MessageController extends ChangeNotifier {
     Map<String, Object>? commandForm,
     String? parentId,
     String? parentText,
+    List<String>? atIds,
   }) async {
     if (_disposed ||
         sending.value ||
@@ -319,6 +320,7 @@ class MessageController extends ChangeNotifier {
         if (parentId != null && parentId.isNotEmpty) 'parentId': parentId,
         if (parentText != null && parentText.isNotEmpty)
           'parentText': parentText,
+        if (atIds != null && atIds.isNotEmpty) 'atIds': atIds,
         if (commandId != null) 'generation': generation,
       });
       await load();

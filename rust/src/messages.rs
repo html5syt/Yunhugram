@@ -159,6 +159,16 @@ impl Engine {
                         MessageContent {
                             text: required(args, "text")?.into(),
                             parent: args["parentText"].as_str().unwrap_or_default().into(),
+                            at: args["atIds"]
+                                .as_array()
+                                .map(|items| {
+                                    items
+                                        .iter()
+                                        .filter_map(|v| v.as_str().map(str::to_owned))
+                                        .filter(|id| !id.is_empty())
+                                        .collect()
+                                })
+                                .unwrap_or_default(),
                             ..Default::default()
                         },
                     )

@@ -30,6 +30,9 @@ pub struct MessageContent {
     #[prost(string, tag = "5")]
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub file_url: String,
+    #[prost(string, repeated, tag = "6")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub at: Vec<String>,
     #[prost(int64, tag = "18")]
     #[serde(default)]
     pub file_size: i64,
