@@ -4,7 +4,7 @@ import '../../../app/controller.dart';
 import '../../../core/account_vault.dart';
 import '../../../core/client.dart';
 import '../../../ui/theme.dart';
-import '../folders/store.dart';
+import '../../home/folders/store.dart';
 
 /// 分类保留独立版本，文件只在加密后交给系统保存。
 enum BackupPart { preferences, chats, accounts }

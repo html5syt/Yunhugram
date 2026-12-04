@@ -4,20 +4,24 @@ import 'package:vector_graphics/vector_graphics.dart';
 import '../../ui/button.dart';
 import '../../ui/theme.dart';
 
-/// 对应 Telegram 设置行的尺寸；图标底板由画布绘制。
+/// 复刻 Telegram `SettingsActivity.SettingCell` 行高与 28 dp 渐变图标底板。
 class SettingsRow extends StatelessWidget {
   const SettingsRow({
     required this.title,
     this.icon,
     this.colors,
+    this.leading,
     this.subtitle,
     this.value,
+    this.trailing,
     this.onTap,
     super.key,
   });
+
   final String title;
   final String? icon, subtitle, value;
   final (int, int)? colors;
+  final Widget? leading, trailing;
   final VoidCallback? onTap;
 
   @override
@@ -30,12 +34,15 @@ class SettingsRow extends StatelessWidget {
         padding: const EdgeInsetsDirectional.fromSTEB(
           18,
           4,
-          20,
+          18,
           4,
         ).resolve(Directionality.of(context)),
         child: Row(
           children: [
-            if (icon case final icon?) ...[
+            if (leading case final custom?) ...[
+              custom,
+              const SizedBox(width: 18),
+            ] else if (icon case final icon?) ...[
               SizedBox.square(
                 dimension: 28,
                 child: CustomPaint(
@@ -80,7 +87,7 @@ class SettingsRow extends StatelessWidget {
               ),
             ),
             if (value case final value?) ...[
-              const SizedBox(width: 20),
+              const SizedBox(width: 16),
               Flexible(
                 child: Text(
                   value,
@@ -89,6 +96,10 @@ class SettingsRow extends StatelessWidget {
                   style: Tg.text(16, color: p.accentText),
                 ),
               ),
+            ],
+            if (trailing case final trailing?) ...[
+              const SizedBox(width: 12),
+              trailing,
             ],
           ],
         ),

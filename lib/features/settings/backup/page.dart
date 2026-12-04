@@ -9,8 +9,9 @@ import '../../../ui/dialogs.dart';
 import '../../../ui/progress.dart';
 import '../../../ui/theme.dart';
 import '../../profile/subpage.dart';
-import '../folders/store.dart';
-import '../settings_row.dart';
+import '../../home/folders/store.dart';
+import '../card.dart';
+import '../row.dart';
 import 'dialogs.dart';
 import 'files.dart';
 import 'service.dart';
@@ -113,20 +114,18 @@ class _DataStoragePageState extends State<DataStoragePage> {
     body: ListView(
       padding: const EdgeInsets.only(top: 8),
       children: [
-        ColoredBox(
-          color: TgTheme.of(context).surface,
-          child: Column(
-            children: [
-              SettingsRow(
-                title: _s('backupImport'),
-                onTap: _busy ? null : () => _run(_import),
-              ),
-              SettingsRow(
-                title: _s('backupExport'),
-                onTap: _busy ? null : () => _run(_export),
-              ),
-            ],
-          ),
+        SettingsSectionCard(
+          dividerIndent: 18,
+          children: [
+            SettingsRow(
+              title: _s('backupImport'),
+              onTap: _busy ? null : () => _run(_import),
+            ),
+            SettingsRow(
+              title: _s('backupExport'),
+              onTap: _busy ? null : () => _run(_export),
+            ),
+          ],
         ),
         Padding(
           padding: const EdgeInsetsDirectional.fromSTEB(18, 8, 18, 12),

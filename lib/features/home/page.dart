@@ -14,7 +14,7 @@ import 'controller.dart';
 import 'menu_actions.dart';
 import 'models.dart';
 import 'panel.dart';
-import 'settings.dart';
+import '../settings/page.dart';
 import 'search.dart';
 
 /// 只管理选择、菜单和页面切换；布局与列表显示由独立组件承担。
