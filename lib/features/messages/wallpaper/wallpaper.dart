@@ -24,10 +24,10 @@ class ChatWallpaper extends StatefulWidget {
 class _ChatWallpaperState extends State<ChatWallpaper>
     with SingleTickerProviderStateMixin {
   static const _dayAsset = AssetImage(
-    'assets/telegram/default_gradient_frames.png',
+    'assets/telegram/default_gradient_frames.webp',
   );
   static const _nightAsset = AssetImage(
-    'assets/telegram/night_gradient_frames.png',
+    'assets/telegram/night_gradient_frames.webp',
   );
   late final _gradient = WallpaperGradient(
     this,

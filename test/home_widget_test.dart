@@ -862,4 +862,43 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     c.dispose();
   });
+
+  testWidgets(
+    '宽屏拖动聊天列表分隔线严格跟随鼠标位置移动',
+    (tester) async {
+      tester.view.physicalSize = const Size(1100, 720);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final app = AppController()
+        ..phase = AppPhase.home
+        ..client = HomeFake(conversations: 5)
+        ..user = {
+          'id': '1',
+          'name': '测试',
+          'avatarUrl': '',
+          'phone': '',
+          'email': '',
+        }
+        ..generation = 1;
+      await tester.pumpWidget(YunhugramApp(controller: app));
+      await tester.pumpAndSettle();
+
+      final divider = find.byKey(const ValueKey('home_split_divider'));
+      expect(divider, findsOneWidget);
+      final beforeX = tester.getCenter(divider).dx;
+      final gesture = await tester.startGesture(tester.getCenter(divider));
+      await gesture.moveBy(const Offset(90, 0));
+      await tester.pump();
+      await gesture.moveBy(const Offset(-30, 0));
+      await tester.pump();
+      await gesture.up();
+      await tester.pump();
+      final afterX = tester.getCenter(divider).dx;
+      expect(afterX, closeTo(beforeX + 60, 1.5));
+      await tester.pumpWidget(const SizedBox());
+      app.dispose();
+    },
+    variant: const TargetPlatformVariant({TargetPlatform.windows}),
+  );
 }

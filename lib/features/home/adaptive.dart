@@ -28,6 +28,8 @@ class HomeAdaptive extends StatefulWidget {
 
 class _HomeAdaptiveState extends State<HomeAdaptive> {
   double _ratio = 5 / 14;
+  double? _dragStartX;
+  double? _dragStartLeft;
   @override
   Widget build(BuildContext context) => SafeArea(
     top: false,
@@ -80,15 +82,31 @@ class _HomeAdaptiveState extends State<HomeAdaptive> {
           child: MouseRegion(
             cursor: SystemMouseCursors.resizeColumn,
             child: GestureDetector(
+              key: const ValueKey('home_split_divider'),
               behavior: HitTestBehavior.opaque,
-              onHorizontalDragUpdate: (d) => setState(
-                () => _ratio =
-                    (left + d.delta.dx).clamp(
+              onHorizontalDragStart: (d) {
+                _dragStartX = d.globalPosition.dx;
+                _dragStartLeft = left;
+              },
+              onHorizontalDragUpdate: (d) {
+                final startX = _dragStartX;
+                final startLeft = _dragStartLeft;
+                if (startX == null || startLeft == null) return;
+                final nextLeft = (startLeft + (d.globalPosition.dx - startX))
+                    .clamp(
                       HomeAdaptive._leftMinimum,
                       width - HomeAdaptive._mainMinimum,
-                    ) /
-                    width,
-              ),
+                    );
+                setState(() => _ratio = nextLeft / width);
+              },
+              onHorizontalDragEnd: (_) {
+                _dragStartX = null;
+                _dragStartLeft = null;
+              },
+              onHorizontalDragCancel: () {
+                _dragStartX = null;
+                _dragStartLeft = null;
+              },
               child: Align(
                 alignment: Alignment.center,
                 child: SizedBox(

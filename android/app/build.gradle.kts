@@ -41,6 +41,13 @@ android {
     }
     buildTypes {
         release {
+            // 开启代码与资源精简以大幅降低正式包体积。
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
             // 没有密钥时保持未签名，绝不回退到调试签名。
             if (signingReady) signingConfig = signingConfigs.getByName("release")
         }

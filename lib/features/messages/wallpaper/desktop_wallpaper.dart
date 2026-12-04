@@ -61,10 +61,10 @@ class _DesktopChatWallpaperState extends State<DesktopChatWallpaper>
       _preparing = true;
       final config = createLocalImageConfiguration(context);
       _gradients.resolve(
-        const AssetImage('${_assetPrefix}gradients.png'),
+        const AssetImage('${_assetPrefix}gradients.webp'),
         config,
       );
-      _pattern.resolve(const AssetImage('${_assetPrefix}pattern.png'), config);
+      _pattern.resolve(const AssetImage('${_assetPrefix}pattern.webp'), config);
       _loadProgram();
     }
   }

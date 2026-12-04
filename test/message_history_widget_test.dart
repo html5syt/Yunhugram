@@ -168,7 +168,7 @@ void main() {
     await tester.runAsync(() async {
       await FragmentProgram.fromAsset(WallpaperEdgeFade.asset);
       await precacheImage(
-        const AssetImage('assets/telegram/default_gradient_frames.png'),
+        const AssetImage('assets/telegram/default_gradient_frames.webp'),
         tester.element(wallpaper),
       );
     });
