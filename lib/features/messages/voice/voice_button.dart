@@ -7,11 +7,11 @@ import 'package:record/record.dart';
 
 import '../../../core/credentials.dart';
 import '../../../l10n/strings.dart';
-import '../../../ui/button.dart';
 import '../../../ui/dialogs.dart';
 import '../../../ui/theme/theme.dart';
 import 'voice_draft.dart';
 import 'voice_recording.dart';
+import 'voice_overlay.dart';
 import 'voice_segments.dart';
 
 /// 按住录音，松开发送，向前拖动取消。也可点击开始，再点击发送。
@@ -389,107 +389,21 @@ class _ChatVoiceButtonState extends State<ChatVoiceButton>
     }
   }
 
-  Widget _overlay(TgPalette p) => Stack(
-    children: [
-      if (_draft == null) _circle(p),
-      if (widget.recording.locked && ChatVoiceSegments.canPreview)
-        Positioned(
-          width: 44,
-          height: 44,
-          left: 0,
-          top: 0,
-          child: CompositedTransformFollower(
-            link: _link,
-            showWhenUnlinked: false,
-            targetAnchor: Alignment.center,
-            followerAnchor: Alignment.center,
-            offset: const Offset(0, -96),
-            child: TgButton(
-              label: widget.strings(
-                _draft != null
-                    ? 'voiceResume'
-                    : ChatVoiceSegments.isWindows
-                    ? 'voiceStopRecording'
-                    : 'voicePause',
-              ),
-              padding: EdgeInsets.zero,
-              onPressed: _pauseControl,
-              child: Center(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: p.surface,
-                    shape: BoxShape.circle,
-                  ),
-                  child: SizedBox.square(
-                    dimension: 36,
-                    child: Center(
-                      child: _draft == null
-                          ? CustomPaint(
-                              size: const Size.square(16),
-                              painter: _ListenGlyph(
-                                p.chat.composer.send,
-                                stop: ChatVoiceSegments.isWindows,
-                              ),
-                            )
-                          : TgIcon(
-                              'input_mic',
-                              size: 20,
-                              color: p.chat.composer.send,
-                            ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-    ],
-  );
-
-  Widget _circle(TgPalette p) => Positioned(
-    width: ChatVoiceCirclePainter.diameter,
-    height: 310,
-    left: 0,
-    top: 0,
-    child: CompositedTransformFollower(
-      link: _link,
-      showWhenUnlinked: false,
-      targetAnchor: Alignment.center,
-      followerAnchor: Alignment.center,
-      child: IgnorePointer(
-        child: RepaintBoundary(
-          child: CustomPaint(
-            painter: ChatVoiceCirclePainter(
-              widget.recording,
-              p.chat.composer.send,
-              p.surface,
-              p.chat.composer.hint,
-              _reduced,
-            ),
-            child: Center(
-              child: widget.recording.locked
-                  ? Image.asset(
-                      'assets/telegram/input_send.png',
-                      width: 24,
-                      height: 24,
-                      color: Tg.background,
-                      excludeFromSemantics: true,
-                    )
-                  : TgIcon('input_mic_pressed', color: Tg.background),
-            ),
-          ),
-        ),
-      ),
-    ),
-  );
-
   @override
   Widget build(BuildContext context) {
     final p = TgTheme.of(context);
     final sign = Directionality.of(context) == TextDirection.ltr ? -1 : 1;
     return OverlayPortal(
       controller: _portal,
-      overlayChildBuilder: (_) => _overlay(p),
+      overlayChildBuilder: (_) => VoiceRecordOverlay(
+        link: _link,
+        palette: p,
+        strings: widget.strings,
+        recording: widget.recording,
+        hasDraft: _draft != null,
+        reducedMotion: _reduced,
+        onPauseControl: _pauseControl,
+      ),
       child: CompositedTransformTarget(
         link: _link,
         child: Semantics(
@@ -540,41 +454,3 @@ class _ChatVoiceButtonState extends State<ChatVoiceButton>
   }
 }
 
-class _ListenGlyph extends CustomPainter {
-  const _ListenGlyph(this.color, {required this.stop});
-
-  final Color color;
-  final bool stop;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()..color = color;
-    if (stop) {
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromCenter(
-            center: size.center(Offset.zero),
-            width: 12,
-            height: 12,
-          ),
-          const Radius.circular(2),
-        ),
-        paint,
-      );
-      return;
-    }
-    for (final x in [3.0, 10.0]) {
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromLTWH(x, 2, 3, 12),
-          const Radius.circular(1),
-        ),
-        paint,
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(_ListenGlyph old) =>
-      color != old.color || stop != old.stop;
-}

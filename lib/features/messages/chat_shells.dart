@@ -1,0 +1,178 @@
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+
+import '../../ui/glass/glass_sampling.dart';
+import '../../ui/theme/theme.dart';
+import '../home/models.dart';
+import 'android_header.dart';
+import 'desktop_header.dart';
+import 'info/chat_board.dart';
+import 'wallpaper/desktop_wallpaper.dart';
+import 'wallpaper/wallpaper.dart';
+
+/// 群看板条出现或隐藏时的平滑展开过渡。
+class ChatBoardTransition extends StatelessWidget {
+  const ChatBoardTransition({required this.board, super.key});
+
+  final Widget? board;
+
+  @override
+  Widget build(BuildContext context) => AnimatedSwitcher(
+    duration: MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 180),
+    switchInCurve: Curves.easeOutCubic,
+    transitionBuilder: (child, animation) => SizeTransition(
+      alignment: Alignment.topCenter,
+      sizeFactor: animation,
+      child: FadeTransition(opacity: animation, child: child),
+    ),
+    child: board,
+  );
+}
+
+/// Android 聊天壳层，处理透明系统栏、聊天壁纸、玻璃顶栏与顶部遮挡高度。
+class AndroidChatShell extends StatelessWidget {
+  const AndroidChatShell({
+    required this.peer,
+    required this.backLabel,
+    required this.wallpaperUpdates,
+    required this.board,
+    required this.onInfo,
+    required this.historyBuilder,
+    this.onBack,
+    super.key,
+  });
+
+  static const _transparent = Color(0x00000000);
+
+  final Peer peer;
+  final String backLabel;
+  final Listenable wallpaperUpdates;
+  final Widget? board;
+  final VoidCallback? onBack;
+  final VoidCallback onInfo;
+  final Widget Function(BuildContext context, double topObstruction)
+  historyBuilder;
+
+  @override
+  Widget build(BuildContext context) {
+    final window = MediaQuery.sizeOf(context);
+    final height = window.shortestSide >= 600
+        ? 58.0
+        : window.width > window.height
+        ? 48.0
+        : Tg.barHeight;
+    final statusBar = MediaQuery.paddingOf(context).top;
+    final palette = TgTheme.of(context);
+    // 夜间壁纸使用黑色系统栏背板，保持状态栏图标对比度。
+    final bars =
+        (palette.brightness == Brightness.dark
+                ? TgTheme.barsOn(const Color(0xff000000))
+                : Tg.systemBars)
+            .copyWith(
+              statusBarColor: _transparent,
+              systemNavigationBarColor: _transparent,
+            );
+    final topObstruction =
+        statusBar + height + (board == null ? 0 : ChatBoardBar.height);
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: bars,
+      child: TgGlassScene(
+        child: ChatWallpaper(
+          updates: wallpaperUpdates,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              historyBuilder(context, topObstruction),
+              Positioned(
+                left: 0,
+                right: 0,
+                top: 0,
+                child: Padding(
+                  padding: EdgeInsets.only(top: statusBar),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      ChatAndroidHeader(
+                        height: height,
+                        peer: peer,
+                        backLabel: backLabel,
+                        onBack: onBack,
+                        onInfo: onInfo,
+                      ),
+                      ChatBoardTransition(board: board),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 桌面端聊天壳层，对照 Telegram Desktop 组织顶栏、分割阴影线、壁纸与消息区。
+class DesktopChatShell extends StatelessWidget {
+  const DesktopChatShell({
+    required this.peer,
+    required this.backLabel,
+    required this.wallpaperUpdates,
+    required this.board,
+    required this.onInfo,
+    required this.history,
+    this.onBack,
+    super.key,
+  });
+
+  final Peer peer;
+  final String backLabel;
+  final Listenable wallpaperUpdates;
+  final Widget? board;
+  final VoidCallback? onBack;
+  final VoidCallback onInfo;
+  final Widget history;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = TgTheme.of(context);
+    return ColoredBox(
+      color: palette.groupedSurface,
+      child: SafeArea(
+        bottom: false,
+        child: DesktopChatWallpaper(
+          updates: wallpaperUpdates,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              Column(
+                children: [
+                  ChatDesktopHeader(
+                    peer: peer,
+                    backLabel: backLabel,
+                    onBack: onBack,
+                    onInfo: onInfo,
+                  ),
+                  ChatBoardTransition(board: board),
+                  Expanded(child: history),
+                ],
+              ),
+              // 顶栏下方细阴影压在历史区域上方，不占用历史或顶栏高度。
+              PositionedDirectional(
+                start: onBack == null ? 1 : 0,
+                end: 0,
+                top: ChatDesktopHeader.height,
+                height: 1,
+                child: IgnorePointer(
+                  child: ColoredBox(color: palette.desktopHeader.shadow),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

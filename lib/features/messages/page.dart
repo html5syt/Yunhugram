@@ -1,17 +1,16 @@
+import 'package:flutter/services.dart' show PlatformException;
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import '../../core/client.dart';
 import '../../l10n/strings.dart';
 import '../../ui/composer/composer.dart';
 import '../../ui/dialogs.dart';
-import '../../ui/glass/glass_sampling.dart';
 import '../../ui/theme/theme.dart';
 import '../home/models.dart';
-import 'android_header.dart';
 import 'attachment.dart';
+import 'chat_shells.dart';
 import 'bots/bot_command.dart';
 import 'bots/bot_command_sheet.dart';
 import 'bots/bot_form.dart';
@@ -19,8 +18,6 @@ import 'bots/bot_menu_button.dart';
 import 'info/chat_board.dart';
 import 'info/chat_info.dart';
 import 'controller.dart';
-import 'desktop_header.dart';
-import 'wallpaper/desktop_wallpaper.dart';
 import 'emoji/data.dart';
 import 'emoji/desktop_popup.dart';
 import 'emoji/dock.dart';
@@ -29,7 +26,6 @@ import 'history/history.dart';
 import 'input_edge.dart';
 import 'voice/voice_button.dart';
 import 'voice/voice_recording.dart';
-import 'wallpaper/wallpaper.dart';
 
 /// 移动端完整页面、桌面右侧详情共用同一聊天实现。
 class MessagePage extends StatefulWidget {
@@ -107,7 +103,6 @@ class _MessagePageState extends State<MessagePage> {
     onChanged: widget.onSent,
     board: _board,
   );
-  static const _transparent = Color(0x00000000);
   @override
   void dispose() {
     _model.dispose();
@@ -430,116 +425,25 @@ class _MessagePageState extends State<MessagePage> {
     ),
   );
 
-  Widget _androidChat(BuildContext context, Widget? board) {
-    final window = MediaQuery.sizeOf(context);
-    final height = window.shortestSide >= 600
-        ? 58.0
-        : window.width > window.height
-        ? 48.0
-        : Tg.barHeight;
-    final statusBar = MediaQuery.paddingOf(context).top;
-    final palette = TgTheme.of(context);
-    // 负强度夜间壁纸使用黑色系统栏背板，与图案无关。
-    final bars =
-        (palette.brightness == Brightness.dark
-                ? TgTheme.barsOn(const Color(0xff000000))
-                : Tg.systemBars)
-            .copyWith(
-              statusBarColor: _transparent,
-              systemNavigationBarColor: _transparent,
-            );
-    return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: bars,
-      child: TgGlassScene(
-        child: ChatWallpaper(
-          updates: _model.wallpaperUpdates,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              _androidHistory(
-                context,
-                statusBar + height + (board == null ? 0 : ChatBoardBar.height),
-              ),
-              Positioned(
-                left: 0,
-                right: 0,
-                top: 0,
-                child: Padding(
-                  padding: EdgeInsets.only(top: statusBar),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      ChatAndroidHeader(
-                        height: height,
-                        peer: widget.peer,
-                        backLabel: widget.strings('back'),
-                        onBack: widget.onBack,
-                        onInfo: _openInfo,
-                      ),
-                      _boardTransition(board),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _boardTransition(Widget? board) => AnimatedSwitcher(
-    duration: MediaQuery.disableAnimationsOf(context)
-        ? Duration.zero
-        : const Duration(milliseconds: 180),
-    switchInCurve: Curves.easeOutCubic,
-    transitionBuilder: (child, animation) => SizeTransition(
-      alignment: Alignment.topCenter,
-      sizeFactor: animation,
-      child: FadeTransition(opacity: animation, child: child),
-    ),
-    child: board,
+  Widget _androidChat(BuildContext context, Widget? board) => AndroidChatShell(
+    peer: widget.peer,
+    backLabel: widget.strings('back'),
+    wallpaperUpdates: _model.wallpaperUpdates,
+    board: board,
+    onBack: widget.onBack,
+    onInfo: _openInfo,
+    historyBuilder: _androidHistory,
   );
 
-  Widget _desktopChat(BuildContext context, Widget? board) {
-    final palette = TgTheme.of(context);
-    return ColoredBox(
-      color: palette.groupedSurface,
-      child: SafeArea(
-        bottom: false,
-        child: DesktopChatWallpaper(
-          updates: _model.wallpaperUpdates,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              Column(
-                children: [
-                  ChatDesktopHeader(
-                    peer: widget.peer,
-                    backLabel: widget.strings('back'),
-                    onBack: widget.onBack,
-                    onInfo: _openInfo,
-                  ),
-                  _boardTransition(board),
-                  Expanded(child: _desktopHistory(context)),
-                ],
-              ),
-              // 细线压在历史上，不占用历史或顶栏的高度。
-              PositionedDirectional(
-                start: widget.onBack == null ? 1 : 0,
-                end: 0,
-                top: ChatDesktopHeader.height,
-                height: 1,
-                child: IgnorePointer(
-                  child: ColoredBox(color: palette.desktopHeader.shadow),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
+  Widget _desktopChat(BuildContext context, Widget? board) => DesktopChatShell(
+    peer: widget.peer,
+    backLabel: widget.strings('back'),
+    wallpaperUpdates: _model.wallpaperUpdates,
+    board: board,
+    onBack: widget.onBack,
+    onInfo: _openInfo,
+    history: _desktopHistory(context),
+  );
 
   @override
   Widget build(BuildContext context) {
