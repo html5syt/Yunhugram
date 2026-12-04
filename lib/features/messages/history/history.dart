@@ -24,7 +24,12 @@ import '../message.dart';
 import '../message_actions.dart';
 import '../message_menu.dart';
 import 'page_down_button.dart';
+
+import 'history_rows.dart';
 import '../wallpaper/wallpaper.dart';
+import '../wallpaper/wallpaper_gradient.dart';
+
+part 'history_item.dart';
 
 /// 消息和加载提示变化时才更新列表。输入文字和发送进度不会更新列表。
 class MessageHistory extends StatefulWidget {
@@ -219,180 +224,20 @@ class _MessageHistoryState extends State<MessageHistory>
                       surface: surface,
                       topObstruction: widget.topObstruction,
                       delegate: SliverChildBuilderDelegate(
-                        (context, index) {
-                          if (index == rows.length) {
-                            return TgTextButton(
-                              strings('older'),
-                              onPressed: () => model.load(older: true),
-                            );
-                          }
-                          final row = rows[index];
-                          if (row.isDate) {
-                            return TgServiceLabel(
-                              dateLabel(strings, row.date, now),
-                              desktopBackground: desktopDateBackground,
-                              heading: true,
-                              surface: surface,
-                              key: row.key,
-                            );
-                          }
-                          final message = rows.messageAt(row);
-                          final tagged = message.senderTags.isNotEmpty;
-                          final role =
-                              group && !message.outgoing && !message.recalled
-                              ? model.groupRoles?.title(
-                                      message.senderId,
-                                      tagged,
-                                    ) ??
-                                    (tagged ? 'groupMember' : null)
-                              : null;
-                          Widget bubble({
-                            VoicePlaybackState? voiceState,
-                            Key? key,
-                          }) {
-                            final media = message.media;
-                            final uri = media?.uri;
-                            final actions = messageActions(
-                              message,
-                              strings,
-                              playing: voiceState?.playing == true,
-                            );
-                            return MessageBubble(
-                              key: key,
-                              actions: actions,
-                              voicePlayback: voiceState,
-                              onVoiceSeek:
-                                  !message.recalled &&
-                                      media?.kind == ChatAttachmentKind.audio &&
-                                      uri != null
-                                  ? (fraction) => model.voice.seek(
-                                      message.id,
-                                      uri,
-                                      fraction,
-                                      fallbackSeconds: media!.seconds,
-                                    )
-                                  : null,
-                              onAction: actions.isEmpty
-                                  ? null
-                                  : (action) => activateMessageAction(
-                                      context,
-                                      strings,
-                                      model,
-                                      message,
-                                      action,
-                                    ),
-                              onMedia: message.recalled || uri == null
-                                  ? null
-                                  : (origin) async {
-                                      if (media!.kind ==
-                                          ChatAttachmentKind.audio) {
-                                        try {
-                                          await model.voice.toggle(
-                                            message.id,
-                                            uri,
-                                            fallbackSeconds: media.seconds,
-                                          );
-                                        } on Exception {
-                                          if (context.mounted) {
-                                            await noticeTg(
-                                              context,
-                                              strings,
-                                              strings('voicePlayFailed'),
-                                            );
-                                          }
-                                        }
-                                        return;
-                                      }
-                                      if (media.kind ==
-                                          ChatAttachmentKind.video) {
-                                        await openChatVideo(
-                                          context,
-                                          strings,
-                                          media,
-                                        );
-                                        return;
-                                      }
-                                      await openChatMedia(
-                                        context,
-                                        strings,
-                                        media,
-                                        origin: origin,
-                                        details: (
-                                          sender: message.sender,
-                                          sentAt: message.sentAt,
-                                        ),
-                                      );
-                                    },
-                              data: message,
-                              onQuickReply:
-                                  message.recalled || widget.onReply == null
-                                  ? null
-                                  : () => widget.onReply!(message),
-                              onContextMenu:
-                                  message.recalled ||
-                                      widget.onReply == null ||
-                                      widget.onEdit == null
-                                  ? null
-                                  : (pos) => showMessageContextMenu(
-                                      context: context,
-                                      globalPosition: pos,
-                                      strings: strings,
-                                      model: model,
-                                      message: message,
-                                      onReply: widget.onReply!,
-                                      onEdit: widget.onEdit!,
-                                      canRecall:
-                                          group &&
-                                          widget.selfId.isNotEmpty &&
-                                          model.groupRoles?.title(
-                                                widget.selfId,
-                                                false,
-                                              ) !=
-                                              null,
-                                    ),
-                              senderRole: role == null ? '' : strings(role),
-                              onRole: role == null
-                                  ? null
-                                  : () => showGroupTags(
-                                      context,
-                                      strings,
-                                      message.sender,
-                                      chatMessageTags(message),
-                                    ),
-                              strings: strings,
-                              group: group,
-                              desktop: desktop,
-                              desktopTime: calendar?.time(message.sentAt),
-                              tail: desktop ? _tail : null,
-                              joinAbove: rows.joinsNeighbor(
-                                row,
-                                1,
-                                group: group,
-                                desktop: desktop,
-                              ),
-                              joinBelow: rows.joinsNeighbor(
-                                row,
-                                -1,
-                                group: group,
-                                desktop: desktop,
-                              ),
-                            );
-                          }
-
-                          if (message.media?.kind == ChatAttachmentKind.audio &&
-                              !message.recalled) {
-                            return ValueListenableBuilder<VoicePlaybackState>(
-                              key: row.key,
-                              valueListenable: model.voice,
-                              builder: (_, state, _) => bubble(
-                                voiceState: state.id == message.id
-                                    ? state
-                                    : null,
-                              ),
-                            );
-                          }
-                          return bubble(key: row.key);
-                        },
+                        (context, index) => _buildHistoryRow(
+                          context,
+                          index,
+                          model: model,
+                          strings: strings,
+                          group: group,
+                          desktop: desktop,
+                          rows: rows,
+                          now: now,
+                          calendar: calendar,
+                          surface: surface,
+                          desktopDateBackground: desktopDateBackground,
+                          dateLabel: dateLabel,
+                        ),
                         // 日期和渐变气泡按位置取色，只缓存固定配色的气泡。
                         addRepaintBoundaries: false,
                         findChildIndexCallback: rows.indexOf,

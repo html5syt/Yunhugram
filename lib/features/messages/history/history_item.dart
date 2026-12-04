@@ -1,0 +1,192 @@
+part of 'history.dart';
+
+/// 构建单条聊天历史行（日期分隔、翻页按钮、语音/普通气泡与手势菜单）。
+extension _MessageHistoryItem on _MessageHistoryState {
+  Widget _buildHistoryRow(
+    BuildContext context,
+    int index, {
+    required MessageController model,
+    required Strings strings,
+    required bool group,
+    required bool desktop,
+    required HistoryRows rows,
+    required DateTime now,
+    required DesktopShortCalendar? calendar,
+    required WallpaperGradient? surface,
+    required Color? desktopDateBackground,
+    required String Function(Strings, DateTime, DateTime) dateLabel,
+  }) {
+                          if (index == rows.length) {
+                            return TgTextButton(
+                              strings('older'),
+                              onPressed: () => model.load(older: true),
+                            );
+                          }
+                          final row = rows[index];
+                          if (row.isDate) {
+                            return TgServiceLabel(
+                              dateLabel(strings, row.date, now),
+                              desktopBackground: desktopDateBackground,
+                              heading: true,
+                              surface: surface,
+                              key: row.key,
+                            );
+                          }
+                          final message = rows.messageAt(row);
+                          final tagged = message.senderTags.isNotEmpty;
+                          final role =
+                              group && !message.outgoing && !message.recalled
+                              ? model.groupRoles?.title(
+                                      message.senderId,
+                                      tagged,
+                                    ) ??
+                                    (tagged ? 'groupMember' : null)
+                              : null;
+                          Widget bubble({
+                            VoicePlaybackState? voiceState,
+                            Key? key,
+                          }) {
+                            final media = message.media;
+                            final uri = media?.uri;
+                            final actions = messageActions(
+                              message,
+                              strings,
+                              playing: voiceState?.playing == true,
+                            );
+                            return MessageBubble(
+                              key: key,
+                              actions: actions,
+                              voicePlayback: voiceState,
+                              onVoiceSeek:
+                                  !message.recalled &&
+                                      media?.kind == ChatAttachmentKind.audio &&
+                                      uri != null
+                                  ? (fraction) => model.voice.seek(
+                                      message.id,
+                                      uri,
+                                      fraction,
+                                      fallbackSeconds: media!.seconds,
+                                    )
+                                  : null,
+                              onAction: actions.isEmpty
+                                  ? null
+                                  : (action) => activateMessageAction(
+                                      context,
+                                      strings,
+                                      model,
+                                      message,
+                                      action,
+                                    ),
+                              onMedia: message.recalled || uri == null
+                                  ? null
+                                  : (origin) async {
+                                      if (media!.kind ==
+                                          ChatAttachmentKind.audio) {
+                                        try {
+                                          await model.voice.toggle(
+                                            message.id,
+                                            uri,
+                                            fallbackSeconds: media.seconds,
+                                          );
+                                        } on Exception {
+                                          if (context.mounted) {
+                                            await noticeTg(
+                                              context,
+                                              strings,
+                                              strings('voicePlayFailed'),
+                                            );
+                                          }
+                                        }
+                                        return;
+                                      }
+                                      if (media.kind ==
+                                          ChatAttachmentKind.video) {
+                                        await openChatVideo(
+                                          context,
+                                          strings,
+                                          media,
+                                        );
+                                        return;
+                                      }
+                                      await openChatMedia(
+                                        context,
+                                        strings,
+                                        media,
+                                        origin: origin,
+                                        details: (
+                                          sender: message.sender,
+                                          sentAt: message.sentAt,
+                                        ),
+                                      );
+                                    },
+                              data: message,
+                              onQuickReply:
+                                  message.recalled || widget.onReply == null
+                                  ? null
+                                  : () => widget.onReply!(message),
+                              onContextMenu:
+                                  message.recalled ||
+                                      widget.onReply == null ||
+                                      widget.onEdit == null
+                                  ? null
+                                  : (pos) => showMessageContextMenu(
+                                      context: context,
+                                      globalPosition: pos,
+                                      strings: strings,
+                                      model: model,
+                                      message: message,
+                                      onReply: widget.onReply!,
+                                      onEdit: widget.onEdit!,
+                                      canRecall:
+                                          group &&
+                                          widget.selfId.isNotEmpty &&
+                                          model.groupRoles?.title(
+                                                widget.selfId,
+                                                false,
+                                              ) !=
+                                              null,
+                                    ),
+                              senderRole: role == null ? '' : strings(role),
+                              onRole: role == null
+                                  ? null
+                                  : () => showGroupTags(
+                                      context,
+                                      strings,
+                                      message.sender,
+                                      chatMessageTags(message),
+                                    ),
+                              strings: strings,
+                              group: group,
+                              desktop: desktop,
+                              desktopTime: calendar?.time(message.sentAt),
+                              tail: desktop ? _tail : null,
+                              joinAbove: rows.joinsNeighbor(
+                                row,
+                                1,
+                                group: group,
+                                desktop: desktop,
+                              ),
+                              joinBelow: rows.joinsNeighbor(
+                                row,
+                                -1,
+                                group: group,
+                                desktop: desktop,
+                              ),
+                            );
+                          }
+
+                          if (message.media?.kind == ChatAttachmentKind.audio &&
+                              !message.recalled) {
+                            return ValueListenableBuilder<VoicePlaybackState>(
+                              key: row.key,
+                              valueListenable: model.voice,
+                              builder: (_, state, _) => bubble(
+                                voiceState: state.id == message.id
+                                    ? state
+                                    : null,
+                              ),
+                            );
+                          }
+                          return bubble(key: row.key);
+  }
+}
