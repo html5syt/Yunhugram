@@ -1,47 +1,52 @@
-import 'dart:math' as math;
-
-import 'package:flutter/rendering.dart' show ScrollCacheExtent;
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../l10n/strings.dart';
 import '../../../ui/button.dart';
 import '../../../ui/theme.dart';
 import 'data.dart';
+import 'grid.dart';
+import 'overlays.dart';
 import 'preferences.dart';
-import 'row.dart';
+import 'search.dart';
+import 'search_field.dart';
 import 'tabs.dart';
 
-/// 使用原版分类、分页图集和输入栏按键，不在消息中嵌入图片。
+/// 表情选择面板，按平台对照 Telegram 的分类、图集网格、搜索栏和标签栏布局。
 class ChatEmojiPanel extends StatefulWidget {
   const ChatEmojiPanel({
     required this.strings,
     required this.onEdit,
     this.desktop = false,
+    this.onSearchModeChanged,
     super.key,
   });
 
   final Strings strings;
   final ValueChanged<String> onEdit;
   final bool desktop;
+  final ValueChanged<bool>? onSearchModeChanged;
 
   @override
-  State<ChatEmojiPanel> createState() => _ChatEmojiPanelState();
+  ChatEmojiPanelState createState() => ChatEmojiPanelState();
 }
 
-class _ChatEmojiPanelState extends State<ChatEmojiPanel> {
+class ChatEmojiPanelState extends State<ChatEmojiPanel> {
   final _prefs = ChatEmojiPreferences.instance;
   late final _recentSnapshot = _prefs.recent;
   late final _data = _prefs.ready ? ChatEmojiData.load() : _prepare();
 
-  Future<ChatEmojiData> _prepare() async {
-    final data = await ChatEmojiData.load();
-    await _prefs.load(data);
-    return data;
-  }
-
   final _scroll = ScrollController();
+  final _resultScroll = ScrollController();
+  final _searchInput = TextEditingController();
+  final _searchFocus = FocusNode();
+  final _query = ValueNotifier('');
+
+  bool _searchActive = false;
   List<double> _starts = const [];
   int _selected = 0;
+
+  double get _searchHeight => ChatEmojiSearchField.height(widget.desktop);
 
   static const _labels = [
     'emojiRecent',
@@ -55,16 +60,54 @@ class _ChatEmojiPanelState extends State<ChatEmojiPanel> {
     'emojiFlags',
   ];
 
+  Future<ChatEmojiData> _prepare() async {
+    final data = await ChatEmojiData.load();
+    await _prefs.load(data);
+    return data;
+  }
+
   @override
   void initState() {
     super.initState();
     _scroll.addListener(_track);
+    _searchInput.addListener(_onQuery);
+    _searchFocus.addListener(_onSearchFocus);
   }
 
   @override
   void dispose() {
     _scroll.dispose();
+    _resultScroll.dispose();
+    _searchInput.dispose();
+    _searchFocus.dispose();
+    _query.dispose();
     super.dispose();
+  }
+
+  void _onQuery() {
+    final query = _searchInput.text.trim();
+    if (_query.value == query) return;
+    if (_resultScroll.hasClients) _resultScroll.jumpTo(0);
+    _query.value = query;
+  }
+
+  void _onSearchFocus() {
+    if (widget.desktop || _searchActive || !_searchFocus.hasFocus) return;
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+    setState(() => _searchActive = true);
+    widget.onSearchModeChanged?.call(true);
+  }
+
+  /// 退出表情搜索状态并清空关键词，返回本次是否处理了返回动作。
+  bool closeSearch() {
+    if (!_searchActive && _searchInput.text.isEmpty) return false;
+    _searchInput.clear();
+    if (_searchActive) {
+      _searchFocus.unfocus();
+      setState(() => _searchActive = false);
+      widget.onSearchModeChanged?.call(false);
+    }
+    return true;
   }
 
   void _track() {
@@ -78,7 +121,10 @@ class _ChatEmojiPanelState extends State<ChatEmojiPanel> {
 
   void _goTo(int index) {
     if (!_scroll.hasClients) return;
-    final offset = _starts[index].clamp(0.0, _scroll.position.maxScrollExtent);
+    final offset = (index == 0 ? 0.0 : _starts[index]).clamp(
+      0.0,
+      _scroll.position.maxScrollExtent,
+    );
     if (MediaQuery.disableAnimationsOf(context)) {
       _scroll.jumpTo(offset);
     } else {
@@ -96,138 +142,186 @@ class _ChatEmojiPanelState extends State<ChatEmojiPanel> {
   }
 
   Future<void> _hold(ChatEmojiData data, int base, Offset point) async {
-    final variants = data.tones[base];
-    if (variants == null) return;
-    final palette = TgTheme.of(context);
-    final size = MediaQuery.sizeOf(context);
-    final cell = math.min(39.0, (size.width - 16) / (1 + variants.length));
-    final width = cell * (1 + variants.length);
-    final left = (point.dx - width / 2)
-        .clamp(8.0, math.max(8.0, size.width - width - 8))
-        .toDouble();
-    final top = math.max<double>(
-      MediaQuery.paddingOf(context).top,
-      point.dy - cell - 22,
-    );
-    final picked = await showGeneralDialog<int>(
+    final picked = await showEmojiTonePicker(
       context: context,
-      barrierLabel: widget.strings('back'),
-      barrierColor: const Color(0x00000000),
-      barrierDismissible: true,
-      transitionDuration: MediaQuery.disableAnimationsOf(context)
-          ? Duration.zero
-          : Tg.duration,
-      pageBuilder: (context, _, _) => Stack(
-        children: [
-          Positioned(
-            left: left,
-            top: top,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: palette.panel.surface,
-                borderRadius: BorderRadius.circular(14),
-                boxShadow: const [
-                  BoxShadow(color: Color(0x30000000), blurRadius: 8),
-                ],
-              ),
-              child: ChatEmojiRow(
-                data: data,
-                ids: [base, ...variants],
-                cell: cell,
-                glyph: math.min(cell, 32),
-                onTap: (id) => Navigator.pop(context, id),
-              ),
-            ),
-          ),
-        ],
-      ),
-      transitionBuilder: (_, animation, _, child) =>
-          FadeTransition(opacity: animation, child: child),
+      strings: widget.strings,
+      data: data,
+      base: base,
+      point: point,
     );
     if (!mounted || picked == null) return;
     setState(() => _pick(data, picked, base: base));
   }
 
-  Widget _grid(ChatEmojiData data, double width, bool tablet, Color ink) {
-    final columns = math.max(
-      1,
-      widget.desktop ? (width - 10) ~/ 34 : width ~/ (tablet ? 60 : 45),
-    );
-    final cell = (width - 10) / columns;
-    final sections = [
-      [
-        ..._recentSnapshot,
-        ...data.recent.where((id) => !_recentSnapshot.contains(id)),
-      ].take(ChatEmojiPreferences.recentLimit).toList(),
-      ...data.groups,
-    ];
-    final starts = <double>[];
-    const headerHeight = 30.0;
-    var height = 0.0;
-    for (final section in sections) {
-      starts.add(height);
-      height +=
-          headerHeight + ((section.length + columns - 1) ~/ columns) * cell;
-    }
-    _starts = starts;
-    return CustomScrollView(
-      controller: _scroll,
-      scrollCacheExtent: ScrollCacheExtent.pixels(cell * 2),
-      slivers: [
-        for (var group = 0; group < sections.length; group++) ...[
-          SliverToBoxAdapter(
-            child: SizedBox(
-              height: headerHeight,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                child: Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: Text(
-                    widget.strings(_labels[group]),
-                    style: Tg.text(14, color: ink),
+  Widget _content(ChatEmojiData data, Color surface, Color ink) =>
+      LayoutBuilder(
+        builder: (context, bounds) {
+          final tablet = MediaQuery.sizeOf(context).shortestSide >= 600;
+          return ClipRect(
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  top: _searchActive ? _searchHeight : 0,
+                  child: ValueListenableBuilder(
+                    valueListenable: _query,
+                    builder: (context, query, _) {
+                      if (query.isEmpty) {
+                        return EmojiCategoryGrid(
+                          data: data,
+                          prefs: _prefs,
+                          recentSnapshot: _recentSnapshot,
+                          labels: _labels,
+                          strings: widget.strings,
+                          controller: _scroll,
+                          width: bounds.maxWidth,
+                          desktop: widget.desktop,
+                          tablet: tablet,
+                          searchActive: _searchActive,
+                          searchHeight: _searchHeight,
+                          ink: ink,
+                          onStartsComputed: (starts) => _starts = starts,
+                          onTap: (id) => _pick(data, id),
+                          onHold: (base, point) => _hold(data, base, point),
+                        );
+                      }
+                      final exact = ChatEmojiSearch.exact(data, query);
+                      if (exact != null) {
+                        return EmojiSearchResultsGrid(
+                          data: data,
+                          prefs: _prefs,
+                          ids: exact,
+                          strings: widget.strings,
+                          controller: _resultScroll,
+                          width: bounds.maxWidth,
+                          desktop: widget.desktop,
+                          tablet: tablet,
+                          searchActive: _searchActive,
+                          searchHeight: _searchHeight,
+                          ink: ink,
+                          useSavedTone: false,
+                          onTap: (id) => _pick(data, id),
+                          onHold: (base, point) => _hold(data, base, point),
+                        );
+                      }
+                      return FutureBuilder(
+                        future: ChatEmojiSearch.load(
+                          widget.strings.locale.languageCode,
+                        ),
+                        builder: (context, snapshot) =>
+                            snapshot.connectionState == ConnectionState.done
+                            ? EmojiSearchResultsGrid(
+                                data: data,
+                                prefs: _prefs,
+                                ids: snapshot.data?.find(query) ?? const [],
+                                strings: widget.strings,
+                                controller: _resultScroll,
+                                width: bounds.maxWidth,
+                                desktop: widget.desktop,
+                                tablet: tablet,
+                                searchActive: _searchActive,
+                                searchHeight: _searchHeight,
+                                ink: ink,
+                                onTap: (id) => _pick(data, id),
+                                onHold: (base, point) =>
+                                    _hold(data, base, point),
+                              )
+                            : const SizedBox.expand(),
+                      );
+                    },
                   ),
                 ),
-              ),
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  child: ValueListenableBuilder(
+                    valueListenable: _query,
+                    child: ChatEmojiSearchField(
+                      controller: _searchInput,
+                      focus: _searchFocus,
+                      strings: widget.strings,
+                      desktop: widget.desktop,
+                      active: _searchActive,
+                      surface: surface,
+                      ink: ink,
+                      onClose: closeSearch,
+                    ),
+                    builder: (context, query, child) {
+                      final scroll = query.isEmpty ? _scroll : _resultScroll;
+                      return CallbackShortcuts(
+                        bindings: {
+                          if (widget.desktop && query.isNotEmpty)
+                            const SingleActivator(LogicalKeyboardKey.escape):
+                                closeSearch,
+                        },
+                        child: AnimatedBuilder(
+                          animation: scroll,
+                          child: child,
+                          builder: (context, child) {
+                            final offset = _searchActive || !scroll.hasClients
+                                ? 0.0
+                                : scroll.offset.clamp(0.0, _searchHeight);
+                            return ExcludeSemantics(
+                              excluding: offset >= _searchHeight,
+                              child: Transform.translate(
+                                offset: Offset(0, -offset),
+                                child: child,
+                              ),
+                            );
+                          },
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ],
             ),
-          ),
-          SliverPadding(
-            padding: const EdgeInsets.symmetric(horizontal: 5),
-            sliver: SliverFixedExtentList.builder(
-              itemExtent: cell,
-              itemCount: (sections[group].length + columns - 1) ~/ columns,
-              itemBuilder: (context, row) {
-                final section = sections[group];
-                final base = section.sublist(
-                  row * columns,
-                  math.min((row + 1) * columns, section.length),
-                );
-                final variants = {
-                  for (final id in base) _prefs.toneFor(id): id,
-                };
-                return ChatEmojiRow(
-                  data: data,
-                  ids: [for (final id in base) _prefs.toneFor(id)],
-                  cell: cell,
-                  glyph: math.min(cell, tablet ? 40 : 32),
-                  onTap: (id) => _pick(data, id),
-                  onHold: (id, point) => _hold(data, variants[id] ?? id, point),
-                );
-              },
-            ),
-          ),
-        ],
-        SliverToBoxAdapter(
-          child: SizedBox(height: MediaQuery.viewPaddingOf(context).bottom),
+          );
+        },
+      );
+
+  Widget _tabs(bool dark) => Row(
+    children: [
+      Expanded(
+        child: ChatEmojiTabs(
+          labels: [for (final key in _labels) widget.strings(key)],
+          selected: _selected,
+          dark: dark,
+          onTap: (index) {
+            _searchInput.clear();
+            if (_scroll.hasClients) {
+              _goTo(index);
+            } else {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted) _goTo(index);
+              });
+            }
+          },
         ),
-      ],
-    );
-  }
+      ),
+      SizedBox(
+        width: 40,
+        height: 36,
+        child: TgButton(
+          padding: EdgeInsets.zero,
+          label: widget.strings('emojiBackspace'),
+          onPressed: () => widget.onEdit(''),
+          child: Center(
+            child: TgIcon(
+              'smiles_tab_clear',
+              color: dark ? const Color(0xff6e6e6f) : const Color(0xff8c9197),
+            ),
+          ),
+        ),
+      ),
+    ],
+  );
 
   @override
   Widget build(BuildContext context) {
     final palette = TgTheme.of(context);
     final dark = palette.brightness == Brightness.dark;
-    final ink = dark ? const Color(0xff7d7d7e) : const Color(0xff828b94);
+    final ink = dark ? const Color(0xff8c8c8e) : const Color(0xff94a1af);
     final surface = widget.desktop
         ? palette.desktopComposer.surface
         : dark
@@ -249,48 +343,30 @@ class _ChatEmojiPanelState extends State<ChatEmojiPanel> {
                   )
                 : const SizedBox.expand();
           }
-          return Column(
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: ChatEmojiTabs(
-                      labels: [for (final key in _labels) widget.strings(key)],
-                      selected: _selected,
-                      dark: dark,
-                      onTap: _goTo,
-                    ),
-                  ),
-                  SizedBox(
-                    width: 40,
-                    height: 36,
-                    child: TgButton(
-                      padding: EdgeInsets.zero,
-                      label: widget.strings('emojiBackspace'),
-                      onPressed: () => widget.onEdit(''),
-                      child: Center(
-                        child: TgIcon(
-                          'smiles_tab_clear',
-                          color: dark
-                              ? const Color(0xff6e6e6f)
-                              : const Color(0xff8c9197),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              Expanded(
-                child: LayoutBuilder(
-                  builder: (context, bounds) => _grid(
-                    data,
-                    bounds.maxWidth,
-                    MediaQuery.sizeOf(context).shortestSide >= 600,
-                    ink,
+          final tabs = TweenAnimationBuilder<double>(
+            tween: Tween(end: _searchActive ? 0 : 1),
+            duration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : const Duration(milliseconds: 220),
+            curve: const Cubic(.25, .1, .25, 1),
+            child: _tabs(dark),
+            builder: (context, height, child) => ClipRect(
+              child: Align(
+                heightFactor: height,
+                alignment: Alignment.bottomCenter,
+                child: IgnorePointer(
+                  ignoring: _searchActive,
+                  child: ExcludeSemantics(
+                    excluding: _searchActive,
+                    child: child,
                   ),
                 ),
               ),
-            ],
+            ),
+          );
+          final content = Expanded(child: _content(data, surface, ink));
+          return Column(
+            children: widget.desktop ? [content, tabs] : [tabs, content],
           );
         },
       ),

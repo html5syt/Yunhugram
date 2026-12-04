@@ -42,6 +42,7 @@ flutter:
   assets:
     - assets/telegram/
     - assets/telegram/emoji/
+    - assets/emoji_search/
   shaders:
     - shaders/liquid_glass.frag
     - shaders/chat_wallpaper.frag

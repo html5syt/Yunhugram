@@ -326,6 +326,8 @@ const enStrings = {
   'botPrivate': 'Only for me',
   'create': 'Create',
   'created': 'Created',
+  'emojiNoResults': 'No emoji found',
+  'emojiSearchHelp': 'Type an emoji or keyword to search.',
   'emojiPicker': 'Emoji',
   'emojiKeyboard': 'Switch to Keyboard',
   'emojiRecent': 'Recent',

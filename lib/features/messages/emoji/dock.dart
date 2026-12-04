@@ -89,14 +89,16 @@ class ChatEmojiDock extends StatelessWidget {
   const ChatEmojiDock({
     required this.open,
     required this.height,
+    required this.maxHeight,
+    required this.searching,
     required this.panel,
     required this.child,
     required this.onClose,
     super.key,
   });
 
-  final bool open;
-  final double height;
+  final bool open, searching;
+  final double height, maxHeight;
   final Widget panel, child;
   final VoidCallback onClose;
 
@@ -119,31 +121,57 @@ class ChatEmojiDock extends StatelessWidget {
           canRequestFocus: false,
           skipTraversal: true,
           child: TweenAnimationBuilder<double>(
-            tween: Tween(begin: 0, end: open ? 1 : 0),
+            tween: Tween(begin: 0, end: searching ? 1 : 0),
             duration: MediaQuery.disableAnimationsOf(context)
                 ? Duration.zero
                 : _duration,
             curve: _curve,
-            builder: (context, progress, _) {
-              final occupied = height * progress;
-              return Column(
-                children: [
-                  Expanded(child: child),
-                  if (occupied > 0)
-                    ClipRect(
-                      child: Align(
-                        alignment: Alignment.topCenter,
-                        heightFactor: progress,
-                        child: SizedBox(
-                          height: height,
-                          child: IgnorePointer(ignoring: !open, child: panel),
+            child: child,
+            builder: (context, expansion, history) =>
+                TweenAnimationBuilder<double>(
+                  tween: Tween(begin: 0, end: open ? 1 : 0),
+                  duration: MediaQuery.disableAnimationsOf(context)
+                      ? Duration.zero
+                      : _duration,
+                  curve: _curve,
+                  builder: (context, progress, _) {
+                    // 搜索展开时保留系统键盘高度，同时向上扩展表情面板区域。
+                    final keyboard = inset * expansion;
+                    final available = (maxHeight - keyboard - 56).clamp(
+                      0.0,
+                      maxHeight,
+                    );
+                    final panelHeight = (height + 175 * expansion).clamp(
+                      0.0,
+                      available,
+                    );
+                    final occupied = panelHeight * progress;
+                    return Column(
+                      children: [
+                        Expanded(child: history!),
+                        if (occupied > 0)
+                          ClipRect(
+                            child: Align(
+                              alignment: Alignment.topCenter,
+                              heightFactor: progress,
+                              child: SizedBox(
+                                height: panelHeight,
+                                child: IgnorePointer(
+                                  ignoring: !open,
+                                  child: panel,
+                                ),
+                              ),
+                            ),
+                          ),
+                        SizedBox(
+                          height:
+                              keyboard +
+                              (inset - keyboard - occupied).clamp(0, inset),
                         ),
-                      ),
-                    ),
-                  SizedBox(height: (inset - occupied).clamp(0, inset)),
-                ],
-              );
-            },
+                      ],
+                    );
+                  },
+                ),
           ),
         ),
       ),

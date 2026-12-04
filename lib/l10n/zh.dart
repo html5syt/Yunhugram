@@ -317,6 +317,8 @@ const zhStrings = {
   'botPrivate': '仅自己使用',
   'create': '创建',
   'created': '已创建',
+  'emojiNoResults': '未找到表情',
+  'emojiSearchHelp': '输入表情符号或关键词即可查找表情。',
   'emojiPicker': '表情',
   'emojiKeyboard': '切换到键盘',
   'emojiRecent': '最近使用',

@@ -66,7 +66,8 @@ class _MessagePageState extends State<MessagePage> {
   final _input = TextEditingController();
   final _inputFocus = FocusNode();
   final _recording = ChatVoiceRecording();
-  bool _emojiOpen = false, _desktopEmojiOpen = false;
+  final _emojiPanel = GlobalKey<ChatEmojiPanelState>();
+  bool _emojiOpen = false, _desktopEmojiOpen = false, _emojiSearching = false;
   double? _keyboardHeight;
   ChatBoard? _board;
   List<ChatBotCommand>? _commands;
@@ -296,7 +297,9 @@ class _MessagePageState extends State<MessagePage> {
   );
 
   void _closeEmoji() {
-    if (_emojiOpen) setState(() => _emojiOpen = false);
+    if (!_emojiOpen) return;
+    _emojiPanel.currentState?.closeSearch();
+    setState(() => _emojiOpen = false);
   }
 
   void _inputFocusChanged() {
@@ -352,9 +355,16 @@ class _MessagePageState extends State<MessagePage> {
           0.0,
           constraints.maxHeight * (landscape ? .65 : .55),
         ),
-        onClose: _closeEmoji,
+        searching: _emojiSearching,
+        maxHeight: constraints.maxHeight,
+        onClose: () {
+          if (_emojiPanel.currentState?.closeSearch() != true) _closeEmoji();
+        },
         panel: ChatEmojiPanel(
+          key: _emojiPanel,
           strings: widget.strings,
+          onSearchModeChanged: (active) =>
+              setState(() => _emojiSearching = active),
           onEdit: (value) => editChatEmoji(_input, value),
         ),
         child: child,

@@ -9,6 +9,8 @@ import 'package:yunhugram/features/home/models.dart';
 import 'package:yunhugram/features/messages/emoji/data.dart';
 import 'package:yunhugram/features/messages/emoji/preferences.dart';
 import 'package:yunhugram/features/messages/emoji/row.dart';
+import 'package:yunhugram/features/messages/emoji/search.dart';
+import 'package:yunhugram/features/messages/emoji/search_field.dart';
 import 'package:yunhugram/features/messages/page.dart';
 import 'package:yunhugram/features/messages/wallpaper.dart';
 import 'package:yunhugram/l10n/strings.dart';
@@ -90,13 +92,45 @@ void main() {
     expect(editor.controller.text, 'a${emoji}c');
     await tester.pumpAndSettle();
     expect(editor.controller.selection.baseOffset, 1 + emoji.length);
+    final search = find.descendant(
+      of: find.byType(ChatEmojiSearchField),
+      matching: find.byType(EditableText),
+    );
+    await tester.tap(search);
+    await tester.pump();
+    expect(tester.widget<EditableText>(search).focusNode.hasFocus, isTrue);
+    await tester.enterText(search, '\u{1f44d}\u{1f3fd}');
+    await tester.pumpAndSettle();
+    final result = tester.widget<ChatEmojiRow>(find.byType(ChatEmojiRow));
+    expect(data.symbols[result.ids.single], '\u{1f44d}\u{1f3fd}');
+    await tester.tapAt(
+      tester.getTopLeft(find.byType(ChatEmojiRow)) + Offset(cell / 2, cell / 2),
+    );
+    await tester.pumpAndSettle();
+    expect(editor.controller.text, 'a$emoji\u{1f44d}\u{1f3fd}c');
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(tester.widget<EditableText>(search).controller.text, isEmpty);
     final back = find.byWidgetPredicate(
       (widget) => widget is TgButton && widget.label == '删除上一个字符',
     );
     await tester.tap(back);
     await tester.pump();
+    expect(editor.controller.text, 'a${emoji}c');
+    await tester.tap(back);
+    await tester.pump();
     expect(editor.controller.text, 'ac');
     expect(tester.takeException(), isNull);
+  });
+
+  test('按中英文短名检索表情', () async {
+    final data = await ChatEmojiData.load();
+    final zh = await ChatEmojiSearch.load('zh');
+    final en = await ChatEmojiSearch.load('en');
+    final dog = data.symbols.indexOf('\u{1f436}');
+    expect(zh.find('\u72d7\u8138'), contains(dog));
+    expect(en.find(' Dog Face '), contains(dog));
+    expect(en.find('invalidquery'), isEmpty);
   });
 
   testWidgets('选择普通机器人指令后按原编号发送输入内容', (tester) async {
