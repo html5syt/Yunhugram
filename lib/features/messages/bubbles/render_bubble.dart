@@ -7,6 +7,7 @@ import 'bubble_layout.dart';
 import 'desktop_bubble_tail.dart';
 import 'inline_action.dart';
 import 'inline_keyboard.dart';
+import 'swipe_reply.dart';
 import '../media/bubble_content.dart';
 import '../media/voice_bubble.dart';
 import '../voice/voice_playback.dart';
@@ -28,6 +29,7 @@ class RenderMessageBubble extends RenderBox {
   LongPressGestureRecognizer? _longPress;
   HorizontalDragGestureRecognizer? _voiceDrag;
   ValueChanged<Offset>? _onContextMenu;
+  BubbleSwipeReply? _swipe;
   VoicePlaybackState? _voicePlayback;
   ValueChanged<double>? _onVoiceSeek;
   bool _dark = false;
@@ -96,6 +98,23 @@ class RenderMessageBubble extends RenderBox {
   /// 设置长按或桌面右键触发的消息菜单回调。
   void configureContextMenu(ValueChanged<Offset>? onMenu) {
     _onContextMenu = onMenu;
+  }
+
+  /// 配置移动端左滑回复与桌面端双击回复。
+  void configureSwipeReply(
+    VoidCallback? onReply, {
+    required bool desktop,
+    required bool reduceMotion,
+  }) {
+    if (onReply == null) {
+      _swipe?.dispose();
+      _swipe = null;
+      return;
+    }
+    (_swipe ??= BubbleSwipeReply(markNeedsPaint))
+      ..onReply = onReply
+      ..desktop = desktop
+      ..reduceMotion = reduceMotion;
   }
 
   void configureMedia(
@@ -305,6 +324,11 @@ class RenderMessageBubble extends RenderBox {
     canvas.save();
     canvas.translate(offset.dx, offset.dy);
     canvas.clipRect(Offset.zero & size);
+    final swipe = _swipe;
+    if (swipe != null && swipe.offset != 0) {
+      swipe.paintBadge(canvas, size);
+      canvas.translate(swipe.offset, 0);
+    }
     final colors = _colors!;
     if (layout.desktop case final outline?) {
       paintDesktopBubble(
@@ -378,6 +402,7 @@ class RenderMessageBubble extends RenderBox {
 
   @override
   void handleEvent(PointerEvent event, BoxHitTestEntry entry) {
+    _swipe?.handlePointer(event);
     if (event is PointerDownEvent) {
       if (_onContextMenu != null &&
           (event.buttons & kSecondaryMouseButton) != 0 &&
@@ -460,6 +485,7 @@ class RenderMessageBubble extends RenderBox {
   void dispose() {
     _mediaTap?.dispose();
     _longPress?.dispose();
+    _swipe?.dispose();
     _voiceDrag?.dispose();
     _mediaContent?.dispose();
     _buttonTap?.dispose();

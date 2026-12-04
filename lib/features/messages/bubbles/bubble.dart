@@ -29,6 +29,7 @@ class MessageBubble extends LeafRenderObjectWidget {
     this.voicePlayback,
     this.onVoiceSeek,
     this.onContextMenu,
+    this.onQuickReply,
     this.joinAbove = false,
     this.joinBelow = false,
     super.key,
@@ -44,6 +45,7 @@ class MessageBubble extends LeafRenderObjectWidget {
   final VoicePlaybackState? voicePlayback;
   final ValueChanged<double>? onVoiceSeek;
   final ValueChanged<Offset>? onContextMenu;
+  final VoidCallback? onQuickReply;
   final List<List<InlineAction>> actions;
   final Future<void> Function(InlineAction)? onAction;
   final DesktopBubbleTail? tail;
@@ -69,6 +71,11 @@ class MessageBubble extends LeafRenderObjectWidget {
     );
     box.configureRole(onRole);
     box.configureContextMenu(onContextMenu);
+    box.configureSwipeReply(
+      onQuickReply,
+      desktop: desktop,
+      reduceMotion: MediaQuery.disableAnimationsOf(context),
+    );
     if (actions.isNotEmpty || box.hasKeyboard) {
       box.configureKeyboard(
         actions,

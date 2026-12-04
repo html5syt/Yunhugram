@@ -13,6 +13,7 @@ import 'attachment.dart';
 import 'chat_shells.dart';
 import 'composer_banner.dart';
 import 'mention_bar.dart';
+
 import 'message.dart';
 import 'message_menu.dart';
 import 'bots/bot_command.dart';
@@ -29,6 +30,8 @@ import 'history/history.dart';
 import 'input_edge.dart';
 import 'voice/voice_button.dart';
 import 'voice/voice_recording.dart';
+
+part 'page_composer.dart';
 
 /// 移动端完整页面、桌面右侧详情共用同一聊天实现。
 class MessagePage extends StatefulWidget {
@@ -76,6 +79,7 @@ class _MessagePageState extends State<MessagePage> {
   bool _commandMenuOpen = false, _commandLoadFailed = false;
   Future<void>? _commandLoad;
   bool get _botChat => widget.peer.type == 3 || widget.peer.type == 2;
+  void _update(VoidCallback fn) => setState(fn);
 
   @override
   void initState() {
@@ -304,217 +308,6 @@ class _MessagePageState extends State<MessagePage> {
   );
 
   bool _choosingAttachment = false;
-
-  Future<void> _attach(BuildContext anchor) async {
-    if (_choosingAttachment || _model.sending.value) return;
-    _choosingAttachment = true;
-    final generation = widget.generation;
-    final peer = widget.peer;
-    final s = widget.strings;
-    try {
-      final selected = await pickChatAttachments(
-        anchor,
-        context,
-        s,
-        peer.title,
-      );
-      if (!mounted ||
-          selected.isEmpty ||
-          widget.generation != generation ||
-          widget.peer.key != peer.key) {
-        return;
-      }
-      if (await _model.sendAttachments(selected) && mounted) {
-        widget.onSent?.call();
-      }
-    } on ClientError catch (e) {
-      if (mounted) await noticeTg(context, s, e.message);
-    } on PlatformException {
-      if (mounted) await noticeTg(context, s, s('attachmentOpenFailed'));
-    } on FileSystemException {
-      if (mounted) await noticeTg(context, s, s('attachmentOpenFailed'));
-    } finally {
-      _choosingAttachment = false;
-    }
-  }
-
-  Widget _history({
-    Widget? input,
-    double topObstruction = 0,
-    bool desktop = false,
-  }) => MessageHistory(
-    model: _model,
-    strings: widget.strings,
-    group: widget.peer.type == 2,
-    topObstruction: topObstruction,
-    input: input,
-    desktop: desktop,
-    selfId: widget.selfId ?? '',
-    onReply: _startReply,
-    onEdit: _startEdit,
-  );
-
-  void _closeEmoji() {
-    if (!_emojiOpen) return;
-    _emojiPanel.currentState?.closeSearch();
-    setState(() => _emojiOpen = false);
-  }
-
-  void _inputFocusChanged() {
-    if (_inputFocus.hasFocus) _closeEmoji();
-  }
-
-  void _toggleEmoji() {
-    if (_emojiOpen) {
-      _closeEmoji();
-      _inputFocus.requestFocus();
-    } else {
-      _inputFocus.unfocus();
-      setState(() => _emojiOpen = true);
-    }
-  }
-
-  Future<void> _openDesktopEmoji(BuildContext anchor) async {
-    if (_desktopEmojiOpen) return;
-    _desktopEmojiOpen = true;
-    try {
-      await showDesktopEmoji(anchor, widget.strings, (value) {
-        if (mounted) editChatEmoji(_input, value);
-      });
-    } finally {
-      _desktopEmojiOpen = false;
-    }
-  }
-
-  Widget _emojiButton(BuildContext context, {bool desktop = false}) {
-    final palette = TgTheme.of(context);
-    return ChatEmojiToggle(
-      open: !desktop && _emojiOpen,
-      color: desktop
-          ? palette.desktopComposer.hint
-          : palette.chat.composer.hint,
-      label: widget.strings(
-        !desktop && _emojiOpen ? 'emojiKeyboard' : 'emojiPicker',
-      ),
-      onTap: desktop ? () => _openDesktopEmoji(context) : _toggleEmoji,
-    );
-  }
-
-  Widget _dock(BuildContext context, Widget child) {
-    final inset = MediaQuery.viewInsetsOf(context).bottom;
-    final size = MediaQuery.sizeOf(context);
-    final landscape = size.width > size.height;
-    if (inset > 100 && !_emojiOpen) _keyboardHeight = inset;
-    final desired = _keyboardHeight ?? 200.0;
-    return LayoutBuilder(
-      builder: (context, constraints) => ChatEmojiDock(
-        open: _emojiOpen,
-        height: desired.clamp(
-          0.0,
-          constraints.maxHeight * (landscape ? .65 : .55),
-        ),
-        searching: _emojiSearching,
-        maxHeight: constraints.maxHeight,
-        onClose: () {
-          if (_emojiPanel.currentState?.closeSearch() != true) _closeEmoji();
-        },
-        panel: ChatEmojiPanel(
-          key: _emojiPanel,
-          strings: widget.strings,
-          onSearchModeChanged: (active) =>
-              setState(() => _emojiSearching = active),
-          onEdit: (value) => editChatEmoji(_input, value),
-        ),
-        child: child,
-      ),
-    );
-  }
-
-  Widget _androidHistory(BuildContext context, double topObstruction) => _dock(
-    context,
-    _history(
-      topObstruction: topObstruction,
-      input: ChatInputEdge(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _mentionBar(desktop: false),
-            ComposerContextBanner(
-              strings: widget.strings,
-              desktop: false,
-              replyTo: _replyTo,
-              editing: _editing,
-              onCancel: _cancelBanner,
-            ),
-            TgComposer(
-          controller: _input,
-          sending: _model.sending,
-          hint: _hint,
-          leading: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [?_commandButton(), _emojiButton(context)],
-          ),
-          focusNode: _inputFocus,
-          sendLabel: widget.strings('send'),
-          onSend: _send,
-          idleAction: _voiceButton(),
-          alternateActive: _recording,
-          alternateContent: ChatVoiceStrip(
-            recording: _recording,
-            strings: widget.strings,
-          ),
-          onAttach: _attach,
-          attachLabel: widget.strings('attach'),
-            ),
-          ],
-        ),
-      ),
-    ),
-  );
-
-  Widget _desktopHistory(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) => CallbackShortcuts(
-      bindings: {
-        if (_replyTo != null || _editing != null)
-          const SingleActivator(LogicalKeyboardKey.escape): _cancelBanner,
-      },
-      child: Column(
-      children: [
-        Expanded(child: _history(desktop: true)),
-        _mentionBar(desktop: true),
-        ComposerContextBanner(
-          strings: widget.strings,
-          desktop: true,
-          replyTo: _replyTo,
-          editing: _editing,
-          onCancel: _cancelBanner,
-        ),
-        TgComposer.desktop(
-          availableHeight: constraints.maxHeight,
-          controller: _input,
-          sending: _model.sending,
-          hint: _hint,
-          leading: _commandButton(),
-          trailing: Builder(
-            builder: (anchor) => _emojiButton(anchor, desktop: true),
-          ),
-          focusNode: _inputFocus,
-          sendLabel: widget.strings('send'),
-          onSend: _send,
-          idleAction: _voiceButton(),
-          alternateActive: _recording,
-          alternateContent: ChatVoiceStrip(
-            recording: _recording,
-            strings: widget.strings,
-          ),
-          onAttach: _attach,
-          attachLabel: widget.strings('attach'),
-        ),
-      ],
-    ),
-    ),
-  );
 
   Widget _androidChat(BuildContext context, Widget? board) => AndroidChatShell(
     peer: widget.peer,

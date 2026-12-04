@@ -11,6 +11,8 @@ import 'attachment_kind.dart';
 import 'bots/bot_command.dart';
 import 'voice/voice_playback.dart';
 
+part 'controller_actions.dart';
+
 /// 按消息编号合并历史记录。刷新时更新已有消息，不重复添加。
 class MessageController extends ChangeNotifier {
   MessageController(this.client, this.peer, this.generation) {
@@ -43,6 +45,7 @@ class MessageController extends ChangeNotifier {
   Future<void>? _pendingLoad;
   late final StreamSubscription<Map<String, dynamic>> _events;
   Timer? _timer;
+  void _notify() => notifyListeners();
   Future<void> retry() => load(older: _failedOlder);
 
   Future<void> load({bool older = false}) {
@@ -184,70 +187,6 @@ class MessageController extends ChangeNotifier {
     }
   }
 
-  /// 撤回或变更过的按钮不能执行旧操作。
-  bool hasCurrentButtons(ChatMessage message) =>
-      !_disposed &&
-      messages.any(
-        (m) =>
-            m.id == message.id &&
-            !m.recalled &&
-            m.senderId == message.senderId &&
-            m.buttons == message.buttons,
-      );
-
-  Future<void> reportButton(ChatMessage message, String value) async {
-    if (!hasCurrentButtons(message)) return;
-    await client.request('reportMessageButton', {
-      'generation': generation,
-      'chatId': peer.id,
-      'chatType': peer.type,
-      'msgId': message.id,
-      'buttonValue': value,
-    });
-  }
-
-  /// 用原消息标识上报操作，不接受卡片填写的聊天对象或发送者。
-  Future<void> submitA2ui(
-    ChatMessage message,
-    String surface,
-    String action,
-    String component,
-    Map<String, Object?> values,
-  ) async {
-    if (_disposed ||
-        message.recalled ||
-        message.senderId.isEmpty ||
-        !messages.any(
-          (m) =>
-              m.id == message.id &&
-              m.senderId == message.senderId &&
-              !m.recalled &&
-              m.a2ui == message.a2ui,
-        )) {
-      throw const ClientError('messageChanged', '此消息已变化，请重新打开');
-    }
-    await client.request('submitA2ui', {
-      'generation': generation,
-      'chatId': peer.id,
-      'chatType': peer.type,
-      'msgId': message.id,
-      'senderId': message.senderId,
-      'actionName': action,
-      'sourceComponentId': component,
-      'formContext': values,
-      'interactionJson': jsonEncode({
-        'version': 'v0.9',
-        'action': {
-          'name': action,
-          'surfaceId': surface,
-          'sourceComponentId': component,
-          'timestamp': DateTime.now().toUtc().toIso8601String(),
-          'context': values,
-        },
-      }),
-    });
-  }
-
   Future<bool> sendVoice(String path, int seconds) => sendAttachments([
     (kind: ChatAttachmentKind.audio, path: path, duration: seconds),
   ]);
@@ -334,119 +273,6 @@ class MessageController extends ChangeNotifier {
       return false;
     } finally {
       if (!_disposed) sending.value = false;
-    }
-  }
-
-  /// 编辑已发送的文本消息并刷新聊天历史。
-  Future<bool> edit(ChatMessage message, String text) async {
-    if (_disposed || sending.value || text.trim().isEmpty) return false;
-    sending.value = true;
-    try {
-      await client.request('editMessage', {
-        'generation': generation,
-        'chatId': peer.id,
-        'chatType': peer.type,
-        'msgId': message.id,
-        'text': text,
-        if (message.quoteId.isNotEmpty) 'parentId': message.quoteId,
-        if (message.quoteText.isNotEmpty) 'parentText': message.quoteText,
-      });
-      await load();
-      return true;
-    } on ClientError catch (e) {
-      if (!_disposed) {
-        error = e.message;
-        _failedOlder = false;
-        notifyListeners();
-      }
-      return false;
-    } finally {
-      if (!_disposed) sending.value = false;
-    }
-  }
-
-  /// 撤回指定消息并同步刷新历史记录。
-  Future<void> recall(ChatMessage message) async {
-    if (_disposed) return;
-    await client.request('recallMessage', {
-      'generation': generation,
-      'chatId': peer.id,
-      'chatType': peer.type,
-      'msgId': message.id,
-    });
-    await load();
-  }
-
-  /// 读取指定已编辑消息的历史编辑记录。
-  Future<List<({String text, DateTime editedAt})>> loadEditHistory(
-    ChatMessage message,
-  ) async {
-    if (_disposed) return const [];
-    final res = await client.request('getMessageEditHistory', {
-      'generation': generation,
-      'chatId': peer.id,
-      'chatType': peer.type,
-      'msgId': message.id,
-      'page': 1,
-      'size': 20,
-    });
-    final list = (res['list'] as List? ?? const []).cast<Map<String, dynamic>>();
-    final out = <({String text, DateTime editedAt})>[];
-    for (final row in list) {
-      final raw = row['contentOld'] as String? ?? '';
-      var text = raw;
-      try {
-        final decoded = jsonDecode(raw);
-        if (decoded is Map && decoded['text'] is String) {
-          text = decoded['text'] as String;
-        }
-      } on FormatException {
-        // 服务端直接返回纯文本时按原样展示。
-      }
-      final ms = (row['msgTime'] as num?)?.toInt() ??
-          (row['createTime'] as num?)?.toInt() ??
-          0;
-      out.add((
-        text: text,
-        editedAt: DateTime.fromMillisecondsSinceEpoch(ms),
-      ));
-    }
-    return out;
-  }
-
-  /// 将指定消息转发至一个或多个目标会话。
-  Future<void> forward(
-    ChatMessage message,
-    List<({String chatId, int chatType})> targets,
-  ) async {
-    if (_disposed || targets.isEmpty) return;
-    await client.request('forwardMessage', {
-      'generation': generation,
-      'chatId': peer.id,
-      'chatType': peer.type,
-      'msgId': message.id,
-      'receive': [
-        for (final target in targets)
-          {'chatId': target.chatId, 'chatType': target.chatType},
-      ],
-    });
-  }
-
-  /// 从本账号记录中删除指定消息（不撤回对方消息）。
-  Future<void> deleteForMe(ChatMessage message) async {
-    if (_disposed) return;
-    await client.request('deleteMessage', {
-      'generation': generation,
-      'chatId': peer.id,
-      'chatType': peer.type,
-      'msgId': message.id,
-    });
-    if (_disposed) return;
-    final next = messages.where((m) => m.id != message.id).toList();
-    if (next.length != messages.length) {
-      messages = next;
-      _historyRows = HistoryRows(next);
-      notifyListeners();
     }
   }
 

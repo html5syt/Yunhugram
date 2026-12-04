@@ -9,7 +9,6 @@ import '../../../ui/load_state.dart';
 import '../../../ui/service_label.dart';
 import '../../../ui/theme/theme.dart';
 import '../bubbles/bubble.dart';
-import '../bubbles/swipe_reply.dart';
 import '../attachment_kind.dart';
 import '../media/page.dart';
 import '../video/viewer.dart';
@@ -258,8 +257,8 @@ class _MessageHistoryState extends State<MessageHistory>
                               strings,
                               playing: voiceState?.playing == true,
                             );
-                            final cell = MessageBubble(
-                              key: widget.onReply == null ? key : null,
+                            return MessageBubble(
+                              key: key,
                               actions: actions,
                               voicePlayback: voiceState,
                               onVoiceSeek:
@@ -325,6 +324,10 @@ class _MessageHistoryState extends State<MessageHistory>
                                       );
                                     },
                               data: message,
+                              onQuickReply:
+                                  message.recalled || widget.onReply == null
+                                  ? null
+                                  : () => widget.onReply!(message),
                               onContextMenu:
                                   message.recalled ||
                                       widget.onReply == null ||
@@ -373,16 +376,6 @@ class _MessageHistoryState extends State<MessageHistory>
                                 group: group,
                                 desktop: desktop,
                               ),
-                            );
-                            if (widget.onReply == null || message.recalled) {
-                              return cell;
-                            }
-                            return SwipeToReply(
-                              key: key,
-                              enabled: true,
-                              desktop: desktop,
-                              onReply: () => widget.onReply!(message),
-                              child: cell,
                             );
                           }
 

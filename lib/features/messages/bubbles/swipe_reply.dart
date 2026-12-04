@@ -1,151 +1,156 @@
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
-/// 复刻 Telegram `ChatActivity.drawReplyButton`：移动端左滑气泡触发回复，桌面端双击气泡回复。
-class SwipeToReply extends StatefulWidget {
-  const SwipeToReply({
-    required this.enabled,
-    required this.desktop,
-    required this.onReply,
-    required this.child,
-    super.key,
-  });
+/// 复刻 Telegram `ChatActivity.drawReplyButton` 的轻量自绘左滑回复控制器。
+///
+/// 直接在 `RenderMessageBubble` 内驱动位移和回复圆钮绘制，不为列表项增加任何子控件，
+/// 且仅在明确水平左滑时介入，不与纵向列表滚动争夺手势。
+class BubbleSwipeReply {
+  BubbleSwipeReply(this._repaint);
 
-  final bool enabled;
-  final bool desktop;
-  final VoidCallback onReply;
-  final Widget child;
-
-  @override
-  State<SwipeToReply> createState() => _SwipeToReplyState();
-}
-
-class _SwipeToReplyState extends State<SwipeToReply>
-    with SingleTickerProviderStateMixin {
   static const _revealStart = 20.0;
   static const _triggerAt = 50.0;
   static const _maxDrag = 72.0;
+  static const _snapMs = 220;
 
-  AnimationController? _snap;
+  final VoidCallback _repaint;
 
-  double _offset = 0;
-  double _snapFrom = 0;
+  double offset = 0;
+  int? _pointer;
+  Offset? _downPos;
+  bool _tracking = false;
   bool _triggered = false;
+  double _snapFrom = 0;
+  Duration? _snapStart;
+  Ticker? _ticker;
+  VoidCallback? onReply;
+  bool desktop = false;
+  bool reduceMotion = false;
 
-  AnimationController _ensureSnap() => _snap ??= AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 220),
-  )..addListener(_onSnapTick);
+  DateTime? _lastTapAt;
+  Offset? _lastTapPos;
 
-  void _onSnapTick() {
-    final value = _snap?.value ?? 1.0;
-    final t = Curves.easeOutCubic.transform(value);
-    setState(() => _offset = _snapFrom * (1 - t));
-  }
+  bool get isActive => offset != 0 || _tracking;
 
-  @override
-  void dispose() {
-    _snap?.dispose();
-    super.dispose();
-  }
-
-  void _onDragUpdate(DragUpdateDetails details) {
-    if (!widget.enabled || widget.desktop) return;
-    if (_snap?.isAnimating == true) _snap!.stop();
-    final delta = details.primaryDelta ?? 0;
-    // 超过阈值后施加橡皮筋阻尼，贴近 Telegram 原版手感。
-    final resistance = _offset < -_triggerAt ? 0.35 : 0.85;
-    final next = (_offset + delta * resistance).clamp(-_maxDrag, 0.0);
-    if (next != _offset) {
-      final crossed = !_triggered && -next >= _triggerAt;
-      if (crossed) {
-        _triggered = true;
-        HapticFeedback.lightImpact();
-      } else if (_triggered && -next < _triggerAt - 6) {
-        _triggered = false;
+  /// 处理原始指针事件，避免与垂直列表滚动发生手势冲突。
+  void handlePointer(PointerEvent event) {
+    if (onReply == null) return;
+    if (desktop) {
+      if (event is PointerDownEvent &&
+          (event.buttons & kPrimaryMouseButton) != 0) {
+        final now = DateTime.now();
+        final last = _lastTapAt;
+        final pos = _lastTapPos;
+        if (last != null &&
+            pos != null &&
+            now.difference(last) <= const Duration(milliseconds: 320) &&
+            (event.localPosition - pos).distance <= 16) {
+          _lastTapAt = null;
+          _lastTapPos = null;
+          onReply?.call();
+        } else {
+          _lastTapAt = now;
+          _lastTapPos = event.localPosition;
+        }
       }
-      setState(() => _offset = next);
+      return;
+    }
+    if (event is PointerDownEvent) {
+      _stopSnap();
+      _pointer = event.pointer;
+      _downPos = event.localPosition;
+      _tracking = false;
+      _triggered = false;
+    } else if (event is PointerMoveEvent && event.pointer == _pointer) {
+      final start = _downPos;
+      if (start == null) return;
+      final total = event.localPosition - start;
+      if (!_tracking) {
+        if (total.dy.abs() > 14 && total.dy.abs() > total.dx.abs()) {
+          _pointer = null;
+          return;
+        }
+        if (total.dx < -10 && total.dx.abs() > total.dy.abs() * 1.4) {
+          _tracking = true;
+        } else {
+          return;
+        }
+      }
+      final resistance = offset < -_triggerAt ? 0.35 : 0.85;
+      final next = (offset + event.delta.dx * resistance).clamp(-_maxDrag, 0.0);
+      if (next != offset) {
+        final crossed = !_triggered && -next >= _triggerAt;
+        if (crossed) {
+          _triggered = true;
+          HapticFeedback.lightImpact();
+        } else if (_triggered && -next < _triggerAt - 6) {
+          _triggered = false;
+        }
+        offset = next;
+        _repaint();
+      }
+    } else if ((event is PointerUpEvent || event is PointerCancelEvent) &&
+        event.pointer == _pointer) {
+      _pointer = null;
+      _downPos = null;
+      final shouldReply = event is PointerUpEvent && _triggered;
+      _tracking = false;
+      _triggered = false;
+      if (offset != 0) _startSnap();
+      if (shouldReply) onReply?.call();
     }
   }
 
-  void _onDragEnd([DragEndDetails? _]) {
-    if (_offset == 0) return;
-    final shouldReply = _triggered;
-    _triggered = false;
-    _snapFrom = _offset;
-    if (MediaQuery.disableAnimationsOf(context)) {
-      setState(() => _offset = 0);
-    } else {
-      _ensureSnap().forward(from: 0);
+  void _startSnap() {
+    if (reduceMotion) {
+      offset = 0;
+      _repaint();
+      return;
     }
-    if (shouldReply) widget.onReply();
+    _snapFrom = offset;
+    _snapStart = null;
+    _ticker ??= Ticker(_onTick);
+    if (!_ticker!.isActive) _ticker!.start();
   }
 
-  @override
-  Widget build(BuildContext context) {
-    if (!widget.enabled) return widget.child;
-    if (widget.desktop) {
-      return GestureDetector(
-        behavior: HitTestBehavior.translucent,
-        onDoubleTap: widget.onReply,
-        child: widget.child,
-      );
+  void _onTick(Duration elapsed) {
+    _snapStart ??= elapsed;
+    final t = ((elapsed - _snapStart!).inMilliseconds / _snapMs).clamp(0.0, 1.0);
+    final eased = Curves.easeOutCubic.transform(t);
+    offset = _snapFrom * (1 - eased);
+    _repaint();
+    if (t >= 1.0) {
+      offset = 0;
+      _stopSnap();
     }
-    final drag = -_offset;
+  }
+
+  void _stopSnap() {
+    _ticker?.stop();
+    _snapStart = null;
+  }
+
+  /// 在气泡右侧绘制 Telegram 风格的 32 dp 圆形回复进度环与白色箭头。
+  void paintBadge(Canvas canvas, Size size) {
+    final drag = -offset;
+    if (drag <= _revealStart * 0.5) return;
     final progress = ((drag - _revealStart) / (_triggerAt - _revealStart))
         .clamp(0.0, 1.0);
-    return GestureDetector(
-      behavior: HitTestBehavior.translucent,
-      onHorizontalDragUpdate: _onDragUpdate,
-      onHorizontalDragEnd: _onDragEnd,
-      onHorizontalDragCancel: _onDragEnd,
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          Transform.translate(
-            offset: Offset(_offset, 0),
-            child: widget.child,
-          ),
-          if (drag > _revealStart * 0.5)
-            Positioned(
-              right: 12,
-              top: 0,
-              bottom: 0,
-              child: IgnorePointer(
-                child: Center(
-                  child: CustomPaint(
-                    size: const Size.square(32),
-                    painter: _ReplyBadgePainter(
-                      progress: progress,
-                      filled: _triggered || progress >= 1,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ReplyBadgePainter extends CustomPainter {
-  const _ReplyBadgePainter({required this.progress, required this.filled});
-
-  final double progress;
-  final bool filled;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final center = size.center(Offset.zero);
+    final filled = _triggered || progress >= 1.0;
+    final center = Offset(size.width - 28, size.height / 2);
     final radius = 16.0 * (0.65 + 0.35 * progress);
-    final circlePaint = Paint()
-      ..isAntiAlias = true
-      ..color = const Color(0x66000000).withValues(alpha: 0.42 * progress);
     if (filled) {
-      canvas.drawCircle(center, radius, circlePaint);
+      canvas.drawCircle(
+        center,
+        radius,
+        Paint()
+          ..isAntiAlias = true
+          ..color = const Color(0x66000000).withValues(alpha: 0.42 * progress),
+      );
     } else {
       canvas.drawArc(
         Rect.fromCircle(center: center, radius: radius - 1),
@@ -159,7 +164,6 @@ class _ReplyBadgePainter extends CustomPainter {
           ..color = const Color(0x88000000).withValues(alpha: 0.55 * progress),
       );
     }
-    // 绘制居中白色回复箭头。
     final arrow = Paint()
       ..isAntiAlias = true
       ..style = PaintingStyle.stroke
@@ -182,7 +186,8 @@ class _ReplyBadgePainter extends CustomPainter {
     canvas.restore();
   }
 
-  @override
-  bool shouldRepaint(_ReplyBadgePainter old) =>
-      old.progress != progress || old.filled != filled;
+  void dispose() {
+    _ticker?.dispose();
+    _ticker = null;
+  }
 }
