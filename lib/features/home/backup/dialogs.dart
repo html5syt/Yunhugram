@@ -9,6 +9,7 @@ import '../../../ui/outline_field.dart';
 import '../../../ui/theme.dart';
 import 'service.dart';
 
+/// 弹窗让用户勾选需要导入或导出的备份内容。
 Future<Set<BackupPart>?> selectBackupParts(
   BuildContext context,
   Strings s,

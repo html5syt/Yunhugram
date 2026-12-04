@@ -99,7 +99,7 @@ class _QrScene extends StatelessWidget {
                       card: true,
                       child: Semantics(
                         image: true,
-                        label: '${s('profileQr')} · $name',
+                        label: '${s('profileQr')} $name',
                         child: Stack(
                           fit: StackFit.expand,
                           children: [

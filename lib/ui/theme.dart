@@ -158,7 +158,7 @@ typedef TgPalette = ({
   TgNavigationColors navigation,
 });
 
-/// 未指定主题时跟随系统。自绘组件在构建时取色，不在绘制时访问上下文。
+/// 未指定主题时跟随系统。自绘组件在创建时取色，不在绘制时访问上下文。
 class TgTheme extends InheritedTheme {
   const TgTheme({required this.palette, required super.child, super.key});
 

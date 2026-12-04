@@ -60,7 +60,7 @@ class _ProfileActivityPageState extends State<ProfileActivityPage> {
             subtitle: [
               plan['description'],
               _price(plan['price'], prefix: '¥'),
-            ].where((part) => part != null && part != '').join(' · '),
+            ].where((part) => part != null && part != '').join('  '),
             divider: true,
           ),
       ],
@@ -88,7 +88,7 @@ class _ProfileActivityPageState extends State<ProfileActivityPage> {
               '${s('coinMemberPrice')} $price',
             if (product['stock'] case final num stock)
               '${s('coinStock')} $stock',
-          ].join(' · '),
+          ].join('  '),
           onTap: _details(product),
           divider: true,
         ),

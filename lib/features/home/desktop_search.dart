@@ -179,7 +179,7 @@ class _DesktopSearchViewState extends State<_DesktopSearchView> {
             .split(_wordBreak)
             .where((word) => word.isNotEmpty)
             .toList(growable: false);
-        // 尚未接入桌面搜索建议与历史。空关键词显示最近会话。
+        // 暂未添加桌面搜索建议与历史，空关键词时展示最近会话。
         final local = _local = [
           for (final row in widget.local)
             if (_matches(row.peer, words)) row,

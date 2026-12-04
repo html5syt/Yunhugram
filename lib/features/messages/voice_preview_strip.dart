@@ -11,7 +11,7 @@ import '../../ui/painting/text_layout.dart';
 import '../../ui/theme.dart';
 import 'voice_draft.dart';
 
-/// 播放进度只重绘波形，不再构建输入栏。
+/// 播放进度变化时只重绘波形，不重新生成输入栏。
 class ChatVoicePreviewStrip extends StatefulWidget {
   const ChatVoicePreviewStrip({
     required this.draft,

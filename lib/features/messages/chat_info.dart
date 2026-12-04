@@ -18,6 +18,7 @@ import 'chat_board.dart';
 import 'chat_members.dart';
 import 'chat_settings.dart';
 
+/// 打开私聊或群聊资料页，展示头像、简介、成员、通知与群看板入口。
 Future<void> openChatInfo(
   BuildContext context,
   CoreClient client,

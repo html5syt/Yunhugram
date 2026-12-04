@@ -1,7 +1,7 @@
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
-/// 直接给绘制内容着色，不在动画帧中构建子控件或重新排版。
+/// 直接给绘制内容着色，不在动画帧中重新生成子控件或重新排版。
 /// 若子内容已使用当前颜色，可以跳过滤镜。
 class TgAnimatedTint extends SingleChildRenderObjectWidget {
   const TgAnimatedTint({

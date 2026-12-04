@@ -16,7 +16,7 @@
 
 - 对象池 `pp+0x4e370`：`v1/user/verification-register`。
 - ARM64 引用指令 `0x16ee6dc`，所属函数 `0x16ee598`，调用发送函数 `0x8bfd98`。
-- `0x16ee5f8` 到 `0x16ee660` 构建的键值：`mobile`、`captcha`、`deviceId`、`platform`、`nickname`、`inviteCode`。
+- `0x16ee5f8` 到 `0x16ee660` 拼装的字段名：`mobile`、`captcha`、`deviceId`、`platform`、`nickname`、`inviteCode`。
 - 平台字段原样本是 `android`，设备字段来自平台设备标识。客户端实现会按运行平台使用稳定随机设备标识。
 
 以上仅为静态分析，尚未使用账号完成注册／登录验证。不将地址发现等同于后端实时有效性，不猜测不存在的邮箱注册接口。
@@ -79,7 +79,7 @@ Android 以 [DrKLO/Telegram 的固定提交](https://github.com/DrKLO/Telegram/t
 
 桌面历史日期参考同一固定提交的 `DateBadge`、`ServiceMessagePainter::PaintDate`、`HistoryInner::enumerateDates`、`scrollDateCheck`、`scrollDateCheckDownward` 和 `langDayOfMonthFull`。圆角取标签参考高度的一半并向下取整；常规宽度在栏内居中，宽栏模式下在左侧 542 像素内居中。日夜底色取原版默认配色和内置夜间配色，使用 Flutter 的字形排版与光栅化。
 
-桌面气泡参考同一固定提交的 `Message::countGeometry`、`countMessageRounding`、`drawBottomInfo`、`PaintSolidBubble` 和 `Element::computeIsAttachToPrevious`。原版 `Telegram/Resources/icons/bubble_tail*.png` 的三档原件已核对 Git 对象摘要，保存在 [assets/telegram/source](../assets/telegram/source)；准备脚本转换灰度遮罩，右尾在绘制时镜像。发送者颜色取原版色表，云湖账号按编号分配。
+桌面气泡参考同一固定提交的 `Message::countGeometry`、`countMessageRounding`、`drawBottomInfo`、`PaintSolidBubble` 和 `Element::computeIsAttachToPrevious`。原版 `Telegram/Resources/icons/bubble_tail*.png` 的三档原件已核对 Git 对象摘要，保存在 [assets/telegram/source](../assets/telegram/source)；准备脚本转换单通道透明度遮罩，右尾在绘制时水平翻转。发送者颜色取原版色表，云湖账号按编号分配。
 
 桌面消息头像参考 `Message::hasFromPhoto`、`HistoryInner::enumerateUserpics` 和 `EmptyUserpic::paintCircle`。头像从云湖消息的发送者字段读取；没有头像时复用现有的渐变底色与首字绘制。
 
@@ -87,13 +87,13 @@ Android 以 [DrKLO/Telegram 的固定提交](https://github.com/DrKLO/Telegram/t
 
 桌面更多菜单参考 `infoTopBarMenu`、`topBarMenuPosition`、`popupMenuWithIcons`、`menuWithIcons`、`PopupMenu::prepareGeometryFor` 和 `Menu::Action`。日夜配色分别取默认与内置夜间色表。`menu/groups_create`、`menu/bot_add`、`menu/leave`、`settings/reload` 与 `lib_ui` 的 `title_menu_dots` 三档原件已核对 Git 对象摘要，保存在 [assets/telegram/source](../assets/telegram/source)。
 
-桌面搜索框参考同一固定提交的 `dialogsFilter`、`dialogsCancelSearch`、`Widget::updateCancelSearch` 和 `lib_ui` 的 `defaultInputField`；搜索结果参考 `InnerWidget::paintPeerSearchResult` 与 `searchedBarHeight`。云湖首页搜索只接入对象结果，不假造 Telegram 用户名或消息结果。桌面连接提示位置参考 `ConnectionState::createWidget`。
+桌面搜索框参考同一固定提交的 `dialogsFilter`、`dialogsCancelSearch`、`Widget::updateCancelSearch` 和 `lib_ui` 的 `defaultInputField`；搜索结果参考 `InnerWidget::paintPeerSearchResult` 与 `searchedBarHeight`。云湖首页搜索只展示对象结果，不假造 Telegram 用户名或消息结果。桌面连接提示位置参考 `ConnectionState::createWidget`。
 
 本人资料参考同一 Telegram Android 固定提交的 `ProfileActivity`、`TextCell`、`TextDetailCell` 和 `ActionIntroActivity`。左侧二维码图标来自 `outline_header_qr_24.xml`；相机按钮使用 `camera_outline.json` 并停在原版第 85 帧；手机号说明使用 `utyan_change_number.json`。移动端抬头的收拢位置参考 `ProfileActivity` 的头像缩放与文字排版。生日滚轮和资料行跟随日夜配色，活动名称及个人二维码内容来自云湖。
 
 扫码遮罩参照同一提交的 `CameraScanActivity.updateNormalBounds`；相册和闪光灯采用原版 `qr_gallery` 与 `qr_flashlight`。
 
-本人二维码场景参考同一提交的 `QrShareView`、`QrCodeLayer` 和 `TelegramQRCodeWriter`，码点从中心向外展开，动画结束后释放绘制用的图像。复用 `plane_logo_plain.json`、`msg_qr_scan`、`msg_share`、`msg_download`。不接入依赖 Telegram 服务的付费消息、主题和临时码；Linux 分享和旧版 Android 保存分别由文件选择器和系统分享面板提供。
+本人二维码场景参考同一提交的 `QrShareView`、`QrCodeLayer` 和 `TelegramQRCodeWriter`，码点从中心向外展开，动画结束后释放绘制用的图像。复用 `plane_logo_plain.json`、`msg_qr_scan`、`msg_share`、`msg_download`。不包含依赖 Telegram 服务的付费消息、主题和临时码；Linux 分享和旧版 Android 保存分别由文件选择器和系统分享面板提供。
 
 群看板入口使用 Telegram 的置顶条样式。现有云湖协议仅标记文本、Markdown 和 HTML；尚无可验证的 A2UI 看板样例，不把 HTML 当作卡片执行。若后续确认看板有 A2UI 格式，再复用聊天卡片的解析与渲染组件。
 
@@ -104,6 +104,6 @@ Android 以 [DrKLO/Telegram 的固定提交](https://github.com/DrKLO/Telegram/t
 ## 本机备份
 
 备份只含本机留存的记录，每个会话最多 1000 条、2 MiB，不含附件文件。单个备份的加密前大小上限为 16 MiB；聊天记录部分超过限制时不会生成不完整的备份。导入只更新本机数据，不补写服务器历史；已下载的同编号记录优先于导入记录。
-设置的「关于云湖」沿用 Telegram `SettingsActivity` 帮助区的分组和图标；更新入口只打开 Yunhugram 发布页。原客户端的模型备案公示地址尚未确认，确认后再接入。
+设置的「关于云湖」沿用 Telegram `SettingsActivity` 帮助区的分组和图标；更新入口只打开 Yunhugram 发布页。原客户端的模型备案公示地址尚未确认，确认后再添加。
 
 Android 锁定录音的暂停与试听参考固定提交的 `ChatActivityEnterView.RecordCircle` 和 `RecordedAudioPlayerView`，删除图标使用原版 `res/raw/chat_audio_record_delete_2.json`。云湖版本保留 AAC/M4A；Android 逐帧拼接续录片段。试听手柄按 `RecordedAudioPlayerView` 保留至少一秒与 30 dp 的选区；Android 在发送或续录时重封装所选 AAC 帧。Windows 录音参考固定版本的 `history_view_voice_record_bar.cpp`，锁定后点停止进入试听，继续录音直接应用裁剪。Windows Media Foundation 与 Android 原生封装共用同一套录音文件管理，均不重新编码。桌面录音条的完整转场仍需校正。

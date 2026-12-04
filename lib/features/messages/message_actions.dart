@@ -14,6 +14,7 @@ import 'message.dart';
 import 'media/page.dart';
 import 'video/viewer.dart';
 
+/// 汇总单条消息下方展示的内联按钮行，包含机器人按钮、媒体与文档操作。
 List<List<InlineAction>> messageActions(
   ChatMessage message,
   Strings s, {

@@ -12,6 +12,7 @@ import 'editor.dart';
 import 'rows.dart';
 import 'store.dart';
 
+/// 本地聊天文件夹管理页，支持新建、编辑、排序与删除。
 class FolderSettings extends StatelessWidget {
   const FolderSettings({
     required this.app,
@@ -116,7 +117,7 @@ class FolderSettings extends StatelessWidget {
                         s(
                           'folderSelectedChats',
                         ).replaceFirst('{count}', '${folder.included.length}'),
-                    ].join(' · '),
+                    ].join(s.locale.languageCode == 'en' ? ', ' : '、'),
                     leading: ReorderableDragStartListener(
                       index: i,
                       enabled: !store.busy,

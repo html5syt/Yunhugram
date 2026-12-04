@@ -2,7 +2,7 @@ import 'package:flutter/foundation.dart' show ChangeNotifier;
 import 'package:flutter/painting.dart';
 import '../../ui/painting/cell_image.dart';
 
-/// 一个历史列表只加载一份原版尾尖遮罩，发送方向使用同一张图的镜像。
+/// 一个历史列表只加载一份原版尾尖遮罩，发送方向水平翻转同一张图。
 class DesktopBubbleTail extends ChangeNotifier {
   static const width = 6.0, height = 10.0;
   static const _asset = AssetImage('assets/telegram/bubble_tail.png');

@@ -75,7 +75,7 @@ class _AddContactPanelState extends State<AddContactPanel> {
         const SizedBox(height: 16),
         if (widget.target case final target?)
           Text(
-            '${target.name} · ${s(target.type == 2
+            '${target.name}  ${s(target.type == 2
                 ? 'groups'
                 : target.type == 3
                 ? 'bots'

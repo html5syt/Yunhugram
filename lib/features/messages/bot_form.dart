@@ -9,6 +9,7 @@ import '../../ui/switch_mark.dart';
 import '../../ui/theme.dart';
 import 'bot_command.dart';
 
+/// 解析并弹出机器人指令表单，供用户填写后提交。
 Future<Map<String, Object>?> showBotForm(
   BuildContext context,
   Strings s,

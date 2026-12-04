@@ -16,7 +16,7 @@ class ChatBotCommand {
   final String name, description, botName, hint, defaultText, form;
   String get label => name.startsWith('/') ? name : '/$name';
   String get subtitle =>
-      [description, botName].where((s) => s.isNotEmpty).join(' · ');
+      [description, botName].where((s) => s.isNotEmpty).join('  ');
 }
 
 /// 云湖旧式表单为各字段提交结构化值，不执行服务端提供的代码。

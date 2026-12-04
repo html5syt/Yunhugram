@@ -22,7 +22,7 @@ class _DesktopMenuRoute extends RawDialogRoute<String> {
       reducedMotion ? Duration.zero : const Duration(milliseconds: 150);
 }
 
-/// 菜单边缘对齐顶栏；窗口下方空间不足时向上打开。
+/// 菜单边缘紧贴顶栏；窗口下方空间不足时改为向上展开。
 class _DesktopMenuOverlay extends StatelessWidget {
   const _DesktopMenuOverlay({
     required this.anchor,
