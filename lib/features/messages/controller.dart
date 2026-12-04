@@ -377,6 +377,43 @@ class MessageController extends ChangeNotifier {
     await load();
   }
 
+  /// 读取指定已编辑消息的历史编辑记录。
+  Future<List<({String text, DateTime editedAt})>> loadEditHistory(
+    ChatMessage message,
+  ) async {
+    if (_disposed) return const [];
+    final res = await client.request('getMessageEditHistory', {
+      'generation': generation,
+      'chatId': peer.id,
+      'chatType': peer.type,
+      'msgId': message.id,
+      'page': 1,
+      'size': 20,
+    });
+    final list = (res['list'] as List? ?? const []).cast<Map<String, dynamic>>();
+    final out = <({String text, DateTime editedAt})>[];
+    for (final row in list) {
+      final raw = row['contentOld'] as String? ?? '';
+      var text = raw;
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map && decoded['text'] is String) {
+          text = decoded['text'] as String;
+        }
+      } on FormatException {
+        // 服务端直接返回纯文本时按原样展示。
+      }
+      final ms = (row['msgTime'] as num?)?.toInt() ??
+          (row['createTime'] as num?)?.toInt() ??
+          0;
+      out.add((
+        text: text,
+        editedAt: DateTime.fromMillisecondsSinceEpoch(ms),
+      ));
+    }
+    return out;
+  }
+
   /// 将指定消息转发至一个或多个目标会话。
   Future<void> forward(
     ChatMessage message,

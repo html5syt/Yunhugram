@@ -9,6 +9,7 @@ import '../../../ui/load_state.dart';
 import '../../../ui/service_label.dart';
 import '../../../ui/theme/theme.dart';
 import '../bubbles/bubble.dart';
+import '../bubbles/swipe_reply.dart';
 import '../attachment_kind.dart';
 import '../media/page.dart';
 import '../video/viewer.dart';
@@ -257,8 +258,8 @@ class _MessageHistoryState extends State<MessageHistory>
                               strings,
                               playing: voiceState?.playing == true,
                             );
-                            return MessageBubble(
-                              key: key,
+                            final cell = MessageBubble(
+                              key: widget.onReply == null ? key : null,
                               actions: actions,
                               voicePlayback: voiceState,
                               onVoiceSeek:
@@ -372,6 +373,16 @@ class _MessageHistoryState extends State<MessageHistory>
                                 group: group,
                                 desktop: desktop,
                               ),
+                            );
+                            if (widget.onReply == null || message.recalled) {
+                              return cell;
+                            }
+                            return SwipeToReply(
+                              key: key,
+                              enabled: true,
+                              desktop: desktop,
+                              onReply: () => widget.onReply!(message),
+                              child: cell,
                             );
                           }
 

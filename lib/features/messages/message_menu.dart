@@ -6,6 +6,7 @@ import '../../l10n/strings.dart';
 import '../../ui/controls/menu.dart';
 import '../../ui/dialogs.dart';
 import 'controller.dart';
+import 'edit_history_sheet.dart';
 import 'forward_sheet.dart';
 import 'message.dart';
 
@@ -52,6 +53,8 @@ Future<void> showMessageContextMenu({
     if (copyable.isNotEmpty)
       TgMenuItem('copy', strings('copy'), 'menu_copy_s'),
     if (editable) TgMenuItem('edit', strings('edit'), 'msg_edit'),
+    if (message.edited)
+      TgMenuItem('editHistory', strings('editHistory'), 'msg_edit'),
     if (canRecall || message.outgoing)
       TgMenuItem(
         'recall',
@@ -89,6 +92,13 @@ Future<void> showMessageContextMenu({
       await Clipboard.setData(ClipboardData(text: copyable));
     case 'edit':
       onEdit(message);
+    case 'editHistory':
+      await showEditHistorySheet(
+        context: context,
+        strings: strings,
+        model: model,
+        message: message,
+      );
     case 'recall':
       if (!await confirmTg(
             context,

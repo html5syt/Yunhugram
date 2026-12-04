@@ -116,6 +116,8 @@ const enStrings = {
   'edit': 'Edit',
   'editMessage': 'Edit Message',
   'edited': 'edited',
+  'editHistory': 'Edit History',
+  'editHistoryEmpty': 'No earlier edits found',
   'recall': 'Recall',
   'recallConfirm': 'Recall this message for everyone?',
   'deleteMessageConfirm': 'Delete this message for yourself?',

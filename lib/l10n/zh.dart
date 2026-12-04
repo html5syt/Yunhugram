@@ -111,6 +111,8 @@ const zhStrings = {
   'edit': '编辑',
   'editMessage': '编辑消息',
   'edited': '已编辑',
+  'editHistory': '编辑记录',
+  'editHistoryEmpty': '暂无历史编辑记录',
   'recall': '撤回',
   'recallConfirm': '确定撤回这条消息？',
   'deleteMessageConfirm': '仅从本机和自己的记录中删除这条消息？',

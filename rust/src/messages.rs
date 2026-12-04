@@ -27,6 +27,7 @@ impl Engine {
                 | "recallMessage"
                 | "deleteMessage"
                 | "forwardMessage"
+                | "getMessageEditHistory"
         ) && args["generation"].as_u64() != Some(self.generation)
         {
             return Err(CoreError::new("request", "请在当前账号中重新打开这条消息"));
@@ -281,6 +282,18 @@ impl Engine {
                     )
                     .await?;
                 Ok(json!({}))
+            }
+            "getMessageEditHistory" => {
+                let msg_id = required(args, "msgId")?;
+                let page = args["page"].as_u64().unwrap_or(1).max(1);
+                let size = args["size"].as_u64().unwrap_or(20).clamp(1, 50);
+                self.net
+                    .json(
+                        "v1/msg/list-message-edit-record",
+                        &self.token,
+                        json!({"msgId": msg_id, "page": page, "size": size}),
+                    )
+                    .await
             }
             _ => Err(CoreError::new("request", "未知的消息操作")),
         }
