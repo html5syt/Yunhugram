@@ -25,6 +25,7 @@ impl Engine {
                 | "sendChatAttachment"
                 | "editMessage"
                 | "recallMessage"
+                | "recallMessagesBatch"
                 | "deleteMessage"
                 | "forwardMessage"
                 | "getMessageEditHistory"
@@ -234,6 +235,35 @@ impl Engine {
                     .net
                     .protobuf(
                         "v1/msg/recall-msg",
+                        &self.token,
+                        Method::POST,
+                        request.encode_to_vec(),
+                    )
+                    .await?;
+                Ok(json!({}))
+            }
+            "recallMessagesBatch" => {
+                let ids: Vec<String> = args["msgIds"]
+                    .as_array()
+                    .map(|list| {
+                        list.iter()
+                            .filter_map(|v| v.as_str().map(str::to_owned))
+                            .filter(|s| !s.is_empty())
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                if ids.is_empty() {
+                    return Err(CoreError::new("request", "请选择要撤回的消息"));
+                }
+                let request = RecallMessage {
+                    msg_id: ids,
+                    chat_id,
+                    chat_type,
+                };
+                let _: StatusResponse = self
+                    .net
+                    .protobuf(
+                        "v1/msg/recall-msg-batch",
                         &self.token,
                         Method::POST,
                         request.encode_to_vec(),

@@ -120,8 +120,28 @@ extension _MessageHistoryItem on _MessageHistoryState {
                                       );
                                     },
                               data: message,
+                              selectionMode: widget.selectedIds.isNotEmpty,
+                              selected: widget.selectedIds.contains(message.id),
+                              onToggleSelect:
+                                  message.recalled ||
+                                      widget.onToggleSelect == null
+                                  ? null
+                                  : () => widget.onToggleSelect!(message),
+                              onQuoteTap:
+                                  message.recalled ||
+                                      message.quoteId.isEmpty ||
+                                      widget.onQuoteJump == null
+                                  ? null
+                                  : () => widget.onQuoteJump!(message.quoteId),
+                              highlightPulse:
+                                  widget.highlightedMessage?.value?.id ==
+                                      message.id
+                                  ? widget.highlightedMessage!.value!.pulse
+                                  : 0,
                               onQuickReply:
-                                  message.recalled || widget.onReply == null
+                                  message.recalled ||
+                                      widget.selectedIds.isNotEmpty ||
+                                      widget.onReply == null
                                   ? null
                                   : () => widget.onReply!(message),
                               onContextMenu:
@@ -137,6 +157,7 @@ extension _MessageHistoryItem on _MessageHistoryState {
                                       message: message,
                                       onReply: widget.onReply!,
                                       onEdit: widget.onEdit!,
+                                      onSelect: widget.onToggleSelect,
                                       canRecall:
                                           group &&
                                           widget.selfId.isNotEmpty &&

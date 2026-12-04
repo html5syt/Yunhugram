@@ -95,6 +95,18 @@ extension MessageControllerActions on MessageController {
     }
   }
 
+  /// 批量撤回选中的多条消息并刷新历史记录。
+  Future<void> recallBatch(List<ChatMessage> items) async {
+    if (_disposed || items.isEmpty) return;
+    await client.request('recallMessagesBatch', {
+      'generation': generation,
+      'chatId': peer.id,
+      'chatType': peer.type,
+      'msgIds': [for (final item in items) item.id],
+    });
+    await load();
+  }
+
   /// 撤回指定消息并同步刷新历史记录。
   Future<void> recall(ChatMessage message) async {
     if (_disposed) return;

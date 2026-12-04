@@ -30,6 +30,11 @@ class MessageBubble extends LeafRenderObjectWidget {
     this.onVoiceSeek,
     this.onContextMenu,
     this.onQuickReply,
+    this.onQuoteTap,
+    this.selectionMode = false,
+    this.selected = false,
+    this.onToggleSelect,
+    this.highlightPulse = 0,
     this.joinAbove = false,
     this.joinBelow = false,
     super.key,
@@ -45,7 +50,9 @@ class MessageBubble extends LeafRenderObjectWidget {
   final VoicePlaybackState? voicePlayback;
   final ValueChanged<double>? onVoiceSeek;
   final ValueChanged<Offset>? onContextMenu;
-  final VoidCallback? onQuickReply;
+  final VoidCallback? onQuickReply, onQuoteTap, onToggleSelect;
+  final bool selectionMode, selected;
+  final int highlightPulse;
   final List<List<InlineAction>> actions;
   final Future<void> Function(InlineAction)? onAction;
   final DesktopBubbleTail? tail;
@@ -71,10 +78,18 @@ class MessageBubble extends LeafRenderObjectWidget {
     );
     box.configureRole(onRole);
     box.configureContextMenu(onContextMenu);
+    final reduced = MediaQuery.disableAnimationsOf(context);
+    box.configureQuoteTap(onQuoteTap);
+    box.configureSelection(
+      selectionMode: selectionMode,
+      selected: selected,
+      onToggle: onToggleSelect,
+    );
+    box.configureHighlight(highlightPulse, reduceMotion: reduced);
     box.configureSwipeReply(
       onQuickReply,
       desktop: desktop,
-      reduceMotion: MediaQuery.disableAnimationsOf(context),
+      reduceMotion: reduced,
     );
     if (actions.isNotEmpty || box.hasKeyboard) {
       box.configureKeyboard(

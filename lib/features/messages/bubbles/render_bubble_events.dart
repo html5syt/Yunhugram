@@ -128,6 +128,13 @@ extension _BubbleInteraction on RenderMessageBubble {
     canvas.save();
     canvas.translate(offset.dx, offset.dy);
     canvas.clipRect(Offset.zero & size);
+    if (_selected || _highlightOpacity > 0) {
+      final bandAlpha = _selected ? 0.16 : 0.22 * _highlightOpacity;
+      canvas.drawRect(
+        Offset.zero & size,
+        _paint..color = _senderColor.withValues(alpha: bandAlpha),
+      );
+    }
     final swipe = _swipe;
     if (swipe != null && swipe.offset != 0) {
       swipe.paintBadge(canvas, size);
@@ -180,6 +187,11 @@ extension _BubbleInteraction on RenderMessageBubble {
       if (_media!.kind != ChatAttachmentKind.image &&
           _media!.kind != ChatAttachmentKind.video) {
         _time.paint(canvas, layout.time, color: colors.time);
+        if (data.outgoing && !data.dimmed) {
+          _paintSentCheck(canvas, layout.time, colors.time);
+        }
+      } else if (data.outgoing && !data.dimmed) {
+        _paintSentCheck(canvas, layout.time, BubbleMediaContent.white);
       }
     } else {
       _body.paint(
@@ -188,13 +200,83 @@ extension _BubbleInteraction on RenderMessageBubble {
         color: data.dimmed ? _dimmedColor : colors.text,
       );
       _time.paint(canvas, layout.time, color: colors.time);
+      if (data.outgoing && !data.dimmed) {
+        _paintSentCheck(canvas, layout.time, colors.time);
+      }
     }
     _keyboard?.paint(canvas);
+    if (_selectionMode) {
+      _paintSelectionCheck(canvas, size, layout, data.outgoing);
+    }
     canvas.restore();
   }
 
 
+  void _paintSentCheck(Canvas canvas, Offset timeOrigin, Color color) {
+    final x = timeOrigin.dx + _time.width + 3;
+    final y = timeOrigin.dy + _time.height * 0.55;
+    final stroke = Paint()
+      ..isAntiAlias = true
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.45
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    final path = Path()
+      ..moveTo(x, y)
+      ..lineTo(x + 3.2, y + 3.0)
+      ..lineTo(x + 9.6, y - 3.6);
+    canvas.drawPath(path, stroke);
+  }
+
+  void _paintSelectionCheck(
+    Canvas canvas,
+    Size size,
+    BubbleLayout layout,
+    bool outgoing,
+  ) {
+    final bubble = layout.desktop?.outerRect ?? layout.android!.getBounds();
+    final center = Offset(
+      outgoing ? 20.0 : size.width - 20.0,
+      bubble.center.dy,
+    );
+    const radius = 10.5;
+    if (_selected) {
+      canvas.drawCircle(center, radius, _paint..color = _senderColor);
+      final tick = Paint()
+        ..isAntiAlias = true
+        ..color = const Color(0xffffffff)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.0
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round;
+      final path = Path()
+        ..moveTo(center.dx - 4.2, center.dy + 0.2)
+        ..lineTo(center.dx - 1.2, center.dy + 3.2)
+        ..lineTo(center.dx + 4.8, center.dy - 3.2);
+      canvas.drawPath(path, tick);
+    } else {
+      canvas.drawCircle(
+        center,
+        radius - 1,
+        Paint()
+          ..isAntiAlias = true
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.8
+          ..color = _dimmedColor.withValues(alpha: 0.7),
+      );
+    }
+  }
+
   void _handleBubbleEvent(PointerEvent event, BoxHitTestEntry entry) {
+    if (_selectionMode) {
+      if (event is PointerDownEvent && _onToggleSelect != null) {
+        (_selectTap ??= TapGestureRecognizer()
+              ..onTap = () => _onToggleSelect?.call())
+            .addPointer(event);
+      }
+      return;
+    }
     _swipe?.handlePointer(event);
     if (event is PointerDownEvent) {
       if (_onContextMenu != null &&
@@ -216,6 +298,13 @@ extension _BubbleInteraction on RenderMessageBubble {
               ..onLongPressStart = (details) =>
                   _onContextMenu?.call(details.globalPosition))
             .addPointer(event);
+      }
+      if (_onQuoteTap != null &&
+          (_layout?.quote?.contains(event.localPosition) ?? false)) {
+        (_quoteTap ??= TapGestureRecognizer()
+              ..onTap = () => _onQuoteTap?.call())
+            .addPointer(event);
+        return;
       }
       if (_mediaAt(event.localPosition)) {
         if (_voiceWaveAt(event.localPosition)) {

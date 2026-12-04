@@ -33,6 +33,32 @@ Future<void> showForwardSheet({
   }
 }
 
+/// 批量将选中的多条消息依次转发至同一目标会话。
+Future<bool> showForwardBatchSheet({
+  required BuildContext context,
+  required Strings strings,
+  required MessageController model,
+  required List<ChatMessage> messages,
+}) async {
+  if (messages.isEmpty) return false;
+  final target = await showTgPanel<Peer>(
+    context,
+    (panel) => _ForwardPicker(client: model.client, strings: strings),
+    label: strings('forwardTo'),
+  );
+  if (target == null || !context.mounted) return false;
+  try {
+    for (final message in messages) {
+      await model.forward(message, [(chatId: target.id, chatType: target.type)]);
+    }
+    if (context.mounted) await noticeTg(context, strings, strings('forwarded'));
+    return true;
+  } on ClientError catch (e) {
+    if (context.mounted) await noticeTg(context, strings, e.message);
+    return false;
+  }
+}
+
 class _ForwardPicker extends StatefulWidget {
   const _ForwardPicker({required this.client, required this.strings});
   final CoreClient client;

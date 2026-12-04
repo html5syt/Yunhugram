@@ -37,6 +37,7 @@ Future<void> showMessageContextMenu({
   required ChatMessage message,
   required ValueChanged<ChatMessage> onReply,
   required ValueChanged<ChatMessage> onEdit,
+  ValueChanged<ChatMessage>? onSelect,
   bool canRecall = false,
 }) async {
   if (message.recalled) return;
@@ -50,6 +51,8 @@ Future<void> showMessageContextMenu({
   final items = <TgMenuItem>[
     TgMenuItem('reply', strings('reply'), 'msg_arrow_forward'),
     TgMenuItem('forward', strings('forward'), 'msg_arrow_forward'),
+    if (onSelect != null)
+      TgMenuItem('select', strings('selectMessage'), 'ic_ab_done'),
     if (copyable.isNotEmpty)
       TgMenuItem('copy', strings('copy'), 'menu_copy_s'),
     if (editable) TgMenuItem('edit', strings('edit'), 'msg_edit'),
@@ -81,6 +84,8 @@ Future<void> showMessageContextMenu({
   switch (action) {
     case 'reply':
       onReply(message);
+    case 'select':
+      onSelect?.call(message);
     case 'forward':
       await showForwardSheet(
         context: context,

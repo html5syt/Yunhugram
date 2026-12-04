@@ -198,6 +198,8 @@ BubbleLayout measureAndroidBubble(
   final quoteHeight = hasQuote ? quote.height + 10.0 : 0.0;
   final quoteWidth = hasQuote ? math.min(maxText, quote.width + 16.0) : 0.0;
   time.layout(data.time, Tg.text(12), env, maxText);
+  final checkSpace = data.outgoing && !data.dimmed ? 16.0 : 0.0;
+  final stampWidth = time.width + checkSpace;
   _layoutBubbleBody(data, Tg.text(16, color: bodyColor), env, maxText, body, linkColor: linkColor, codeBg: codeBg);
   final media = _mediaSize(data, maxText);
   final lines = media == null ? body.lines : const <LineMetrics>[];
@@ -207,13 +209,13 @@ BubbleLayout measureAndroidBubble(
       media == null &&
       env.direction == TextDirection.ltr &&
       (lines.isEmpty || lines.last.left < 1) &&
-      lastLine + _gap + time.width <= maxText;
+      lastLine + _gap + stampWidth <= maxText;
   final textWidth = math.max(
     math.max(
       math.max(media?.width ?? body.width, sender.width + roleWidth),
       quoteWidth,
     ),
-    inline ? lastLine + _gap + time.width : time.width,
+    inline ? lastLine + _gap + stampWidth : stampWidth,
   );
   final isFrame = data.media?.frame == true && media != null;
   final sidePad = isFrame ? 2.0 : _side;
@@ -269,8 +271,8 @@ BubbleLayout measureAndroidBubble(
         : null,
     time: Offset(
       isFrame
-          ? mediaRect!.right - time.width - 8
-          : x + bubbleWidth - _side - time.width,
+          ? mediaRect!.right - stampWidth - 8
+          : x + bubbleWidth - _side - stampWidth,
       timeY,
     ),
     android: bubbleOutline(
@@ -332,11 +334,13 @@ BubbleLayout measureDesktopBubble(
   final quoteHeight = hasQuote ? quote.height + 8.0 : 0.0;
   final quoteWidth = hasQuote ? math.min(maxText, quote.width + 16.0) : 0.0;
   time.layout(data.time, _desktopText, env, maxText);
+  final checkSpace = data.outgoing && !data.dimmed ? 16.0 : 0.0;
+  final stampWidth = time.width + checkSpace;
   _layoutBubbleBody(data, _desktopText.copyWith(color: bodyColor), env, maxText, body, linkColor: linkColor, codeBg: codeBg);
   final media = _mediaSize(data, maxText);
   final lines = media == null ? body.lines : const <LineMetrics>[];
   final lastLine = lines.isEmpty ? 0.0 : lines.last.width;
-  final skip = 12.0 + time.width - dateDx;
+  final skip = 12.0 + stampWidth - dateDx;
   final inline =
       media == null &&
       env.direction == TextDirection.ltr &&
@@ -347,7 +351,7 @@ BubbleLayout measureDesktopBubble(
       math.max(media?.width ?? body.width, sender.width + roleWidth),
       quoteWidth,
     ),
-    inline ? lastLine + skip : time.width,
+    inline ? lastLine + skip : stampWidth,
   );
   final isFrame = data.media?.frame == true && media != null;
   final sidePad = isFrame ? 2.0 : pad;
@@ -404,8 +408,8 @@ BubbleLayout measureDesktopBubble(
         : null,
     time: Offset(
       isFrame
-          ? mediaRect!.right - time.width - 8
-          : x + bubbleWidth - pad + dateDx - time.width,
+          ? mediaRect!.right - stampWidth - 8
+          : x + bubbleWidth - pad + dateDx - stampWidth,
       isFrame
           ? bodyEnd - time.height - 6
           : bottom - vertical + dateDy - time.height,

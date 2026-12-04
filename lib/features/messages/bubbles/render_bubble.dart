@@ -1,4 +1,5 @@
 import 'package:flutter/gestures.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/rendering.dart';
 import '../../../ui/painting/text_layout.dart';
 import '../../../ui/theme/theme.dart';
@@ -25,11 +26,17 @@ class RenderMessageBubble extends RenderBox {
       _time = TgTextLayout(),
       _role = TgTextLayout(),
       _quote = TgTextLayout(singleLine: false);
-  TapGestureRecognizer? _roleTap, _mediaTap;
+  TapGestureRecognizer? _roleTap, _mediaTap, _quoteTap, _selectTap;
   LongPressGestureRecognizer? _longPress;
   HorizontalDragGestureRecognizer? _voiceDrag;
   ValueChanged<Offset>? _onContextMenu;
+  VoidCallback? _onQuoteTap, _onToggleSelect;
   BubbleSwipeReply? _swipe;
+  bool _selectionMode = false, _selected = false;
+  int _highlightPulse = 0;
+  double _highlightOpacity = 0;
+  Ticker? _highlightTicker;
+  Duration? _highlightStart;
   VoicePlaybackState? _voicePlayback;
   ValueChanged<double>? _onVoiceSeek;
   bool _dark = false;
@@ -98,6 +105,54 @@ class RenderMessageBubble extends RenderBox {
   /// 设置长按或桌面右键触发的消息菜单回调。
   void configureContextMenu(ValueChanged<Offset>? onMenu) {
     _onContextMenu = onMenu;
+  }
+
+  /// 设置点击气泡内引用条后的跳转回调。
+  void configureQuoteTap(VoidCallback? onTap) {
+    _onQuoteTap = onTap;
+  }
+
+  /// 配置消息多选模式与当前选中状态，直接在画布内绘制勾选圆钮。
+  void configureSelection({
+    required bool selectionMode,
+    required bool selected,
+    VoidCallback? onToggle,
+  }) {
+    _onToggleSelect = onToggle;
+    if (_selectionMode == selectionMode && _selected == selected) return;
+    _selectionMode = selectionMode;
+    _selected = selected;
+    markNeedsPaint();
+  }
+
+  /// 对照 Telegram `ChatMessageCell` 触发 1000 毫秒高亮闪烁（700ms 保持 + 300ms 淡出）。
+  void configureHighlight(int pulse, {required bool reduceMotion}) {
+    if (pulse == _highlightPulse) return;
+    _highlightPulse = pulse;
+    if (pulse <= 0 || reduceMotion) {
+      _highlightTicker?.stop();
+      _highlightOpacity = 0;
+      markNeedsPaint();
+      return;
+    }
+    _highlightStart = null;
+    _highlightOpacity = 1;
+    (_highlightTicker ??= Ticker(_onHighlightTick)).stop();
+    _highlightTicker!.start();
+    markNeedsPaint();
+  }
+
+  void _onHighlightTick(Duration elapsed) {
+    _highlightStart ??= elapsed;
+    final ms = (elapsed - _highlightStart!).inMilliseconds;
+    if (ms >= 1000) {
+      _highlightOpacity = 0;
+      _highlightTicker?.stop();
+    } else {
+      final remaining = 1000 - ms;
+      _highlightOpacity = remaining >= 300 ? 1.0 : remaining / 300.0;
+    }
+    markNeedsPaint();
   }
 
   /// 配置移动端左滑回复与桌面端双击回复。
@@ -324,8 +379,10 @@ class RenderMessageBubble extends RenderBox {
 
   @override
   bool hitTestSelf(Offset position) =>
+      _selectionMode ||
       (_keyboard?.indexAt(position) ?? -1) >= 0 ||
       _mediaAt(position) ||
+      (_onQuoteTap != null && (_layout?.quote?.contains(position) ?? false)) ||
       (_openRole != null &&
           (_layout?.role?.inflate(6).contains(position) ?? false)) ||
       (_onContextMenu != null && _bubbleContains(position));
@@ -376,7 +433,10 @@ class RenderMessageBubble extends RenderBox {
   @override
   void dispose() {
     _mediaTap?.dispose();
+    _quoteTap?.dispose();
+    _selectTap?.dispose();
     _longPress?.dispose();
+    _highlightTicker?.dispose();
     _swipe?.dispose();
     _voiceDrag?.dispose();
     _mediaContent?.dispose();

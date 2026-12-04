@@ -1,4 +1,4 @@
-import 'package:flutter/services.dart' show LogicalKeyboardKey, PlatformException;
+import 'package:flutter/services.dart' show Clipboard, ClipboardData, LogicalKeyboardKey, PlatformException;
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -15,6 +15,8 @@ import 'package:intl/intl.dart';
 import 'chat_search_bar.dart';
 import 'chat_shells.dart';
 import 'desktop_info_sidebar.dart';
+import 'forward_sheet.dart';
+import 'selection_bar.dart';
 import 'composer_banner.dart';
 import 'mention_bar.dart';
 
@@ -36,6 +38,7 @@ import 'voice/voice_button.dart';
 import 'voice/voice_recording.dart';
 
 part 'page_composer.dart';
+part 'page_selection.dart';
 
 /// 移动端完整页面、桌面右侧详情共用同一聊天实现。
 class MessagePage extends StatefulWidget {
@@ -83,6 +86,9 @@ class _MessagePageState extends State<MessagePage> {
   final _chatSearchInput = TextEditingController();
   final _chatSearchFocus = FocusNode();
   final _jumpToIndex = ValueNotifier<int?>(null);
+  final _highlighted = ValueNotifier<({String id, int pulse})?>(null);
+  int _pulseCounter = 0;
+  final _selectedIds = <String>{};
   bool _chatSearching = false, _desktopInfoOpen = false;
   List<int> _searchMatches = const [];
   int _activeMatch = 0;
@@ -133,6 +139,7 @@ class _MessagePageState extends State<MessagePage> {
     _chatSearchInput.dispose();
     _chatSearchFocus.dispose();
     _jumpToIndex.dispose();
+    _highlighted.dispose();
     _board?.dispose();
     super.dispose();
   }
@@ -363,49 +370,6 @@ class _MessagePageState extends State<MessagePage> {
         : widget.strings('people');
   }
 
-  void _toggleChatSearch() {
-    setState(() {
-      _chatSearching = !_chatSearching;
-      if (!_chatSearching) {
-        _chatSearchInput.clear();
-        _searchMatches = const [];
-        _activeMatch = 0;
-        _jumpToIndex.value = null;
-      }
-    });
-    if (_chatSearching) _chatSearchFocus.requestFocus();
-  }
-
-  void _updateChatSearch() {
-    if (!_chatSearching) return;
-    final hits = findChatMessageMatches(_model.messages, _chatSearchInput.text);
-    setState(() {
-      _searchMatches = hits;
-      _activeMatch = 0;
-    });
-    _jumpToIndex.value = hits.isEmpty ? null : hits.first;
-  }
-
-  void _stepSearchMatch(int delta) {
-    if (_searchMatches.isEmpty) return;
-    final next = (_activeMatch + delta) % _searchMatches.length;
-    setState(() => _activeMatch = next);
-    _jumpToIndex.value = _searchMatches[next];
-  }
-
-  Widget _searchBar({required bool desktop}) => ChatSearchBar(
-    visible: _chatSearching,
-    controller: _chatSearchInput,
-    focusNode: _chatSearchFocus,
-    strings: widget.strings,
-    desktop: desktop,
-    matchCount: _searchMatches.length,
-    activeMatch: _activeMatch,
-    onPrev: () => _stepSearchMatch(1),
-    onNext: () => _stepSearchMatch(-1),
-    onClose: _toggleChatSearch,
-  );
-
   void _toggleDesktopInfo(double chatWidth) {
     if (chatWidth >= 720) {
       setState(() => _desktopInfoOpen = !_desktopInfoOpen);
@@ -421,6 +385,8 @@ class _MessagePageState extends State<MessagePage> {
       subtitle: _chatSubtitle(),
       searchLabel: widget.strings('chatSearch'),
       searching: _chatSearching,
+      selecting: _selectedIds.isNotEmpty,
+      selectionBar: _selectionBar(desktop: false),
       searchBar: _searchBar(desktop: false),
       backLabel: widget.strings('back'),
       wallpaperUpdates: _model.wallpaperUpdates,
@@ -444,6 +410,7 @@ class _MessagePageState extends State<MessagePage> {
           strings: widget.strings,
           backLabel: widget.strings('back'),
           wallpaperUpdates: _model.wallpaperUpdates,
+          selectionBar: _selectionBar(desktop: true),
           searchBar: _searchBar(desktop: true),
           board: board,
           rightSidebar: showSidebar

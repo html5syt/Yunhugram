@@ -48,6 +48,10 @@ extension _MessagePageComposer on _MessagePageState {
     desktop: desktop,
     selfId: widget.selfId ?? '',
     jumpToMessageIndex: _jumpToIndex,
+    highlightedMessage: _highlighted,
+    selectedIds: _selectedIds,
+    onToggleSelect: _toggleSelect,
+    onQuoteJump: _jumpToQuote,
     onReply: _startReply,
     onEdit: _startEdit,
   );

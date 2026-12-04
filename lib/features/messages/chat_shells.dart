@@ -7,6 +7,7 @@ import '../../ui/theme/theme.dart';
 import '../home/models.dart';
 import 'android_header.dart';
 import 'chat_search_bar.dart';
+import 'selection_bar.dart';
 import 'desktop_header.dart';
 import 'info/chat_board.dart';
 import 'wallpaper/desktop_wallpaper.dart';
@@ -45,7 +46,9 @@ class AndroidChatShell extends StatelessWidget {
     this.subtitle = '',
     this.searchLabel = '',
     this.searching = false,
+    this.selecting = false,
     this.searchBar,
+    this.selectionBar,
     this.onSearch,
     this.onBack,
     super.key,
@@ -55,9 +58,9 @@ class AndroidChatShell extends StatelessWidget {
 
   final Peer peer;
   final String backLabel, subtitle, searchLabel;
-  final bool searching;
+  final bool searching, selecting;
   final Listenable wallpaperUpdates;
-  final Widget? board, searchBar;
+  final Widget? board, searchBar, selectionBar;
   final VoidCallback? onBack, onSearch;
   final VoidCallback onInfo;
   final Widget Function(BuildContext context, double topObstruction)
@@ -86,6 +89,7 @@ class AndroidChatShell extends StatelessWidget {
         statusBar +
         height +
         (searching ? ChatSearchBar.height : 0) +
+        (selecting ? ChatSelectionBar.height : 0) +
         (board == null ? 0 : ChatBoardBar.height);
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: bars,
@@ -115,6 +119,7 @@ class AndroidChatShell extends StatelessWidget {
                         onInfo: onInfo,
                         onSearch: onSearch,
                       ),
+                      ?selectionBar,
                       ?searchBar,
                       ChatBoardTransition(board: board),
                     ],
@@ -141,6 +146,7 @@ class DesktopChatShell extends StatelessWidget {
     this.subtitle = '',
     this.strings,
     this.searchBar,
+    this.selectionBar,
     this.rightSidebar,
     this.onBack,
     this.onSearch,
@@ -152,7 +158,7 @@ class DesktopChatShell extends StatelessWidget {
   final String backLabel, subtitle;
   final Strings? strings;
   final Listenable wallpaperUpdates;
-  final Widget? board, searchBar, rightSidebar;
+  final Widget? board, searchBar, selectionBar, rightSidebar;
   final VoidCallback? onBack, onSearch, onRefresh;
   final VoidCallback onInfo;
   final Widget history;
@@ -188,6 +194,7 @@ class DesktopChatShell extends StatelessWidget {
                           onSearch: onSearch,
                           onRefresh: onRefresh,
                         ),
+                        ?selectionBar,
                         ?searchBar,
                         ChatBoardTransition(board: board),
                         Expanded(child: history),

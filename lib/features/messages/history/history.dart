@@ -42,6 +42,10 @@ class MessageHistory extends StatefulWidget {
     this.desktop = false,
     this.selfId = '',
     this.jumpToMessageIndex,
+    this.highlightedMessage,
+    this.selectedIds = const {},
+    this.onToggleSelect,
+    this.onQuoteJump,
     this.onReply,
     this.onEdit,
     super.key,
@@ -54,6 +58,10 @@ class MessageHistory extends StatefulWidget {
   final bool desktop;
   final String selfId;
   final ValueListenable<int?>? jumpToMessageIndex;
+  final ValueListenable<({String id, int pulse})?>? highlightedMessage;
+  final Set<String> selectedIds;
+  final ValueChanged<ChatMessage>? onToggleSelect;
+  final ValueChanged<String>? onQuoteJump;
   final ValueChanged<ChatMessage>? onReply;
   final ValueChanged<ChatMessage>? onEdit;
 
@@ -210,7 +218,9 @@ class _MessageHistoryState extends State<MessageHistory>
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: widget.model,
+    listenable: widget.highlightedMessage == null
+        ? widget.model
+        : Listenable.merge([widget.model, widget.highlightedMessage!]),
     builder: (context, _) {
       final model = widget.model;
       final strings = widget.strings;
