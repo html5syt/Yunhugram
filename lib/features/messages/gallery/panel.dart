@@ -7,9 +7,9 @@ import '../../../l10n/strings.dart';
 import '../../../ui/bar.dart';
 import '../../../ui/button.dart';
 import '../../../ui/controls/menu.dart';
-import '../../../ui/progress.dart';
 import '../../../ui/theme/theme.dart';
 import '../attachment_kind.dart';
+import 'chrome.dart';
 import 'preview.dart';
 import 'tile.dart';
 
@@ -262,27 +262,9 @@ class _GalleryState extends State<_Gallery> {
                   top: false,
                   child: Column(
                     children: [
-                      GestureDetector(
-                        onVerticalDragEnd: (details) {
-                          if ((details.primaryVelocity ?? 0) > 180 &&
-                              !_exporting) {
-                            Navigator.pop(context);
-                          }
-                        },
-                        child: SizedBox(
-                          height: 16,
-                          width: double.infinity,
-                          child: Center(
-                            child: Container(
-                              width: 36,
-                              height: 4,
-                              decoration: BoxDecoration(
-                                color: palette.divider,
-                                borderRadius: BorderRadius.circular(2),
-                              ),
-                            ),
-                          ),
-                        ),
+                      GalleryDragHandle(
+                        canClose: !_exporting,
+                        onClose: () => Navigator.pop(context),
                       ),
                       Row(
                         children: [
@@ -311,29 +293,15 @@ class _GalleryState extends State<_Gallery> {
                       ),
                       Expanded(
                         child: _assets.isEmpty
-                            ? Center(
-                                child: _loading
-                                    ? const TgProgress()
-                                    : _permission?.hasAccess == false
-                                    ? TgTextButton(
-                                        s('galleryAllowAccess'),
-                                        onPressed: () =>
-                                            PhotoManager.openSetting(),
-                                      )
-                                    : _failed
-                                    ? TgTextButton(
-                                        s('attachmentOpenFailed'),
-                                        onPressed: _albums.isEmpty
-                                            ? _loadAlbums
-                                            : _loadPage,
-                                      )
-                                    : Text(
-                                        s('galleryEmpty'),
-                                        style: Tg.text(
-                                          15,
-                                          color: palette.secondaryText,
-                                        ),
-                                      ),
+                            ? GalleryEmptyView(
+                                strings: s,
+                                loading: _loading,
+                                denied: _permission?.hasAccess == false,
+                                failed: _failed,
+                                onOpenSettings: PhotoManager.openSetting,
+                                onRetry: _albums.isEmpty
+                                    ? _loadAlbums
+                                    : _loadPage,
                               )
                             : GridView.builder(
                                 controller: _scroll,
@@ -380,33 +348,15 @@ class _GalleryState extends State<_Gallery> {
                             style: Tg.text(14, color: palette.errorText),
                           ),
                         ),
-                      Row(
-                        children: [
-                          TgBarButton(
-                            'msg_input_attach2',
-                            label: s('attachmentFile'),
-                            height: 48,
-                            onTap: () {
-                              if (!_exporting) {
-                                Navigator.pop(context, (
-                                  items: <ChatAttachment>[],
-                                  browseFiles: true,
-                                ));
-                              }
-                            },
-                          ),
-                          const Spacer(),
-                          if (_exporting)
-                            const Padding(
-                              padding: EdgeInsets.symmetric(horizontal: 14),
-                              child: TgProgress(),
-                            )
-                          else if (_chosen.isNotEmpty)
-                            TgTextButton(
-                              '${s('send')} (${_chosen.length})',
-                              onPressed: _send,
-                            ),
-                        ],
+                      GalleryFooterBar(
+                        strings: s,
+                        exporting: _exporting,
+                        selectedCount: _chosen.length,
+                        onBrowseFiles: () => Navigator.pop(context, (
+                          items: <ChatAttachment>[],
+                          browseFiles: true,
+                        )),
+                        onSend: _send,
                       ),
                     ],
                   ),

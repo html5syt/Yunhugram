@@ -289,28 +289,31 @@ class _ProfileViewState extends State<ProfileView> {
         ),
       if (_error case final error?)
         TgDetailRow(title: error, subtitle: s('retry'), onTap: _load),
-      const SizedBox(height: 10),
-      TgDetailRow(
-        title: s('addContact'),
-        leading: TgIcon('msg_contact_add', color: iconColor),
-        trailing: arrow,
-        onTap: widget.onAddContact,
-      ),
-      const SizedBox(height: 10),
-      TgDetailRow(
-        title: s('botConsole'),
-        leading: TgIcon('msg_addbot', color: iconColor),
-        trailing: arrow,
-        onTap: () => openProfilePage<void>(
-          context,
-          _app,
-          (_) => OwnedBotsPage(
-            app: _app,
-            strings: s,
-            avatar: _user['avatarUrl'] as String,
-            onChanged: widget.onContactsChanged,
+      _ProfileCard(
+        children: [
+          TgDetailRow(
+            title: s('addContact'),
+            leading: TgIcon('msg_contact_add', color: iconColor),
+            trailing: arrow,
+            divider: true,
+            onTap: widget.onAddContact,
           ),
-        ),
+          TgDetailRow(
+            title: s('botConsole'),
+            leading: TgIcon('msg_addbot', color: iconColor),
+            trailing: arrow,
+            onTap: () => openProfilePage<void>(
+              context,
+              _app,
+              (_) => OwnedBotsPage(
+                app: _app,
+                strings: s,
+                avatar: _user['avatarUrl'] as String,
+                onChanged: widget.onContactsChanged,
+              ),
+            ),
+          ),
+        ],
       ),
     ];
     final list = ColoredBox(
