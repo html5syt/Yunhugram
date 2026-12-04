@@ -19,9 +19,12 @@ class SettingsSectionCard extends StatelessWidget {
   Widget build(BuildContext context) {
     if (children.isEmpty) return const SizedBox.shrink();
     final palette = TgTheme.of(context);
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: ClipRRect(
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 552),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: ClipRRect(
         borderRadius: BorderRadius.circular(12),
         child: ColoredBox(
           color: palette.surface,
@@ -58,6 +61,8 @@ class SettingsSectionCard extends StatelessWidget {
           ),
         ),
       ),
+    ),
+    ),
     );
   }
 }

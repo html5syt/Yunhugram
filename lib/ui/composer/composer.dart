@@ -199,7 +199,27 @@ class _TgComposerState extends State<TgComposer> {
     return ListenableBuilder(
       listenable: active,
       child: controls,
-      builder: (_, child) => active.value ? alternate : child!,
+      builder: (context, child) {
+        final duration = MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 180);
+        return AnimatedSwitcher(
+          duration: duration,
+          switchInCurve: Curves.easeOutCubic,
+          switchOutCurve: Curves.easeInCubic,
+          transitionBuilder: (node, animation) =>
+              FadeTransition(opacity: animation, child: node),
+          child: active.value
+              ? KeyedSubtree(
+                  key: const ValueKey('composer_alternate'),
+                  child: alternate,
+                )
+              : KeyedSubtree(
+                  key: const ValueKey('composer_controls'),
+                  child: child!,
+                ),
+        );
+      },
     );
   }
 

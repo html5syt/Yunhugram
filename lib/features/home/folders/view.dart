@@ -62,17 +62,24 @@ class _FolderChatsViewState extends State<FolderChatsView> {
           final safeIdx = idx < 0 ? 0 : idx;
           return PageStorage(
             bucket: _storage,
-            child: ChatsView(
-              key: ValueKey('desktop_folder_${ids[safeIdx]}'),
-              controller: home,
-              strings: widget.strings,
-              folderId: ids[safeIdx],
-              slice: _slices[safeIdx],
-              onOpen: widget.onOpen,
-              onDelete: widget.onDelete,
-              selected: widget.selected,
-              bottomPadding: widget.bottomPadding,
-              topPadding: 0,
+            child: AnimatedSwitcher(
+              duration: MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero
+                  : const Duration(milliseconds: 150),
+              switchInCurve: Curves.easeOutCubic,
+              switchOutCurve: Curves.easeInCubic,
+              child: ChatsView(
+                key: ValueKey('desktop_folder_${ids[safeIdx]}'),
+                controller: home,
+                strings: widget.strings,
+                folderId: ids[safeIdx],
+                slice: _slices[safeIdx],
+                onOpen: widget.onOpen,
+                onDelete: widget.onDelete,
+                selected: widget.selected,
+                bottomPadding: widget.bottomPadding,
+                topPadding: 0,
+              ),
             ),
           );
         }

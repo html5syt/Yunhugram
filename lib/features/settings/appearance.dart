@@ -105,10 +105,13 @@ class _ChatPreviewCard extends StatelessWidget {
     final palette = TgTheme.of(context);
     final incoming = palette.chat.incoming;
     final outgoing = palette.chat.outgoing;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(12),
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 552),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(12),
         child: SizedBox(
           height: 164,
           child: Stack(
@@ -150,6 +153,8 @@ class _ChatPreviewCard extends StatelessWidget {
           ),
         ),
       ),
+    ),
+    ),
     );
   }
 }

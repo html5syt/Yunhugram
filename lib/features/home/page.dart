@@ -7,7 +7,10 @@ import '../../l10n/strings.dart';
 import '../../ui/platform.dart';
 import '../../ui/dialogs.dart';
 import '../../ui/theme/theme.dart';
+import '../../ui/painting/desktop_text.dart';
 import '../messages/page.dart';
+import '../messages/wallpaper/desktop_wallpaper.dart';
+import '../messages/wallpaper/wallpaper.dart';
 import 'adaptive.dart';
 import 'bot_panel.dart';
 import 'controller.dart';
@@ -224,16 +227,48 @@ class _HomePageState extends State<HomePage> {
         ),
         details: _details,
         detailsUseWindowInsets: !_settingsOpen && MessagePage.usesWindowInsets,
-        placeholder: Center(
-          child: Text(
-            s('chooseChat'),
-            style: Tg.text(18, color: TgTheme.of(context).secondaryText),
-          ),
-        ),
+        placeholder: _EmptyChatPlaceholder(label: s('chooseChat')),
         selected: _settingsOpen || _selected != null,
         searching: _searching,
         onBack: _back,
       ),
     ),
   );
+}
+
+
+/// 复刻 Telegram Desktop 空会话占位：绘制聊天壁纸并居中显示半透明胶囊提示。
+class _EmptyChatPlaceholder extends StatelessWidget {
+  const _EmptyChatPlaceholder({required this.label});
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = TgTheme.of(context);
+    final pill = Center(
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: palette.desktopDateBackground,
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+          child: Text(
+            label,
+            style: tgUsesDesktopUi
+                ? tgDesktopText(13, const Color(0xffffffff), semibold: true)
+                : Tg.text(
+                    14,
+                    color: const Color(0xffffffff),
+                    weight: FontWeight.w500,
+                  ),
+          ),
+        ),
+      ),
+    );
+    final updates = Listenable.merge(const []);
+    return tgUsesDesktopUi
+        ? DesktopChatWallpaper(updates: updates, child: pill)
+        : ChatWallpaper(updates: updates, child: pill);
+  }
 }

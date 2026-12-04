@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../../l10n/strings.dart';
 import '../../../ui/painting/text_layout.dart';
+import '../../../ui/platform.dart';
 import '../../../ui/theme/theme.dart';
 import 'voice_draft.dart';
 import 'voice_preview_strip.dart';
@@ -67,14 +68,21 @@ class _ChatVoiceStripState extends State<ChatVoiceStrip> {
   @override
   Widget build(BuildContext context) => ValueListenableBuilder(
     valueListenable: widget.recording.draft,
-    builder: (context, draft, child) => draft == null
-        ? child!
-        : ChatVoicePreviewStrip(
-            key: ObjectKey(draft),
-            draft: draft,
-            strings: widget.strings,
-            onDelete: () => widget.recording.cancel?.call(),
-          ),
+    builder: (context, draft, child) => AnimatedSwitcher(
+      duration: MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : const Duration(milliseconds: 180),
+      switchInCurve: Curves.easeOutCubic,
+      switchOutCurve: Curves.easeInCubic,
+      child: draft == null
+          ? KeyedSubtree(key: const ValueKey('voice_live'), child: child!)
+          : ChatVoicePreviewStrip(
+              key: ObjectKey(draft),
+              draft: draft,
+              strings: widget.strings,
+              onDelete: () => widget.recording.cancel?.call(),
+            ),
+    ),
     child: _live(context),
   );
 
@@ -92,7 +100,7 @@ class _ChatVoiceStripState extends State<ChatVoiceStrip> {
         excludeFromSemantics: true,
         child: RepaintBoundary(
           child: CustomPaint(
-            size: const Size(double.infinity, 44),
+            size: Size(double.infinity, tgUsesDesktopUi ? 46 : 44),
             painter: _StripPainter(
               widget.recording,
               _timer,
@@ -104,9 +112,15 @@ class _ChatVoiceStripState extends State<ChatVoiceStrip> {
                 scale: MediaQuery.textScalerOf(context),
                 locale: Localizations.maybeLocaleOf(context),
               ),
-              color: palette.chat.composer.ink,
-              secondary: palette.chat.composer.hint,
-              accent: palette.chat.composer.send,
+              color: tgUsesDesktopUi
+                  ? palette.desktopComposer.ink
+                  : palette.chat.composer.ink,
+              secondary: tgUsesDesktopUi
+                  ? palette.desktopComposer.hint
+                  : palette.chat.composer.hint,
+              accent: tgUsesDesktopUi
+                  ? palette.desktopComposer.send
+                  : palette.chat.composer.send,
               dot: palette.errorText,
               reduce: MediaQuery.disableAnimationsOf(context),
             ),
