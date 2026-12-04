@@ -79,4 +79,47 @@ extension _BubbleInteraction on RenderMessageBubble {
   }
 
   void _activateRole() => _openRole?.call();
+
+  bool _bubbleContains(Offset position) {
+    final layout = _layout;
+    if (layout == null) return false;
+    final rect = layout.desktop?.outerRect ?? layout.android?.getBounds();
+    return rect?.contains(position) ?? false;
+  }
+
+  /// 按 Telegram 样式绘制气泡内引用条（左侧竖条、淡色底框与单行摘要）。
+  void _paintQuoteBlock(
+    Canvas canvas,
+    Rect rect,
+    bool outgoing,
+    TgBubbleColors colors,
+  ) {
+    final accent = outgoing
+        ? (_dark ? const Color(0xffffffff) : const Color(0xff5ea356))
+        : _senderColor;
+    final bg = accent.withValues(alpha: outgoing && _dark ? 0.16 : 0.12);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(rect, const Radius.circular(5)),
+      _paint..color = bg,
+    );
+    final rtl = _env.direction == TextDirection.rtl;
+    final bar = Rect.fromLTWH(
+      rtl ? rect.right - 2.5 : rect.left,
+      rect.top,
+      2.5,
+      rect.height,
+    );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(bar, const Radius.circular(1.25)),
+      _paint..color = accent,
+    );
+    final textX = rtl
+        ? rect.right - 10 - _quote.width
+        : rect.left + 10;
+    _quote.paint(
+      canvas,
+      Offset(textX, rect.top + (rect.height - _quote.height) / 2),
+      color: colors.text.withValues(alpha: 0.85),
+    );
+  }
 }

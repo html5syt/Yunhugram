@@ -1,4 +1,4 @@
-import 'package:flutter/services.dart' show PlatformException;
+import 'package:flutter/services.dart' show LogicalKeyboardKey, PlatformException;
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -11,6 +11,9 @@ import '../../ui/theme/theme.dart';
 import '../home/models.dart';
 import 'attachment.dart';
 import 'chat_shells.dart';
+import 'composer_banner.dart';
+import 'message.dart';
+import 'message_menu.dart';
 import 'bots/bot_command.dart';
 import 'bots/bot_command_sheet.dart';
 import 'bots/bot_form.dart';
@@ -68,6 +71,7 @@ class _MessagePageState extends State<MessagePage> {
   ChatBoard? _board;
   List<ChatBotCommand>? _commands;
   ChatBotCommand? _selectedCommand;
+  ChatMessage? _replyTo, _editing;
   bool _commandMenuOpen = false, _commandLoadFailed = false;
   Future<void>? _commandLoad;
   bool get _botChat => widget.peer.type == 3 || widget.peer.type == 2;
@@ -114,14 +118,69 @@ class _MessagePageState extends State<MessagePage> {
     super.dispose();
   }
 
+  void _startReply(ChatMessage message) {
+    setState(() {
+      _editing = null;
+      _replyTo = message;
+    });
+    _inputFocus.requestFocus();
+  }
+
+  void _startEdit(ChatMessage message) {
+    setState(() {
+      _replyTo = null;
+      _editing = message;
+    });
+    _input.value = TextEditingValue(
+      text: message.text,
+      selection: TextSelection.collapsed(offset: message.text.length),
+    );
+    _inputFocus.requestFocus();
+  }
+
+  void _cancelBanner() {
+    if (_replyTo == null && _editing == null) return;
+    final wasEditing = _editing != null;
+    setState(() {
+      _replyTo = null;
+      _editing = null;
+    });
+    if (wasEditing) _input.clear();
+  }
+
   Future<void> _send() async {
     final draft = _input.text;
+    final editing = _editing;
+    if (editing != null) {
+      if (await _model.edit(editing, draft) && mounted) {
+        if (identical(editing, _editing)) {
+          setState(() => _editing = null);
+          if (_input.text == draft) _input.clear();
+        }
+        widget.onSent?.call();
+      }
+      return;
+    }
     final command = _selectedCommand;
-    if (await _model.send(draft, commandId: command?.id) && mounted) {
+    final reply = _replyTo;
+    if (await _model.send(
+          draft,
+          commandId: command?.id,
+          parentId: reply?.id,
+          parentText: reply == null
+              ? null
+              : buildQuotePayload(reply, widget.strings),
+        ) &&
+        mounted) {
       // 请求期间输入的新草稿留给下一条消息。
-      if (identical(command, _selectedCommand)) {
+      if (identical(command, _selectedCommand) && identical(reply, _replyTo)) {
         if (_input.text == draft) _input.clear();
-        if (command != null) setState(() => _selectedCommand = null);
+        if (command != null || reply != null) {
+          setState(() {
+            _selectedCommand = null;
+            _replyTo = null;
+          });
+        }
       }
       widget.onSent?.call();
     }
@@ -289,6 +348,9 @@ class _MessagePageState extends State<MessagePage> {
     topObstruction: topObstruction,
     input: input,
     desktop: desktop,
+    selfId: widget.selfId ?? '',
+    onReply: _startReply,
+    onEdit: _startEdit,
   );
 
   void _closeEmoji() {
@@ -372,7 +434,18 @@ class _MessagePageState extends State<MessagePage> {
     _history(
       topObstruction: topObstruction,
       input: ChatInputEdge(
-        child: TgComposer(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ComposerContextBanner(
+              strings: widget.strings,
+              desktop: false,
+              replyTo: _replyTo,
+              editing: _editing,
+              onCancel: _cancelBanner,
+            ),
+            TgComposer(
           controller: _input,
           sending: _model.sending,
           hint: _hint,
@@ -391,15 +464,29 @@ class _MessagePageState extends State<MessagePage> {
           ),
           onAttach: _attach,
           attachLabel: widget.strings('attach'),
+            ),
+          ],
         ),
       ),
     ),
   );
 
   Widget _desktopHistory(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) => Column(
+    builder: (context, constraints) => CallbackShortcuts(
+      bindings: {
+        if (_replyTo != null || _editing != null)
+          const SingleActivator(LogicalKeyboardKey.escape): _cancelBanner,
+      },
+      child: Column(
       children: [
         Expanded(child: _history(desktop: true)),
+        ComposerContextBanner(
+          strings: widget.strings,
+          desktop: true,
+          replyTo: _replyTo,
+          editing: _editing,
+          onCancel: _cancelBanner,
+        ),
         TgComposer.desktop(
           availableHeight: constraints.maxHeight,
           controller: _input,
@@ -422,6 +509,7 @@ class _MessagePageState extends State<MessagePage> {
           attachLabel: widget.strings('attach'),
         ),
       ],
+    ),
     ),
   );
 

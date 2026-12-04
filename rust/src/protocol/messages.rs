@@ -47,6 +47,9 @@ pub struct MessageContent {
     pub audio_time: i32,
     #[prost(string, tag = "7")]
     pub form: String,
+    #[prost(string, tag = "8")]
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub parent: String,
 }
 #[derive(Clone, PartialEq, Message, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -86,8 +89,14 @@ pub struct MessageData {
     pub send_timestamp_ms: u64,
     #[prost(uint64, tag = "8")]
     pub recall_timestamp: u64,
+    #[prost(string, tag = "9")]
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub quote_msg_id: String,
     #[prost(uint64, tag = "10")]
     pub msg_seq: u64,
+    #[prost(uint64, tag = "12")]
+    #[serde(default)]
+    pub edit_timestamp: u64,
 }
 #[derive(Clone, PartialEq, Message)]
 pub struct MessageList {
@@ -123,6 +132,18 @@ pub struct SendMessage {
     pub content_type: i32,
     #[prost(int64, tag = "7")]
     pub command_id: i64,
+    #[prost(string, tag = "8")]
+    pub parent_id: String,
+}
+/// 撤回单条或多条消息的协议请求。
+#[derive(Clone, PartialEq, Message)]
+pub struct RecallMessage {
+    #[prost(string, repeated, tag = "2")]
+    pub msg_id: Vec<String>,
+    #[prost(string, tag = "3")]
+    pub chat_id: String,
+    #[prost(int32, tag = "4")]
+    pub chat_type: i32,
 }
 /// 上报机器人键盘点击，身份取当前登录会话。
 #[derive(Clone, PartialEq, Message)]
@@ -166,6 +187,7 @@ mod tests {
             }),
             content_type: 1,
             command_id: 0,
+            parent_id: "p1".into(),
         };
         let bytes = msg.encode_to_vec();
         assert_eq!(&bytes[..3], &[0x12, 1, b'm']);
@@ -177,5 +199,15 @@ mod tests {
                 .text,
             "你好"
         );
+        assert_eq!(SendMessage::decode(bytes.as_slice()).unwrap().parent_id, "p1");
+        let recall = RecallMessage {
+            msg_id: vec!["m1".into()],
+            chat_id: "c".into(),
+            chat_type: 2,
+        };
+        let decoded = RecallMessage::decode(recall.encode_to_vec().as_slice()).unwrap();
+        assert_eq!(decoded.msg_id, vec!["m1"]);
+        assert_eq!(decoded.chat_id, "c");
+        assert_eq!(decoded.chat_type, 2);
     }
 }

@@ -18,6 +18,9 @@ typedef ChatMessage = ({
   String senderAvatar,
   String sender,
   String senderTags,
+  String quoteId,
+  String quoteText,
+  bool edited,
   bool outgoing,
   bool recalled,
   bool supported,
@@ -103,6 +106,9 @@ ChatMessage parseChatMessage(
     senderTags: _tags(sender),
     senderId: (sender?['chatId'] as String?) ?? '',
     senderAvatar: local ? '' : (sender?['avatarUrl'] as String?) ?? '',
+    quoteId: (data['quoteMsgId'] as String?) ?? '',
+    quoteText: local ? '' : ((content?['parent'] as String?) ?? '').trim(),
+    edited: ((data['editTimestamp'] as num?) ?? 0) > 0,
     outgoing: data['direction'] == 'right',
     recalled: (data['recallTimestamp'] as num) > 0,
     supported: kind == 1 || markdown != null || a2ui != null || media != null,
@@ -151,6 +157,8 @@ bool joinsMessage(
       a.a2ui != null ||
       b.a2ui != null ||
       b.markdown != null ||
+      a.quoteText.isNotEmpty ||
+      b.quoteText.isNotEmpty ||
       a.recalled ||
       b.recalled) {
     return false;

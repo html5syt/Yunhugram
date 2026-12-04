@@ -10,6 +10,7 @@ typedef BubbleData = ({
   String body,
   String sender,
   String role,
+  String quote,
   String time,
   bool outgoing,
   bool group,
@@ -24,6 +25,7 @@ typedef BubbleLayout = ({
   Offset text,
   Offset sender,
   Rect? role,
+  Rect? quote,
   Rect? media,
   Offset time,
   Path? android,
@@ -82,6 +84,7 @@ BubbleLayout measureAndroidBubble(
   TgTextLayout sender,
   TgTextLayout time,
   TgTextLayout role,
+  TgTextLayout quote,
 ) {
   final maxText = math.max(
     0.0,
@@ -95,6 +98,12 @@ BubbleLayout measureAndroidBubble(
     env,
     maxText - roleWidth,
   );
+  final hasQuote = data.quote.isNotEmpty && maxText > 24;
+  if (hasQuote) {
+    quote.layout(data.quote, Tg.text(13), env, math.max(0, maxText - 16));
+  }
+  final quoteHeight = hasQuote ? quote.height + 10.0 : 0.0;
+  final quoteWidth = hasQuote ? math.min(maxText, quote.width + 16.0) : 0.0;
   time.layout(data.time, Tg.text(12), env, maxText);
   body.layout(data.media == null ? data.body : '', Tg.text(16), env, maxText);
   final media = _mediaSize(data, maxText);
@@ -107,7 +116,10 @@ BubbleLayout measureAndroidBubble(
       (lines.isEmpty || lines.last.left < 1) &&
       lastLine + _gap + time.width <= maxText;
   final textWidth = math.max(
-    math.max(media?.width ?? body.width, sender.width + roleWidth),
+    math.max(
+      math.max(media?.width ?? body.width, sender.width + roleWidth),
+      quoteWidth,
+    ),
     inline ? lastLine + _gap + time.width : time.width,
   );
   final bubbleWidth = math.min(width, textWidth + _side * 2);
@@ -115,7 +127,8 @@ BubbleLayout measureAndroidBubble(
       ? math.max(0.0, width - bubbleWidth - 8.0)
       : math.min(8.0, math.max(0.0, width - bubbleWidth));
   final y = data.joinAbove ? 1.0 : 3.0;
-  final textY = y + _top + (hasSender ? sender.height + 2 : 0);
+  final quoteY = y + _top + (hasSender ? sender.height + 3 : 0);
+  final textY = quoteY + (hasQuote ? quoteHeight + 5 : 0);
   final bodyEnd = textY + (media?.height ?? body.height);
   final timeY = data.media?.frame == true && media != null
       ? bodyEnd - time.height - 6
@@ -140,6 +153,9 @@ BubbleLayout measureAndroidBubble(
       env.direction,
       x + _side,
     ),
+    quote: hasQuote
+        ? Rect.fromLTWH(x + _side, quoteY, bubbleWidth - _side * 2, quoteHeight)
+        : null,
     time: Offset(
       data.media?.frame == true && media != null
           ? x + _side + media.width - time.width - 8
@@ -169,6 +185,7 @@ BubbleLayout measureDesktopBubble(
   TgTextLayout sender,
   TgTextLayout time,
   TgTextLayout role,
+  TgTextLayout quote,
 ) {
   const pad = 11.0, vertical = 8.0, dateDx = 2.0, dateDy = 5.0;
   const maxWidth = TgDesktopChatMetrics.messageMaxWidth;
@@ -186,6 +203,12 @@ BubbleLayout measureDesktopBubble(
   final maxText = math.max(0.0, math.min(available, maxWidth) - 2 * pad);
   final roleWidth = _roleWidth(data, env, role, maxText, 11);
   sender.layout(data.sender, _desktopName, env, maxText - roleWidth);
+  final hasQuote = data.quote.isNotEmpty && maxText > 24;
+  if (hasQuote) {
+    quote.layout(data.quote, _desktopText, env, math.max(0, maxText - 16));
+  }
+  final quoteHeight = hasQuote ? quote.height + 8.0 : 0.0;
+  final quoteWidth = hasQuote ? math.min(maxText, quote.width + 16.0) : 0.0;
   time.layout(data.time, _desktopText, env, maxText);
   body.layout(data.media == null ? data.body : '', _desktopText, env, maxText);
   final media = _mediaSize(data, maxText);
@@ -198,7 +221,10 @@ BubbleLayout measureDesktopBubble(
       (lines.isEmpty || lines.last.left < 1) &&
       lastLine + skip <= maxText;
   final contentWidth = math.max(
-    math.max(media?.width ?? body.width, sender.width + roleWidth),
+    math.max(
+      math.max(media?.width ?? body.width, sender.width + roleWidth),
+      quoteWidth,
+    ),
     inline ? lastLine + skip : time.width,
   );
   final bubbleWidth = math.min(available, contentWidth.ceil() + 2 * pad);
@@ -206,7 +232,8 @@ BubbleLayout measureDesktopBubble(
       ? width - rightMargin - bubbleWidth
       : left + (hasAvatar ? avatarSkip : 0);
   final y = TgDesktopChatMetrics.messageTop(data.joinAbove);
-  final textY = y + vertical + (data.sender.isEmpty ? 0.0 : sender.height);
+  final quoteY = y + vertical + (data.sender.isEmpty ? 0.0 : sender.height + 2);
+  final textY = quoteY + (hasQuote ? quoteHeight + 5 : 0);
   final bodyEnd = textY + (media?.height ?? body.height);
   final extra = inline || data.media?.frame == true
       ? 0.0
@@ -232,6 +259,9 @@ BubbleLayout measureDesktopBubble(
       env.direction,
       x + pad,
     ),
+    quote: hasQuote
+        ? Rect.fromLTWH(x + pad, quoteY, bubbleWidth - pad * 2, quoteHeight)
+        : null,
     time: Offset(
       data.media?.frame == true && media != null
           ? x + pad + media.width - time.width - 8

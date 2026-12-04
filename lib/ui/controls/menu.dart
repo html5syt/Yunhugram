@@ -37,11 +37,18 @@ Future<String?> showTgMenu(
   Color dimColor = const Color(0x00000000),
   double minimumWidth = _minimumWidth,
   TgMenuColors? colors,
+  Offset? position,
 }) {
   final nav = Navigator.of(anchorContext, rootNavigator: true);
   final overlay = nav.overlay!.context.findRenderObject()! as RenderBox;
-  final box = anchorContext.findRenderObject()! as RenderBox;
-  final anchor = box.localToGlobal(Offset.zero, ancestor: overlay) & box.size;
+  final Rect anchor;
+  if (position != null) {
+    final local = overlay.globalToLocal(position);
+    anchor = Rect.fromLTWH(local.dx, local.dy, 1, 1);
+  } else {
+    final box = anchorContext.findRenderObject()! as RenderBox;
+    anchor = box.localToGlobal(Offset.zero, ancestor: overlay) & box.size;
+  }
   final direction = Directionality.of(anchorContext);
   final textScaler = MediaQuery.textScalerOf(anchorContext);
   final reduced = MediaQuery.disableAnimationsOf(anchorContext);

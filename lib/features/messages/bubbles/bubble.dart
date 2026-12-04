@@ -28,6 +28,7 @@ class MessageBubble extends LeafRenderObjectWidget {
     this.onMedia,
     this.voicePlayback,
     this.onVoiceSeek,
+    this.onContextMenu,
     this.joinAbove = false,
     this.joinBelow = false,
     super.key,
@@ -42,6 +43,7 @@ class MessageBubble extends LeafRenderObjectWidget {
   final ValueChanged<MediaOriginReader?>? onMedia;
   final VoicePlaybackState? voicePlayback;
   final ValueChanged<double>? onVoiceSeek;
+  final ValueChanged<Offset>? onContextMenu;
   final List<List<InlineAction>> actions;
   final Future<void> Function(InlineAction)? onAction;
   final DesktopBubbleTail? tail;
@@ -66,6 +68,7 @@ class MessageBubble extends LeafRenderObjectWidget {
           : ChatWallpaper.gradientOf(context),
     );
     box.configureRole(onRole);
+    box.configureContextMenu(onContextMenu);
     if (actions.isNotEmpty || box.hasKeyboard) {
       box.configureKeyboard(
         actions,
@@ -116,7 +119,10 @@ class MessageBubble extends LeafRenderObjectWidget {
               ),
         sender: group && !data.outgoing && !joinAbove ? data.sender : '',
         role: joinAbove ? '' : senderRole,
-        time: desktopTime ?? data.time,
+        quote: data.recalled ? '' : data.quoteText,
+        time: data.edited && !data.recalled
+            ? '${strings('edited')} ${desktopTime ?? data.time}'
+            : (desktopTime ?? data.time),
         group: group,
         outgoing: data.outgoing,
         dimmed: data.recalled || !data.supported,

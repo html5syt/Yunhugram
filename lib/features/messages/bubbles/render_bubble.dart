@@ -22,9 +22,12 @@ class RenderMessageBubble extends RenderBox {
   final _body = TgTextLayout(singleLine: false),
       _sender = TgTextLayout(),
       _time = TgTextLayout(),
-      _role = TgTextLayout();
+      _role = TgTextLayout(),
+      _quote = TgTextLayout();
   TapGestureRecognizer? _roleTap, _mediaTap;
+  LongPressGestureRecognizer? _longPress;
   HorizontalDragGestureRecognizer? _voiceDrag;
+  ValueChanged<Offset>? _onContextMenu;
   VoicePlaybackState? _voicePlayback;
   ValueChanged<double>? _onVoiceSeek;
   bool _dark = false;
@@ -83,6 +86,11 @@ class RenderMessageBubble extends RenderBox {
   void configureRole(VoidCallback? onTap) {
     if ((_openRole == null) != (onTap == null)) markNeedsSemanticsUpdate();
     _openRole = onTap;
+  }
+
+  /// 设置长按或桌面右键触发的消息菜单回调。
+  void configureContextMenu(ValueChanged<Offset>? onMenu) {
+    _onContextMenu = onMenu;
   }
 
   void configureMedia(
@@ -211,6 +219,7 @@ class RenderMessageBubble extends RenderBox {
     TgTextLayout sender,
     TgTextLayout time,
     TgTextLayout role,
+    TgTextLayout quote,
   ) => (_desktop ? measureDesktopBubble : measureAndroidBubble)(
     _data!,
     _env,
@@ -219,6 +228,7 @@ class RenderMessageBubble extends RenderBox {
     sender,
     time,
     role,
+    quote,
   );
 
   @override
@@ -232,11 +242,12 @@ class RenderMessageBubble extends RenderBox {
     final sender = TgTextLayout();
     final time = TgTextLayout();
     final role = TgTextLayout();
+    final quote = TgTextLayout();
     try {
       return constraints.constrain(
         Size(
           width,
-          _measure(width, body, sender, time, role).height + controls,
+          _measure(width, body, sender, time, role, quote).height + controls,
         ),
       );
     } finally {
@@ -244,6 +255,7 @@ class RenderMessageBubble extends RenderBox {
       sender.dispose();
       time.dispose();
       role.dispose();
+      quote.dispose();
     }
   }
 
@@ -251,7 +263,7 @@ class RenderMessageBubble extends RenderBox {
   void performLayout() {
     final width = constraints.maxWidth;
     if (_width != width || _layout == null) {
-      _layout = _measure(width, _body, _sender, _time, _role);
+      _layout = _measure(width, _body, _sender, _time, _role, _quote);
       _width = width;
     }
     final layout = _layout!;
@@ -299,6 +311,9 @@ class RenderMessageBubble extends RenderBox {
     if (layout.role case final role?) {
       _role.paint(canvas, role.topLeft, color: _dimmedColor);
     }
+    if (layout.quote case final quoteRect?) {
+      _paintQuoteBlock(canvas, quoteRect, data.outgoing, colors);
+    }
     if (layout.media case final bounds? when _media != null) {
       if (_hiddenPhoto != _media) {
         _mediaContent?.paint(
@@ -338,7 +353,8 @@ class RenderMessageBubble extends RenderBox {
       (_keyboard?.indexAt(position) ?? -1) >= 0 ||
       _mediaAt(position) ||
       (_openRole != null &&
-          (_layout?.role?.inflate(6).contains(position) ?? false));
+          (_layout?.role?.inflate(6).contains(position) ?? false)) ||
+      (_onContextMenu != null && _bubbleContains(position));
 
   bool _mediaAt(Offset position) =>
       _openMedia != null && (_layout?.media?.contains(position) ?? false);
@@ -346,6 +362,12 @@ class RenderMessageBubble extends RenderBox {
   @override
   void handleEvent(PointerEvent event, BoxHitTestEntry entry) {
     if (event is PointerDownEvent) {
+      if (_onContextMenu != null &&
+          (event.buttons & kSecondaryMouseButton) != 0 &&
+          _bubbleContains(event.localPosition)) {
+        _onContextMenu!(event.position);
+        return;
+      }
       if ((_keyboard?.indexAt(event.localPosition) ?? -1) >= 0) {
         (_buttonTap ??= TapGestureRecognizer()
               ..onTapDown = _pressButton
@@ -353,6 +375,12 @@ class RenderMessageBubble extends RenderBox {
               ..onTapCancel = _cancelButton)
             .addPointer(event);
         return;
+      }
+      if (_onContextMenu != null && _bubbleContains(event.localPosition)) {
+        (_longPress ??= LongPressGestureRecognizer()
+              ..onLongPressStart = (details) =>
+                  _onContextMenu?.call(details.globalPosition))
+            .addPointer(event);
       }
       if (_mediaAt(event.localPosition)) {
         if (_voiceWaveAt(event.localPosition)) {
@@ -367,9 +395,11 @@ class RenderMessageBubble extends RenderBox {
             .addPointer(event);
         return;
       }
-      (_roleTap ??= TapGestureRecognizer()..onTap = _activateRole).addPointer(
-        event,
-      );
+      if (_openRole != null &&
+          (_layout?.role?.inflate(6).contains(event.localPosition) ?? false)) {
+        (_roleTap ??= TapGestureRecognizer()..onTap = _activateRole)
+            .addPointer(event);
+      }
     }
   }
 
@@ -412,11 +442,13 @@ class RenderMessageBubble extends RenderBox {
   @override
   void dispose() {
     _mediaTap?.dispose();
+    _longPress?.dispose();
     _voiceDrag?.dispose();
     _mediaContent?.dispose();
     _buttonTap?.dispose();
     _keyboard?.dispose();
     _roleTap?.dispose();
+    _quote.dispose();
     _role.dispose();
     _sender.dispose();
     _body.dispose();

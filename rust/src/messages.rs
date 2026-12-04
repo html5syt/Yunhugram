@@ -3,8 +3,8 @@ use crate::{
     engine::{Engine, required},
     network::{CoreError, Result},
     protocol::{
-        ButtonReportRequest, MessageContent, MessageList, MessageListRequest, SendMessage,
-        StatusResponse,
+        ButtonReportRequest, MessageContent, MessageList, MessageListRequest, RecallMessage,
+        SendMessage, StatusResponse,
     },
 };
 use prost::Message;
@@ -20,7 +20,12 @@ impl Engine {
             as i32;
         if matches!(
             kind,
-            "submitA2ui" | "reportMessageButton" | "sendChatAttachment"
+            "submitA2ui"
+                | "reportMessageButton"
+                | "sendChatAttachment"
+                | "editMessage"
+                | "recallMessage"
+                | "deleteMessage"
         ) && args["generation"].as_u64() != Some(self.generation)
         {
             return Err(CoreError::new("request", "请在当前账号中重新打开这条消息"));
@@ -152,11 +157,13 @@ impl Engine {
                         1,
                         MessageContent {
                             text: required(args, "text")?.into(),
+                            parent: args["parentText"].as_str().unwrap_or_default().into(),
                             ..Default::default()
                         },
                     )
                 };
                 let msg_id = uuid::Uuid::new_v4().simple().to_string();
+                let parent_id = args["parentId"].as_str().unwrap_or_default().into();
                 let request = SendMessage {
                     msg_id: msg_id.clone(),
                     chat_id,
@@ -164,6 +171,7 @@ impl Engine {
                     content: Some(content),
                     content_type,
                     command_id,
+                    parent_id,
                 };
                 let _: StatusResponse = self
                     .net
@@ -175,6 +183,62 @@ impl Engine {
                     )
                     .await?;
                 Ok(json!({"messageId":msg_id}))
+            }
+            "editMessage" => {
+                let msg_id = required(args, "msgId")?.to_owned();
+                let text = required(args, "text")?.to_owned();
+                let request = SendMessage {
+                    msg_id: msg_id.clone(),
+                    chat_id,
+                    chat_type,
+                    content: Some(MessageContent {
+                        text,
+                        parent: args["parentText"].as_str().unwrap_or_default().into(),
+                        ..Default::default()
+                    }),
+                    content_type: 1,
+                    command_id: 0,
+                    parent_id: args["parentId"].as_str().unwrap_or_default().into(),
+                };
+                let _: StatusResponse = self
+                    .net
+                    .protobuf(
+                        "v1/msg/edit-message",
+                        &self.token,
+                        Method::POST,
+                        request.encode_to_vec(),
+                    )
+                    .await?;
+                Ok(json!({"messageId": msg_id}))
+            }
+            "recallMessage" => {
+                let msg_id = required(args, "msgId")?.to_owned();
+                let request = RecallMessage {
+                    msg_id: vec![msg_id],
+                    chat_id,
+                    chat_type,
+                };
+                let _: StatusResponse = self
+                    .net
+                    .protobuf(
+                        "v1/msg/recall-msg",
+                        &self.token,
+                        Method::POST,
+                        request.encode_to_vec(),
+                    )
+                    .await?;
+                Ok(json!({}))
+            }
+            "deleteMessage" => {
+                let msg_id = required(args, "msgId")?;
+                self.net
+                    .json(
+                        "v1/msg/delete",
+                        &self.token,
+                        json!({"chatId": chat_id, "msgId": msg_id, "chatType": chat_type}),
+                    )
+                    .await?;
+                Ok(json!({}))
             }
             _ => Err(CoreError::new("request", "未知的消息操作")),
         }

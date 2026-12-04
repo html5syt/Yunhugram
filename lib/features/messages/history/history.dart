@@ -22,6 +22,8 @@ import 'history_sliver.dart';
 import 'history_top_layer.dart';
 import '../message.dart';
 import '../message_actions.dart';
+import '../message_menu.dart';
+import 'page_down_button.dart';
 import '../wallpaper/wallpaper.dart';
 
 /// 消息和加载提示变化时才更新列表。输入文字和发送进度不会更新列表。
@@ -33,6 +35,9 @@ class MessageHistory extends StatefulWidget {
     this.input,
     this.topObstruction = 0,
     this.desktop = false,
+    this.selfId = '',
+    this.onReply,
+    this.onEdit,
     super.key,
   });
   final MessageController model;
@@ -41,6 +46,9 @@ class MessageHistory extends StatefulWidget {
   final Widget? input;
   final double topObstruction;
   final bool desktop;
+  final String selfId;
+  final ValueChanged<ChatMessage>? onReply;
+  final ValueChanged<ChatMessage>? onEdit;
 
   @override
   State<MessageHistory> createState() => _MessageHistoryState();
@@ -50,6 +58,8 @@ class _MessageHistoryState extends State<MessageHistory>
     with SingleTickerProviderStateMixin {
   DesktopShortCalendar? _calendar;
   DesktopBubbleTail? _tail;
+  final _scroll = ScrollController();
+  final _showPageDown = ValueNotifier(false);
   final _floatingDate = HistoryFloatingDate();
   late final _dateVisibility = HistoryDateVisibility(vsync: this);
 
@@ -76,6 +86,8 @@ class _MessageHistoryState extends State<MessageHistory>
 
   bool _onScroll(ScrollNotification event) {
     if (event.depth != 0) return false;
+    final away = event.metrics.pixels > 160;
+    if (_showPageDown.value != away) _showPageDown.value = away;
     final delta = event is ScrollUpdateNotification
         ? event.scrollDelta ?? 0.0
         : 0.0;
@@ -106,8 +118,23 @@ class _MessageHistoryState extends State<MessageHistory>
     return false;
   }
 
+  void _scrollToBottom() {
+    if (!_scroll.hasClients) return;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _scroll.jumpTo(0);
+    } else {
+      _scroll.animateTo(
+        0,
+        duration: const Duration(milliseconds: 240),
+        curve: Curves.easeOutCubic,
+      );
+    }
+  }
+
   @override
   void dispose() {
+    _scroll.dispose();
+    _showPageDown.dispose();
     _tail?.dispose();
     _dateVisibility.dispose();
     _floatingDate.dispose();
@@ -146,16 +173,20 @@ class _MessageHistoryState extends State<MessageHistory>
         emptyLabel: 'emptyMessages',
         isEmpty: false,
         onRetry: model.retry,
-        child: NotificationListener<ScrollNotification>(
-          onNotification: _onScroll,
-          child: HistoryTopLayer(
-            date: messages.isEmpty ? null : _floatingDate,
-            opacity: _dateVisibility.opacity,
-            desktopDateBackground: desktopDateBackground,
-            surface: surface,
-            topObstruction: widget.topObstruction,
-            child: CustomScrollView(
-              reverse: true,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            NotificationListener<ScrollNotification>(
+              onNotification: _onScroll,
+              child: HistoryTopLayer(
+                date: messages.isEmpty ? null : _floatingDate,
+                opacity: _dateVisibility.opacity,
+                desktopDateBackground: desktopDateBackground,
+                surface: surface,
+                topObstruction: widget.topObstruction,
+                child: CustomScrollView(
+                  controller: _scroll,
+                  reverse: true,
               semanticChildCount: rows.length + (model.hasMore ? 1 : 0),
               slivers: [
                 // 倒序列表把首段固定在底边，历史消息可以从它后方滚过。
@@ -293,6 +324,28 @@ class _MessageHistoryState extends State<MessageHistory>
                                       );
                                     },
                               data: message,
+                              onContextMenu:
+                                  message.recalled ||
+                                      widget.onReply == null ||
+                                      widget.onEdit == null
+                                  ? null
+                                  : (pos) => showMessageContextMenu(
+                                      context: context,
+                                      globalPosition: pos,
+                                      strings: strings,
+                                      model: model,
+                                      message: message,
+                                      onReply: widget.onReply!,
+                                      onEdit: widget.onEdit!,
+                                      canRecall:
+                                          group &&
+                                          widget.selfId.isNotEmpty &&
+                                          model.groupRoles?.title(
+                                                widget.selfId,
+                                                false,
+                                              ) !=
+                                              null,
+                                    ),
                               senderRole: role == null ? '' : strings(role),
                               onRole: role == null
                                   ? null
@@ -351,6 +404,21 @@ class _MessageHistoryState extends State<MessageHistory>
               ],
             ),
           ),
+        ),
+            PositionedDirectional(
+              end: 12,
+              bottom: widget.input != null ? 72 : 14,
+              child: ValueListenableBuilder<bool>(
+                valueListenable: _showPageDown,
+                builder: (_, visible, _) => ChatPageDownButton(
+                  visible: visible && messages.isNotEmpty,
+                  label: strings('scrollToBottom'),
+                  desktop: desktop,
+                  onPressed: _scrollToBottom,
+                ),
+              ),
+            ),
+          ],
         ),
       );
     },

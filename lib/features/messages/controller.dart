@@ -296,6 +296,8 @@ class MessageController extends ChangeNotifier {
     String text, {
     int? commandId,
     Map<String, Object>? commandForm,
+    String? parentId,
+    String? parentText,
   }) async {
     if (_disposed ||
         sending.value ||
@@ -314,6 +316,9 @@ class MessageController extends ChangeNotifier {
         'text': text,
         'commandId': ?commandId,
         'commandForm': ?commandForm,
+        if (parentId != null && parentId.isNotEmpty) 'parentId': parentId,
+        if (parentText != null && parentText.isNotEmpty)
+          'parentText': parentText,
         if (commandId != null) 'generation': generation,
       });
       await load();
@@ -327,6 +332,64 @@ class MessageController extends ChangeNotifier {
       return false;
     } finally {
       if (!_disposed) sending.value = false;
+    }
+  }
+
+  /// 编辑已发送的文本消息并刷新聊天历史。
+  Future<bool> edit(ChatMessage message, String text) async {
+    if (_disposed || sending.value || text.trim().isEmpty) return false;
+    sending.value = true;
+    try {
+      await client.request('editMessage', {
+        'generation': generation,
+        'chatId': peer.id,
+        'chatType': peer.type,
+        'msgId': message.id,
+        'text': text,
+        if (message.quoteId.isNotEmpty) 'parentId': message.quoteId,
+        if (message.quoteText.isNotEmpty) 'parentText': message.quoteText,
+      });
+      await load();
+      return true;
+    } on ClientError catch (e) {
+      if (!_disposed) {
+        error = e.message;
+        _failedOlder = false;
+        notifyListeners();
+      }
+      return false;
+    } finally {
+      if (!_disposed) sending.value = false;
+    }
+  }
+
+  /// 撤回指定消息并同步刷新历史记录。
+  Future<void> recall(ChatMessage message) async {
+    if (_disposed) return;
+    await client.request('recallMessage', {
+      'generation': generation,
+      'chatId': peer.id,
+      'chatType': peer.type,
+      'msgId': message.id,
+    });
+    await load();
+  }
+
+  /// 从本账号记录中删除指定消息（不撤回对方消息）。
+  Future<void> deleteForMe(ChatMessage message) async {
+    if (_disposed) return;
+    await client.request('deleteMessage', {
+      'generation': generation,
+      'chatId': peer.id,
+      'chatType': peer.type,
+      'msgId': message.id,
+    });
+    if (_disposed) return;
+    final next = messages.where((m) => m.id != message.id).toList();
+    if (next.length != messages.length) {
+      messages = next;
+      _historyRows = HistoryRows(next);
+      notifyListeners();
     }
   }
 
