@@ -104,13 +104,13 @@ extension _BubbleInteraction on RenderMessageBubble {
     );
     final rtl = _env.direction == TextDirection.rtl;
     final bar = Rect.fromLTWH(
-      rtl ? rect.right - 2.5 : rect.left,
+      rtl ? rect.right - 3 : rect.left,
       rect.top,
-      2.5,
+      3,
       rect.height,
     );
     canvas.drawRRect(
-      RRect.fromRectAndRadius(bar, const Radius.circular(1.25)),
+      RRect.fromRectAndRadius(bar, const Radius.circular(1.5)),
       _paint..color = accent,
     );
     final textX = rtl

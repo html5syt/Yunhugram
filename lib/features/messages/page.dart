@@ -285,6 +285,30 @@ class _MessagePageState extends State<MessagePage> {
           );
   }
 
+  Widget? _desktopCommandButton(BuildContext context) {
+    final palette = TgTheme.of(context);
+    final selected = _selectedCommand;
+    if (selected != null) {
+      return DesktopBotCommandButton(
+        label: selected.label,
+        active: true,
+        color: palette.desktopComposer.hint,
+        activeColor: palette.desktopComposer.send,
+        onTap: () => setState(() => _selectedCommand = null),
+      );
+    }
+    if (!_botChat || (_commands?.isNotEmpty != true && !_commandLoadFailed)) {
+      return null;
+    }
+    return DesktopBotCommandButton(
+      label: widget.strings('botCommands'),
+      active: _commandMenuOpen,
+      color: palette.desktopComposer.hint,
+      activeColor: palette.desktopComposer.send,
+      onTap: _showCommands,
+    );
+  }
+
   String get _hint => switch (_selectedCommand?.hint) {
     final String hint when hint.isNotEmpty => hint,
     _ => widget.strings('message'),
@@ -319,13 +343,22 @@ class _MessagePageState extends State<MessagePage> {
     historyBuilder: _androidHistory,
   );
 
+  String get _desktopSubtitle => switch (widget.peer.type) {
+    2 => widget.strings('groupLabel'),
+    3 => widget.strings('botLabel'),
+    _ => widget.strings('people'),
+  };
+
   Widget _desktopChat(BuildContext context, Widget? board) => DesktopChatShell(
     peer: widget.peer,
+    subtitle: _desktopSubtitle,
+    strings: widget.strings,
     backLabel: widget.strings('back'),
     wallpaperUpdates: _model.wallpaperUpdates,
     board: board,
     onBack: widget.onBack,
     onInfo: _openInfo,
+    onRefresh: () => _model.load(),
     history: _desktopHistory(context),
   );
 

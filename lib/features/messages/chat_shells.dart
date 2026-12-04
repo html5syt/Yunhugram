@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../../l10n/strings.dart';
 import '../../ui/glass/glass_sampling.dart';
 import '../../ui/theme/theme.dart';
 import '../home/models.dart';
@@ -123,15 +124,19 @@ class DesktopChatShell extends StatelessWidget {
     required this.board,
     required this.onInfo,
     required this.history,
+    this.subtitle = '',
+    this.strings,
     this.onBack,
+    this.onRefresh,
     super.key,
   });
 
   final Peer peer;
-  final String backLabel;
+  final String backLabel, subtitle;
+  final Strings? strings;
   final Listenable wallpaperUpdates;
   final Widget? board;
-  final VoidCallback? onBack;
+  final VoidCallback? onBack, onRefresh;
   final VoidCallback onInfo;
   final Widget history;
 
@@ -151,9 +156,12 @@ class DesktopChatShell extends StatelessWidget {
                 children: [
                   ChatDesktopHeader(
                     peer: peer,
+                    subtitle: subtitle,
+                    strings: strings,
                     backLabel: backLabel,
                     onBack: onBack,
                     onInfo: onInfo,
+                    onRefresh: onRefresh,
                   ),
                   ChatBoardTransition(board: board),
                   Expanded(child: history),

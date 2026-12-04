@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 
 import '../../../ui/controls/row_interaction.dart';
+import '../../../ui/button.dart';
 import '../../../ui/theme/theme.dart';
 
 /// 复刻 Telegram 的 32dp 菜单胶囊和三线到叉形的变换。
@@ -121,4 +122,85 @@ class _MenuPainter extends CustomPainter {
   @override
   bool shouldRepaint(_MenuPainter old) =>
       old.t != t || old.fill != fill || old.direction != direction;
+}
+
+
+/// 复刻 Telegram Desktop 输入栏右侧 `[ / ]` 机器人指令图标键，避免占用左侧输入空间。
+class DesktopBotCommandButton extends StatefulWidget {
+  const DesktopBotCommandButton({
+    required this.label,
+    required this.active,
+    required this.color,
+    required this.activeColor,
+    required this.onTap,
+    super.key,
+  });
+
+  final String label;
+  final bool active;
+  final Color color, activeColor;
+  final VoidCallback onTap;
+
+  @override
+  State<DesktopBotCommandButton> createState() =>
+      _DesktopBotCommandButtonState();
+}
+
+class _DesktopBotCommandButtonState extends State<DesktopBotCommandButton> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final tint = widget.active || _hovered ? widget.activeColor : widget.color;
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: SizedBox(
+        width: 38,
+        height: 46,
+        child: TgButton(
+          label: widget.label,
+          padding: EdgeInsets.zero,
+          radius: 19,
+          onPressed: widget.onTap,
+          child: Center(
+            child: CustomPaint(
+              size: const Size.square(22),
+              painter: _SlashBoxPainter(tint, filled: widget.active),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SlashBoxPainter extends CustomPainter {
+  const _SlashBoxPainter(this.color, {required this.filled});
+  final Color color;
+  final bool filled;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = RRect.fromRectAndRadius(
+      const Rect.fromLTWH(2, 2, 18, 18),
+      const Radius.circular(5),
+    );
+    if (filled) {
+      canvas.drawRRect(rect, Paint()..color = color.withValues(alpha: 0.16));
+    }
+    final stroke = Paint()
+      ..isAntiAlias = true
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.6
+      ..strokeCap = StrokeCap.round;
+    canvas.drawRRect(rect, stroke);
+    canvas.drawLine(const Offset(13, 6.5), const Offset(9, 15.5), stroke);
+  }
+
+  @override
+  bool shouldRepaint(_SlashBoxPainter old) =>
+      old.color != color || old.filled != filled;
 }

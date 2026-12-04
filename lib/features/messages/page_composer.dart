@@ -192,9 +192,14 @@ extension _MessagePageComposer on _MessagePageState {
           controller: _input,
           sending: _model.sending,
           hint: _hint,
-          leading: _commandButton(),
-          trailing: Builder(
-            builder: (anchor) => _emojiButton(anchor, desktop: true),
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ?_desktopCommandButton(context),
+              Builder(
+                builder: (anchor) => _emojiButton(anchor, desktop: true),
+              ),
+            ],
           ),
           focusNode: _inputFocus,
           sendLabel: widget.strings('send'),

@@ -17,11 +17,14 @@ class TgPeerHeading extends LeafRenderObjectWidget {
     required this.id,
     required this.title,
     required this.avatar,
+    this.subtitle = '',
+    this.trailingInset = 0,
     this.style = TgPeerHeadingStyle.androidGlass,
     super.key,
   });
 
-  final String id, title, avatar;
+  final String id, title, avatar, subtitle;
+  final double trailingInset;
   final TgPeerHeadingStyle style;
 
   @override
@@ -45,7 +48,7 @@ class _PeerHeadingBox extends RenderBox {
     TgPeerHeadingStyle.desktopSingle => _desktopTitleWithAvatar,
     TgPeerHeadingStyle.desktopSplit => 17,
   };
-  double get _titleRight => _desktop ? 3 : 10;
+  double get _titleRight => (_desktop ? 8 : 10) + _trailingInset;
   double get _avatarLeft => _desktop ? _desktopAvatarLeft : 3;
 
   double get _density => _imageConfiguration.devicePixelRatio ?? 1;
@@ -54,6 +57,7 @@ class _PeerHeadingBox extends RenderBox {
   double get _avatarSize => _desktop ? 42 : _dp(42) - 2 / _density;
   final _androidTitle = TgTextLayout.fadingLine();
   final _desktopTitle = TgTextLayout();
+  final _subtitle = TgTextLayout();
   TgTextLayout get _title => _desktop ? _desktopTitle : _androidTitle;
   final _fallback = AvatarLayout();
   final _paint = Paint();
@@ -61,9 +65,11 @@ class _PeerHeadingBox extends RenderBox {
   late ImageConfiguration _imageConfiguration;
   late CellEnvironment _environment;
   late TgPeerHeadingStyle _style;
-  late Color _ink;
+  late Color _ink, _subInk;
   Color? _surface;
   String? _id, _titleText, _url;
+  String _subtitleText = '';
+  double _trailingInset = 0;
 
   void configure(TgPeerHeading widget, BuildContext context) {
     final configuration = createLocalImageConfiguration(context);
@@ -75,15 +81,20 @@ class _PeerHeadingBox extends RenderBox {
     final palette = TgTheme.of(context);
     final android = widget.style == TgPeerHeadingStyle.androidGlass;
     final ink = android ? palette.bar.title : palette.desktopHeader.title;
+    final subInk = palette.secondaryText;
     final surface = android ? null : palette.desktopHeader.surface;
     final first = _id == null;
     final titleChanged = _titleText != widget.title;
+    final subtitleChanged = _subtitleText != widget.subtitle;
+    final trailingChanged = _trailingInset != widget.trailingInset;
     final directionChanged =
         first || _environment.direction != environment.direction;
     final styleChanged = first || widget.style != _style;
     final layoutChanged =
         styleChanged ||
         titleChanged ||
+        subtitleChanged ||
+        trailingChanged ||
         _id != widget.id ||
         environment != _environment ||
         configuration.devicePixelRatio != _imageConfiguration.devicePixelRatio;
@@ -91,11 +102,16 @@ class _PeerHeadingBox extends RenderBox {
         styleChanged ||
         _url != widget.avatar ||
         configuration != _imageConfiguration;
-    if (!first && (_ink != ink || _surface != surface)) markNeedsPaint();
+    if (!first && (_ink != ink || _subInk != subInk || _surface != surface)) {
+      markNeedsPaint();
+    }
     _id = widget.id;
     _titleText = widget.title;
+    _subtitleText = widget.subtitle;
+    _trailingInset = widget.trailingInset;
     _url = widget.avatar;
     _ink = ink;
+    _subInk = subInk;
     _surface = surface;
     _style = widget.style;
     _environment = environment;
@@ -131,15 +147,24 @@ class _PeerHeadingBox extends RenderBox {
   @override
   void performLayout() {
     size = computeDryLayout(constraints);
+    final textWidth = (size.width - _titleLeft - _titleRight).clamp(0.0, double.infinity);
     _title.layout(
       _titleText!,
       _desktop
-          ? tgDesktopText(13, const Color(0xff222222), semibold: true)
+          ? tgDesktopText(14, const Color(0xff222222), semibold: true)
           : Tg.text(17.5, weight: FontWeight.w500),
       _environment,
-      size.width - _titleLeft - _titleRight,
+      textWidth,
       fadeWidth: _desktop ? 0 : _dp(16),
     );
+    if (_desktop && _subtitleText.isNotEmpty) {
+      _subtitle.layout(
+        _subtitleText,
+        tgDesktopText(13, const Color(0xff7f91a4)),
+        _environment,
+        textWidth,
+      );
+    }
     if (_showAvatar) {
       _fallback.layout(
         _id!,
@@ -170,15 +195,25 @@ class _PeerHeadingBox extends RenderBox {
       }
     }
     if (size.width > _titleLeft + _titleRight) {
+      final hasSub = _desktop && _subtitleText.isNotEmpty;
       _title.paint(
         canvas,
         offset +
             Offset(
               _fromStart(_titleLeft, _title.width),
-              _desktop ? 8 : (size.height - _title.height) / 2,
+              _desktop
+                  ? (hasSub ? 8 : (size.height - _title.height) / 2)
+                  : (size.height - _title.height) / 2,
             ),
         color: _ink,
       );
+      if (hasSub) {
+        _subtitle.paint(
+          canvas,
+          offset + Offset(_fromStart(_titleLeft, _subtitle.width), 28),
+          color: _subInk,
+        );
+      }
     }
   }
 
@@ -201,6 +236,7 @@ class _PeerHeadingBox extends RenderBox {
   void dispose() {
     _androidTitle.dispose();
     _desktopTitle.dispose();
+    _subtitle.dispose();
     _fallback.dispose();
     super.dispose();
   }

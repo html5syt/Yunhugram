@@ -24,7 +24,7 @@ class RenderMessageBubble extends RenderBox {
       _sender = TgTextLayout(),
       _time = TgTextLayout(),
       _role = TgTextLayout(),
-      _quote = TgTextLayout();
+      _quote = TgTextLayout(singleLine: false);
   TapGestureRecognizer? _roleTap, _mediaTap;
   LongPressGestureRecognizer? _longPress;
   HorizontalDragGestureRecognizer? _voiceDrag;
@@ -82,7 +82,7 @@ class RenderMessageBubble extends RenderBox {
     _surface = surface;
     _shadow = shadow;
     if (wasBoundary != isRepaintBoundary) markNeedsCompositingBitsUpdate();
-    if (_data?.markdown != null) {
+    if (_data?.markdown != null || (_data?.quote.isNotEmpty ?? false)) {
       _layout = null;
       markNeedsLayout();
     } else {

@@ -119,20 +119,39 @@ class TgDesktopComposerFrame extends StatelessWidget {
         listenable: Listenable.merge([hasDraft, sending]),
         builder: (context, _) {
           final busy = sending.value;
-          if (!hasDraft.value && !busy && idleAction != null) {
-            return idleAction!;
-          }
+          final showIdle = !hasDraft.value && !busy && idleAction != null;
           final tint = busy ? colors.disabledSend : colors.send;
-          return TgDesktopIconButton(
-            label: sendLabel,
-            onTap: hasDraft.value && !busy ? onSend : null,
-            visible: hasDraft.value || busy,
-            icon: const AssetImage('assets/telegram/input_send.png'),
-            iconBounds: const Rect.fromLTWH(10, 11, 24, 24),
-            pressBounds: const Rect.fromLTWH(2, 3, 40, 40),
-            color: tint,
-            hoverColor: tint,
-            pressColor: colors.send.withAlpha(25),
+          final child = showIdle
+              ? KeyedSubtree(
+                  key: const ValueKey('composer_idle'),
+                  child: idleAction!,
+                )
+              : TgDesktopIconButton(
+                  key: const ValueKey('composer_send'),
+                  label: sendLabel,
+                  onTap: hasDraft.value && !busy ? onSend : null,
+                  visible: hasDraft.value || busy,
+                  icon: const AssetImage('assets/telegram/input_send.png'),
+                  iconBounds: const Rect.fromLTWH(10, 11, 24, 24),
+                  pressBounds: const Rect.fromLTWH(2, 3, 40, 40),
+                  color: tint,
+                  hoverColor: tint,
+                  pressColor: colors.send.withAlpha(25),
+                );
+          return AnimatedSwitcher(
+            duration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : const Duration(milliseconds: 160),
+            switchInCurve: Curves.easeOutCubic,
+            switchOutCurve: Curves.easeInCubic,
+            transitionBuilder: (node, animation) => FadeTransition(
+              opacity: animation,
+              child: ScaleTransition(
+                scale: Tween(begin: 0.72, end: 1.0).animate(animation),
+                child: node,
+              ),
+            ),
+            child: child,
           );
         },
       ),
