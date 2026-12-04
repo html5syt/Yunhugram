@@ -19,7 +19,7 @@ void main() {
         Directionality(
           textDirection: TextDirection.ltr,
           child: MediaQuery(
-            data: MediaQueryData(platformBrightness: brightness),
+            data: MediaQueryData(size: const Size(1000, 700), platformBrightness: brightness),
             child: Align(
               alignment: Alignment.topLeft,
               child: SizedBox(

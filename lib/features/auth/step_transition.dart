@@ -68,7 +68,8 @@ class _AuthStepTransitionState extends State<AuthStepTransition>
   void didChangeDependencies() {
     super.didChangeDependencies();
     _animate =
-        (defaultTargetPlatform == TargetPlatform.android || tgUsesDesktopUi) &&
+        (defaultTargetPlatform == TargetPlatform.android ||
+            tgIsDesktopLayout(context)) &&
         !MediaQuery.disableAnimationsOf(context);
     if (!_animate) {
       _previous = null;

@@ -90,7 +90,7 @@ class _ContactsViewState extends State<ContactsView>
   }
 
   void _scrollToStart() {
-    if (!tgUsesDesktopUi && _scroll.hasClients) _scroll.jumpTo(0);
+    if (!tgIsDesktopLayout(context) && _scroll.hasClients) _scroll.jumpTo(0);
   }
 
   @override
@@ -163,7 +163,7 @@ class _ContactsViewState extends State<ContactsView>
   @override
   Widget build(BuildContext context) {
     final palette = TgTheme.of(context);
-    final desktop = tgUsesDesktopUi
+    final desktop = tgIsDesktopLayout(context)
         ? DesktopContactColors.resolve(palette.brightness)
         : null;
     return ColoredBox(

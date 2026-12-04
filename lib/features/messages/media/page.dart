@@ -185,7 +185,7 @@ class _MediaPageState extends State<_MediaPage> {
             return const Center(child: TgProgress(color: _white));
           }
           return SingleChildScrollView(
-            padding: EdgeInsets.fromLTRB(24, tgUsesDesktopUi ? 40 : 72, 24, 64),
+            padding: EdgeInsets.fromLTRB(24, tgIsDesktopLayout(context) ? 40 : 72, 24, 64),
             child: Text(snapshot.data!, style: Tg.text(15, color: _white)),
           );
         },
@@ -197,7 +197,7 @@ class _MediaPageState extends State<_MediaPage> {
   Widget _file(String label) {
     final s = widget.s;
     final path = _saved?.path, uri = _saved?.androidUri;
-    if (tgUsesDesktopUi) {
+    if (tgIsDesktopLayout(context)) {
       return DesktopMediaDocument(
         name: _name,
         extension: _ext,
@@ -265,7 +265,7 @@ class _MediaPageState extends State<_MediaPage> {
       controlsVisible: _controls,
       onDownload:
           (_saving && !_androidPhoto) ||
-              (tgUsesDesktopUi && !_photo && !_plain && _saved?.path == null)
+              (tgIsDesktopLayout(context) && !_photo && !_plain && _saved?.path == null)
           ? null
           : _save,
       footer: ValueListenableBuilder(

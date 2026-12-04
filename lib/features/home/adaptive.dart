@@ -21,10 +21,11 @@ class HomeAdaptive extends StatefulWidget {
   final Widget Function(bool back) details;
   final bool selected, searching, detailsUseWindowInsets;
   final VoidCallback onBack;
-  static double get _leftMinimum =>
-      tgUsesDesktopUi ? 260.0 + DesktopSidebar.width : 260.0;
+  static double leftMinimumFor({required bool desktop}) =>
+      desktop ? 260.0 + DesktopSidebar.width : 260.0;
   static const _mainMinimum = 380.0;
-  static bool isWide(double width) => width >= _leftMinimum + _mainMinimum;
+  static bool isWide(double width, {required bool desktop}) =>
+      desktop && width >= leftMinimumFor(desktop: true) + _mainMinimum;
 
   @override
   State<HomeAdaptive> createState() => _HomeAdaptiveState();
@@ -41,7 +42,8 @@ class _HomeAdaptiveState extends State<HomeAdaptive> {
     child: LayoutBuilder(
       builder: (context, constraints) {
         final width = constraints.maxWidth;
-        final wide = HomeAdaptive.isWide(width);
+        final desktop = tgIsDesktopLayout(context);
+        final wide = HomeAdaptive.isWide(width, desktop: desktop);
         final list = _HomeInsets(bottom: wide, child: widget.left);
         final detail = widget.selected ? widget.details(!wide) : null;
         final pane = detail == null
@@ -55,17 +57,24 @@ class _HomeAdaptiveState extends State<HomeAdaptive> {
             if (!popped) widget.onBack();
           },
           child: wide
-              ? _split(width, list, pane, TgTheme.of(context).divider)
+              ? _split(width, desktop, list, pane, TgTheme.of(context).divider)
               : _SingleColumn(list: list, detail: pane),
         );
       },
     ),
   );
 
-  Widget _split(double width, Widget list, Widget? pane, Color divider) {
+  Widget _split(
+    double width,
+    bool desktop,
+    Widget list,
+    Widget? pane,
+    Color divider,
+  ) {
+    final leftMin = HomeAdaptive.leftMinimumFor(desktop: desktop);
     final left = math
-        .max(HomeAdaptive._leftMinimum, width * _ratio)
-        .clamp(HomeAdaptive._leftMinimum, width - HomeAdaptive._mainMinimum)
+        .max(leftMin, width * _ratio)
+        .clamp(leftMin, width - HomeAdaptive._mainMinimum)
         .toDouble();
     return Stack(
       children: [
@@ -97,10 +106,7 @@ class _HomeAdaptiveState extends State<HomeAdaptive> {
                 final startLeft = _dragStartLeft;
                 if (startX == null || startLeft == null) return;
                 final nextLeft = (startLeft + (d.globalPosition.dx - startX))
-                    .clamp(
-                      HomeAdaptive._leftMinimum,
-                      width - HomeAdaptive._mainMinimum,
-                    );
+                    .clamp(leftMin, width - HomeAdaptive._mainMinimum);
                 setState(() => _ratio = nextLeft / width);
               },
               onHorizontalDragEnd: (_) {

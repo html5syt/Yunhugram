@@ -156,6 +156,10 @@ void main() {
   });
 
   testWidgets('叶子对话行保留点击、长按、读屏语义和 Android 行高', (tester) async {
+    tester.view.physicalSize = const Size(360, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     final semantics = tester.ensureSemantics();
     var taps = 0, holds = 0;
     await tester.pumpWidget(

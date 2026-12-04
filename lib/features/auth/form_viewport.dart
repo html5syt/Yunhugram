@@ -52,7 +52,7 @@ class AuthFormViewport extends StatelessWidget {
 bool showAuthEntryIllustration(BuildContext context) {
   final size = MediaQuery.sizeOf(context);
   final systemBars = MediaQuery.viewPaddingOf(context).vertical;
-  if (tgUsesDesktopUi) return size.height - systemBars >= 480;
+  if (tgIsDesktopLayout(context)) return size.height - systemBars >= 480;
   final compact = size.longestSide - systemBars <= 650;
   final landscapePhone = size.width > size.height && size.shortestSide < 600;
   return !compact && !landscapePhone;

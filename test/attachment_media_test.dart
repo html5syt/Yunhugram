@@ -48,6 +48,10 @@ void main() {
   testWidgets(
     'Android 照片从更多菜单保存到相册',
     (tester) async {
+      tester.view.physicalSize = const Size(360, 720);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
       var saved = false;
       await tester.pumpWidget(
         WidgetsApp(
@@ -80,6 +84,13 @@ void main() {
   testWidgets(
     '压缩包可从文件气泡进入应用内下载页',
     (tester) async {
+      final desktop = defaultTargetPlatform == TargetPlatform.windows;
+      tester.view.physicalSize = desktop
+          ? const Size(1000, 680)
+          : const Size(360, 720);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
       const strings = Strings(Locale('zh'));
       final file = parse(4, {
         'fileName': 'a.zip',

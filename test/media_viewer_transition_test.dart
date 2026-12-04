@@ -10,6 +10,10 @@ void main() {
   testWidgets(
     '展开与收回各取当前缩略图，保留查看器状态',
     (tester) async {
+      tester.view.physicalSize = const Size(360, 720);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
       final recorder = ui.PictureRecorder();
       Canvas(recorder).drawColor(const Color(0xffff0000), BlendMode.src);
       final picture = recorder.endRecording();

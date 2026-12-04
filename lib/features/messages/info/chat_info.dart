@@ -163,7 +163,7 @@ class _ChatInfoPageState extends State<_ChatInfoPage> {
       'avatarUrl': data?['avatarUrl'] as String? ?? peer.avatar,
       'isVip': data?['isVip'],
     };
-    final collapse = !tgUsesDesktopUi;
+    final collapse = !tgIsDesktopLayout(context);
     final rows = <Widget>[
       if (collapse)
         const ProfileHeadingSpace()

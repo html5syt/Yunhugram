@@ -54,7 +54,7 @@ Future<String?> showTgMenu(
   final reduced = MediaQuery.disableAnimationsOf(anchorContext);
   if (items.isEmpty) return Future.value();
   final theme = InheritedTheme.capture(from: anchorContext, to: nav.context);
-  if (tgUsesDesktopUi && !items.any((item) => item.leading != null)) {
+  if (tgIsDesktopLayout(anchorContext) && !items.any((item) => item.leading != null)) {
     return nav.push<String>(
       _DesktopMenuRoute(
         label,

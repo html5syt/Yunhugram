@@ -98,7 +98,8 @@ class HomePanel extends StatelessWidget {
         ),
       ),
     );
-    if (tgUsesDesktopUi) {
+    final desktop = tgIsDesktopLayout(context);
+    if (desktop) {
       final desktopPages = _pages(context, palette, 0);
       return Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -355,34 +356,6 @@ class HomePanel extends StatelessWidget {
       children: [
         Positioned.fill(child: TgGlassBoxSource(child: pages)),
         HomeBottomFade(position: tab.toDouble(), inset: inset, motion: motion),
-        if (tab == 0 && tgUsesDesktopUi)
-          PositionedDirectional(
-            start: 0,
-            end: 0,
-            bottom: HomeNavigation.clearance + inset,
-            child: Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: ValueListenableBuilder<ConnectionStatus?>(
-                valueListenable: home.connection,
-                builder: (context, status, _) => TgDesktopConnectionBadge(
-                  active:
-                      status?.state == 'connecting' ||
-                      status?.state == 'waiting',
-                  label: strings('connecting'),
-                  retryAtMs: status?.retryAtMs,
-                  countdownLabel: strings.reconnectingIn,
-                  retryLabel: strings('retryNow'),
-                  onRetry: () async {
-                    try {
-                      await home.retryConnection();
-                    } on ClientError catch (error) {
-                      if (context.mounted) app.warning.value = error.message;
-                    }
-                  },
-                ),
-              ),
-            ),
-          ),
         Positioned(
           left: 0,
           right: 0,

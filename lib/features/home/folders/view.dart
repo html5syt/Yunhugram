@@ -56,7 +56,8 @@ class _FolderChatsViewState extends State<FolderChatsView> {
           ];
         }
         final ids = ['', for (final f in folders) f.id];
-        if (tgUsesDesktopUi) {
+        final desktop = tgIsDesktopLayout(context);
+        if (desktop) {
           final activeId = home.folders.selected ?? '';
           final idx = ids.indexOf(activeId);
           final safeIdx = idx < 0 ? 0 : idx;
@@ -109,7 +110,7 @@ class _FolderChatsViewState extends State<FolderChatsView> {
                   onChanged: (index) => setState(() => _active = ids[index]),
                   pages: [
                     for (final page in pages)
-                      tgUsesDesktopUi ? page : HomeTabDragRegion(child: page),
+                      desktop ? page : HomeTabDragRegion(child: page),
                   ],
                   layer: (viewport, motion, onTap) => TgGlassScene(
                     child: Stack(

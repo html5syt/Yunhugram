@@ -144,6 +144,7 @@ class _ChatBoardBarState extends State<ChatBoardBar> {
               _title,
               _summary,
               _highlight,
+              tgIsDesktopLayout(context),
             ),
           ),
           PositionedDirectional(
@@ -170,12 +171,14 @@ class _BoardPainter extends CustomPainter {
     this.heading,
     this.summary,
     this.highlight,
+    this._desktop,
   ) : super(repaint: highlight);
   final String title, preview;
   final TgPalette p;
   final CellEnvironment env;
   final TgTextLayout heading, summary;
   final ValueNotifier<bool> highlight;
+  final bool _desktop;
   final _paint = Paint();
 
   @override
@@ -183,7 +186,7 @@ class _BoardPainter extends CustomPainter {
     final rect = Offset.zero & size;
     canvas.drawRect(
       rect,
-      _paint..color = tgUsesDesktopUi ? p.desktopHeader.surface : p.surface,
+      _paint..color = _desktop ? p.desktopHeader.surface : p.surface,
     );
     if (highlight.value) {
       canvas.drawRect(rect, _paint..color = p.rowHighlight);
@@ -229,7 +232,7 @@ class _BoardPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_BoardPainter old) =>
+  bool shouldRepaint(_BoardPainter old) => _desktop != old._desktop ||
       title != old.title ||
       preview != old.preview ||
       p != old.p ||

@@ -68,7 +68,10 @@ class _HomePageState extends State<HomePage> {
 
   bool get _wide {
     final media = MediaQuery.of(context);
-    return HomeAdaptive.isWide(media.size.width - media.padding.horizontal);
+    return HomeAdaptive.isWide(
+      media.size.width - media.padding.horizontal,
+      desktop: tgIsDesktopLayout(context),
+    );
   }
 
   void _startSearch() {
@@ -79,7 +82,7 @@ class _HomePageState extends State<HomePage> {
         _searching = true;
       });
     }
-    if (tgUsesDesktopUi && !_focus.hasFocus) _focus.requestFocus();
+    if (tgIsDesktopLayout(context) && !_focus.hasFocus) _focus.requestFocus();
   }
 
   void _openSettings() {
@@ -226,7 +229,8 @@ class _HomePageState extends State<HomePage> {
           selected: _selected?.key,
         ),
         details: _details,
-        detailsUseWindowInsets: !_settingsOpen && MessagePage.usesWindowInsets,
+        detailsUseWindowInsets:
+            !_settingsOpen && MessagePage.usesWindowInsetsOf(context),
         placeholder: _EmptyChatPlaceholder(label: s('chooseChat')),
         selected: _settingsOpen || _selected != null,
         searching: _searching,
@@ -255,7 +259,7 @@ class _EmptyChatPlaceholder extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
           child: Text(
             label,
-            style: tgUsesDesktopUi
+            style: tgIsDesktopLayout(context)
                 ? tgDesktopText(13, const Color(0xffffffff), semibold: true)
                 : Tg.text(
                     14,
@@ -267,7 +271,7 @@ class _EmptyChatPlaceholder extends StatelessWidget {
       ),
     );
     final updates = Listenable.merge(const []);
-    return tgUsesDesktopUi
+    return tgIsDesktopLayout(context)
         ? DesktopChatWallpaper(updates: updates, child: pill)
         : ChatWallpaper(updates: updates, child: pill);
   }

@@ -169,7 +169,7 @@ class _AuthPageState extends State<AuthPage> {
     required bool interactive,
     required bool busy,
   }) => AuthFormViewport(
-    centered: step.phoneEntry && !tgUsesDesktopUi,
+    centered: step.phoneEntry && !tgIsDesktopLayout(context),
     topMargin: step.code ? 56 : (showIllustration ? 30 : 46),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

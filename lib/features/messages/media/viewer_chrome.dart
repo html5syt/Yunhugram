@@ -35,7 +35,7 @@ class ChatMediaViewer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final desktop = tgUsesDesktopUi;
+    final desktop = tgIsDesktopLayout(context);
     final reduced = MediaQuery.disableAnimationsOf(context);
     final duration = reduced
         ? Duration.zero

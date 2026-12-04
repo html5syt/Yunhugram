@@ -38,11 +38,14 @@ class TgListCell extends LeafRenderObjectWidget {
   final ValueChanged<BuildContext>? onContextMenu;
 
   static double extent(BuildContext context, {bool contact = false}) =>
-      _style(contact).extent(MediaQuery.textScalerOf(context));
+      _style(context, contact).extent(MediaQuery.textScalerOf(context));
 
-  static PeerCellStyle _style(bool contact) => contact
-      ? (tgUsesDesktopUi ? PeerCellStyle.desktopPeer : PeerCellStyle.contact)
-      : (tgUsesDesktopUi ? PeerCellStyle.desktopDialog : PeerCellStyle.dialog);
+  static PeerCellStyle _style(BuildContext context, bool contact) {
+    final desktop = tgIsDesktopLayout(context);
+    return contact
+        ? (desktop ? PeerCellStyle.desktopPeer : PeerCellStyle.contact)
+        : (desktop ? PeerCellStyle.desktopDialog : PeerCellStyle.dialog);
+  }
 
   void _configure(RenderPeerCell box, BuildContext context) {
     box
@@ -59,7 +62,7 @@ class TgListCell extends LeafRenderObjectWidget {
           mentioned: mentioned,
           desktopKind: desktopKind,
         ),
-        _style(contact),
+        _style(context, contact),
         (
           scale: MediaQuery.textScalerOf(context),
           direction: Directionality.of(context),

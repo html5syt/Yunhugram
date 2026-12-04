@@ -1,7 +1,7 @@
 import 'package:flutter/services.dart' show Clipboard, ClipboardData, LogicalKeyboardKey, PlatformException;
 import 'dart:io';
 
-import 'package:flutter/foundation.dart';
+import '../../ui/platform.dart';
 import 'package:flutter/widgets.dart';
 import '../../core/client.dart';
 import '../../l10n/strings.dart';
@@ -59,8 +59,9 @@ class MessagePage extends StatefulWidget {
   final Strings strings;
   final VoidCallback? onBack, onSent;
 
-  static bool get usesWindowInsets =>
-      defaultTargetPlatform == TargetPlatform.android;
+  /// 竖屏移动端界面启用透明系统栏延伸，横屏桌面端界面采用独立顶底栏。
+  static bool usesWindowInsetsOf(BuildContext context) =>
+      !tgIsDesktopLayout(context);
 
   @override
   State<MessagePage> createState() => _MessagePageState();
@@ -439,7 +440,7 @@ class _MessagePageState extends State<MessagePage> {
       final board = value == null
           ? null
           : ChatBoardBar(strings: widget.strings, board: value);
-      return MessagePage.usesWindowInsets
+      return MessagePage.usesWindowInsetsOf(context)
           ? _androidChat(context, board)
           : _desktopChat(context, board);
     }

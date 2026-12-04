@@ -49,6 +49,10 @@ class _ChatClient implements CoreClient {
 
 void main() {
   testWidgets('表情面板使用原版表情替换选区并整字退格', (tester) async {
+    tester.view.physicalSize = const Size(360, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     FlutterSecureStorage.setMockInitialValues({});
     final data = await tester.runAsync(() async {
       final data = await ChatEmojiData.load();
@@ -59,7 +63,7 @@ void main() {
     await tester.pumpWidget(
       MediaQuery(
         data: const MediaQueryData(
-          size: Size(800, 600),
+          size: Size(360, 720),
           disableAnimations: true,
         ),
         child: Directionality(
@@ -134,6 +138,10 @@ void main() {
   });
 
   testWidgets('选择普通机器人指令后按原编号发送输入内容', (tester) async {
+    tester.view.physicalSize = const Size(360, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     final semantics = tester.ensureSemantics();
     final client = _ChatClient(
       commands: const [
@@ -190,6 +198,10 @@ void main() {
   });
 
   testWidgets('历史延伸到输入栏下方，键盘与草稿高度不改变壁纸的取样范围', (tester) async {
+    tester.view.physicalSize = const Size(360, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     final client = _ChatClient(
       history: [
         for (var id = 30; id > 0; id--)
@@ -226,7 +238,7 @@ void main() {
         ),
         builder: (_, state, child) => MediaQuery(
           data: MediaQueryData(
-            size: const Size(800, 600),
+            size: const Size(360, 720),
             padding: EdgeInsets.only(bottom: state.keyboard == 0 ? 24 : 0),
             viewPadding: const EdgeInsets.only(bottom: 24),
             viewInsets: EdgeInsets.only(bottom: state.keyboard),
@@ -312,10 +324,14 @@ void main() {
     '键盘和发送键共用发送逻辑，不重复发送或清空下一条',
     (tester) async {
       final semantics = tester.ensureSemantics();
+      final desktop = defaultTargetPlatform == TargetPlatform.windows;
       final client = _ChatClient();
       await tester.pumpWidget(
         MediaQuery(
-          data: const MediaQueryData(disableAnimations: true),
+          data: MediaQueryData(
+            size: desktop ? const Size(1000, 680) : const Size(360, 720),
+            disableAnimations: true,
+          ),
           child: Directionality(
             textDirection: TextDirection.ltr,
             child: MessagePage(
@@ -331,7 +347,6 @@ void main() {
       final input = find.byType(EditableText);
       final send = find.bySemanticsLabel('发送');
       final editor = tester.widget<EditableText>(input);
-      final desktop = defaultTargetPlatform == TargetPlatform.windows;
       expect(editor.maxLines, desktop ? null : 6);
       expect(send, findsNothing);
       await tester.enterText(input, '  ');

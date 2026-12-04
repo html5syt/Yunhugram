@@ -335,6 +335,10 @@ void main() {
   });
 
   testWidgets('主页换色保留搜索草稿、选区和焦点', (tester) async {
+    tester.view.physicalSize = const Size(360, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     final platform = tester.binding.platformDispatcher;
     platform.platformBrightnessTestValue = Brightness.light;
     addTearDown(platform.clearPlatformBrightnessTestValue);
@@ -801,7 +805,7 @@ void main() {
       expect(draft.text, isEmpty);
       expect(find.semantics.byLabel('发送'), findsNothing);
 
-      tester.view.physicalSize = const Size(600, 600);
+      tester.view.physicalSize = const Size(640, 480);
       await tester.pumpAndSettle();
       expect(tester.getRect(back), const Rect.fromLTWH(0, 0, 52, 54));
       expect(
@@ -905,4 +909,32 @@ void main() {
     },
     variant: const TargetPlatformVariant({TargetPlatform.windows}),
   );
+
+  testWidgets('横屏采用桌面端界面，竖屏采用移动端界面，二者完全分离', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final app = AppController()
+      ..phase = AppPhase.home
+      ..client = HomeFake(conversations: 4)
+      ..user = {'id': '1', 'name': '测试', 'avatarUrl': ''}
+      ..generation = 1;
+
+    // 竖屏：纯移动端界面（有底栏，无桌面侧栏）
+    tester.view.physicalSize = const Size(390, 844);
+    await tester.pumpWidget(YunhugramApp(controller: app));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('nav_chats')), findsOneWidget);
+    expect(find.byKey(const ValueKey('desktop_menu_button')), findsNothing);
+
+    // 旋转/缩放至横屏：纯桌面端界面（有左侧 72px 侧栏与分隔线，无移动端悬浮底栏）
+    tester.view.physicalSize = const Size(1024, 640);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('desktop_menu_button')), findsOneWidget);
+    expect(find.byKey(const ValueKey('home_split_divider')), findsOneWidget);
+    expect(find.byKey(const ValueKey('nav_chats')), findsNothing);
+
+    await tester.pumpWidget(const SizedBox());
+    app.dispose();
+  });
 }

@@ -127,7 +127,8 @@ class HomeToolbar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!tgUsesDesktopUi && tab == 1 && !searching) {
+    final desktop = tgIsDesktopLayout(context);
+    if (!desktop && tab == 1 && !searching) {
       return _ContactsHeader(
         title: strings('contacts'),
         search: strings('search'),
@@ -137,7 +138,7 @@ class HomeToolbar extends StatelessWidget {
         onSort: onSort,
       );
     }
-    if (tgUsesDesktopUi && (tab != 4 || searching)) {
+    if (desktop && (tab != 4 || searching)) {
       return _desktopToolbar(context);
     }
     return ColoredBox(

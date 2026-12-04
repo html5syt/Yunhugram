@@ -100,7 +100,7 @@ class _ChatVoiceStripState extends State<ChatVoiceStrip> {
         excludeFromSemantics: true,
         child: RepaintBoundary(
           child: CustomPaint(
-            size: Size(double.infinity, tgUsesDesktopUi ? 46 : 44),
+            size: Size(double.infinity, tgIsDesktopLayout(context) ? 46 : 44),
             painter: _StripPainter(
               widget.recording,
               _timer,
@@ -112,13 +112,13 @@ class _ChatVoiceStripState extends State<ChatVoiceStrip> {
                 scale: MediaQuery.textScalerOf(context),
                 locale: Localizations.maybeLocaleOf(context),
               ),
-              color: tgUsesDesktopUi
+              color: tgIsDesktopLayout(context)
                   ? palette.desktopComposer.ink
                   : palette.chat.composer.ink,
-              secondary: tgUsesDesktopUi
+              secondary: tgIsDesktopLayout(context)
                   ? palette.desktopComposer.hint
                   : palette.chat.composer.hint,
-              accent: tgUsesDesktopUi
+              accent: tgIsDesktopLayout(context)
                   ? palette.desktopComposer.send
                   : palette.chat.composer.send,
               dot: palette.errorText,

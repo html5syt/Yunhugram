@@ -14,7 +14,7 @@ class TgMoreButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!tgUsesDesktopUi) {
+    if (!tgIsDesktopLayout(context)) {
       return TgBarButton('ic_ab_other', label: label, onTap: onTap);
     }
     final palette = TgTheme.of(context);

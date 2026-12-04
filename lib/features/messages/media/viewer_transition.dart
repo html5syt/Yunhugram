@@ -59,7 +59,7 @@ Future<T?> pushMediaViewer<T>(
   final theme = InheritedTheme.capture(from: context, to: navigator.context);
   final reduced = MediaQuery.disableAnimationsOf(context);
   final duration = Duration(milliseconds: reduced ? 0 : 200);
-  final source = reduced || tgUsesDesktopUi ? null : origin;
+  final source = reduced || tgIsDesktopLayout(context) ? null : origin;
   final route = PageRouteBuilder<T>(
     transitionDuration: duration,
     reverseTransitionDuration: duration,

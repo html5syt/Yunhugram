@@ -114,8 +114,10 @@ class SearchView extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = TgTheme.of(context);
     return ColoredBox(
-      color: tgUsesDesktopUi ? palette.desktopHeader.surface : palette.surface,
-      child: tgUsesDesktopUi
+      color: tgIsDesktopLayout(context)
+          ? palette.desktopHeader.surface
+          : palette.surface,
+      child: tgIsDesktopLayout(context)
           ? _DesktopSearchView(
               search: search,
               strings: strings,
