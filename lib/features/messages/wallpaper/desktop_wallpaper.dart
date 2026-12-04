@@ -26,11 +26,7 @@ class _DesktopChatWallpaperState extends State<DesktopChatWallpaper>
   // 取内置夜间主题中 background.png 的唯一像素。
   static const _night = Color(0xff0e1621);
   static const _assetPrefix = 'assets/telegram/desktop_wallpaper_';
-  late final _fade = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 200),
-    value: 1,
-  );
+  late final AnimationController _fade;
   late final _gradients = _WallpaperTexture(_ready);
   late final _pattern = _WallpaperTexture(_ready);
   ui.FragmentProgram? _program;
@@ -43,6 +39,11 @@ class _DesktopChatWallpaperState extends State<DesktopChatWallpaper>
   @override
   void initState() {
     super.initState();
+    _fade = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 200),
+      value: 1,
+    );
     widget.updates.addListener(_rotate);
   }
 
