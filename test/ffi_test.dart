@@ -17,7 +17,7 @@ void main() {
           .toFilePath(),
     });
     await expectLater(
-      client.request('getConversations'),
+      client.request('getConversations', {'@generation': 0}),
       throwsA(
         isA<ClientError>().having((e) => e.kind, 'kind', 'sessionExpired'),
       ),
@@ -35,7 +35,7 @@ void main() {
             .toFilePath(),
       });
       try {
-        final data = await client.request('getCaptcha', {'mode': 'slide'});
+        final data = await client.request('getCaptcha', {'mode': 'slide', '@generation': 0});
         final c = Challenge(data, false);
         expect(c.width, greaterThan(0));
         expect(c.tileWidth, lessThan(c.width));
