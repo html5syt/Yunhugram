@@ -7,6 +7,7 @@ import 'package:record/record.dart';
 import 'package:yunhugram/features/messages/voice/voice_draft.dart';
 import 'package:yunhugram/features/messages/voice/voice_preview_strip.dart';
 import 'package:yunhugram/features/messages/voice/voice_segments.dart';
+import 'package:yunhugram/features/messages/voice/voice_waveform.dart';
 import 'package:yunhugram/l10n/strings.dart';
 
 void main() {
@@ -107,5 +108,45 @@ void main() {
     expect(await File(trimmed).exists(), isTrue);
     await segments.clear();
     expect(await temp.list().isEmpty, isTrue);
+  });
+
+  test('从 MP4 stsz 帧大小表提取归一化语音波形', () {
+    Uint8List box(String type, List<int> body) {
+      final out = ByteData(8 + body.length);
+      out.setUint32(0, 8 + body.length);
+      for (var i = 0; i < 4; i++) {
+        out.setUint8(4 + i, type.codeUnitAt(i));
+      }
+      final bytes = out.buffer.asUint8List();
+      bytes.setRange(8, 8 + body.length, body);
+      return bytes;
+    }
+
+    final frameSizes = [100, 120, 450, 900, 300, 150, 800, 200];
+    final stszBody = ByteData(12 + frameSizes.length * 4)
+      ..setUint32(4, 0)
+      ..setUint32(8, frameSizes.length);
+    for (var i = 0; i < frameSizes.length; i++) {
+      stszBody.setUint32(12 + i * 4, frameSizes[i]);
+    }
+    final mp4 = box(
+      'moov',
+      box(
+        'trak',
+        box(
+          'mdia',
+          box(
+            'minf',
+            box('stbl', box('stsz', stszBody.buffer.asUint8List())),
+          ),
+        ),
+      ),
+    );
+    final bars = VoiceWaveformCache.extractFromMp4Bytes(mp4, bars: 8);
+    expect(bars, isNotNull);
+    expect(bars!.length, 8);
+    expect(bars[0], closeTo(0.0, 0.01));
+    expect(bars[3], closeTo(1.0, 0.01));
+    expect(bars[6], greaterThan(bars[5]));
   });
 }

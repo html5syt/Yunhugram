@@ -16,7 +16,7 @@ typedef BubbleData = ({
   bool dimmed,
   bool joinAbove,
   bool joinBelow,
-  ({bool photo, double? aspect})? media,
+  ({bool frame, double? aspect, double? fixedWidth})? media,
 });
 
 typedef BubbleLayout = ({
@@ -36,7 +36,9 @@ const _side = 11.0, _top = 7.0, _bottom = 5.0, _gap = 8.0;
 Size? _mediaSize(BubbleData data, double available) {
   final media = data.media;
   if (media == null || available < 1) return null;
-  if (!media.photo) return Size(math.min(available, 268), 46);
+  if (!media.frame) {
+    return Size(math.min(available, media.fixedWidth ?? 268), 46);
+  }
   final ratio = (media.aspect ?? 1.5).clamp(.56, 2.5);
   final width = math.min(available, math.min(340.0, 294 * ratio));
   return Size(width, width / ratio);
@@ -115,7 +117,7 @@ BubbleLayout measureAndroidBubble(
   final y = data.joinAbove ? 1.0 : 3.0;
   final textY = y + _top + (hasSender ? sender.height + 2 : 0);
   final bodyEnd = textY + (media?.height ?? body.height);
-  final timeY = data.media?.photo == true && media != null
+  final timeY = data.media?.frame == true && media != null
       ? bodyEnd - time.height - 6
       : inline
       ? math.max(textY, bodyEnd - time.height + 1)
@@ -139,7 +141,7 @@ BubbleLayout measureAndroidBubble(
       x + _side,
     ),
     time: Offset(
-      data.media?.photo == true && media != null
+      data.media?.frame == true && media != null
           ? x + _side + media.width - time.width - 8
           : x + bubbleWidth - _side - time.width,
       timeY,
@@ -206,7 +208,7 @@ BubbleLayout measureDesktopBubble(
   final y = TgDesktopChatMetrics.messageTop(data.joinAbove);
   final textY = y + vertical + (data.sender.isEmpty ? 0.0 : sender.height);
   final bodyEnd = textY + (media?.height ?? body.height);
-  final extra = inline || data.media?.photo == true
+  final extra = inline || data.media?.frame == true
       ? 0.0
       : math.max(0.0, time.height - dateDy);
   final bottom = bodyEnd + extra + vertical;
@@ -231,10 +233,10 @@ BubbleLayout measureDesktopBubble(
       x + pad,
     ),
     time: Offset(
-      data.media?.photo == true && media != null
+      data.media?.frame == true && media != null
           ? x + pad + media.width - time.width - 8
           : x + bubbleWidth - pad + dateDx - time.width,
-      data.media?.photo == true && media != null
+      data.media?.frame == true && media != null
           ? bodyEnd - time.height - 6
           : bottom - vertical + dateDy - time.height,
     ),

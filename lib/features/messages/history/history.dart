@@ -11,6 +11,9 @@ import '../../../ui/theme/theme.dart';
 import '../bubbles/bubble.dart';
 import '../attachment_kind.dart';
 import '../media/page.dart';
+import '../video/viewer.dart';
+import '../voice/voice_playback.dart';
+import '../../../ui/dialogs.dart';
 import '../controller.dart';
 import '../bubbles/desktop_bubble_tail.dart';
 import '../info/group_roles.dart';
@@ -212,15 +215,32 @@ class _MessageHistoryState extends State<MessageHistory>
                                     ) ??
                                     (tagged ? 'groupMember' : null)
                               : null;
-                          Widget bubble({bool playing = false, Key? key}) {
+                          Widget bubble({
+                            VoicePlaybackState? voiceState,
+                            Key? key,
+                          }) {
+                            final media = message.media;
+                            final uri = media?.uri;
                             final actions = messageActions(
                               message,
                               strings,
-                              playing: playing,
+                              playing: voiceState?.playing == true,
                             );
                             return MessageBubble(
                               key: key,
                               actions: actions,
+                              voicePlayback: voiceState,
+                              onVoiceSeek:
+                                  !message.recalled &&
+                                      media?.kind == ChatAttachmentKind.audio &&
+                                      uri != null
+                                  ? (fraction) => model.voice.seek(
+                                      message.id,
+                                      uri,
+                                      fraction,
+                                      fallbackSeconds: media!.seconds,
+                                    )
+                                  : null,
                               onAction: actions.isEmpty
                                   ? null
                                   : (action) => activateMessageAction(
@@ -230,14 +250,41 @@ class _MessageHistoryState extends State<MessageHistory>
                                       message,
                                       action,
                                     ),
-                              onMedia:
-                                  message.recalled || message.media?.uri == null
+                              onMedia: message.recalled || uri == null
                                   ? null
-                                  : (origin) {
-                                      openChatMedia(
+                                  : (origin) async {
+                                      if (media!.kind ==
+                                          ChatAttachmentKind.audio) {
+                                        try {
+                                          await model.voice.toggle(
+                                            message.id,
+                                            uri,
+                                            fallbackSeconds: media.seconds,
+                                          );
+                                        } on Exception {
+                                          if (context.mounted) {
+                                            await noticeTg(
+                                              context,
+                                              strings,
+                                              strings('voicePlayFailed'),
+                                            );
+                                          }
+                                        }
+                                        return;
+                                      }
+                                      if (media.kind ==
+                                          ChatAttachmentKind.video) {
+                                        await openChatVideo(
+                                          context,
+                                          strings,
+                                          media,
+                                        );
+                                        return;
+                                      }
+                                      await openChatMedia(
                                         context,
                                         strings,
-                                        message.media!,
+                                        media,
                                         origin: origin,
                                         details: (
                                           sender: message.sender,
@@ -277,11 +324,14 @@ class _MessageHistoryState extends State<MessageHistory>
 
                           if (message.media?.kind == ChatAttachmentKind.audio &&
                               !message.recalled) {
-                            return ValueListenableBuilder<String?>(
+                            return ValueListenableBuilder<VoicePlaybackState>(
                               key: row.key,
                               valueListenable: model.voice,
-                              builder: (_, playing, _) =>
-                                  bubble(playing: playing == message.id),
+                              builder: (_, state, _) => bubble(
+                                voiceState: state.id == message.id
+                                    ? state
+                                    : null,
+                              ),
                             );
                           }
                           return bubble(key: row.key);

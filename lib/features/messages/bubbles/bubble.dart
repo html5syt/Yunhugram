@@ -1,15 +1,18 @@
 import 'package:flutter/widgets.dart';
+
 import '../../../l10n/strings.dart';
 import '../../../ui/theme/theme.dart';
-import 'desktop_bubble_tail.dart';
 import '../attachment_kind.dart';
-import 'inline_action.dart';
 import '../media/viewer_transition.dart';
+import '../media/voice_bubble.dart';
 import '../message.dart';
-import 'render_bubble.dart';
+import '../voice/voice_playback.dart';
 import '../wallpaper/wallpaper.dart';
+import 'desktop_bubble_tail.dart';
+import 'inline_action.dart';
+import 'render_bubble.dart';
 
-/// 同一个绘制对象负责文字、时间和气泡，不为它们创建子控件。
+/// 单个自绘节点负责文字、媒体、语音波形、时间与气泡，不为列表项创建额外子控件。
 class MessageBubble extends LeafRenderObjectWidget {
   const MessageBubble({
     required this.data,
@@ -23,6 +26,8 @@ class MessageBubble extends LeafRenderObjectWidget {
     this.actions = const [],
     this.onAction,
     this.onMedia,
+    this.voicePlayback,
+    this.onVoiceSeek,
     this.joinAbove = false,
     this.joinBelow = false,
     super.key,
@@ -35,6 +40,8 @@ class MessageBubble extends LeafRenderObjectWidget {
   final String senderRole;
   final VoidCallback? onRole;
   final ValueChanged<MediaOriginReader?>? onMedia;
+  final VoicePlaybackState? voicePlayback;
+  final ValueChanged<double>? onVoiceSeek;
   final List<List<InlineAction>> actions;
   final Future<void> Function(InlineAction)? onAction;
   final DesktopBubbleTail? tail;
@@ -71,13 +78,7 @@ class MessageBubble extends LeafRenderObjectWidget {
       );
     }
     final media = data.media;
-    final card =
-        !data.recalled &&
-            media?.uri != null &&
-            (media!.kind == ChatAttachmentKind.image ||
-                media.kind == ChatAttachmentKind.file)
-        ? media
-        : null;
+    final card = !data.recalled && media?.uri != null ? media : null;
     box.configureMedia(
       card,
       palette.accentText,
@@ -85,6 +86,11 @@ class MessageBubble extends LeafRenderObjectWidget {
       card == null
           ? const ImageConfiguration()
           : createLocalImageConfiguration(context),
+      dark: palette.brightness == Brightness.dark,
+      voicePlayback: card?.kind == ChatAttachmentKind.audio
+          ? voicePlayback
+          : null,
+      onVoiceSeek: card?.kind == ChatAttachmentKind.audio ? onVoiceSeek : null,
     );
     box.configure(
       (
@@ -100,8 +106,13 @@ class MessageBubble extends LeafRenderObjectWidget {
         media: card == null
             ? null
             : (
-                photo: card.kind == ChatAttachmentKind.image,
+                frame:
+                    card.kind == ChatAttachmentKind.image ||
+                    card.kind == ChatAttachmentKind.video,
                 aspect: card.aspect,
+                fixedWidth: card.kind == ChatAttachmentKind.audio
+                    ? BubbleVoicePainter.preferredWidth(card.seconds, 238)
+                    : null,
               ),
         sender: group && !data.outgoing && !joinAbove ? data.sender : '',
         role: joinAbove ? '' : senderRole,

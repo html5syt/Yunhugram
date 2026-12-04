@@ -23,24 +23,8 @@ List<List<InlineAction>> messageActions(
   if (message.recalled) return const [];
   final rows = parseInlineActions(message.buttons);
   final card = message.a2ui != null;
-  if (message.media case final media? when media.uri != null) {
-    if (media.kind == ChatAttachmentKind.image ||
-        media.kind == ChatAttachmentKind.file) {
-      return rows;
-    }
-    var label = s('attachmentOpen');
-    if (media.kind == ChatAttachmentKind.video) label = s('videoPlay');
-    if (media.kind == ChatAttachmentKind.audio) {
-      label = s(playing ? 'voiceStop' : 'voicePlay');
-      if (media.seconds > 0) {
-        final seconds = (media.seconds % 60).toString().padLeft(2, '0');
-        label = '$label  ${media.seconds ~/ 60}:$seconds';
-      }
-    }
-    return [
-      [(label: label, kind: InlineActionKind.media, value: '')],
-      ...rows,
-    ];
+  if (message.media?.uri != null) {
+    return rows;
   }
   if (!card && message.markdown == null) return rows;
   return [

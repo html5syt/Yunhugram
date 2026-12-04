@@ -8,6 +8,8 @@ import 'desktop_bubble_tail.dart';
 import 'inline_action.dart';
 import 'inline_keyboard.dart';
 import '../media/bubble_content.dart';
+import '../media/voice_bubble.dart';
+import '../voice/voice_playback.dart';
 import '../media/viewer_transition.dart';
 import '../wallpaper/wallpaper_gradient.dart';
 
@@ -20,6 +22,10 @@ class RenderMessageBubble extends RenderBox {
       _time = TgTextLayout(),
       _role = TgTextLayout();
   TapGestureRecognizer? _roleTap, _mediaTap;
+  HorizontalDragGestureRecognizer? _voiceDrag;
+  VoicePlaybackState? _voicePlayback;
+  ValueChanged<double>? _onVoiceSeek;
+  bool _dark = false;
   BubbleMediaContent? _mediaContent;
   ChatMedia? _media;
   Color? _mediaAccent;
@@ -81,20 +87,27 @@ class RenderMessageBubble extends RenderBox {
     ChatMedia? media,
     Color accent,
     ValueChanged<MediaOriginReader?>? onTap,
-    ImageConfiguration imageConfiguration,
-  ) {
+    ImageConfiguration imageConfiguration, {
+    bool dark = false,
+    VoicePlaybackState? voicePlayback,
+    ValueChanged<double>? onVoiceSeek,
+  }) {
     final tap = media == null ? null : onTap;
     if ((_openMedia == null) != (tap == null)) markNeedsSemanticsUpdate();
     _openMedia = tap;
-    if (_media == media &&
-        _mediaAccent == accent &&
-        _imageConfiguration == imageConfiguration) {
-      return;
-    }
+    _onVoiceSeek = onVoiceSeek;
+    final mediaChanged =
+        _media != media ||
+        _mediaAccent != accent ||
+        _imageConfiguration != imageConfiguration;
+    final voiceChanged = _dark != dark || _voicePlayback != voicePlayback;
+    if (!mediaChanged && !voiceChanged) return;
     _media = media;
     _mediaAccent = accent;
     _imageConfiguration = imageConfiguration;
-    if (attached) _bindMedia();
+    _dark = dark;
+    _voicePlayback = voicePlayback;
+    if (mediaChanged && attached) _bindMedia();
     markNeedsPaint();
   }
 
@@ -297,9 +310,13 @@ class RenderMessageBubble extends RenderBox {
           _mediaAccent!,
           colors,
           desktop: _desktop,
+          outgoing: data.outgoing,
+          dark: _dark,
+          voicePlayback: _voicePlayback,
         );
       }
-      if (_media!.kind != ChatAttachmentKind.image) {
+      if (_media!.kind != ChatAttachmentKind.image &&
+          _media!.kind != ChatAttachmentKind.video) {
         _time.paint(canvas, layout.time, color: colors.time);
       }
     } else {
@@ -324,6 +341,33 @@ class RenderMessageBubble extends RenderBox {
   bool _mediaAt(Offset position) =>
       _openMedia != null && (_layout?.media?.contains(position) ?? false);
 
+  bool _voiceWaveAt(Offset position) {
+    if (_media?.kind != ChatAttachmentKind.audio || _onVoiceSeek == null) {
+      return false;
+    }
+    final bounds = _layout?.media;
+    if (bounds == null) return false;
+    final wave = BubbleVoicePainter.waveformRect(
+      bounds,
+      rtl: _env.direction == TextDirection.rtl,
+      desktop: _desktop,
+    ).inflate(6);
+    return wave.contains(position);
+  }
+
+  void _seekVoice(Offset position) {
+    final bounds = _layout?.media;
+    final seek = _onVoiceSeek;
+    if (bounds == null || seek == null) return;
+    final wave = BubbleVoicePainter.waveformRect(
+      bounds,
+      rtl: _env.direction == TextDirection.rtl,
+      desktop: _desktop,
+    );
+    if (wave.width <= 0) return;
+    seek(((position.dx - wave.left) / wave.width).clamp(0.0, 1.0));
+  }
+
   @override
   void handleEvent(PointerEvent event, BoxHitTestEntry entry) {
     if (event is PointerDownEvent) {
@@ -336,6 +380,11 @@ class RenderMessageBubble extends RenderBox {
         return;
       }
       if (_mediaAt(event.localPosition)) {
+        if (_voiceWaveAt(event.localPosition)) {
+          (_voiceDrag ??= HorizontalDragGestureRecognizer()
+                ..onUpdate = (details) => _seekVoice(details.localPosition))
+              .addPointer(event);
+        }
         (_mediaTap ??= TapGestureRecognizer()
               ..onTapUp = (details) {
                 if (_mediaAt(details.localPosition)) _activateMedia();
@@ -439,6 +488,7 @@ class RenderMessageBubble extends RenderBox {
   @override
   void dispose() {
     _mediaTap?.dispose();
+    _voiceDrag?.dispose();
     _mediaContent?.dispose();
     _buttonTap?.dispose();
     _keyboard?.dispose();
