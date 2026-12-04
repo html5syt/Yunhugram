@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 import '../../ui/page_route.dart';
+import '../../ui/platform.dart';
+import 'desktop_sidebar.dart';
 import '../../ui/theme/theme.dart';
 
 /// 栏宽和双栏切换条件取自桌面版 Telegram 的 `window.style` 和 `core_settings.h`。
@@ -19,7 +21,9 @@ class HomeAdaptive extends StatefulWidget {
   final Widget Function(bool back) details;
   final bool selected, searching, detailsUseWindowInsets;
   final VoidCallback onBack;
-  static const _leftMinimum = 260.0, _mainMinimum = 380.0;
+  static double get _leftMinimum =>
+      tgUsesDesktopUi ? 260.0 + DesktopSidebar.width : 260.0;
+  static const _mainMinimum = 380.0;
   static bool isWide(double width) => width >= _leftMinimum + _mainMinimum;
 
   @override

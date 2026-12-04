@@ -380,7 +380,7 @@ void main() {
       await tester.pumpWidget(YunhugramApp(controller: c));
       await tester.pumpAndSettle();
       final search = find.byKey(const ValueKey('dialog_search'));
-      expect(tester.getRect(search).topLeft, const Offset(11, 9));
+      expect(tester.getRect(search).topLeft, const Offset(72 + 11, 9));
       expect(tester.getSize(search).height, 35);
       final field = find.descendant(
         of: search,
@@ -436,13 +436,17 @@ void main() {
       expect(before.text, isEmpty);
       expect(tester.state<ScrollableState>(scroll).position, same(position));
       expect(position.pixels, pixels);
-      await tester.tap(find.byKey(const ValueKey('nav_contacts')));
+      await tester.tap(find.byKey(const ValueKey('desktop_menu_button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('联系人').last);
       await tester.pumpAndSettle();
       expect(
         tester.getTopLeft(find.text('联系人').first).dx,
         closeTo(barRect.left + 24, 1),
       );
-      await tester.tap(find.byKey(const ValueKey('nav_profile')));
+      await tester.tap(find.byKey(const ValueKey('desktop_menu_button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('个人资料').last);
       await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('profile_qr')).hitTestable(),
@@ -493,7 +497,7 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
       await tester.pump(const Duration(milliseconds: 150));
       expect(status, findsOneWidget);
-      expect(tester.getRect(badge).left, 0);
+      expect(tester.getRect(badge).left, 72);
       expect(tester.getSize(badge).height, 44);
       final retry = find.bySemanticsLabel('立即重试');
       await report('waiting', waitSeconds: 4);

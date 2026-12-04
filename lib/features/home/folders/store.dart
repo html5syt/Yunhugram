@@ -84,6 +84,20 @@ class ChatFolderStore extends ChangeNotifier {
   final Future<Directory> Function() directory;
   List<ChatFolder> _folders = const [];
   List<ChatFolder> get folders => _folders;
+  String? _selected;
+  /// 当前选中的聊天文件夹编号；为空表示「所有聊天」。
+  String? get selected =>
+      _selected != null && _folders.any((f) => f.id == _selected)
+      ? _selected
+      : null;
+
+  void select(String? id) {
+    final next = id != null && _folders.any((f) => f.id == id) ? id : null;
+    if (_selected == next) return;
+    _selected = next;
+    notifyListeners();
+  }
+
   bool _busy = false, _loaded = false, _disposed = false;
   bool get busy => _busy;
   bool get loaded => _loaded;

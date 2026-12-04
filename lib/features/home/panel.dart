@@ -12,6 +12,11 @@ import '../../ui/theme/theme.dart';
 import '../../ui/avatar.dart';
 import 'bottom_fade.dart';
 import 'controller.dart';
+import 'desktop_drawer.dart';
+import 'desktop_sidebar.dart';
+import 'folders/settings.dart';
+import '../profile/subpage.dart';
+import 'bot_panel.dart';
 import 'folders/view.dart';
 import 'mobile_tabs.dart';
 import 'models.dart';
@@ -94,31 +99,84 @@ class HomePanel extends StatelessWidget {
       ),
     );
     if (tgUsesDesktopUi) {
-      return Column(
+      final desktopPages = _pages(context, palette, 0);
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (tab != 4 || searching)
-            Focus(
-              canRequestFocus: false,
-              skipTraversal: true,
-              onKeyEvent: (_, event) =>
-                  searching &&
-                      focus.hasFocus &&
-                      !(input.value.isComposingRangeValid &&
-                          !input.value.composing.isCollapsed)
-                  ? search.handleDesktopKey(event)
-                  : KeyEventResult.ignored,
-              child: _toolbar(tab, searching),
-            ),
-          Expanded(
-            child: _searchOverlay(
-              HomeMobileTabs(
-                index: tab,
-                onChanged: onTab,
-                pages: pages,
-                layer: (viewport, motion, onTap) =>
-                    _browse(viewport, user, inset, onTap, motion),
+          DesktopSidebar(
+            home: home,
+            strings: strings,
+            activeTab: tab,
+            onMenuTap: () => showDesktopMainDrawer(
+              context: context,
+              app: app,
+              strings: strings,
+              activeTab: tab,
+              onSelectTab: onTab,
+              onOpenSettings: onSettings,
+              onOpenQr: () => openProfileQr(
+                context,
+                app,
+                strings,
+                user,
+                () => home.refresh(force: true),
               ),
-              searchView,
+              onCreateBot: () async {
+                final created = await showTgPanel<bool>(
+                  context,
+                  (_) => BotPanel(
+                    client: app.client!,
+                    strings: strings,
+                    avatar: user['avatarUrl'] as String,
+                  ),
+                  label: strings('createBot'),
+                );
+                if (created == true) await home.refresh(force: true);
+              },
+            ),
+            onSelectAllChats: () {
+              home.folders.select(null);
+              if (tab != 0 || searching) onTab(0);
+            },
+            onSelectFolder: (id) {
+              home.folders.select(id);
+              if (tab != 0 || searching) onTab(0);
+            },
+            onEditFolders: () => openProfilePage<void>(
+              context,
+              app,
+              (_) => FolderSettings(app: app, home: home, strings: strings),
+            ),
+          ),
+          Expanded(
+            child: Column(
+              children: [
+                if (tab != 4 || searching)
+                  Focus(
+                    canRequestFocus: false,
+                    skipTraversal: true,
+                    onKeyEvent: (_, event) =>
+                        searching &&
+                            focus.hasFocus &&
+                            !(input.value.isComposingRangeValid &&
+                                !input.value.composing.isCollapsed)
+                        ? search.handleDesktopKey(event)
+                        : KeyEventResult.ignored,
+                    child: _toolbar(tab, searching),
+                  ),
+                Expanded(
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      _searchOverlay(
+                        IndexedStack(index: tab, children: desktopPages),
+                        searchView,
+                      ),
+                      _desktopConnectionBadge(context),
+                    ],
+                  ),
+                ),
+              ],
             ),
           ),
         ],
@@ -255,6 +313,36 @@ class HomePanel extends StatelessWidget {
       await home.refresh(force: true);
     }
   }
+
+  Widget _desktopConnectionBadge(BuildContext context) => tab != 0
+      ? const SizedBox.shrink()
+      : PositionedDirectional(
+          start: 0,
+          end: 0,
+          bottom: 12,
+          child: Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: ValueListenableBuilder<ConnectionStatus?>(
+              valueListenable: home.connection,
+              builder: (context, status, _) => TgDesktopConnectionBadge(
+                active:
+                    status?.state == 'connecting' ||
+                    status?.state == 'waiting',
+                label: strings('connecting'),
+                retryAtMs: status?.retryAtMs,
+                countdownLabel: strings.reconnectingIn,
+                retryLabel: strings('retryNow'),
+                onRetry: () async {
+                  try {
+                    await home.retryConnection();
+                  } on ClientError catch (error) {
+                    if (context.mounted) app.warning.value = error.message;
+                  }
+                },
+              ),
+            ),
+          ),
+        );
 
   Widget _browse(
     Widget pages,
