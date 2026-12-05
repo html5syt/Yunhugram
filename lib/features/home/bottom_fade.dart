@@ -39,7 +39,7 @@ class HomeBottomFade extends StatelessWidget {
           position,
           inset,
           motion,
-          chatsSurface(colors),
+          chatsSurface(context, colors),
           colors.groupedSurface,
         ),
       ),

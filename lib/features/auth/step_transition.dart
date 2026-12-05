@@ -1,10 +1,8 @@
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../ui/controls/floating_button.dart';
-import '../../ui/platform.dart';
 
 /// 登录与注册的表单步骤。返回时按相反方向切换。
 enum AuthStep {
@@ -67,10 +65,7 @@ class _AuthStepTransitionState extends State<AuthStepTransition>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _animate =
-        (defaultTargetPlatform == TargetPlatform.android ||
-            tgIsDesktopLayout(context)) &&
-        !MediaQuery.disableAnimationsOf(context);
+    _animate = !MediaQuery.disableAnimationsOf(context);
     if (!_animate) {
       _previous = null;
       _slide.value = 1;

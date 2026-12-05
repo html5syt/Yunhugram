@@ -1,6 +1,5 @@
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/widgets.dart';
 
 import '../../../l10n/calendar.dart';
@@ -51,8 +50,7 @@ class _MediaPageState extends State<_MediaPage> {
   bool get _photo =>
       widget.media.kind == ChatAttachmentKind.image ||
       const {'jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp'}.contains(_ext);
-  bool get _androidPhoto =>
-      defaultTargetPlatform == TargetPlatform.android && _photo;
+  bool get _androidPhoto => !tgIsDesktopLayout(context) && _photo;
   bool get _plain => const {
     'txt',
     'log',

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../bar.dart';
+import '../platform.dart';
 import 'composer_desktop.dart';
 import 'composer_hint.dart';
 import 'composer_send.dart';
@@ -110,12 +111,7 @@ class _TgComposerState extends State<TgComposer> {
       return KeyEventResult.ignored;
     }
     final keyboard = HardwareKeyboard.instance;
-    final desktop = switch (defaultTargetPlatform) {
-      TargetPlatform.linux ||
-      TargetPlatform.macOS ||
-      TargetPlatform.windows => true,
-      _ => false,
-    };
+    final desktop = tgIsDesktopLayout(context);
     // 桌面用回车发送；移动端使用外接键盘时用 Ctrl+回车。
     if (keyboard.isShiftPressed ||
         keyboard.isAltPressed ||

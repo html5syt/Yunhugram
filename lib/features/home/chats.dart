@@ -6,6 +6,7 @@ import '../../l10n/strings.dart';
 import '../../ui/controls/list_cell.dart';
 import '../../ui/load_state.dart';
 import '../../ui/painting/desktop_dialog_style.dart';
+import '../../ui/platform.dart';
 import '../../ui/theme/theme.dart';
 import 'controller.dart';
 import 'folders/store.dart';
@@ -13,17 +14,11 @@ import 'models.dart';
 import 'conversation_cell.dart';
 import 'navigation.dart';
 
-/// 列表和底边渐隐共用底色；桌面会话使用桌面版配色。
-Color chatsSurface(TgPalette palette) => _desktop
+/// 列表和底边渐隐共用底色；横屏桌面界面使用桌面版配色，竖屏移动界面使用移动版配色。
+Color chatsSurface(BuildContext context, TgPalette palette) =>
+    tgIsDesktopLayout(context)
     ? DesktopDialogPalette.resolve(palette.brightness).background
     : palette.surface;
-
-bool get _desktop => switch (defaultTargetPlatform) {
-  TargetPlatform.linux ||
-  TargetPlatform.macOS ||
-  TargetPlatform.windows => true,
-  _ => false,
-};
 
 /// 按滚动位置创建所需的对话行。`PageStorageKey` 用于恢复滚动位置。
 class ChatsView extends StatefulWidget {
@@ -101,15 +96,15 @@ class _ChatsViewState extends State<ChatsView> with WidgetsBindingObserver {
       ]),
       builder: (context, _) {
         final rows = widget.slice.rows;
-        final platform = defaultTargetPlatform;
-        final android = platform == TargetPlatform.android;
-        final calendar = _desktop && rows.isNotEmpty
+        final desktop = tgIsDesktopLayout(context);
+        final mobile = !desktop;
+        final calendar = desktop && rows.isNotEmpty
             ? _calendar ??= DesktopShortCalendar(
-                platform,
+                defaultTargetPlatform,
                 WidgetsBinding.instance.platformDispatcher.locale,
               )
             : null;
-        final use24h = android && MediaQuery.alwaysUse24HourFormatOf(context);
+        final use24h = mobile && MediaQuery.alwaysUse24HourFormatOf(context);
         final now = DateTime.now();
         return LoadState(
           palette: palette,
@@ -134,7 +129,7 @@ class _ChatsViewState extends State<ChatsView> with WidgetsBindingObserver {
               final c = rows[i];
               return homeConversationCell(
                 c,
-                time: android
+                time: mobile
                     ? androidDialogDateLabel(
                         strings,
                         c.sentAt,
@@ -161,6 +156,6 @@ class _ChatsViewState extends State<ChatsView> with WidgetsBindingObserver {
         );
       },
     );
-    return ColoredBox(color: chatsSurface(palette), child: list);
+    return ColoredBox(color: chatsSurface(context, palette), child: list);
   }
 }

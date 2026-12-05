@@ -1,5 +1,4 @@
-import 'package:flutter/foundation.dart'
-    show ValueListenable, defaultTargetPlatform;
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
 import '../../app/controller.dart';
 import '../../core/client.dart';
@@ -195,7 +194,6 @@ class HomePanel extends StatelessWidget {
         ],
       );
     }
-    final swipe = defaultTargetPlatform == TargetPlatform.android;
     return HomeSearchMotion(
       active: searching,
       contacts: tab == 1,
@@ -205,17 +203,14 @@ class HomePanel extends StatelessWidget {
         pages: [
           for (var i = 0; i < pages.length; i++)
             if (i == 4)
-              swipe ? HomeTabDragRegion(child: pages[i]) : pages[i]
+              HomeTabDragRegion(child: pages[i])
             else
               Column(
                 children: [
-                  if (swipe)
-                    HomeTabDragRegion(child: _toolbar(i, false))
-                  else
-                    _toolbar(i, false),
+                  HomeTabDragRegion(child: _toolbar(i, false)),
                   // 会话行保留自己的横滑手势。
                   Expanded(
-                    child: swipe && i != 0
+                    child: i != 0
                         ? HomeTabDragRegion(child: pages[i])
                         : pages[i],
                   ),
