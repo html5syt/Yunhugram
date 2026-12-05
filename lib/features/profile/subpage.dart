@@ -62,6 +62,10 @@ class ProfileSubpage extends StatelessWidget {
             ),
             actions: actions,
           ),
+          ColoredBox(
+            color: TgTheme.of(context).divider,
+            child: const SizedBox(height: 0.5, width: double.infinity),
+          ),
           Expanded(child: body),
         ],
       ),

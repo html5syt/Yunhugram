@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/widgets.dart';
 import '../../ui/page_route.dart';
 import '../../ui/platform.dart';
@@ -182,6 +183,7 @@ class _SingleColumnState extends State<_SingleColumn>
 
   Widget? _displayed;
   bool _dragging = false;
+  double _lastGlobalX = 0;
 
   @override
   void initState() {
@@ -229,15 +231,18 @@ class _SingleColumnState extends State<_SingleColumn>
     super.dispose();
   }
 
-  void _onDragStart(DragStartDetails _) {
+  void _onDragStart(DragStartDetails details) {
     if (widget.detail == null) return;
     _dragging = true;
+    _lastGlobalX = details.globalPosition.dx;
     _progress.stop();
   }
 
   void _onDragUpdate(DragUpdateDetails details, double width, bool rtl) {
     if (!_dragging || width <= 0) return;
-    final delta = (details.primaryDelta ?? 0) * (rtl ? -1.0 : 1.0);
+    final x = details.globalPosition.dx;
+    final delta = (x - _lastGlobalX) * (rtl ? -1.0 : 1.0);
+    _lastGlobalX = x;
     _progress.value = (_progress.value - delta / width).clamp(0.0, 1.0);
   }
 
@@ -328,12 +333,11 @@ class _SingleColumnState extends State<_SingleColumn>
                     ),
                   ),
                 ),
-                if (scrimAlpha > 0.002)
-                  IgnorePointer(
-                    child: ColoredBox(
-                      color: Color.fromRGBO(0, 0, 0, scrimAlpha),
-                    ),
+                IgnorePointer(
+                  child: ColoredBox(
+                    color: Color.fromRGBO(0, 0, 0, scrimAlpha),
                   ),
+                ),
                 if (active)
                   ClipRect(
                     child: Transform.translate(
@@ -354,36 +358,37 @@ class _SingleColumnState extends State<_SingleColumn>
                                 ),
                               ),
                             ),
-                            if (shadowAlpha > 0.01)
-                              PositionedDirectional(
-                                start: -20,
-                                top: 0,
-                                bottom: 0,
-                                width: 20,
-                                child: IgnorePointer(
-                                  child: DecoratedBox(
-                                    decoration: BoxDecoration(
-                                      gradient: LinearGradient(
-                                        begin: rtl
-                                            ? Alignment.centerLeft
-                                            : Alignment.centerRight,
-                                        end: rtl
-                                            ? Alignment.centerRight
-                                            : Alignment.centerLeft,
-                                        colors: [
-                                          Color.fromRGBO(
-                                            0,
-                                            0,
-                                            0,
-                                            0.20 * shadowAlpha,
+                            PositionedDirectional(
+                              start: -20,
+                              top: 0,
+                              bottom: 0,
+                              width: 20,
+                              child: IgnorePointer(
+                                child: shadowAlpha <= 0.005
+                                    ? const SizedBox.shrink()
+                                    : DecoratedBox(
+                                        decoration: BoxDecoration(
+                                          gradient: LinearGradient(
+                                            begin: rtl
+                                                ? Alignment.centerLeft
+                                                : Alignment.centerRight,
+                                            end: rtl
+                                                ? Alignment.centerRight
+                                                : Alignment.centerLeft,
+                                            colors: [
+                                              Color.fromRGBO(
+                                                0,
+                                                0,
+                                                0,
+                                                0.20 * shadowAlpha,
+                                              ),
+                                              const Color(0x00000000),
+                                            ],
                                           ),
-                                          const Color(0x00000000),
-                                        ],
+                                        ),
                                       ),
-                                    ),
-                                  ),
-                                ),
                               ),
+                            ),
                             if (widget.detail != null)
                               PositionedDirectional(
                                 start: 0,
@@ -392,12 +397,14 @@ class _SingleColumnState extends State<_SingleColumn>
                                 width: 24,
                                 child: GestureDetector(
                                   behavior: HitTestBehavior.translucent,
+                                  dragStartBehavior: DragStartBehavior.down,
                                   onHorizontalDragStart: _onDragStart,
                                   onHorizontalDragUpdate: (d) =>
                                       _onDragUpdate(d, width, rtl),
                                   onHorizontalDragEnd: (d) =>
                                       _onDragEnd(d, width, rtl),
                                   onHorizontalDragCancel: _onDragCancel,
+                                  child: const SizedBox.expand(),
                                 ),
                               ),
                           ],

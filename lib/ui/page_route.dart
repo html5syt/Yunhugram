@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/widgets.dart';
 
 import 'platform.dart';
@@ -86,7 +88,7 @@ class _TgPageRoute<T> extends PageRoute<T> {
     return TgPageMotion(
       animation: animation,
       secondaryAnimation: secondaryAnimation,
-      interactive: navigator?.userGestureInProgress == true,
+      interactiveListenable: navigator?.userGestureInProgressNotifier,
       child: wrapped,
     );
   }
@@ -101,12 +103,14 @@ class TgPageMotion extends StatelessWidget {
     required this.child,
     this.secondaryAnimation,
     this.interactive = false,
+    this.interactiveListenable,
     super.key,
   });
 
   final Animation<double> animation;
   final Animation<double>? secondaryAnimation;
   final bool interactive;
+  final ValueListenable<bool>? interactiveListenable;
   final Widget child;
 
   @override
@@ -114,9 +118,11 @@ class TgPageMotion extends StatelessWidget {
     final rtl = Directionality.of(context) == TextDirection.rtl;
     final sign = rtl ? -1.0 : 1.0;
     final secondary = secondaryAnimation;
-    final listenable = secondary == null
-        ? animation
-        : Listenable.merge([animation, secondary]);
+    final listenable = Listenable.merge([
+      animation,
+      ?secondary,
+      ?interactiveListenable,
+    ]);
     return LayoutBuilder(
       builder: (context, constraints) {
         final width = constraints.maxWidth.isFinite && constraints.maxWidth > 0
@@ -129,10 +135,12 @@ class TgPageMotion extends StatelessWidget {
             final p = animation.value;
             final sec = secondary?.value ?? 0.0;
 
+            final isInteractive =
+                interactive || (interactiveListenable?.value == true);
             final double enterShift;
             final double enterOpacity;
             final double edgeShadowAlpha;
-            if (interactive) {
+            if (isInteractive) {
               enterShift = sign * width * (1.0 - p);
               enterOpacity = 1.0;
               edgeShadowAlpha = ((width * (1.0 - p)) / 20.0).clamp(0.0, 1.0);
@@ -145,70 +153,65 @@ class TgPageMotion extends StatelessWidget {
               edgeShadowAlpha = 0.0;
             }
 
-            final secT = interactive ? sec : tgPageCurve.transform(sec);
+            final secT = isInteractive ? sec : tgPageCurve.transform(sec);
             final outShift = secondary == null
                 ? 0.0
-                : -sign * (interactive ? width * 0.25 : 16.0) * secT;
+                : -sign * (isInteractive ? width * 0.25 : 16.0) * secT;
             final scrimAlpha = secondary == null
                 ? 0.0
-                : interactive
+                : isInteractive
                 ? (secT.clamp(0.0, 0.8) * (120.0 / 255.0))
                 : (secT * 0.12);
 
-            Widget content = child!;
-            if (scrimAlpha > 0.002) {
-              content = Stack(
-                fit: StackFit.expand,
-                children: [
-                  content,
-                  IgnorePointer(
-                    child: ColoredBox(
-                      color: Color.fromRGBO(0, 0, 0, scrimAlpha),
-                    ),
-                  ),
-                ],
-              );
-            }
-            if (edgeShadowAlpha > 0.01) {
-              content = Stack(
-                clipBehavior: Clip.none,
-                fit: StackFit.expand,
-                children: [
-                  content,
-                  PositionedDirectional(
-                    start: -20,
-                    top: 0,
-                    bottom: 0,
-                    width: 20,
-                    child: IgnorePointer(
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: rtl
-                                ? Alignment.centerLeft
-                                : Alignment.centerRight,
-                            end: rtl
-                                ? Alignment.centerRight
-                                : Alignment.centerLeft,
-                            colors: [
-                              Color.fromRGBO(0, 0, 0, 0.20 * edgeShadowAlpha),
-                              const Color(0x00000000),
-                            ],
-                          ),
-                        ),
+            return Opacity(
+              opacity: enterOpacity,
+              child: Transform.translate(
+                offset: Offset(enterShift + outShift, 0),
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  fit: StackFit.expand,
+                  children: [
+                    child!,
+                    IgnorePointer(
+                      child: ColoredBox(
+                        color: Color.fromRGBO(0, 0, 0, scrimAlpha),
                       ),
                     ),
-                  ),
-                ],
-              );
-            }
-            content = Transform.translate(
-              offset: Offset(enterShift + outShift, 0),
-              child: content,
+                    PositionedDirectional(
+                      start: -20,
+                      top: 0,
+                      bottom: 0,
+                      width: 20,
+                      child: IgnorePointer(
+                        child: edgeShadowAlpha <= 0.005
+                            ? const SizedBox.shrink()
+                            : DecoratedBox(
+                                decoration: BoxDecoration(
+                                  gradient: LinearGradient(
+                                    begin: rtl
+                                        ? Alignment.centerLeft
+                                        : Alignment.centerRight,
+                                    end: rtl
+                                        ? Alignment.centerRight
+                                        : Alignment.centerLeft,
+                                    colors: [
+                                      Color.fromRGBO(
+                                        0,
+                                        0,
+                                        0,
+                                        0.20 * edgeShadowAlpha,
+                                      ),
+                                      const Color(0x00000000),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             );
-            return enterOpacity >= 0.999
-                ? content
-                : Opacity(opacity: enterOpacity, child: content);
           },
         );
       },
@@ -229,6 +232,7 @@ class _TgEdgeSwipeBack<T> extends StatefulWidget {
 
 class _TgEdgeSwipeBackState<T> extends State<_TgEdgeSwipeBack<T>> {
   bool _dragging = false;
+  double _lastGlobalX = 0;
 
   bool get _enabled {
     final route = widget.route;
@@ -238,11 +242,12 @@ class _TgEdgeSwipeBackState<T> extends State<_TgEdgeSwipeBack<T>> {
         route._anim != null;
   }
 
-  void _start(DragStartDetails _) {
+  void _start(DragStartDetails details) {
     if (!_enabled) return;
     final nav = widget.route.navigator;
     if (nav == null) return;
     _dragging = true;
+    _lastGlobalX = details.globalPosition.dx;
     nav.didStartUserGesture();
   }
 
@@ -250,7 +255,9 @@ class _TgEdgeSwipeBackState<T> extends State<_TgEdgeSwipeBack<T>> {
     if (!_dragging || width <= 0) return;
     final ctrl = widget.route._anim;
     if (ctrl == null) return;
-    final delta = (details.primaryDelta ?? 0) * (rtl ? -1.0 : 1.0);
+    final x = details.globalPosition.dx;
+    final delta = (x - _lastGlobalX) * (rtl ? -1.0 : 1.0);
+    _lastGlobalX = x;
     ctrl.value = (ctrl.value - delta / width).clamp(0.0, 1.0);
   }
 
@@ -265,16 +272,19 @@ class _TgEdgeSwipeBackState<T> extends State<_TgEdgeSwipeBack<T>> {
     final shouldPop = velocity >= 800.0 || (velocity >= -200.0 && dragged > 1 / 3);
     if (shouldPop) {
       final ms = math.max(140, (200 * ctrl.value).round());
-      ctrl
-          .animateTo(
-            0.0,
-            duration: Duration(milliseconds: ms),
-            curve: tgPageCurve,
-          )
-          .whenComplete(() {
-            if (widget.route.isCurrent) nav.pop();
-            nav.didStopUserGesture();
-          });
+      final current = ctrl.value;
+      if (widget.route.isCurrent) nav.pop();
+      if (current > 0) {
+        ctrl
+            .animateBack(
+              0.0,
+              duration: Duration(milliseconds: ms),
+              curve: tgPageCurve,
+            )
+            .whenComplete(nav.didStopUserGesture);
+      } else {
+        nav.didStopUserGesture();
+      }
     } else {
       final ms = math.max(120, (240 * (1.0 - ctrl.value)).round());
       ctrl
@@ -320,10 +330,12 @@ class _TgEdgeSwipeBackState<T> extends State<_TgEdgeSwipeBack<T>> {
               width: 24,
               child: GestureDetector(
                 behavior: HitTestBehavior.translucent,
+                dragStartBehavior: DragStartBehavior.down,
                 onHorizontalDragStart: _start,
                 onHorizontalDragUpdate: (d) => _update(d, width, rtl),
                 onHorizontalDragEnd: (d) => _end(d, width, rtl),
                 onHorizontalDragCancel: _cancel,
+                child: const SizedBox.expand(),
               ),
             ),
           ],
