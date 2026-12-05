@@ -73,7 +73,7 @@ class _MediaPageState extends State<_MediaPage> {
   }
 
   bool get _hasGallery =>
-      _photo && widget.gallery != null && widget.gallery!.length > 1;
+      widget.gallery != null && widget.gallery!.length > 1;
 
   ChatMedia get _currentMedia =>
       _hasGallery ? widget.gallery![_index].media : widget.media;
@@ -89,7 +89,7 @@ class _MediaPageState extends State<_MediaPage> {
   String get _ext =>
       _name.contains('.') ? _name.split('.').last.toLowerCase() : '';
   bool get _photo =>
-      widget.media.kind == ChatAttachmentKind.image ||
+      _currentMedia.kind == ChatAttachmentKind.image ||
       const {'jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp'}.contains(_ext);
   bool get _androidPhoto => !tgIsDesktopLayout(context) && _photo;
   bool get _plain => const {
