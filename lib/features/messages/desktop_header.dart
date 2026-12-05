@@ -15,9 +15,11 @@ class ChatDesktopHeader extends StatelessWidget {
     required this.backLabel,
     this.subtitle = '',
     this.strings,
+    this.infoOpen = false,
     this.onBack,
     this.onInfo,
     this.onSearch,
+    this.onMore,
     this.onRefresh,
     super.key,
   });
@@ -27,7 +29,9 @@ class ChatDesktopHeader extends StatelessWidget {
   final Peer peer;
   final String backLabel, subtitle;
   final Strings? strings;
+  final bool infoOpen;
   final VoidCallback? onBack, onInfo, onSearch, onRefresh;
+  final ValueChanged<BuildContext>? onMore;
 
   Widget _clickable(Widget child) => onInfo == null
       ? child
@@ -45,11 +49,12 @@ class ChatDesktopHeader extends StatelessWidget {
     final palette = TgTheme.of(context);
     final colors = palette.desktopHeader;
     final back = onBack;
-    final hasActions = onSearch != null || onInfo != null || onRefresh != null;
+    final hasMore = onMore != null || onRefresh != null || onInfo != null;
+    final hasActions = onSearch != null || onInfo != null || hasMore;
     final trailingWidth = hasActions
         ? (onSearch != null ? 40.0 : 0.0) +
               (onInfo != null ? 40.0 : 0.0) +
-              (onRefresh != null || onInfo != null ? 44.0 : 0.0) +
+              (hasMore ? 44.0 : 0.0) +
               4.0
         : 0.0;
     return SizedBox(
@@ -108,11 +113,11 @@ class ChatDesktopHeader extends StatelessWidget {
                       width: 40,
                       label: strings?.call('chatInfoPanel') ?? '资料',
                       icon: _HeaderIcon.sidebar,
-                      color: colors.back,
-                      hoverColor: colors.backHover,
+                      color: infoOpen ? palette.accentText : colors.back,
+                      hoverColor: infoOpen ? palette.accentText : colors.backHover,
                       onTap: onInfo!,
                     ),
-                  if (onRefresh != null || onInfo != null)
+                  if (hasMore)
                     Builder(
                       builder: (anchor) => _HeaderActionButton(
                         width: 44,
@@ -120,7 +125,7 @@ class ChatDesktopHeader extends StatelessWidget {
                         icon: _HeaderIcon.more,
                         color: colors.back,
                         hoverColor: colors.backHover,
-                        onTap: () => _openMore(anchor),
+                        onTap: () => onMore != null ? onMore!(anchor) : _openMore(anchor),
                       ),
                     ),
                 ],
@@ -135,7 +140,7 @@ class ChatDesktopHeader extends StatelessWidget {
     final s = strings;
     final items = <TgMenuItem>[
       if (onInfo != null)
-        TgMenuItem('info', s?.call('info') ?? '信息', 'msg_info'),
+        TgMenuItem('info', s?.call('info') ?? '信息', 'msg_openprofile'),
       if (onRefresh != null)
         TgMenuItem(
           'refresh',

@@ -31,6 +31,10 @@ class MessageController extends ChangeNotifier {
   HistoryRows get historyRows => _historyRows;
   GroupRoles? groupRoles;
   int? groupHeadcount;
+  int groupPermission = 0;
+  Map<String, dynamic>? groupInfo;
+  bool get canManageGroup => groupPermission == 2 || groupPermission == 100;
+  bool get isGroupOwner => groupPermission == 100;
   final sending = ValueNotifier(false);
   final voice = ChatVoicePlayback();
   final _wallpaperUpdates = ValueNotifier(0);
@@ -180,7 +184,9 @@ class MessageController extends ChangeNotifier {
       final result = await client.request('getGroupInfo', {'chatId': peer.id});
       if (_disposed) return;
       if (result['group'] case final Map<String, dynamic> group) {
+        groupInfo = group;
         groupRoles = GroupRoles(group);
+        groupPermission = (group['permissionLevel'] as num?)?.toInt() ?? 0;
         final count = (group['headcount'] as num?)?.toInt();
         if (count != null && count > 0) groupHeadcount = count;
         notifyListeners();

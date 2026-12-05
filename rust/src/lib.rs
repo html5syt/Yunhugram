@@ -5,6 +5,7 @@ mod backup;
 mod bot_commands;
 mod cache;
 mod chat_settings;
+mod group_admin;
 mod chats;
 mod engine;
 mod ffi;

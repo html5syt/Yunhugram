@@ -13,6 +13,7 @@ import '../messages/wallpaper/desktop_wallpaper.dart';
 import '../messages/wallpaper/wallpaper.dart';
 import 'adaptive.dart';
 import 'bot_panel.dart';
+import 'group_panel.dart';
 import 'controller.dart';
 import 'menu_actions.dart';
 import 'models.dart';
@@ -158,6 +159,15 @@ class _HomePageState extends State<HomePage> {
     switch (action) {
       case 'newChat':
         _tabChanged(1);
+      case 'createGroup':
+        final groupId = await showTgPanel<String>(
+          context,
+          (_) => CreateGroupPanel(client: _client, strings: s),
+          label: s('createGroup'),
+        );
+        if (groupId != null && mounted) {
+          await _home.refresh(force: true);
+        }
       case 'createBot':
         final created = await showTgPanel<bool>(
           context,

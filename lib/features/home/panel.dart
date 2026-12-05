@@ -17,6 +17,7 @@ import 'desktop_sidebar.dart';
 import 'folders/settings.dart';
 import '../profile/subpage.dart';
 import 'bot_panel.dart';
+import 'group_panel.dart';
 import 'folders/view.dart';
 import 'mobile_tabs.dart';
 import 'models.dart';
@@ -122,6 +123,17 @@ class HomePanel extends StatelessWidget {
                 user,
                 () => home.refresh(force: true),
               ),
+              onCreateGroup: () async {
+                final groupId = await showTgPanel<String>(
+                  context,
+                  (_) => CreateGroupPanel(
+                    client: app.client!,
+                    strings: strings,
+                  ),
+                  label: strings('createGroup'),
+                );
+                if (groupId != null) await home.refresh(force: true);
+              },
               onCreateBot: () async {
                 final created = await showTgPanel<bool>(
                   context,

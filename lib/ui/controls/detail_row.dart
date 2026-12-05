@@ -16,6 +16,7 @@ class TgDetailRow extends StatefulWidget {
     this.leadingExtent = 48,
     this.onTap,
     this.accent = false,
+    this.titleColor,
     this.divider = false,
     this.toggled,
     super.key,
@@ -27,6 +28,7 @@ class TgDetailRow extends StatefulWidget {
   final double leadingExtent;
   final VoidCallback? onTap;
   final bool accent, divider;
+  final Color? titleColor;
   final bool? toggled;
 
   @override
@@ -142,7 +144,7 @@ class _DetailPainter extends CustomPainter {
     final width = size.width - start - end;
     title.layout(
       row.title,
-      Tg.text(16, color: row.accent ? palette.accentText : palette.primaryText),
+      Tg.text(16, color: row.titleColor ?? (row.accent ? palette.accentText : palette.primaryText)),
       env,
       width,
     );

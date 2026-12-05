@@ -6,7 +6,9 @@ import 'package:flutter/widgets.dart';
 import '../../core/client.dart';
 import '../../l10n/strings.dart';
 import '../../ui/composer/composer.dart';
+import '../../ui/controls/menu.dart';
 import '../../ui/dialogs.dart';
+import '../../ui/page_route.dart';
 import '../../ui/theme/theme.dart';
 import '../home/models.dart';
 import 'attachment.dart';
@@ -27,6 +29,10 @@ import 'bots/bot_command_runner.dart';
 import 'bots/bot_menu_button.dart';
 import 'info/chat_board.dart';
 import 'info/chat_info.dart';
+import 'info/chat_members.dart';
+import 'info/group_bots_page.dart';
+import 'info/group_invite_sheet.dart';
+import 'info/group_tags_page.dart';
 import 'controller.dart';
 import 'emoji/data.dart';
 import 'emoji/desktop_popup.dart';
@@ -39,6 +45,7 @@ import 'voice/voice_recording.dart';
 
 part 'page_composer.dart';
 part 'page_selection.dart';
+part 'page_header_actions.dart';
 
 /// 移动端完整页面、桌面右侧详情共用同一聊天实现。
 class MessagePage extends StatefulWidget {
@@ -127,8 +134,17 @@ class _MessagePageState extends State<MessagePage> {
     widget.peer,
     widget.strings,
     selfId: widget.selfId,
-    onChanged: widget.onSent,
+    onChanged: () {
+      _model.loadGroupRoles();
+      widget.onSent?.call();
+    },
+    onSearch: _toggleChatSearch,
+    onDismissed: () {
+      widget.onSent?.call();
+      widget.onBack?.call();
+    },
     board: _board,
+    messages: _model.messages,
   );
   @override
   void dispose() {
@@ -384,7 +400,7 @@ class _MessagePageState extends State<MessagePage> {
     builder: (context, _) => AndroidChatShell(
       peer: widget.peer,
       subtitle: _chatSubtitle(),
-      searchLabel: widget.strings('chatSearch'),
+      moreLabel: widget.strings('more'),
       searching: _chatSearching,
       selecting: _selectedIds.isNotEmpty,
       selectionBar: _selectionBar(desktop: false),
@@ -394,6 +410,7 @@ class _MessagePageState extends State<MessagePage> {
       board: board,
       onBack: widget.onBack,
       onInfo: _openInfo,
+      onMore: (anchor) => _openChatMoreMenu(anchor, desktop: false),
       onSearch: _toggleChatSearch,
       historyBuilder: _androidHistory,
     ),
@@ -410,6 +427,7 @@ class _MessagePageState extends State<MessagePage> {
           subtitle: sub,
           strings: widget.strings,
           backLabel: widget.strings('back'),
+          infoOpen: showSidebar,
           wallpaperUpdates: _model.wallpaperUpdates,
           selectionBar: _selectionBar(desktop: true),
           searchBar: _searchBar(desktop: true),
@@ -418,15 +436,27 @@ class _MessagePageState extends State<MessagePage> {
               ? DesktopChatInfoSidebar(
                   peer: widget.peer,
                   subtitle: sub,
+                  description:
+                      (_model.groupInfo?['introduction'] as String?) ?? '',
                   strings: widget.strings,
                   board: _board,
+                  messages: _model.messages,
                   onClose: () => setState(() => _desktopInfoOpen = false),
                   onOpenFullInfo: _openInfo,
+                  onOpenMembers: widget.peer.type == 2 &&
+                          (_model.groupInfo?['hideGroupMembers'] != true ||
+                              _model.canManageGroup)
+                      ? _openMembers
+                      : null,
+                  onInvite: widget.peer.type == 2 ? _openInvite : null,
+                  onOpenBots: widget.peer.type == 2 ? _openGroupBots : null,
+                  onOpenTags: widget.peer.type == 2 ? _openGroupTags : null,
                 )
               : null,
           onBack: widget.onBack,
           onInfo: () => _toggleDesktopInfo(constraints.maxWidth),
           onSearch: _toggleChatSearch,
+          onMore: (anchor) => _openChatMoreMenu(anchor, desktop: true),
           onRefresh: () => _model.load(),
           history: _desktopHistory(context),
         );

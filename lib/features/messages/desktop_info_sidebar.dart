@@ -10,8 +10,10 @@ import '../../ui/painting/desktop_text.dart';
 import '../../ui/theme/theme.dart';
 import '../home/models.dart';
 import 'info/chat_board.dart';
+import 'info/shared_media_section.dart';
+import 'message.dart';
 
-/// 复刻 Telegram Desktop 宽屏右侧 306 像素可滑出聊天资料侧栏（`Info::Wrap::Side`）。
+/// 复刻 Telegram Desktop 宽屏右侧 324 像素可滑出聊天资料侧栏（`Info::Wrap::Side`）。
 class DesktopChatInfoSidebar extends StatelessWidget {
   const DesktopChatInfoSidebar({
     required this.peer,
@@ -19,22 +21,31 @@ class DesktopChatInfoSidebar extends StatelessWidget {
     required this.strings,
     required this.onClose,
     required this.onOpenFullInfo,
+    this.description = '',
     this.board,
+    this.messages = const [],
+    this.onOpenMembers,
+    this.onInvite,
+    this.onOpenBots,
+    this.onOpenTags,
     super.key,
   });
 
   static const double width = 324;
 
   final Peer peer;
-  final String subtitle;
+  final String subtitle, description;
   final Strings strings;
   final VoidCallback onClose, onOpenFullInfo;
+  final VoidCallback? onOpenMembers, onInvite, onOpenBots, onOpenTags;
   final ChatBoard? board;
+  final List<ChatMessage> messages;
 
   @override
   Widget build(BuildContext context) {
     final palette = TgTheme.of(context);
     final surface = palette.desktopHeader.surface;
+    final isGroup = peer.type == 2;
     return DecoratedBox(
       decoration: BoxDecoration(
         color: surface,
@@ -55,7 +66,7 @@ class DesktopChatInfoSidebar extends StatelessWidget {
                   children: [
                     Expanded(
                       child: Text(
-                        strings(peer.type == 2 ? 'groupInfo' : 'chatProfile'),
+                        strings(isGroup ? 'groupInfo' : 'chatProfile'),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: tgDesktopText(
@@ -137,6 +148,14 @@ class DesktopChatInfoSidebar extends StatelessWidget {
                       ],
                     ),
                   ),
+                  if (description.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(18, 0, 18, 14),
+                      child: Text(
+                        description,
+                        style: tgDesktopText(13, palette.primaryText),
+                      ),
+                    ),
                   ColoredBox(
                     color: palette.groupedSurface,
                     child: const SizedBox(height: 8),
@@ -160,14 +179,60 @@ class DesktopChatInfoSidebar extends StatelessWidget {
                         return TgDetailRow(
                           title: strings('chatBoard'),
                           subtitle: (value['content'] as String?) ?? '',
+                          leading: TgIcon(
+                            'msg_pin',
+                            color: palette.secondaryText,
+                          ),
                           divider: true,
                           onTap: () => openChatBoard(context, strings, value),
                         );
                       },
                     ),
+                  if (isGroup && onOpenMembers != null)
+                    TgDetailRow(
+                      title: strings('groupMembers'),
+                      leading: TgIcon(
+                        'msg_groups',
+                        color: palette.secondaryText,
+                      ),
+                      divider: true,
+                      onTap: onOpenMembers,
+                    ),
+                  if (isGroup && onInvite != null)
+                    TgDetailRow(
+                      title: strings('inviteToGroup'),
+                      leading: TgIcon(
+                        'msg_contact_add',
+                        color: palette.secondaryText,
+                      ),
+                      divider: true,
+                      onTap: onInvite,
+                    ),
+                  if (isGroup && onOpenBots != null)
+                    TgDetailRow(
+                      title: strings('groupBots'),
+                      leading: TgIcon(
+                        'msg_addbot',
+                        color: palette.secondaryText,
+                      ),
+                      divider: true,
+                      onTap: onOpenBots,
+                    ),
+                  if (isGroup && onOpenTags != null)
+                    TgDetailRow(
+                      title: strings('manageGroupTags'),
+                      leading: TgIcon(
+                        'msg_permissions',
+                        color: palette.secondaryText,
+                      ),
+                      divider: true,
+                      onTap: onOpenTags,
+                    ),
                   TgDetailRow(
-                    title: strings(
-                      peer.type == 2 ? 'groupSettings' : 'chatProfile',
+                    title: strings(isGroup ? 'groupSettings' : 'chatProfile'),
+                    leading: TgIcon(
+                      'msg_openprofile',
+                      color: palette.secondaryText,
                     ),
                     trailing: TgIcon(
                       'msg_arrowright',
@@ -176,6 +241,13 @@ class DesktopChatInfoSidebar extends StatelessWidget {
                     ),
                     onTap: onOpenFullInfo,
                   ),
+                  if (messages.isNotEmpty) ...[
+                    ColoredBox(
+                      color: palette.groupedSurface,
+                      child: const SizedBox(height: 8),
+                    ),
+                    SharedMediaSection(messages: messages, strings: strings),
+                  ],
                 ],
               ),
             ),

@@ -7,24 +7,26 @@ import '../../ui/glass/glass_surface.dart';
 import '../../ui/theme/theme.dart';
 import '../home/models.dart';
 
-/// 安卓聊天顶栏的独立玻璃面，支持副标题显示与右侧玻璃搜索键。
+/// 安卓聊天顶栏的独立玻璃面，对应 Telegram Android 顶栏：左侧返回、中间会话胶囊与右侧更多菜单。
 class ChatAndroidHeader extends StatelessWidget {
   const ChatAndroidHeader({
     required this.height,
     required this.peer,
     required this.backLabel,
     this.subtitle = '',
-    this.searchLabel = '',
+    this.moreLabel = '',
     this.onBack,
     this.onInfo,
+    this.onMore,
     this.onSearch,
     super.key,
   });
 
   final double height;
   final Peer peer;
-  final String backLabel, subtitle, searchLabel;
+  final String backLabel, subtitle, moreLabel;
   final VoidCallback? onBack, onInfo, onSearch;
+  final ValueChanged<BuildContext>? onMore;
 
   Widget _clickable(Widget child) => onInfo == null
       ? child
@@ -43,6 +45,7 @@ class ChatAndroidHeader extends StatelessWidget {
     final palette = TgTheme.of(context);
     final colors = palette.chat.header;
     final back = onBack;
+    final more = onMore;
     final search = onSearch;
     return SizedBox(
       height: height,
@@ -79,14 +82,28 @@ class ChatAndroidHeader extends StatelessWidget {
               ),
             ),
           ),
-          if (search != null) ...[
+          if (more != null) ...[
+            const SizedBox(width: 6),
+            SizedBox(
+              width: pill,
+              height: pill,
+              child: Builder(
+                builder: (anchor) => TgGlassAction(
+                  icon: 'ic_ab_other',
+                  label: moreLabel,
+                  onTap: () => more(anchor),
+                  colors: colors,
+                ),
+              ),
+            ),
+          ] else if (search != null) ...[
             const SizedBox(width: 6),
             SizedBox(
               width: pill,
               height: pill,
               child: TgGlassAction(
                 icon: 'msg_search',
-                label: searchLabel,
+                label: moreLabel,
                 onTap: search,
                 colors: colors,
               ),

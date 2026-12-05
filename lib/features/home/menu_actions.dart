@@ -31,6 +31,12 @@ Future<String?> chooseHomeMenu(
             'newChat',
             s('newChat'),
             'msg_contacts',
+            desktopIcon: 'dialogs_chat',
+          ),
+          TgMenuItem(
+            'createGroup',
+            s('createGroup'),
+            'msg_groups',
             desktopIcon: 'groups_create',
           ),
           TgMenuItem(

@@ -44,11 +44,12 @@ class AndroidChatShell extends StatelessWidget {
     required this.onInfo,
     required this.historyBuilder,
     this.subtitle = '',
-    this.searchLabel = '',
+    this.moreLabel = '',
     this.searching = false,
     this.selecting = false,
     this.searchBar,
     this.selectionBar,
+    this.onMore,
     this.onSearch,
     this.onBack,
     super.key,
@@ -57,11 +58,12 @@ class AndroidChatShell extends StatelessWidget {
   static const _transparent = Color(0x00000000);
 
   final Peer peer;
-  final String backLabel, subtitle, searchLabel;
+  final String backLabel, subtitle, moreLabel;
   final bool searching, selecting;
   final Listenable wallpaperUpdates;
   final Widget? board, searchBar, selectionBar;
   final VoidCallback? onBack, onSearch;
+  final ValueChanged<BuildContext>? onMore;
   final VoidCallback onInfo;
   final Widget Function(BuildContext context, double topObstruction)
   historyBuilder;
@@ -113,10 +115,11 @@ class AndroidChatShell extends StatelessWidget {
                         height: height,
                         peer: peer,
                         subtitle: subtitle,
-                        searchLabel: searchLabel,
+                        moreLabel: moreLabel,
                         backLabel: backLabel,
                         onBack: onBack,
                         onInfo: onInfo,
+                        onMore: onMore,
                         onSearch: onSearch,
                       ),
                       ?selectionBar,
@@ -145,11 +148,13 @@ class DesktopChatShell extends StatelessWidget {
     required this.history,
     this.subtitle = '',
     this.strings,
+    this.infoOpen = false,
     this.searchBar,
     this.selectionBar,
     this.rightSidebar,
     this.onBack,
     this.onSearch,
+    this.onMore,
     this.onRefresh,
     super.key,
   });
@@ -157,9 +162,11 @@ class DesktopChatShell extends StatelessWidget {
   final Peer peer;
   final String backLabel, subtitle;
   final Strings? strings;
+  final bool infoOpen;
   final Listenable wallpaperUpdates;
   final Widget? board, searchBar, selectionBar, rightSidebar;
   final VoidCallback? onBack, onSearch, onRefresh;
+  final ValueChanged<BuildContext>? onMore;
   final VoidCallback onInfo;
   final Widget history;
 
@@ -188,10 +195,12 @@ class DesktopChatShell extends StatelessWidget {
                           peer: peer,
                           subtitle: subtitle,
                           strings: strings,
+                          infoOpen: infoOpen,
                           backLabel: backLabel,
                           onBack: onBack,
                           onInfo: onInfo,
                           onSearch: onSearch,
+                          onMore: onMore,
                           onRefresh: onRefresh,
                         ),
                         ?selectionBar,

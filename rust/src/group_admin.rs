@@ -1,0 +1,248 @@
+//! 群聊创建、解散、邀请成员、群机器人管理与群标签管理命令。
+use crate::{
+    engine::{Engine, required},
+    network::{CoreError, Result},
+    protocol::{Status, StatusResponse},
+};
+use prost::Message;
+use reqwest::Method;
+use serde::Serialize;
+use serde_json::{Value, json};
+
+#[derive(Clone, PartialEq, Message)]
+struct CreateGroupRequest {
+    #[prost(string, tag = "2")]
+    name: String,
+    #[prost(string, tag = "3")]
+    introduction: String,
+    #[prost(string, tag = "4")]
+    avatar_url: String,
+}
+
+#[derive(Clone, PartialEq, Message)]
+struct CreateGroupResponse {
+    #[prost(message, optional, tag = "1")]
+    status: Option<Status>,
+    #[prost(string, tag = "2")]
+    group_id: String,
+}
+
+#[derive(Clone, PartialEq, Message)]
+struct GroupIdRequest {
+    #[prost(string, tag = "2")]
+    group_id: String,
+}
+
+#[derive(Clone, PartialEq, Message, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct GroupBotData {
+    #[prost(string, tag = "1")]
+    bot_id: String,
+    #[prost(string, tag = "2")]
+    name: String,
+    #[prost(string, tag = "4")]
+    avatar_url: String,
+    #[prost(string, tag = "6")]
+    introduction: String,
+}
+
+#[derive(Clone, PartialEq, Message)]
+struct GroupBotListResponse {
+    #[prost(message, optional, tag = "1")]
+    status: Option<Status>,
+    #[prost(message, repeated, tag = "2")]
+    bots: Vec<GroupBotData>,
+}
+
+impl Engine {
+    pub async fn group_admin_command(&self, kind: &str, args: &Value) -> Result<Value> {
+        match kind {
+            "createGroup" => {
+                let request = CreateGroupRequest {
+                    name: required(args, "name")?.into(),
+                    introduction: args["introduction"].as_str().unwrap_or_default().into(),
+                    avatar_url: args["avatarUrl"].as_str().unwrap_or_default().into(),
+                };
+                let response: CreateGroupResponse = self
+                    .net
+                    .protobuf(
+                        "v1/group/create-group",
+                        &self.token,
+                        Method::POST,
+                        request.encode_to_vec(),
+                    )
+                    .await?;
+                Ok(json!({"groupId": response.group_id}))
+            }
+            "dismissGroup" => {
+                let request = GroupIdRequest {
+                    group_id: required(args, "groupId")?.into(),
+                };
+                let _: StatusResponse = self
+                    .net
+                    .protobuf(
+                        "v1/group/dismiss-group",
+                        &self.token,
+                        Method::POST,
+                        request.encode_to_vec(),
+                    )
+                    .await?;
+                Ok(json!({}))
+            }
+            "inviteToGroup" => {
+                let group_id = required(args, "groupId")?;
+                let chat_id = required(args, "chatId")?;
+                let chat_type = args["chatType"]
+                    .as_i64()
+                    .filter(|v| matches!(v, 1 | 3))
+                    .ok_or_else(|| CoreError::new("request", "邀请对象类别无效"))?;
+                self.net
+                    .json(
+                        "v1/group/invite",
+                        &self.token,
+                        json!({"groupId": group_id, "chatId": chat_id, "chatType": chat_type}),
+                    )
+                    .await
+            }
+            "getGroupBots" => {
+                let request = GroupIdRequest {
+                    group_id: required(args, "groupId")?.into(),
+                };
+                let response: GroupBotListResponse = self
+                    .net
+                    .protobuf(
+                        "v1/group/bot-list",
+                        &self.token,
+                        Method::POST,
+                        request.encode_to_vec(),
+                    )
+                    .await?;
+                Ok(json!({"bots": response.bots}))
+            }
+            "removeGroupBot" => {
+                self.net
+                    .json(
+                        "v1/group/remove-bot",
+                        &self.token,
+                        json!({
+                            "groupId": required(args, "groupId")?,
+                            "botId": required(args, "botId")?,
+                        }),
+                    )
+                    .await
+            }
+            "getGroupTags" => {
+                self.net
+                    .json(
+                        "v1/group-tag/list",
+                        &self.token,
+                        json!({
+                            "groupId": required(args, "groupId")?,
+                            "page": args["page"].as_u64().unwrap_or(1).max(1),
+                            "size": args["size"].as_u64().unwrap_or(50).clamp(1, 100),
+                            "tag": args["query"].as_str().unwrap_or_default(),
+                        }),
+                    )
+                    .await
+            }
+            "createGroupTag" => {
+                self.net
+                    .json(
+                        "v1/group-tag/create",
+                        &self.token,
+                        json!({
+                            "groupId": required(args, "groupId")?,
+                            "tag": required(args, "tag")?,
+                            "color": args["color"].as_str().unwrap_or("#2196F3"),
+                            "desc": args["desc"].as_str().unwrap_or_default(),
+                            "sort": args["sort"].as_i64().unwrap_or(0),
+                        }),
+                    )
+                    .await
+            }
+            "editGroupTag" => {
+                let id = args["id"]
+                    .as_i64()
+                    .filter(|v| *v > 0)
+                    .ok_or_else(|| CoreError::new("request", "标签编号无效"))?;
+                self.net
+                    .json(
+                        "v1/group-tag/edit",
+                        &self.token,
+                        json!({
+                            "id": id,
+                            "groupId": required(args, "groupId")?,
+                            "tag": required(args, "tag")?,
+                            "color": args["color"].as_str().unwrap_or("#2196F3"),
+                            "desc": args["desc"].as_str().unwrap_or_default(),
+                            "sort": args["sort"].as_i64().unwrap_or(0),
+                        }),
+                    )
+                    .await
+            }
+            "deleteGroupTag" => {
+                let id = args["id"]
+                    .as_i64()
+                    .filter(|v| *v > 0)
+                    .ok_or_else(|| CoreError::new("request", "标签编号无效"))?;
+                self.net
+                    .json("v1/group-tag/delete", &self.token, json!({"id": id}))
+                    .await
+            }
+            "relateGroupTag" | "unrelateGroupTag" => {
+                let tag_id = args["tagGroupId"]
+                    .as_i64()
+                    .filter(|v| *v > 0)
+                    .ok_or_else(|| CoreError::new("request", "标签编号无效"))?;
+                let path = if kind == "relateGroupTag" {
+                    "v1/group-tag/relate"
+                } else {
+                    "v1/group-tag/relate-cancel"
+                };
+                self.net
+                    .json(
+                        path,
+                        &self.token,
+                        json!({
+                            "userId": required(args, "userId")?,
+                            "tagGroupId": tag_id,
+                        }),
+                    )
+                    .await
+            }
+            _ => Err(CoreError::new("request", "未知的群管理操作")),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn group_admin_protobuf_tags_match_protocol() {
+        let create = CreateGroupRequest {
+            name: "测试群".into(),
+            introduction: "简介".into(),
+            avatar_url: String::new(),
+        };
+        let bytes = create.encode_to_vec();
+        let decoded = CreateGroupRequest::decode(bytes.as_slice()).unwrap();
+        assert_eq!(decoded.name, "测试群");
+        assert_eq!(decoded.introduction, "简介");
+
+        let bot = GroupBotData {
+            bot_id: "b1".into(),
+            name: "助手".into(),
+            avatar_url: "https://example.com/a.png".into(),
+            introduction: "说明".into(),
+        };
+        let resp = GroupBotListResponse {
+            status: None,
+            bots: vec![bot],
+        };
+        let decoded_resp = GroupBotListResponse::decode(resp.encode_to_vec().as_slice()).unwrap();
+        assert_eq!(decoded_resp.bots.len(), 1);
+        assert_eq!(decoded_resp.bots[0].bot_id, "b1");
+    }
+}

@@ -21,6 +21,7 @@ Future<void> showDesktopMainDrawer({
   required ValueChanged<int> onSelectTab,
   required VoidCallback onOpenSettings,
   required VoidCallback onOpenQr,
+  required VoidCallback onCreateGroup,
   required VoidCallback onCreateBot,
 }) {
   final reduced = MediaQuery.disableAnimationsOf(context);
@@ -48,6 +49,10 @@ Future<void> showDesktopMainDrawer({
       onOpenQr: () {
         Navigator.pop(dialogContext);
         onOpenQr();
+      },
+      onCreateGroup: () {
+        Navigator.pop(dialogContext);
+        onCreateGroup();
       },
       onCreateBot: () {
         Navigator.pop(dialogContext);
@@ -80,13 +85,14 @@ class _DesktopDrawerBody extends StatefulWidget {
     required this.onSelectTab,
     required this.onOpenSettings,
     required this.onOpenQr,
+    required this.onCreateGroup,
     required this.onCreateBot,
   });
 
   final AppController app;
   final Strings strings;
   final int activeTab;
-  final VoidCallback onClose, onOpenSettings, onOpenQr, onCreateBot;
+  final VoidCallback onClose, onOpenSettings, onOpenQr, onCreateGroup, onCreateBot;
   final ValueChanged<int> onSelectTab;
 
   @override
@@ -286,6 +292,16 @@ class _DesktopDrawerBodyState extends State<_DesktopDrawerBody> {
                               color: iconColor,
                             ),
                             onTap: () => widget.onSelectTab(1),
+                          ),
+                          _DrawerRow(
+                            title: s('createGroup'),
+                            ink: ink,
+                            leading: TgIcon(
+                              'msg_groups',
+                              size: 22,
+                              color: iconColor,
+                            ),
+                            onTap: widget.onCreateGroup,
                           ),
                           _DrawerRow(
                             title: s('createBot'),

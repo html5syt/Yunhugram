@@ -5,6 +5,7 @@ import '../../../l10n/strings.dart';
 import '../../../ui/bar.dart';
 import '../../../ui/controls/detail_row.dart';
 import '../../../ui/controls/field.dart';
+import '../../../ui/dialogs.dart';
 import '../../../ui/page_route.dart';
 import '../../../ui/progress.dart';
 import '../../../ui/controls/switch_mark.dart';
@@ -19,8 +20,9 @@ Future<bool?> openChatSettings(
   String id,
   Strings strings,
   Map<String, dynamic> data,
-  ChatSettingsKind kind,
-) => pushTgPage<bool>(
+  ChatSettingsKind kind, {
+  VoidCallback? onDismissed,
+}) => pushTgPage<bool>(
   context,
   (_) => _ChatSettingsPage(
     client: client,
@@ -28,6 +30,7 @@ Future<bool?> openChatSettings(
     strings: strings,
     data: data,
     kind: kind,
+    onDismissed: onDismissed,
   ),
 );
 
@@ -47,6 +50,7 @@ class _ChatSettingsPage extends StatefulWidget {
     required this.strings,
     required this.data,
     required this.kind,
+    this.onDismissed,
   });
 
   final CoreClient client;
@@ -54,6 +58,7 @@ class _ChatSettingsPage extends StatefulWidget {
   final Strings strings;
   final Map<String, dynamic> data;
   final ChatSettingsKind kind;
+  final VoidCallback? onDismissed;
 
   @override
   State<_ChatSettingsPage> createState() => _ChatSettingsPageState();
@@ -143,6 +148,38 @@ class _ChatSettingsPageState extends State<_ChatSettingsPage> {
     }
   }
 
+
+  Future<void> _dismissGroup() async {
+    if (_saving) return;
+    final s = widget.strings;
+    if (!await confirmTg(
+      context,
+      s,
+      s('dismissGroup'),
+      s('dismissGroupConfirm'),
+      action: 'dismissGroup',
+    )) {
+      return;
+    }
+    setState(() {
+      _error = null;
+      _saving = true;
+    });
+    try {
+      await widget.client.request('dismissGroup', {'groupId': widget.id});
+      if (!mounted) return;
+      Navigator.pop(context, true);
+      widget.onDismissed?.call();
+    } on ClientError catch (error) {
+      if (mounted) {
+        setState(() {
+          _error = error.message;
+          _saving = false;
+        });
+      }
+    }
+  }
+
   @override
   void dispose() {
     for (final field in _fields.values) {
@@ -219,6 +256,15 @@ class _ChatSettingsPageState extends State<_ChatSettingsPage> {
                         _permissions,
                       ),
               ),
+              if (widget.data['permissionLevel'] == 100) ...[
+                const SizedBox(height: 12),
+                TgDetailRow(
+                  title: s('dismissGroup'),
+                  titleColor: palette.errorText,
+                  leading: TgIcon('msg_delete', color: palette.errorText),
+                  onTap: _saving ? null : _dismissGroup,
+                ),
+              ],
             ],
             if (_error case final error?)
               Padding(

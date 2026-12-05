@@ -20,6 +20,17 @@ impl Engine {
             "editGroupSettings" | "setGroupPermission" | "editGroupNickname" | "editChatRemark" => {
                 self.chat_settings_command(kind, args).await
             }
+            "createGroup"
+            | "dismissGroup"
+            | "inviteToGroup"
+            | "getGroupBots"
+            | "removeGroupBot"
+            | "getGroupTags"
+            | "createGroupTag"
+            | "editGroupTag"
+            | "deleteGroupTag"
+            | "relateGroupTag"
+            | "unrelateGroupTag" => self.group_admin_command(kind, args).await,
             "createBot" => {
                 let request = crate::protocol::CreateBot {
                     name: required(args, "name")?.into(),
