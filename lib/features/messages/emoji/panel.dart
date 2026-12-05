@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../../../core/client.dart';
 import '../../../l10n/strings.dart';
 import '../../../ui/button.dart';
 import '../../../ui/theme/theme.dart';
@@ -10,6 +11,7 @@ import 'overlays.dart';
 import 'preferences.dart';
 import 'search.dart';
 import 'search_field.dart';
+import 'sticker_grid.dart';
 import 'tabs.dart';
 
 /// 表情选择面板，按平台对照 Telegram 的分类、图集网格、搜索栏和标签栏布局。
@@ -17,6 +19,8 @@ class ChatEmojiPanel extends StatefulWidget {
   const ChatEmojiPanel({
     required this.strings,
     required this.onEdit,
+    this.client,
+    this.onPickSticker,
     this.desktop = false,
     this.onSearchModeChanged,
     super.key,
@@ -24,6 +28,8 @@ class ChatEmojiPanel extends StatefulWidget {
 
   final Strings strings;
   final ValueChanged<String> onEdit;
+  final CoreClient? client;
+  final ValueChanged<StickerPick>? onPickSticker;
   final bool desktop;
   final ValueChanged<bool>? onSearchModeChanged;
 
@@ -45,6 +51,7 @@ class ChatEmojiPanelState extends State<ChatEmojiPanel> {
   bool _searchActive = false;
   List<double> _starts = const [];
   int _selected = 0;
+  int _mode = 0; // 0=表情, 1=贴纸包, 2=收藏
 
   double get _searchHeight => ChatEmojiSearchField.height(widget.desktop);
 
@@ -317,6 +324,117 @@ class ChatEmojiPanelState extends State<ChatEmojiPanel> {
     ],
   );
 
+
+  Widget _desktopModeBar(TgPalette palette) {
+    final s = widget.strings;
+    final labels = [s('emojiTab'), s('stickersTab'), s('favoritesTab')];
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: palette.divider, width: 0.5)),
+      ),
+      child: SizedBox(
+        height: 40,
+        child: Row(
+          children: [
+            for (var i = 0; i < labels.length; i++)
+              Expanded(
+                child: TgButton(
+                  onPressed: () {
+                    if (_mode == i) return;
+                    if (_searchActive) closeSearch();
+                    setState(() => _mode = i);
+                  },
+                  padding: EdgeInsets.zero,
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      Expanded(
+                        child: Center(
+                          child: Text(
+                            labels[i],
+                            maxLines: 1,
+                            style: Tg.text(
+                              13,
+                              color: _mode == i
+                                  ? palette.accentText
+                                  : palette.secondaryText,
+                              weight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ),
+                      AnimatedContainer(
+                        duration: const Duration(milliseconds: 160),
+                        height: 2,
+                        width: _mode == i ? 36 : 0,
+                        color: palette.accentText,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _mobileModeBar(TgPalette palette, bool dark) {
+    final s = widget.strings;
+    final labels = [s('emojiTab'), s('stickersTab'), s('favoritesTab')];
+    final pillBg = dark ? const Color(0xff2c2c2e) : const Color(0xffe1e5ea);
+    final activeBg = dark ? const Color(0xff3a3a3c) : const Color(0xffffffff);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 6, 12, 8),
+      child: Center(
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: pillBg,
+            borderRadius: BorderRadius.circular(18),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(3),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (var i = 0; i < labels.length; i++)
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () {
+                      if (_mode == i) return;
+                      if (_searchActive) closeSearch();
+                      setState(() => _mode = i);
+                    },
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 160),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: _mode == i ? activeBg : const Color(0x00000000),
+                        borderRadius: BorderRadius.circular(15),
+                      ),
+                      child: Text(
+                        labels[i],
+                        style: Tg.text(
+                          13,
+                          color: _mode == i
+                              ? palette.primaryText
+                              : palette.secondaryText,
+                          weight: FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final palette = TgTheme.of(context);
@@ -364,9 +482,34 @@ class ChatEmojiPanelState extends State<ChatEmojiPanel> {
               ),
             ),
           );
-          final content = Expanded(child: _content(data, surface, ink));
+          final hasStickers =
+              widget.client != null && widget.onPickSticker != null;
+          final body = _mode == 0 || !hasStickers
+              ? Expanded(child: _content(data, surface, ink))
+              : Expanded(
+                  child: ChatStickerGrid(
+                    client: widget.client!,
+                    strings: widget.strings,
+                    favorites: _mode == 2,
+                    desktop: widget.desktop,
+                    onPick: widget.onPickSticker!,
+                  ),
+                );
+          if (widget.desktop) {
+            return Column(
+              children: [
+                if (hasStickers) _desktopModeBar(palette),
+                body,
+                if (_mode == 0) tabs,
+              ],
+            );
+          }
           return Column(
-            children: widget.desktop ? [content, tabs] : [tabs, content],
+            children: [
+              if (_mode == 0) tabs,
+              body,
+              if (hasStickers && !_searchActive) _mobileModeBar(palette, dark),
+            ],
           );
         },
       ),

@@ -240,6 +240,39 @@ class MessageController extends ChangeNotifier {
         .toList(growable: false);
   }
 
+  Future<bool> sendSticker({
+    required String image,
+    String expressionId = '',
+    int stickerItemId = 0,
+    int stickerPackId = 0,
+    String? parentId,
+  }) async {
+    if (_disposed || sending.value || image.isEmpty) return false;
+    sending.value = true;
+    try {
+      await client.request('sendSticker', {
+        'chatId': peer.id,
+        'chatType': peer.type,
+        'image': image,
+        if (expressionId.isNotEmpty) 'expressionId': expressionId,
+        if (stickerItemId > 0) 'stickerItemId': stickerItemId,
+        if (stickerPackId > 0) 'stickerPackId': stickerPackId,
+        if (parentId != null && parentId.isNotEmpty) 'parentId': parentId,
+      });
+      await load();
+      return true;
+    } on ClientError catch (e) {
+      if (!_disposed) {
+        error = e.message;
+        _failedOlder = false;
+        notifyListeners();
+      }
+      return false;
+    } finally {
+      if (!_disposed) sending.value = false;
+    }
+  }
+
   Future<bool> send(
     String text, {
     int? commandId,

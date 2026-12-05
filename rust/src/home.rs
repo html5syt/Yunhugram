@@ -31,6 +31,9 @@ impl Engine {
             | "deleteGroupTag"
             | "relateGroupTag"
             | "unrelateGroupTag" => self.group_admin_command(kind, args).await,
+            "getStickers" | "getExpressions" | "addExpression" | "deleteExpression" | "sendSticker" => {
+                self.sticker_command(kind, args).await
+            }
             "createBot" => {
                 let request = crate::protocol::CreateBot {
                     name: required(args, "name")?.into(),

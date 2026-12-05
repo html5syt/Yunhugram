@@ -7,6 +7,10 @@ fn is_zero(n: &i32) -> bool {
     *n == 0
 }
 
+fn is_zero_i64(n: &i64) -> bool {
+    *n == 0
+}
+
 #[derive(Clone, PartialEq, Message, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MessageContent {
@@ -53,6 +57,15 @@ pub struct MessageContent {
     #[prost(string, tag = "8")]
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub parent: String,
+    #[prost(string, tag = "15")]
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub expression_id: String,
+    #[prost(int64, tag = "25")]
+    #[serde(default, skip_serializing_if = "is_zero_i64")]
+    pub sticker_item_id: i64,
+    #[prost(int64, tag = "26")]
+    #[serde(default, skip_serializing_if = "is_zero_i64")]
+    pub sticker_pack_id: i64,
 }
 #[derive(Clone, PartialEq, Message, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

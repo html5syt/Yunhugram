@@ -2,15 +2,19 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
+import '../../../core/client.dart';
 import '../../../l10n/strings.dart';
+import 'sticker_grid.dart';
 import 'panel.dart';
 
 /// 桌面面板从输入栏右下角展开，不挤占消息列表。
 Future<void> showDesktopEmoji(
   BuildContext anchor,
   Strings strings,
-  ValueChanged<String> onEdit,
-) {
+  ValueChanged<String> onEdit, {
+  CoreClient? client,
+  ValueChanged<StickerPick>? onPickSticker,
+}) {
   final nav = Navigator.of(anchor, rootNavigator: true);
   final overlay = nav.overlay!.context.findRenderObject()! as RenderBox;
   final button = anchor.findRenderObject()! as RenderBox;
@@ -63,6 +67,13 @@ Future<void> showDesktopEmoji(
                     child: ChatEmojiPanel(
                       strings: strings,
                       onEdit: onEdit,
+                      client: client,
+                      onPickSticker: onPickSticker == null
+                          ? null
+                          : (pick) {
+                              Navigator.of(context).pop();
+                              onPickSticker(pick);
+                            },
                       desktop: true,
                     ),
                   ),

@@ -40,7 +40,7 @@ ChatMessage parseChatMessage(
   final kind = data['contentType'];
   final markdown = kind == 3 ? text : null;
   final mediaKind = switch (kind) {
-    2 => ChatAttachmentKind.image,
+    2 || 7 => ChatAttachmentKind.image,
     4 => ChatAttachmentKind.file,
     10 => ChatAttachmentKind.video,
     11 => ChatAttachmentKind.audio,

@@ -76,13 +76,38 @@ extension _MessagePageComposer on _MessagePageState {
     }
   }
 
+  Future<void> _sendSticker(StickerPick pick) async {
+    final parentId = _replyTo?.id;
+    try {
+      final ok = await _model.sendSticker(
+        image: pick.key,
+        expressionId: pick.expressionId,
+        stickerItemId: pick.itemId,
+        stickerPackId: pick.packId,
+        parentId: parentId,
+      );
+      if (ok && mounted) {
+        if (_replyTo != null) _cancelBanner();
+        widget.onSent?.call();
+      }
+    } on ClientError catch (e) {
+      if (mounted) await noticeTg(context, widget.strings, e.message);
+    }
+  }
+
   Future<void> _openDesktopEmoji(BuildContext anchor) async {
     if (_desktopEmojiOpen) return;
     _desktopEmojiOpen = true;
     try {
-      await showDesktopEmoji(anchor, widget.strings, (value) {
-        if (mounted) editChatEmoji(_input, value);
-      });
+      await showDesktopEmoji(
+        anchor,
+        widget.strings,
+        (value) {
+          if (mounted) editChatEmoji(_input, value);
+        },
+        client: widget.client,
+        onPickSticker: _sendSticker,
+      );
     } finally {
       _desktopEmojiOpen = false;
     }
@@ -123,6 +148,8 @@ extension _MessagePageComposer on _MessagePageState {
         panel: ChatEmojiPanel(
           key: _emojiPanel,
           strings: widget.strings,
+          client: widget.client,
+          onPickSticker: _sendSticker,
           onSearchModeChanged: (active) =>
               _update(() => _emojiSearching = active),
           onEdit: (value) => editChatEmoji(_input, value),

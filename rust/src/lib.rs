@@ -19,6 +19,7 @@ mod protocol;
 mod session;
 mod share;
 mod socket;
+mod stickers;
 mod uploads;
 
 pub use ffi::*;

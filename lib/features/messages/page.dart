@@ -38,6 +38,7 @@ import 'emoji/data.dart';
 import 'emoji/desktop_popup.dart';
 import 'emoji/dock.dart';
 import 'emoji/panel.dart';
+import 'emoji/sticker_grid.dart';
 import 'history/history.dart';
 import 'input_edge.dart';
 import 'voice/voice_button.dart';
