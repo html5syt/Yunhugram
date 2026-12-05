@@ -18,6 +18,7 @@ import 'controller.dart';
 import 'menu_actions.dart';
 import 'models.dart';
 import 'panel.dart';
+import '../settings/desktop_modal.dart';
 import '../settings/page.dart';
 import 'search.dart';
 
@@ -87,8 +88,8 @@ class _HomePageState extends State<HomePage> {
   }
 
   void _openSettings() {
-    if (_wide) {
-      setState(() => _settingsOpen = true);
+    if (tgIsDesktopLayout(context)) {
+      unawaited(showDesktopSettingsModal(context, widget.app, _home));
     } else {
       unawaited(openSettings(context, widget.app, _home));
     }

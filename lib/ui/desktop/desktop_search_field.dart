@@ -106,6 +106,7 @@ class _TgDesktopSearchFieldState extends State<TgDesktopSearchField>
             const SizedBox(width: 12),
             Expanded(
               child: Semantics(
+                container: true,
                 textField: true,
                 label: widget.label,
                 child: EditableText(
@@ -128,7 +129,9 @@ class _TgDesktopSearchFieldState extends State<TgDesktopSearchField>
                 child: MouseRegion(
                   onEnter: (_) => _hover.value = true,
                   onExit: (_) => _hover.value = false,
-                  child: TgRowInteraction(
+                  child: Semantics(
+                    container: true,
+                    child: TgRowInteraction(
                     label: widget.closeLabel,
                     onTap: widget.onClose,
                     highlight: _highlight,
@@ -140,6 +143,7 @@ class _TgDesktopSearchFieldState extends State<TgDesktopSearchField>
                         highlight: _highlight,
                       ),
                     ),
+                  ),
                   ),
                 ),
               )

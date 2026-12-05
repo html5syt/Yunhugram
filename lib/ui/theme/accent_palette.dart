@@ -20,13 +20,31 @@ enum TgAccent {
       Color(brightness == Brightness.dark ? _night : _day);
 }
 
-final _accentPalettes = <(Brightness, TgAccent), TgPalette>{};
+/// 四套内置视觉主题（对应 Telegram 经典、白天、深色蓝灰、纯黑夜间）。
+enum TgThemeStyle { classic, day, tinted, night }
 
-/// 只为依赖主题色的用途换色，保留中性背景、错误颜色和玻璃表面。
-TgPalette tgAccentPalette(Brightness brightness, TgAccent accent) {
-  final base = brightness == Brightness.dark ? TgTheme.night : TgTheme.day;
+final _accentPalettes = <(Brightness, TgThemeStyle, TgAccent), TgPalette>{};
+
+/// 根据明暗模式、主题预设与强调色生成最终配色表。
+TgPalette tgAccentPalette(
+  Brightness brightness,
+  TgAccent accent, {
+  TgThemeStyle? style,
+  bool desktop = false,
+}) {
+  final resolvedStyle = style ??
+      (brightness == Brightness.dark
+          ? (desktop ? TgThemeStyle.tinted : TgThemeStyle.night)
+          : TgThemeStyle.classic);
+  final base = switch ((brightness, resolvedStyle)) {
+    (Brightness.light, TgThemeStyle.day) => _dayBluePalette,
+    (Brightness.light, _) => TgTheme.day,
+    (Brightness.dark, TgThemeStyle.tinted) => _tintedPalette,
+    (Brightness.dark, TgThemeStyle.night) => TgTheme.night,
+    (Brightness.dark, _) => desktop ? _tintedPalette : TgTheme.night,
+  };
   if (accent == TgAccent.classic) return base;
-  return _accentPalettes.putIfAbsent((brightness, accent), () {
+  return _accentPalettes.putIfAbsent((brightness, resolvedStyle, accent), () {
     final chosen = accent.color(brightness);
     final hue = HSLColor.fromColor(chosen).hue;
     final reference = HSLColor.fromColor(Tg.blue).hue;

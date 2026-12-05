@@ -22,6 +22,7 @@ class AppController extends ChangeNotifier {
   AppPhase phase = AppPhase.starting;
   Locale locale = const Locale('zh');
   AppTheme theme = AppTheme.system;
+  TgThemeStyle? themeStyle;
   TgAccent accent = TgAccent.classic;
   final Credentials credentials;
   CoreClient? _core;
@@ -76,6 +77,8 @@ class AppController extends ChangeNotifier {
         locale = Locale(await credentials.readLanguage() ?? 'zh');
         final savedTheme = await credentials.readTheme();
         theme = AppTheme.values.asNameMap()[savedTheme] ?? AppTheme.system;
+        final savedStyle = await credentials.readThemeStyle();
+        themeStyle = TgThemeStyle.values.asNameMap()[savedStyle];
         final savedAccent = await credentials.readAccent();
         accent = TgAccent.values.asNameMap()[savedAccent] ?? TgAccent.classic;
         if (_core == null) {
@@ -190,6 +193,23 @@ class AppController extends ChangeNotifier {
     if (_disposed) return;
     theme = value;
     notifyListeners();
+  }
+
+  Future<void> setThemeStyle(TgThemeStyle value) async {
+    final targetMode = switch (value) {
+      TgThemeStyle.classic || TgThemeStyle.day => AppTheme.day,
+      TgThemeStyle.tinted || TgThemeStyle.night => AppTheme.night,
+    };
+    if (themeStyle == value && theme == targetMode) return;
+    try {
+      await credentials.saveThemeStyle(value.name);
+      await credentials.saveTheme(targetMode.name);
+    } catch (_) {
+      throw ClientError('storage', '无法保存外观设置');
+    }
+    themeStyle = value;
+    theme = targetMode;
+    _notify();
   }
 
   Future<void> setAccent(TgAccent value) async {

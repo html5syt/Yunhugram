@@ -7,6 +7,7 @@ import '../l10n/strings.dart';
 import '../ui/button.dart';
 import '../ui/dialogs.dart';
 import '../ui/progress.dart';
+import '../ui/platform.dart';
 import '../ui/theme/theme.dart';
 import '../ui/theme/window_chrome.dart';
 import 'controller.dart';
@@ -33,7 +34,12 @@ class YunhugramApp extends StatelessWidget {
           AppTheme.day => Brightness.light,
           AppTheme.night => Brightness.dark,
         };
-        final palette = tgAccentPalette(brightness, controller.accent);
+        final palette = tgAccentPalette(
+          brightness,
+          controller.accent,
+          style: controller.themeStyle,
+          desktop: tgIsDesktopLayout(context),
+        );
         syncDesktopWindowChrome(palette);
         return TgTheme(
           palette: palette,

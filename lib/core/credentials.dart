@@ -21,6 +21,7 @@ class Credentials {
       _device = 'yunhugram.device.v1',
       _language = 'yunhugram.language.v1',
       _theme = 'yunhugram.theme.v1',
+      _themeStyle = 'yunhugram.theme_style.v1',
       _accent = 'yunhugram.accent.v1',
       _emoji = 'yunhugram.emoji.v1',
       _voiceTrimConfirmed = 'yunhugram.voice_trim_confirmed.v1';
@@ -48,6 +49,9 @@ class Credentials {
   Future<void> saveTheme(String value) =>
       _writes.run(() => _storage.write(key: _theme, value: value));
 
+  Future<String?> readThemeStyle() => _storage.read(key: _themeStyle);
+  Future<void> saveThemeStyle(String value) =>
+      _writes.run(() => _storage.write(key: _themeStyle, value: value));
   Future<String?> readAccent() => _storage.read(key: _accent);
 
   Future<void> saveAccent(String value) =>
