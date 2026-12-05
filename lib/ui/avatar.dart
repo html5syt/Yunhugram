@@ -21,8 +21,16 @@ class TgAvatar extends StatelessWidget {
     Color(0xff5caffa),
     Color(0xffff8aac),
   ];
+  static Color colorFor(String id) =>
+      _colors[id.codeUnits.fold<int>(0, (a, b) => a + b) % _colors.length];
+
+  static String resolveUrl(String url) =>
+      url.startsWith('https://') || url.startsWith('http://')
+      ? url
+      : 'https://chat-img.jwznb.com/$url';
+
   Widget _fallback() => ColoredBox(
-    color: _colors[id.codeUnits.fold<int>(0, (a, b) => a + b) % _colors.length],
+    color: colorFor(id),
     child: Center(
       child: Text(
         name.isEmpty ? '' : String.fromCharCode(name.runes.first).toUpperCase(),
@@ -44,9 +52,7 @@ class TgAvatar extends StatelessWidget {
           child: url.isEmpty
               ? _fallback()
               : Image.network(
-                  url.startsWith('https://') || url.startsWith('http://')
-                      ? url
-                      : 'https://chat-img.jwznb.com/$url',
+                  resolveUrl(url),
                   headers: const {'Referer': 'http://myapp.jwznb.com'},
                   fit: BoxFit.cover,
                   cacheWidth: pixels,

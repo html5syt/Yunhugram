@@ -57,9 +57,7 @@ class _DesktopMenuOverlay extends StatelessWidget {
       painter
         ..text = TextSpan(text: item.title, style: labelStyle)
         ..layout();
-      final leading = item.desktopIcon == null
-          ? 16.0
-          : TgDesktopActionRow.textInset;
+      const leading = TgDesktopActionRow.textInset;
       wantedWidth = math.max(
         wantedWidth,
         leading + painter.width.ceilToDouble() + _desktopMenuTrailing,
@@ -203,13 +201,13 @@ class _DesktopMenuSurfaceState extends State<_DesktopMenuSurface> {
                   for (final (index, item) in widget.items.indexed)
                     TgDesktopActionRow(
                       title: item.title,
-                      icon: item.desktopIcon == null
-                          ? null
-                          : AssetImage(
-                              item.desktopIcon!.contains('.')
-                                  ? 'assets/telegram/${item.desktopIcon}'
-                                  : 'assets/telegram/${item.desktopIcon}.png',
-                            ),
+                      icon: AssetImage(
+                        item.desktopIcon == null
+                            ? 'assets/telegram/${item.icon}.webp'
+                            : item.desktopIcon!.contains('.')
+                            ? 'assets/telegram/${item.desktopIcon}'
+                            : 'assets/telegram/${item.desktopIcon}.png',
+                      ),
                       ink: item.destructive
                           ? TgTheme.of(context).errorText
                           : colors.ink,

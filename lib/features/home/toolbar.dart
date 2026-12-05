@@ -33,6 +33,7 @@ class HomeToolbar extends StatelessWidget {
     required this.searchFocus,
     required this.onQuery,
     required this.onBack,
+    this.profileIconColor,
     super.key,
   });
   final int tab;
@@ -41,13 +42,15 @@ class HomeToolbar extends StatelessWidget {
   final VoidCallback onSearch, onBack, onSort, onSettings;
   final ValueChanged<BuildContext> onMenu, onProfileQr;
   final bool searching, sortName;
+  final Color? profileIconColor;
   final TextEditingController searchController;
   final FocusNode searchFocus;
   final ValueChanged<String> onQuery;
-  Widget _more() => Builder(
+  Widget _more({Color? iconColor}) => Builder(
     builder: (anchor) => TgMoreButton(
       key: const ValueKey('more'),
       label: strings('more'),
+      iconColor: iconColor,
       onTap: () => onMenu(anchor),
     ),
   );
@@ -153,7 +156,9 @@ class HomeToolbar extends StatelessWidget {
               leading: tab == 4
                   ? SizedBox(
                       height: Tg.barHeight,
-                      child: _profileQr(color: TgTheme.of(context).bar.icon),
+                      child: _profileQr(
+                        color: profileIconColor ?? TgTheme.of(context).bar.icon,
+                      ),
                     )
                   : null,
               leadingInset: tab == 0 ? 18 : 16,
@@ -174,9 +179,11 @@ class HomeToolbar extends StatelessWidget {
                     'msg_settings',
                     key: const ValueKey('profile_header_settings'),
                     label: strings('settings'),
+                    iconColor: profileIconColor,
                     onTap: onSettings,
                   ),
-                if (tab == 0 || tab == 4) _more(),
+                if (tab == 0 || tab == 4)
+                  _more(iconColor: tab == 4 ? profileIconColor : null),
               ],
             ),
           if (tab == 0 || searching)

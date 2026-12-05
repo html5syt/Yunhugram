@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show ValueListenable, defaultTargetPlatform;
 import 'package:flutter/widgets.dart';
 import '../../../l10n/calendar.dart';
@@ -78,11 +79,37 @@ class _MessageHistoryState extends State<MessageHistory>
   final _pendingUnread = ValueNotifier(0);
   int? _lastTopSeq;
 
+  bool _warmedOlder = false;
+
   @override
   void initState() {
     super.initState();
     widget.jumpToMessageIndex?.addListener(_onJumpRequest);
-    widget.model.addListener(_trackIncomingUnread);
+    widget.model.addListener(_onModelChanged);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _maybeWarmOlder());
+  }
+
+  void _onModelChanged() {
+    _trackIncomingUnread();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _maybeWarmOlder());
+  }
+
+  /// 首屏加载满一页后静默预取一页历史消息，避免用户刚开始上滑就撞到边界。
+  void _maybeWarmOlder() {
+    if (!mounted || _warmedOlder || !_scroll.hasClients) return;
+    final model = widget.model;
+    if (model.messages.length < 20 ||
+        !model.hasMore ||
+        model.loading ||
+        model.error != null) {
+      return;
+    }
+    final pos = _scroll.position;
+    final threshold = math.max(1800.0, pos.viewportDimension * 2.5);
+    if (pos.extentAfter < threshold) {
+      _warmedOlder = true;
+      model.load(older: true);
+    }
   }
 
   void _trackIncomingUnread() {
@@ -135,10 +162,12 @@ class _MessageHistoryState extends State<MessageHistory>
       widget.jumpToMessageIndex?.addListener(_onJumpRequest);
     }
     if (widget.model != oldWidget.model) {
-      oldWidget.model.removeListener(_trackIncomingUnread);
-      widget.model.addListener(_trackIncomingUnread);
+      oldWidget.model.removeListener(_onModelChanged);
+      widget.model.addListener(_onModelChanged);
+      _warmedOlder = false;
       _lastTopSeq = widget.model.messages.firstOrNull?.sequence;
       _pendingUnread.value = 0;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _maybeWarmOlder());
     }
   }
 
@@ -170,8 +199,12 @@ class _MessageHistoryState extends State<MessageHistory>
     if (delta == 0) return false;
 
     final model = widget.model;
+    final prefetchDistance = math.max(
+      2000.0,
+      event.metrics.viewportDimension * 3.0,
+    );
     if (delta > 0 &&
-        event.metrics.extentAfter < 180 &&
+        event.metrics.extentAfter < prefetchDistance &&
         model.hasMore &&
         !model.loading &&
         model.error == null) {
@@ -179,6 +212,7 @@ class _MessageHistoryState extends State<MessageHistory>
         if (mounted &&
             identical(widget.model, model) &&
             model.hasMore &&
+            !model.loading &&
             model.error == null) {
           model.load(older: true);
         }
@@ -203,7 +237,7 @@ class _MessageHistoryState extends State<MessageHistory>
   @override
   void dispose() {
     widget.jumpToMessageIndex?.removeListener(_onJumpRequest);
-    widget.model.removeListener(_trackIncomingUnread);
+    widget.model.removeListener(_onModelChanged);
     _scroll.dispose();
     _showPageDown.dispose();
     _pendingUnread.dispose();

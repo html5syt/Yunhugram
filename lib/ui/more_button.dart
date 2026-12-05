@@ -7,15 +7,26 @@ import 'theme/theme.dart';
 
 /// 顶栏更多按钮；桌面版使用原件和独立的按下圆形范围。
 class TgMoreButton extends StatelessWidget {
-  const TgMoreButton({required this.label, required this.onTap, super.key});
+  const TgMoreButton({
+    required this.label,
+    required this.onTap,
+    this.iconColor,
+    super.key,
+  });
 
   final String label;
   final VoidCallback onTap;
+  final Color? iconColor;
 
   @override
   Widget build(BuildContext context) {
     if (!tgIsDesktopLayout(context)) {
-      return TgBarButton('ic_ab_other', label: label, onTap: onTap);
+      return TgBarButton(
+        'ic_ab_other',
+        label: label,
+        onTap: onTap,
+        iconColor: iconColor,
+      );
     }
     final palette = TgTheme.of(context);
     return SizedBox(

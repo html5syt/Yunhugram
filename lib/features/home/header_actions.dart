@@ -95,7 +95,7 @@ class _SortGlyph extends StatelessWidget {
   }
 }
 
-/// 会话页在线时显示原版字标，断线时显示连接状态。
+/// 竖屏会话主界面在线时显示 Yunhugram 标题，断线时显示连接状态。
 class _ChatListTitle extends StatelessWidget {
   const _ChatListTitle({required this.title, this.connectionLabel});
   final String title;
@@ -111,20 +111,16 @@ class _ChatListTitle extends StatelessWidget {
       child: Semantics(
         header: true,
         label: title,
-        child: Transform.translate(
-          offset: const Offset(0, 2),
-          child: VectorGraphic(
-            loader: const AssetBytesLoader(
-              'assets/telegram/telegram_logo_2.vec',
-            ),
-            width: 90,
-            height: 20.408922,
-            colorFilter: ColorFilter.mode(
-              palette.brightness == Brightness.dark
-                  ? palette.bar.title
-                  : const Color(0xff168bdb),
-              BlendMode.srcIn,
-            ),
+        child: Text(
+          'Yunhugram',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: Tg.text(
+            21,
+            color: palette.brightness == Brightness.dark
+                ? palette.bar.title
+                : const Color(0xff168bdb),
+            weight: FontWeight.w700,
           ),
         ),
       ),

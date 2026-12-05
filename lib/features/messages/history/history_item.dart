@@ -17,6 +17,9 @@ extension _MessageHistoryItem on _MessageHistoryState {
     required String Function(Strings, DateTime, DateTime) dateLabel,
   }) {
                           if (index == rows.length) {
+                            if (model.error == null) {
+                              return const SizedBox(height: 12);
+                            }
                             return TgTextButton(
                               strings('older'),
                               onPressed: () => model.load(older: true),
