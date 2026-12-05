@@ -58,7 +58,7 @@ class _HomeAdaptiveState extends State<HomeAdaptive> {
           },
           child: wide
               ? _split(width, desktop, list, pane, TgTheme.of(context).divider)
-              : _SingleColumn(list: list, detail: pane),
+              : _SingleColumn(list: list, detail: pane, onBack: widget.onBack),
         );
       },
     ),
@@ -155,46 +155,261 @@ class _HomeInsets extends StatelessWidget {
   );
 }
 
-/// 打开聊天后，保留列表和滚动位置，暂停列表动画并禁止操作列表。
-class _SingleColumn extends StatelessWidget {
-  const _SingleColumn({required this.list, this.detail});
+/// 移动端单栏主页与聊天/设置切换容器：保留会话列表滚动位置，提供 Telegram 协同视差、压暗与左边缘侧滑返回。
+class _SingleColumn extends StatefulWidget {
+  const _SingleColumn({
+    required this.list,
+    required this.onBack,
+    this.detail,
+  });
+
   final Widget list;
   final Widget? detail;
+  final VoidCallback onBack;
 
   @override
-  Widget build(BuildContext context) => Stack(
-    fit: StackFit.expand,
-    children: [
-      IgnorePointer(
-        ignoring: detail != null,
-        child: ExcludeSemantics(
-          excluding: detail != null,
-          child: ExcludeFocus(
-            excluding: detail != null,
-            child: TickerMode(enabled: detail == null, child: list),
-          ),
-        ),
-      ),
-      ClipRect(
-        child: AnimatedSwitcher(
-          duration: MediaQuery.disableAnimationsOf(context)
-              ? Duration.zero
-              : tgPageDuration,
-          layoutBuilder: (active, previous) => Stack(
-            fit: StackFit.expand,
-            children: [
-              for (final item in previous)
+  State<_SingleColumn> createState() => _SingleColumnState();
+}
+
+class _SingleColumnState extends State<_SingleColumn>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _progress = AnimationController(
+    vsync: this,
+    value: widget.detail == null ? 0.0 : 1.0,
+    duration: tgPageDuration,
+    reverseDuration: tgPageReverseDuration,
+  )..addStatusListener(_onStatus);
+
+  Widget? _displayed;
+  bool _dragging = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _displayed = widget.detail;
+  }
+
+  @override
+  void didUpdateWidget(_SingleColumn oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final reduced = MediaQuery.disableAnimationsOf(context);
+    if (widget.detail != null) {
+      _displayed = widget.detail;
+      if (!_dragging) {
+        if (reduced) {
+          _progress.value = 1.0;
+        } else if (oldWidget.detail == null) {
+          _progress.forward(from: 0.0);
+        } else if (_progress.value < 1.0) {
+          _progress.forward();
+        }
+      }
+    } else if (oldWidget.detail != null) {
+      _dragging = false;
+      if (reduced || _progress.value <= 0.001) {
+        _progress.value = 0.0;
+        _displayed = null;
+      } else {
+        _progress.reverse();
+      }
+    }
+  }
+
+  void _onStatus(AnimationStatus status) {
+    if (status == AnimationStatus.dismissed &&
+        widget.detail == null &&
+        _displayed != null) {
+      setState(() => _displayed = null);
+    }
+  }
+
+  @override
+  void dispose() {
+    _progress.dispose();
+    super.dispose();
+  }
+
+  void _onDragStart(DragStartDetails _) {
+    if (widget.detail == null) return;
+    _dragging = true;
+    _progress.stop();
+  }
+
+  void _onDragUpdate(DragUpdateDetails details, double width, bool rtl) {
+    if (!_dragging || width <= 0) return;
+    final delta = (details.primaryDelta ?? 0) * (rtl ? -1.0 : 1.0);
+    _progress.value = (_progress.value - delta / width).clamp(0.0, 1.0);
+  }
+
+  void _onDragEnd(DragEndDetails details, double width, bool rtl) {
+    if (!_dragging) return;
+    _dragging = false;
+    final velocity = (details.primaryVelocity ?? 0) * (rtl ? -1.0 : 1.0);
+    final dragged = 1.0 - _progress.value;
+    final shouldPop = velocity >= 800.0 || (velocity >= -200.0 && dragged > 1 / 3);
+    if (shouldPop) {
+      final ms = math.max(140, (200 * _progress.value).round());
+      _progress
+          .animateTo(
+            0.0,
+            duration: Duration(milliseconds: ms),
+            curve: tgPageCurve,
+          )
+          .whenComplete(() {
+            if (mounted && widget.detail != null) widget.onBack();
+          });
+    } else {
+      final ms = math.max(120, (240 * (1.0 - _progress.value)).round());
+      _progress.animateTo(
+        1.0,
+        duration: Duration(milliseconds: ms),
+        curve: tgPageCurve,
+      );
+    }
+  }
+
+  void _onDragCancel() {
+    if (!_dragging) return;
+    _dragging = false;
+    _progress.animateTo(
+      1.0,
+      duration: const Duration(milliseconds: 160),
+      curve: tgPageCurve,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    final sign = rtl ? -1.0 : 1.0;
+    final topInset = MediaQuery.paddingOf(context).top + Tg.barHeight;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        return AnimatedBuilder(
+          animation: _progress,
+          builder: (context, _) {
+            final p = _progress.value;
+            final active = _displayed != null && p > 0.001;
+            final covered = widget.detail != null && p >= 0.999 && !_dragging;
+            final t = _dragging
+                ? p
+                : (_progress.status == AnimationStatus.reverse
+                      ? Curves.easeInCubic.transform(p)
+                      : tgPageCurve.transform(p));
+            final backShift = -sign * (_dragging ? width * 0.25 : 18.0) * t;
+            final scrimAlpha = _dragging
+                ? (t.clamp(0.0, 0.8) * (120.0 / 255.0))
+                : (t * 0.14);
+            final frontShift = _dragging
+                ? sign * width * (1.0 - p)
+                : sign * 48.0 * (1.0 - t);
+            final frontOpacity = _dragging ? 1.0 : t.clamp(0.0, 1.0);
+            final shadowAlpha = _dragging
+                ? ((width * (1.0 - p)) / 20.0).clamp(0.0, 1.0)
+                : 0.0;
+
+            return Stack(
+              fit: StackFit.expand,
+              children: [
                 IgnorePointer(
-                  child: ExcludeSemantics(child: ExcludeFocus(child: item)),
+                  ignoring: widget.detail != null,
+                  child: ExcludeSemantics(
+                    excluding: widget.detail != null,
+                    child: ExcludeFocus(
+                      excluding: widget.detail != null,
+                      child: TickerMode(
+                        enabled: !covered,
+                        child: Transform.translate(
+                          offset: Offset(backShift, 0),
+                          child: widget.list,
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
-              ?active,
-            ],
-          ),
-          transitionBuilder: (child, animation) =>
-              TgPageMotion(animation: animation, child: child),
-          child: detail,
-        ),
-      ),
-    ],
-  );
+                if (scrimAlpha > 0.002)
+                  IgnorePointer(
+                    child: ColoredBox(
+                      color: Color.fromRGBO(0, 0, 0, scrimAlpha),
+                    ),
+                  ),
+                if (active)
+                  ClipRect(
+                    child: Transform.translate(
+                      offset: Offset(frontShift, 0),
+                      child: Opacity(
+                        opacity: frontOpacity,
+                        child: Stack(
+                          clipBehavior: Clip.none,
+                          fit: StackFit.expand,
+                          children: [
+                            IgnorePointer(
+                              ignoring: widget.detail == null,
+                              child: ExcludeSemantics(
+                                excluding: widget.detail == null,
+                                child: ExcludeFocus(
+                                  excluding: widget.detail == null,
+                                  child: _displayed!,
+                                ),
+                              ),
+                            ),
+                            if (shadowAlpha > 0.01)
+                              PositionedDirectional(
+                                start: -20,
+                                top: 0,
+                                bottom: 0,
+                                width: 20,
+                                child: IgnorePointer(
+                                  child: DecoratedBox(
+                                    decoration: BoxDecoration(
+                                      gradient: LinearGradient(
+                                        begin: rtl
+                                            ? Alignment.centerLeft
+                                            : Alignment.centerRight,
+                                        end: rtl
+                                            ? Alignment.centerRight
+                                            : Alignment.centerLeft,
+                                        colors: [
+                                          Color.fromRGBO(
+                                            0,
+                                            0,
+                                            0,
+                                            0.20 * shadowAlpha,
+                                          ),
+                                          const Color(0x00000000),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            if (widget.detail != null)
+                              PositionedDirectional(
+                                start: 0,
+                                top: topInset,
+                                bottom: 0,
+                                width: 24,
+                                child: GestureDetector(
+                                  behavior: HitTestBehavior.translucent,
+                                  onHorizontalDragStart: _onDragStart,
+                                  onHorizontalDragUpdate: (d) =>
+                                      _onDragUpdate(d, width, rtl),
+                                  onHorizontalDragEnd: (d) =>
+                                      _onDragEnd(d, width, rtl),
+                                  onHorizontalDragCancel: _onDragCancel,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
 }
