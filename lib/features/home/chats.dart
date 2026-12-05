@@ -32,12 +32,14 @@ class ChatsView extends StatefulWidget {
     this.bottomPadding = HomeNavigation.clearance,
     this.selected,
     this.onDelete,
+    this.onMenu,
     super.key,
   });
   final HomeController controller;
   final Strings strings;
   final ValueChanged<Peer> onOpen;
   final ValueChanged<Conversation>? onDelete;
+  final void Function(BuildContext anchor, Conversation conversation)? onMenu;
   final String? selected;
   final double bottomPadding, topPadding;
   final FolderRows slice;
@@ -147,9 +149,12 @@ class _ChatsViewState extends State<ChatsView> with WidgetsBindingObserver {
                     : _otherPlatformTime(c.sentAt, now),
                 selected: widget.selected == c.peer.key,
                 onTap: () => widget.onOpen(c.peer),
-                onLongPress: widget.onDelete == null
+                onLongPress: widget.onMenu == null && widget.onDelete != null
+                    ? () => widget.onDelete!(c)
+                    : null,
+                onContextMenu: widget.onMenu == null
                     ? null
-                    : () => widget.onDelete!(c),
+                    : (anchor) => widget.onMenu!(anchor, c),
               );
             },
           ),

@@ -18,6 +18,7 @@ class FolderChatsView extends StatefulWidget {
     required this.onOpen,
     required this.onDelete,
     required this.bottomPadding,
+    this.onMenu,
     this.selected,
     super.key,
   });
@@ -25,6 +26,7 @@ class FolderChatsView extends StatefulWidget {
   final Strings strings;
   final ValueChanged<Peer> onOpen;
   final ValueChanged<Conversation> onDelete;
+  final void Function(BuildContext anchor, Conversation conversation)? onMenu;
   final double bottomPadding;
   final String? selected;
 
@@ -77,6 +79,7 @@ class _FolderChatsViewState extends State<FolderChatsView> {
                 slice: _slices[safeIdx],
                 onOpen: widget.onOpen,
                 onDelete: widget.onDelete,
+                onMenu: widget.onMenu,
                 selected: widget.selected,
                 bottomPadding: widget.bottomPadding,
                 topPadding: 0,
@@ -94,6 +97,7 @@ class _FolderChatsViewState extends State<FolderChatsView> {
               slice: _slices[i],
               onOpen: widget.onOpen,
               onDelete: widget.onDelete,
+              onMenu: widget.onMenu,
               selected: widget.selected,
               bottomPadding: widget.bottomPadding,
               topPadding: folders.isEmpty ? 0 : FolderTabs.height,

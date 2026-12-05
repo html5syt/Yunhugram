@@ -146,17 +146,23 @@ pub struct BoardRequest {
 pub struct BoardResponse {
     #[prost(message, optional, tag = "1")]
     pub status: Option<Status>,
-    #[prost(message, optional, tag = "2")]
-    pub data: Option<Board>,
+    #[prost(message, repeated, tag = "2")]
+    pub data: Vec<Board>,
 }
 
 #[derive(Clone, PartialEq, Message, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Board {
+    #[prost(string, tag = "1")]
+    #[serde(default)]
+    pub bot_id: String,
     #[prost(string, tag = "4")]
     pub content: String,
     #[prost(int32, tag = "5")]
     pub content_type: i32,
+    #[prost(int64, tag = "6")]
+    #[serde(default)]
+    pub last_update_timestamp: i64,
     #[prost(string, tag = "7")]
     pub bot_name: String,
 }

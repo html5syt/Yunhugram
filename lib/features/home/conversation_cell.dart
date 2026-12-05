@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 
 import '../../ui/controls/list_cell.dart';
 import 'models.dart';
@@ -11,6 +12,7 @@ TgListCell homeConversationCell(
   bool selected = false,
   ValueListenable<String?>? keyboardSelection,
   VoidCallback? onLongPress,
+  ValueChanged<BuildContext>? onContextMenu,
 }) => TgListCell(
   key: ValueKey(conversation.peer.key),
   id: conversation.peer.key,
@@ -26,6 +28,7 @@ TgListCell homeConversationCell(
   keyboardSelection: keyboardSelection,
   onTap: onTap,
   onLongPress: onLongPress,
+  onContextMenu: onContextMenu,
 );
 
 DesktopDialogKind desktopKindOf(Peer peer) => switch (peer.type) {

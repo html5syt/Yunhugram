@@ -51,6 +51,7 @@ class HomePanel extends StatelessWidget {
     required this.onBack,
     required this.onOpen,
     required this.onDelete,
+    this.onConversationMenu,
     this.selected,
     super.key,
   });
@@ -68,6 +69,8 @@ class HomePanel extends StatelessWidget {
   final ValueChanged<BuildContext> onMenu;
   final ValueChanged<Peer> onOpen;
   final ValueChanged<Conversation> onDelete;
+  final void Function(BuildContext anchor, Conversation conversation)?
+  onConversationMenu;
   final String? selected;
   Widget _placeholder(TgPalette palette) => ColoredBox(
     color: palette.groupedSurface,
@@ -288,6 +291,7 @@ class HomePanel extends StatelessWidget {
       strings: strings,
       onOpen: onOpen,
       onDelete: onDelete,
+      onMenu: onConversationMenu,
       bottomPadding: bottomPadding,
       selected: selected,
     ),

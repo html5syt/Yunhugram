@@ -121,7 +121,13 @@ impl Engine {
                         request.encode_to_vec(),
                     )
                     .await?;
-                Ok(json!({"board": result.data.filter(|board| !board.content.trim().is_empty())}))
+                let boards: Vec<_> = result
+                    .data
+                    .into_iter()
+                    .filter(|board| !board.content.trim().is_empty())
+                    .collect();
+                let first = boards.first().cloned();
+                Ok(json!({"boards": boards, "board": first}))
             }
             "setChatMuted" => {
                 self.net

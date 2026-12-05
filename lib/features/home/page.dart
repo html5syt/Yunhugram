@@ -5,7 +5,9 @@ import '../../app/controller.dart';
 import '../../core/client.dart';
 import '../../l10n/strings.dart';
 import '../../ui/platform.dart';
+import '../../ui/controls/menu.dart';
 import '../../ui/dialogs.dart';
+import '../messages/info/chat_info.dart';
 import '../../ui/theme/theme.dart';
 import '../../ui/painting/desktop_text.dart';
 import '../messages/page.dart';
@@ -15,7 +17,9 @@ import 'adaptive.dart';
 import 'bot_panel.dart';
 import 'group_panel.dart';
 import 'controller.dart';
+import 'folders/settings.dart';
 import 'menu_actions.dart';
+import '../profile/subpage.dart';
 import 'models.dart';
 import 'panel.dart';
 import '../settings/desktop_modal.dart';
@@ -128,6 +132,71 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
+  Future<void> _conversationMenu(
+    BuildContext anchor,
+    Conversation c,
+  ) async {
+    final items = <TgMenuItem>[
+      if (c.unread > 0)
+        TgMenuItem('markRead', s('markAsRead'), 'msg_viewchats'),
+      TgMenuItem(
+        'mute',
+        s(c.muted ? 'unmuteChat' : 'muteChat'),
+        'msg_mute',
+      ),
+      TgMenuItem(
+        'folders',
+        s('addToFolder'),
+        'msg_groups',
+        desktopIcon: 'groups_create',
+      ),
+      TgMenuItem(
+        'info',
+        s(c.peer.type == 2 ? 'groupInfo' : 'chatProfile'),
+        'msg_openprofile',
+      ),
+      TgMenuItem(
+        'delete',
+        s('deleteChat'),
+        'msg_delete',
+        destructive: true,
+      ),
+    ];
+    final action = await showTgMenu(anchor, items, label: c.peer.title);
+    if (!mounted || action == null) return;
+    switch (action) {
+      case 'markRead':
+        await _markRead(c.peer);
+      case 'mute':
+        try {
+          await _client.request('setChatMuted', {
+            'chatId': c.peer.id,
+            'muted': !c.muted,
+          });
+          if (mounted) await _home.refresh(force: true);
+        } on ClientError catch (e) {
+          if (mounted) await noticeTg(context, s, e.message);
+        }
+      case 'folders':
+        await openProfilePage<void>(
+          context,
+          widget.app,
+          (_) => FolderSettings(app: widget.app, home: _home, strings: s),
+        );
+      case 'info':
+        await openChatInfo(
+          context,
+          _client,
+          c.peer,
+          s,
+          selfId: widget.app.activeAccountId,
+          onChanged: () => _home.refresh(force: true),
+        );
+      case 'delete':
+        await _delete(c);
+    }
+  }
+
   Future<void> _delete(Conversation c) async {
     if (!await confirmTg(
       context,
@@ -237,6 +306,7 @@ class _HomePageState extends State<HomePage> {
           onBack: _back,
           onOpen: _open,
           onDelete: _delete,
+          onConversationMenu: _conversationMenu,
           selected: _selected?.key,
         ),
         details: _details,

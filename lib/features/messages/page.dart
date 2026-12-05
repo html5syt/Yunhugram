@@ -470,9 +470,19 @@ class _MessagePageState extends State<MessagePage> {
   @override
   Widget build(BuildContext context) {
     Widget chat(BuildContext context, Map<String, dynamic>? value) {
+      final boardObj = _board;
       final board = value == null
           ? null
-          : ChatBoardBar(strings: widget.strings, board: value);
+          : ChatBoardBar(
+              strings: widget.strings,
+              board: value,
+              boards: boardObj?.boards ?? const [],
+              activeIndex: boardObj?.activeIndex ?? 0,
+              onCycle: boardObj != null && boardObj.boards.length > 1
+                  ? boardObj.nextBoard
+                  : null,
+              onSelectBoard: boardObj?.selectBoard,
+            );
       return MessagePage.usesWindowInsetsOf(context)
           ? _androidChat(context, board)
           : _desktopChat(context, board);
