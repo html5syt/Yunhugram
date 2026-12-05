@@ -2,6 +2,51 @@ part of 'page.dart';
 
 /// 聊天附件选取、表情面板停靠与移动端/桌面端输入区拼装。
 extension _MessagePageComposer on _MessagePageState {
+  Future<void> _handlePaste() async {
+    final imagePath = await readClipboardImage();
+    if (!mounted) return;
+    if (imagePath != null) {
+      if (await showPasteImageDialog(context, imagePath, widget.strings) &&
+          mounted) {
+        try {
+          if (await _model.sendAttachments([
+                (kind: ChatAttachmentKind.image, path: imagePath, duration: null),
+              ]) &&
+              mounted) {
+            widget.onSent?.call();
+          }
+        } on ClientError catch (e) {
+          if (mounted) await noticeTg(context, widget.strings, e.message);
+        }
+      }
+      return;
+    }
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    final text = data?.text;
+    if (!mounted || text == null || text.isEmpty) return;
+    final value = _input.value;
+    final sel = value.selection;
+    final start = sel.isValid ? sel.start : value.text.length;
+    final end = sel.isValid ? sel.end : value.text.length;
+    final next = value.text.replaceRange(start, end, text);
+    _input.value = TextEditingValue(
+      text: next,
+      selection: TextSelection.collapsed(offset: start + text.length),
+    );
+  }
+
+  Widget _withImagePaste(Widget child) => Actions(
+    actions: {
+      PasteTextIntent: CallbackAction<PasteTextIntent>(
+        onInvoke: (_) {
+          _handlePaste();
+          return null;
+        },
+      ),
+    },
+    child: child,
+  );
+
   Future<void> _attach(BuildContext anchor) async {
     if (_choosingAttachment || _model.sending.value) return;
     _choosingAttachment = true;
@@ -176,7 +221,8 @@ extension _MessagePageComposer on _MessagePageState {
               editing: _editing,
               onCancel: _cancelBanner,
             ),
-            TgComposer(
+            _withImagePaste(
+              TgComposer(
           controller: _input,
           sending: _model.sending,
           hint: _hint,
@@ -195,6 +241,7 @@ extension _MessagePageComposer on _MessagePageState {
           ),
           onAttach: _attach,
           attachLabel: widget.strings('attach'),
+            ),
             ),
           ],
         ),
@@ -219,7 +266,8 @@ extension _MessagePageComposer on _MessagePageState {
           editing: _editing,
           onCancel: _cancelBanner,
         ),
-        TgComposer.desktop(
+        _withImagePaste(
+          TgComposer.desktop(
           availableHeight: constraints.maxHeight,
           controller: _input,
           sending: _model.sending,
@@ -244,6 +292,7 @@ extension _MessagePageComposer on _MessagePageState {
           ),
           onAttach: _attach,
           attachLabel: widget.strings('attach'),
+        ),
         ),
       ],
     ),

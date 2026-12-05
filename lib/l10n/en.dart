@@ -360,6 +360,7 @@ const enStrings = {
   'unmuteChat': 'Unmute Notifications',
   'addToFolder': 'Add to Folder',
   'allBoards': 'All Group Boards',
+  'sendClipboardImage': 'Send Image',
   'newChat': 'New chat',
   'chooseChat': 'Select a chat',
   'notReady': 'This feature is not available yet',

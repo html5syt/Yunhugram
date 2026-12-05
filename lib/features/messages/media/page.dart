@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../l10n/calendar.dart';
@@ -17,24 +18,43 @@ import 'transfer.dart';
 import 'viewer_chrome.dart';
 import 'viewer_transition.dart';
 
-/// 全屏浏览照片和可读文件；其他文件仍可直接保存。
+/// 照片画廊条目，用于在全屏查看器中左右切换同一会话的多张图片。
+typedef ChatMediaItem = ({ChatMedia media, String sender, DateTime sentAt});
+
+/// 全屏浏览照片和可读文件；多图会话支持左右滑动与方向键统一浏览。
 Future<void> openChatMedia(
   BuildContext context,
   Strings s,
   ChatMedia media, {
   MediaOriginReader? origin,
   ({String sender, DateTime sentAt})? details,
+  List<ChatMediaItem>? gallery,
+  int initialIndex = 0,
 }) => pushMediaViewer<void>(
   context,
   origin: origin,
-  builder: (_) => _MediaPage(s, media, details),
+  builder: (_) => _MediaPage(
+    s,
+    media,
+    details,
+    gallery: gallery,
+    initialIndex: initialIndex,
+  ),
 );
 
 class _MediaPage extends StatefulWidget {
-  const _MediaPage(this.s, this.media, this.details);
+  const _MediaPage(
+    this.s,
+    this.media,
+    this.details, {
+    this.gallery,
+    this.initialIndex = 0,
+  });
   final Strings s;
   final ChatMedia media;
   final ({String sender, DateTime sentAt})? details;
+  final List<ChatMediaItem>? gallery;
+  final int initialIndex;
 
   @override
   State<_MediaPage> createState() => _MediaPageState();
@@ -43,10 +63,31 @@ class _MediaPage extends StatefulWidget {
 class _MediaPageState extends State<_MediaPage> {
   static const _white = Color(0xffffffff), _dim = Color(0xffbbbbbb);
   static const _textLimit = 128 * 1024;
-  late final _name = chatMediaFilename(widget.media);
-  late final _ext = _name.contains('.')
-      ? _name.split('.').last.toLowerCase()
-      : '';
+  late int _index = _clampIndex(widget.initialIndex);
+  PageController? _pager;
+
+  int _clampIndex(int i) {
+    final g = widget.gallery;
+    if (g == null || g.isEmpty) return 0;
+    return i.clamp(0, g.length - 1);
+  }
+
+  bool get _hasGallery =>
+      _photo && widget.gallery != null && widget.gallery!.length > 1;
+
+  ChatMedia get _currentMedia =>
+      _hasGallery ? widget.gallery![_index].media : widget.media;
+
+  ({String sender, DateTime sentAt})? get _currentDetails => _hasGallery
+      ? (
+          sender: widget.gallery![_index].sender,
+          sentAt: widget.gallery![_index].sentAt,
+        )
+      : widget.details;
+
+  String get _name => chatMediaFilename(_currentMedia);
+  String get _ext =>
+      _name.contains('.') ? _name.split('.').last.toLowerCase() : '';
   bool get _photo =>
       widget.media.kind == ChatAttachmentKind.image ||
       const {'jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp'}.contains(_ext);
@@ -79,30 +120,48 @@ class _MediaPageState extends State<_MediaPage> {
   final _status = ValueNotifier<(String, double?)?>(null);
   bool _saving = false, _controls = true;
   int _attempt = 0;
-  late final _image = ResizeImage(
-    ChatPhoto(widget.media.uri!),
+
+  ImageProvider _imageFor(ChatMedia media) => ResizeImage(
+    ChatPhoto(media.uri!),
     width: 2560,
     height: 2560,
     policy: ResizeImagePolicy.fit,
   );
 
   Future<void> _retryPhoto() async {
-    await _image.evict();
+    await _imageFor(_currentMedia).evict();
     if (mounted) setState(() => _attempt++);
   }
 
   @override
   void initState() {
     super.initState();
+    if (_hasGallery) _pager = PageController(initialPage: _index);
     if (_plain && !_photo) _text = _readText();
   }
 
+  void _step(int delta) {
+    final pager = _pager;
+    if (!_hasGallery || pager == null) return;
+    final next = (_index + delta).clamp(0, widget.gallery!.length - 1);
+    if (next == _index) return;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      pager.jumpToPage(next);
+    } else {
+      pager.animateToPage(
+        next,
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOutCubic,
+      );
+    }
+  }
+
   Future<String> _readText() async {
-    if (widget.media.bytes > _textLimit) throw const FormatException();
+    if (_currentMedia.bytes > _textLimit) throw const FormatException();
     final transfer = _reader = ChatMediaTransfer();
     try {
       return utf8.decode(
-        await transfer.bytes(widget.media.uri!, limit: _textLimit),
+        await transfer.bytes(_currentMedia.uri!, limit: _textLimit),
       );
     } finally {
       transfer.close();
@@ -118,7 +177,7 @@ class _MediaPageState extends State<_MediaPage> {
     _status.value = ('attachmentDownloading', null);
     final transfer = _download = ChatMediaTransfer();
     try {
-      final saved = await exportChatMedia(transfer, widget.media, origin, (
+      final saved = await exportChatMedia(transfer, _currentMedia, origin, (
         value,
       ) {
         if (mounted) _status.value = ('attachmentDownloading', value);
@@ -150,29 +209,84 @@ class _MediaPageState extends State<_MediaPage> {
 
   @override
   void dispose() {
+    _pager?.dispose();
     _download?.close();
     _reader?.close();
     _status.dispose();
     super.dispose();
   }
 
+  Widget _photoZoom(ChatMedia media, int keyId) => ChatPhotoZoom(
+    key: ValueKey((keyId, _attempt)),
+    image: _imageFor(media),
+    onToggleControls: () => setState(() => _controls = !_controls),
+    semanticLabel: widget.s('attachmentPhoto'),
+    loading: const Center(child: TgProgress(color: _white)),
+    errorBuilder: (_, _, _) => Center(
+      child: TgTextButton(
+        widget.s('attachmentOpenFailed'),
+        textColor: _white,
+        onPressed: _retryPhoto,
+      ),
+    ),
+  );
+
   Widget _preview() {
     final s = widget.s;
     if (_photo) {
-      return ChatPhotoZoom(
-        key: ValueKey(_attempt),
-        image: _image,
-        onToggleControls: () => setState(() => _controls = !_controls),
-        semanticLabel: s('attachmentPhoto'),
-        loading: const Center(child: TgProgress(color: _white)),
-        errorBuilder: (_, _, _) => Center(
-          child: TgTextButton(
-            s('attachmentOpenFailed'),
-            textColor: _white,
-            onPressed: _retryPhoto,
+      if (_hasGallery) {
+        final items = widget.gallery!;
+        final desktop = tgIsDesktopLayout(context);
+        return CallbackShortcuts(
+          bindings: {
+            const SingleActivator(LogicalKeyboardKey.arrowLeft): () =>
+                _step(-1),
+            const SingleActivator(LogicalKeyboardKey.arrowRight): () =>
+                _step(1),
+          },
+          child: Focus(
+            autofocus: true,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                PageView.builder(
+                  controller: _pager,
+                  itemCount: items.length,
+                  onPageChanged: (i) => setState(() => _index = i),
+                  itemBuilder: (_, i) => _photoZoom(items[i].media, i),
+                ),
+                if (desktop && _controls && _index > 0)
+                  PositionedDirectional(
+                    start: 16,
+                    top: 0,
+                    bottom: 0,
+                    child: Center(
+                      child: _GalleryArrowButton(
+                        icon: 'ic_ab_back',
+                        label: s('back'),
+                        onTap: () => _step(-1),
+                      ),
+                    ),
+                  ),
+                if (desktop && _controls && _index + 1 < items.length)
+                  PositionedDirectional(
+                    end: 16,
+                    top: 0,
+                    bottom: 0,
+                    child: Center(
+                      child: _GalleryArrowButton(
+                        icon: 'msg_arrowright',
+                        label: s('next'),
+                        onTap: () => _step(1),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
           ),
-        ),
-      );
+        );
+      }
+      return _photoZoom(_currentMedia, 0);
     }
     if (_text case final text?) {
       return FutureBuilder<String>(
@@ -183,7 +297,12 @@ class _MediaPageState extends State<_MediaPage> {
             return const Center(child: TgProgress(color: _white));
           }
           return SingleChildScrollView(
-            padding: EdgeInsets.fromLTRB(24, tgIsDesktopLayout(context) ? 40 : 72, 24, 64),
+            padding: EdgeInsets.fromLTRB(
+              24,
+              tgIsDesktopLayout(context) ? 40 : 72,
+              24,
+              64,
+            ),
             child: Text(snapshot.data!, style: Tg.text(15, color: _white)),
           );
         },
@@ -199,8 +318,8 @@ class _MediaPageState extends State<_MediaPage> {
       return DesktopMediaDocument(
         name: _name,
         extension: _ext,
-        description: widget.media.bytes > 0
-            ? chatMediaSize(widget.media.bytes)
+        description: _currentMedia.bytes > 0
+            ? chatMediaSize(_currentMedia.bytes)
             : label,
         downloadLabel: _saving || (_plain && path == null)
             ? null
@@ -242,28 +361,42 @@ class _MediaPageState extends State<_MediaPage> {
   @override
   Widget build(BuildContext context) {
     final s = widget.s;
-    final details = _androidPhoto ? widget.details : null;
+    final details = _photo ? _currentDetails : null;
     final sender = details?.sender;
+    final counter = _hasGallery
+        ? '${_index + 1} / ${widget.gallery!.length}'
+        : null;
+    final baseTitle = sender != null && sender.isNotEmpty
+        ? sender
+        : _currentMedia.kind == ChatAttachmentKind.image
+        ? s('attachmentPhoto')
+        : _name;
+    final dateText = details == null
+        ? null
+        : chatMediaDateLabel(
+            s,
+            details.sentAt,
+            DateTime.now(),
+            use24h: MediaQuery.alwaysUse24HourFormatOf(context),
+          );
+    final subtitle = switch ((dateText, counter)) {
+      (final d?, final c?) => '$d  $c',
+      (final d?, null) => d,
+      (null, final c?) => c,
+      _ => null,
+    };
     return ChatMediaViewer(
       strings: s,
-      title: sender != null && sender.isNotEmpty
-          ? sender
-          : widget.media.kind == ChatAttachmentKind.image
-          ? s('attachmentPhoto')
-          : _name,
-      subtitle: details == null
-          ? null
-          : chatMediaDateLabel(
-              s,
-              details.sentAt,
-              DateTime.now(),
-              use24h: MediaQuery.alwaysUse24HourFormatOf(context),
-            ),
+      title: baseTitle,
+      subtitle: subtitle,
       photoMenu: _androidPhoto,
       controlsVisible: _controls,
       onDownload:
           (_saving && !_androidPhoto) ||
-              (tgIsDesktopLayout(context) && !_photo && !_plain && _saved?.path == null)
+              (tgIsDesktopLayout(context) &&
+                  !_photo &&
+                  !_plain &&
+                  _saved?.path == null)
           ? null
           : _save,
       footer: ValueListenableBuilder(
@@ -296,4 +429,35 @@ class _MediaPageState extends State<_MediaPage> {
       child: _preview(),
     );
   }
+}
+
+class _GalleryArrowButton extends StatelessWidget {
+  const _GalleryArrowButton({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final String icon, label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => SizedBox.square(
+    dimension: 44,
+    child: DecoratedBox(
+      decoration: const BoxDecoration(
+        color: Color(0x66000000),
+        shape: BoxShape.circle,
+      ),
+      child: TgButton(
+        label: label,
+        radius: 22,
+        padding: EdgeInsets.zero,
+        onPressed: onTap,
+        child: Center(
+          child: TgIcon(icon, size: 22, color: const Color(0xffffffff)),
+        ),
+      ),
+    ),
+  );
 }

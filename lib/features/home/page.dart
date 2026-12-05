@@ -21,6 +21,7 @@ import 'folders/settings.dart';
 import 'menu_actions.dart';
 import '../profile/subpage.dart';
 import 'models.dart';
+import 'notification_banner.dart';
 import 'panel.dart';
 import '../settings/desktop_modal.dart';
 import '../settings/page.dart';
@@ -287,7 +288,11 @@ class _HomePageState extends State<HomePage> {
     },
     child: Focus(
       autofocus: true,
-      child: HomeAdaptive(
+      child: HomeNotificationOverlay(
+        home: _home,
+        selectedKey: _selected?.key,
+        onOpen: _open,
+        child: HomeAdaptive(
         left: HomePanel(
           app: widget.app,
           home: _home,
@@ -316,6 +321,7 @@ class _HomePageState extends State<HomePage> {
         selected: _settingsOpen || _selected != null,
         searching: _searching,
         onBack: _back,
+      ),
       ),
     ),
   );

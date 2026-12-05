@@ -1,4 +1,5 @@
 #include "flutter_window.h"
+#include "clipboard_image.h"
 
 #include <dwmapi.h>
 
@@ -97,6 +98,15 @@ bool FlutterWindow::OnCreate() {
             ApplyTitleBarTheme(dark, caption, text);
           }
           result->Success();
+          return;
+        }
+        if (call.method_name() == "readClipboardImage") {
+          auto path = ReadClipboardImageToTempFile(GetHandle());
+          if (path.has_value()) {
+            result->Success(flutter::EncodableValue(*path));
+          } else {
+            result->Success(flutter::EncodableValue());
+          }
           return;
         }
         result->NotImplemented();

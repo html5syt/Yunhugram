@@ -122,6 +122,15 @@ class _SharedMediaSectionState extends State<SharedMediaSection> {
               s,
               m.media!,
               details: (sender: m.sender, sentAt: m.sentAt),
+              gallery: [
+                for (final item in photos)
+                  (
+                    media: item.media!,
+                    sender: item.sender,
+                    sentAt: item.sentAt,
+                  ),
+              ],
+              initialIndex: i,
             ),
             child: Image(
               image: ResizeImage(

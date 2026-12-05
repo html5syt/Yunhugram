@@ -354,6 +354,7 @@ const zhStrings = {
   'unmuteChat': '开启通知',
   'addToFolder': '添加至文件夹',
   'allBoards': '全部群看板',
+  'sendClipboardImage': '发送图片',
   'newChat': '新建聊天',
   'chooseChat': '请选择聊天',
   'notReady': '此功能尚未开放',

@@ -12,9 +12,11 @@ import '../../ui/page_route.dart';
 import '../../ui/theme/theme.dart';
 import '../home/models.dart';
 import 'attachment.dart';
+import 'attachment_kind.dart';
 import 'package:intl/intl.dart';
 
 import 'chat_search_bar.dart';
+import 'clipboard_image.dart';
 import 'chat_shells.dart';
 import 'desktop_info_sidebar.dart';
 import 'forward_sheet.dart';

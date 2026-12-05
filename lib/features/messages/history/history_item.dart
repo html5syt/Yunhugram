@@ -111,6 +111,28 @@ extension _MessageHistoryItem on _MessageHistoryState {
                                         );
                                         return;
                                       }
+                                      final gallery = media.kind ==
+                                              ChatAttachmentKind.image
+                                          ? [
+                                              for (final item
+                                                  in model.messages.reversed)
+                                                if (!item.recalled &&
+                                                    item.media?.kind ==
+                                                        ChatAttachmentKind
+                                                            .image &&
+                                                    item.media?.uri != null)
+                                                  (
+                                                    media: item.media!,
+                                                    sender: item.sender,
+                                                    sentAt: item.sentAt,
+                                                  ),
+                                            ]
+                                          : null;
+                                      final start = gallery == null
+                                          ? 0
+                                          : gallery.indexWhere(
+                                              (g) => g.media.uri == media.uri,
+                                            );
                                       await openChatMedia(
                                         context,
                                         strings,
@@ -120,6 +142,8 @@ extension _MessageHistoryItem on _MessageHistoryState {
                                           sender: message.sender,
                                           sentAt: message.sentAt,
                                         ),
+                                        gallery: gallery,
+                                        initialIndex: start < 0 ? 0 : start,
                                       );
                                     },
                               data: message,

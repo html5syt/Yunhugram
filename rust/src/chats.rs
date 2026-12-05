@@ -144,3 +144,36 @@ impl Engine {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::protocol::{Board, BoardResponse};
+    use prost::Message;
+
+    #[test]
+    fn board_response_decodes_multiple_group_boards() {
+        let resp = BoardResponse {
+            status: None,
+            data: vec![
+                Board {
+                    bot_id: "b1".into(),
+                    content: "公告一".into(),
+                    content_type: 1,
+                    last_update_timestamp: 100,
+                    bot_name: "机器人甲".into(),
+                },
+                Board {
+                    bot_id: "b2".into(),
+                    content: "公告二".into(),
+                    content_type: 2,
+                    last_update_timestamp: 200,
+                    bot_name: "机器人乙".into(),
+                },
+            ],
+        };
+        let decoded = BoardResponse::decode(resp.encode_to_vec().as_slice()).unwrap();
+        assert_eq!(decoded.data.len(), 2);
+        assert_eq!(decoded.data[0].bot_name, "机器人甲");
+        assert_eq!(decoded.data[1].bot_name, "机器人乙");
+    }
+}
