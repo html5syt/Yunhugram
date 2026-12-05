@@ -1,8 +1,10 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:intl/intl.dart';
 
 import '../../../core/client.dart';
 import '../../../l10n/strings.dart';
+import '../../../ui/avatar.dart';
 import '../../../ui/bar.dart';
 import '../../../ui/button.dart';
 import '../../../ui/controls/detail_row.dart';
@@ -15,6 +17,8 @@ import '../../home/models.dart';
 import '../../profile/heading.dart';
 import '../../profile/scroll_heading.dart';
 import '../../profile/subpage.dart';
+import '../attachment_kind.dart';
+import '../media/page.dart';
 import '../message.dart';
 import 'chat_board.dart';
 import 'chat_members.dart';
@@ -24,7 +28,7 @@ import 'group_invite_sheet.dart';
 import 'group_tags_page.dart';
 import 'shared_media_section.dart';
 
-/// 打开私聊或群聊资料页，展示头像、简介、成员、机器人、群标签、通知、群看板与共享媒体。
+/// 打开私聊或群聊资料页，展示头像展开/收起动画、简介、成员、机器人、群标签、通知、群看板与共享媒体。
 Future<void> openChatInfo(
   BuildContext context,
   CoreClient client,
@@ -192,26 +196,146 @@ class _ChatInfoPageState extends State<_ChatInfoPage> {
         : (peer.type == 1 && peer.id != widget.selfId
               ? ChatSettingsKind.remark
               : null);
-    final actions = [
-      if (editKind != null && data != null && !_loading)
-        TgBarButton(
-          'group_edit_profile',
-          label: s(editKind.title),
-          onTap: () => _edit(editKind),
-        ),
-    ];
     final title = s(_group ? 'groupInfo' : 'chatProfile');
+    final headcount = (data?['headcount'] as num?)?.toInt();
+    final groupSubtitle = _group && headcount != null && headcount > 0
+        ? s('groupMemberCount').replaceFirst(
+            '{count}',
+            NumberFormat.decimalPattern(s.locale.languageCode).format(headcount),
+          )
+        : null;
+    final displayName = nameOverride?.isNotEmpty == true
+        ? nameOverride!
+        : (data?['name'] as String? ?? peer.title);
+    final avatarUrl = (data?['avatarUrl'] as String?) ?? peer.avatar;
     final heading = <String, dynamic>{
       'id': peer.id,
-      'name': nameOverride?.isNotEmpty == true
-          ? nameOverride
-          : (data?['name'] as String? ?? peer.title),
-      'avatarUrl': data?['avatarUrl'] as String? ?? peer.avatar,
+      'name': displayName,
+      'avatarUrl': avatarUrl,
       'isVip': data?['isVip'],
+      'subtitle': ?groupSubtitle,
     };
     final collapse = !tgIsDesktopLayout(context);
     final showMembers =
         _group && data != null && (data['hideGroupMembers'] != true || canManage);
+
+    Widget wrapCard(Widget child) => collapse
+        ? Padding(
+            padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(16),
+              child: ColoredBox(color: palette.surface, child: child),
+            ),
+          )
+        : ColoredBox(color: palette.surface, child: child);
+
+    final infoRows = Column(
+      children: [
+        if (intro.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(23, 16, 23, 8),
+            child: Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: SelectableRegion(
+                focusNode: _descriptionFocus,
+                selectionControls: emptyTextSelectionControls,
+                child: Text(
+                  intro,
+                  style: Tg.text(16, color: palette.primaryText),
+                ),
+              ),
+            ),
+          ),
+        TgDetailRow(
+          title: peer.id,
+          subtitle: s('accountId'),
+          divider: muted != null || _group,
+          onTap: () async {
+            await Clipboard.setData(ClipboardData(text: peer.id));
+            if (context.mounted) await noticeTg(context, s, s('copied'));
+          },
+        ),
+        if (muted != null)
+          TgDetailRow(
+            title: s('chatNotifications'),
+            subtitle: s(muted ? 'chatMuted' : 'chatUnmuted'),
+            leading: TgIcon('msg_mute', color: palette.secondaryText),
+            divider: _group,
+            onTap: _saving ? null : _toggleMute,
+          ),
+        if (_group && data != null)
+          TgDetailRow(
+            title: s('myGroupNickname'),
+            subtitle: (data['myGroupNickname'] as String?)?.isNotEmpty == true
+                ? data['myGroupNickname'] as String
+                : null,
+            leading: TgIcon('msg_edit', color: palette.secondaryText),
+            divider: true,
+            onTap: _loading ? null : () => _edit(ChatSettingsKind.nickname),
+          ),
+        if (widget.board case final board?)
+          ValueListenableBuilder(
+            valueListenable: board,
+            builder: (context, value, _) => value == null
+                ? const SizedBox.shrink()
+                : TgDetailRow(
+                    title: s('chatBoard'),
+                    leading: TgIcon('msg_pin', color: palette.secondaryText),
+                    divider: true,
+                    onTap: () => openChatBoard(context, s, value),
+                  ),
+          ),
+        if (showMembers)
+          TgDetailRow(
+            title: s('groupMembers'),
+            subtitle: '${data['headcount']}',
+            leading: TgIcon('msg_groups', color: palette.secondaryText),
+            divider: true,
+            onTap: () => _openMembers(permission),
+          ),
+        if (_group) ...[
+          TgDetailRow(
+            title: s('inviteToGroup'),
+            leading: TgIcon('msg_contact_add', color: palette.secondaryText),
+            divider: true,
+            onTap: () => showGroupInviteSheet(
+              context: context,
+              client: widget.client,
+              groupId: peer.id,
+              strings: s,
+            ),
+          ),
+          TgDetailRow(
+            title: s('groupBots'),
+            leading: TgIcon('msg_addbot', color: palette.secondaryText),
+            divider: true,
+            onTap: () => pushTgPage<void>(
+              context,
+              (_) => GroupBotsPage(
+                client: widget.client,
+                groupId: peer.id,
+                strings: s,
+                canManage: canManage,
+              ),
+            ),
+          ),
+          TgDetailRow(
+            title: s('manageGroupTags'),
+            leading: TgIcon('msg_permissions', color: palette.secondaryText),
+            onTap: () => pushTgPage<void>(
+              context,
+              (_) => GroupTagsManagePage(
+                client: widget.client,
+                groupId: peer.id,
+                strings: s,
+                canManage: canManage,
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+
     final rows = <Widget>[
       if (collapse)
         const ProfileHeadingSpace()
@@ -244,130 +368,13 @@ class _ChatInfoPageState extends State<_ChatInfoPage> {
                 )
               : null,
         ),
-      ColoredBox(
-        color: palette.surface,
-        child: Column(
-          children: [
-            if (intro.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(23, 16, 23, 8),
-                child: Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: SelectableRegion(
-                    focusNode: _descriptionFocus,
-                    selectionControls: emptyTextSelectionControls,
-                    child: Text(
-                      intro,
-                      style: Tg.text(16, color: palette.primaryText),
-                    ),
-                  ),
-                ),
-              ),
-            TgDetailRow(
-              title: peer.id,
-              subtitle: s('accountId'),
-              divider: muted != null || _group,
-              onTap: () async {
-                await Clipboard.setData(ClipboardData(text: peer.id));
-                if (context.mounted) await noticeTg(context, s, s('copied'));
-              },
-            ),
-            if (muted != null)
-              TgDetailRow(
-                title: s('chatNotifications'),
-                subtitle: s(muted ? 'chatMuted' : 'chatUnmuted'),
-                leading: TgIcon('msg_mute', color: palette.secondaryText),
-                divider: _group,
-                onTap: _saving ? null : _toggleMute,
-              ),
-            if (_group && data != null)
-              TgDetailRow(
-                title: s('myGroupNickname'),
-                subtitle:
-                    (data['myGroupNickname'] as String?)?.isNotEmpty == true
-                    ? data['myGroupNickname'] as String
-                    : null,
-                leading: TgIcon('msg_edit', color: palette.secondaryText),
-                divider: true,
-                onTap: _loading ? null : () => _edit(ChatSettingsKind.nickname),
-              ),
-            if (widget.board case final board?)
-              ValueListenableBuilder(
-                valueListenable: board,
-                builder: (context, value, _) => value == null
-                    ? const SizedBox.shrink()
-                    : TgDetailRow(
-                        title: s('chatBoard'),
-                        leading: TgIcon(
-                          'msg_pin',
-                          color: palette.secondaryText,
-                        ),
-                        divider: true,
-                        onTap: () => openChatBoard(context, s, value),
-                      ),
-              ),
-            if (showMembers)
-              TgDetailRow(
-                title: s('groupMembers'),
-                subtitle: '${data['headcount']}',
-                leading: TgIcon('msg_groups', color: palette.secondaryText),
-                divider: true,
-                onTap: () => _openMembers(permission),
-              ),
-            if (_group) ...[
-              TgDetailRow(
-                title: s('inviteToGroup'),
-                leading: TgIcon(
-                  'msg_contact_add',
-                  color: palette.secondaryText,
-                ),
-                divider: true,
-                onTap: () => showGroupInviteSheet(
-                  context: context,
-                  client: widget.client,
-                  groupId: peer.id,
-                  strings: s,
-                ),
-              ),
-              TgDetailRow(
-                title: s('groupBots'),
-                leading: TgIcon('msg_addbot', color: palette.secondaryText),
-                divider: true,
-                onTap: () => pushTgPage<void>(
-                  context,
-                  (_) => GroupBotsPage(
-                    client: widget.client,
-                    groupId: peer.id,
-                    strings: s,
-                    canManage: canManage,
-                  ),
-                ),
-              ),
-              TgDetailRow(
-                title: s('manageGroupTags'),
-                leading: TgIcon(
-                  'msg_permissions',
-                  color: palette.secondaryText,
-                ),
-                onTap: () => pushTgPage<void>(
-                  context,
-                  (_) => GroupTagsManagePage(
-                    client: widget.client,
-                    groupId: peer.id,
-                    strings: s,
-                    canManage: canManage,
-                  ),
-                ),
-              ),
-            ],
-          ],
-        ),
-      ),
+      wrapCard(infoRows),
       if (widget.messages.isNotEmpty) ...[
-        const SizedBox(height: 12),
-        SharedMediaSection(messages: widget.messages, strings: s),
+        if (!collapse) const SizedBox(height: 12),
+        wrapCard(SharedMediaSection(messages: widget.messages, strings: s)),
       ],
     ];
+
     Widget load(Widget child) => LoadState(
       strings: s,
       loading: _loading,
@@ -385,14 +392,30 @@ class _ChatInfoPageState extends State<_ChatInfoPage> {
         if (collapse) const ProfileHeadingFooter(),
       ],
     );
+
+    List<Widget> buildActions(Color? iconColor) => [
+      if (editKind != null && data != null && !_loading)
+        TgBarButton(
+          'group_edit_profile',
+          label: s(editKind.title),
+          iconColor: iconColor,
+          onTap: () => _edit(editKind),
+        ),
+    ];
+
     if (!collapse) {
       return ProfileSubpage(
         title: title,
         strings: s,
         body: load(list),
-        actions: actions,
+        actions: buildActions(null),
       );
     }
+
+    final avatarUri = avatarUrl.isEmpty
+        ? null
+        : Uri.tryParse(TgAvatar.resolveUrl(avatarUrl));
+
     return ColoredBox(
       color: palette.groupedSurface,
       child: SafeArea(
@@ -401,15 +424,30 @@ class _ChatInfoPageState extends State<_ChatInfoPage> {
             user: heading,
             strings: s,
             scroll: _scroll,
-            toolbar: TgBar.transparent(
+            toolbarBuilder: (_, iconColor, _) => TgBar.transparent(
               title: const SizedBox.shrink(),
-              actions: actions,
+              actions: buildActions(iconColor),
               leading: TgBarButton(
                 'ic_ab_back',
                 label: s('back'),
+                iconColor: iconColor,
                 onTap: () => Navigator.maybePop(context),
               ),
             ),
+            onExpandedAvatarTap: avatarUri == null
+                ? null
+                : () => openChatMedia(
+                    context,
+                    s,
+                    (
+                      kind: ChatAttachmentKind.image,
+                      uri: avatarUri,
+                      name: displayName,
+                      seconds: 0,
+                      bytes: 0,
+                      aspect: 1.0,
+                    ),
+                  ),
             child: list,
           ),
         ),
@@ -429,7 +467,7 @@ class _ChatInfoPageState extends State<_ChatInfoPage> {
   }
 }
 
-/// 复刻 Telegram Android `ProfileActionsView` 资料页顶部快捷按钮行（静音、搜索、邀请）。
+/// 与本人资料页一致的 Telegram Android 16dp 圆角快捷按钮行（静音、搜索、邀请）。
 class _MobileProfileActions extends StatelessWidget {
   const _MobileProfileActions({
     required this.muted,
@@ -462,46 +500,47 @@ class _MobileProfileActions extends StatelessWidget {
     ];
     if (items.isEmpty) return const SizedBox.shrink();
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+      padding: const EdgeInsets.fromLTRB(14, 8, 14, 12),
       child: Row(
         children: [
           for (var i = 0; i < items.length; i++) ...[
-            if (i > 0) const SizedBox(width: 8),
+            if (i > 0) const SizedBox(width: 7),
             Expanded(
-              child: TgButton(
-                onPressed: items[i].$3,
-                radius: 12,
-                padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: palette.surface,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      vertical: 10,
-                      horizontal: 6,
-                    ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        TgIcon(
-                          items[i].$1,
-                          size: 22,
-                          color: palette.accentText,
-                        ),
-                        const SizedBox(height: 5),
-                        Text(
-                          items[i].$2,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: Tg.text(
-                            12,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: palette.surface,
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: TgButton(
+                  label: items[i].$2,
+                  radius: 16,
+                  padding: const EdgeInsets.symmetric(horizontal: 2),
+                  onPressed: items[i].$3,
+                  child: ExcludeSemantics(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: 54),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          TgIcon(
+                            items[i].$1,
+                            size: 24,
                             color: palette.accentText,
-                            weight: FontWeight.w500,
                           ),
-                        ),
-                      ],
+                          const SizedBox(height: 4),
+                          Text(
+                            items[i].$2,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Tg.text(
+                              11,
+                              color: palette.accentText,
+                              weight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),

@@ -232,8 +232,13 @@ class HomePanel extends StatelessWidget {
     );
   }
 
-  HomeToolbar _toolbar(int index, bool activeSearch) => HomeToolbar(
+  HomeToolbar _toolbar(
+    int index,
+    bool activeSearch, {
+    Color? profileIconColor,
+  }) => HomeToolbar(
     tab: index,
+    profileIconColor: profileIconColor,
     sortName: sortName,
     onSort: onSort,
     strings: strings,
@@ -302,7 +307,7 @@ class HomePanel extends StatelessWidget {
       strings: strings,
       active: tab == 4 && !searching,
       bottomPadding: bottomPadding,
-      toolbar: _toolbar(4, false),
+      toolbarBuilder: (_, color) => _toolbar(4, false, profileIconColor: color),
       onSettings: onSettings,
       onAddContact: () => _addContact(context),
       onContactsChanged: () => home.refresh(force: true),

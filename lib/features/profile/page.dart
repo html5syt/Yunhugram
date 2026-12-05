@@ -10,7 +10,10 @@ import '../../l10n/strings.dart';
 import '../../ui/button.dart';
 import '../../ui/controls/detail_row.dart';
 import '../../ui/dialogs.dart';
+import '../../ui/avatar.dart';
 import '../../ui/theme/theme.dart';
+import '../messages/attachment_kind.dart';
+import '../messages/media/page.dart';
 import 'birthday.dart';
 import 'bot_console.dart';
 import 'edit_page.dart';
@@ -33,6 +36,7 @@ class ProfileView extends StatefulWidget {
     required this.onSettings,
     required this.onContactsChanged,
     this.toolbar,
+    this.toolbarBuilder,
     super.key,
   });
   final AppController app;
@@ -41,6 +45,7 @@ class ProfileView extends StatefulWidget {
   final double bottomPadding;
   final VoidCallback onAddContact, onContactsChanged, onSettings;
   final Widget? toolbar;
+  final Widget Function(BuildContext context, Color iconColor)? toolbarBuilder;
 
   @override
   State<ProfileView> createState() => _ProfileViewState();
@@ -198,9 +203,9 @@ class _ProfileViewState extends State<ProfileView> {
       (s('onlineDays'), _stats?['onlineDay']),
       (s('accountCoins'), _user['coin']),
     ];
-    final toolbar = widget.toolbar;
+    final hasToolbar = widget.toolbar != null || widget.toolbarBuilder != null;
     final rows = <Widget>[
-      if (toolbar == null)
+      if (!hasToolbar)
         ProfileHeading(user: _user, strings: s)
       else
         const ProfileHeadingSpace(),
@@ -323,19 +328,40 @@ class _ProfileViewState extends State<ProfileView> {
         controller: _scroll,
         slivers: [
           SliverList.list(children: rows),
-          if (toolbar == null)
+          if (!hasToolbar)
             SliverToBoxAdapter(child: SizedBox(height: widget.bottomPadding))
           else
             ProfileHeadingFooter(minimum: widget.bottomPadding),
         ],
       ),
     );
-    if (toolbar == null) return list;
+    if (!hasToolbar) return list;
+    final avatarUrl = (_user['avatarUrl'] as String?) ?? '';
+    final avatarUri = avatarUrl.isEmpty
+        ? null
+        : Uri.tryParse(TgAvatar.resolveUrl(avatarUrl));
     return ProfileScrollHeading(
       user: _user,
       strings: s,
       scroll: _scroll,
-      toolbar: toolbar,
+      toolbar: widget.toolbar,
+      toolbarBuilder: widget.toolbarBuilder == null
+          ? null
+          : (ctx, color, _) => widget.toolbarBuilder!(ctx, color),
+      onExpandedAvatarTap: avatarUri == null
+          ? null
+          : () => openChatMedia(
+              context,
+              s,
+              (
+                kind: ChatAttachmentKind.image,
+                uri: avatarUri,
+                name: (_user['name'] as String?) ?? '',
+                seconds: 0,
+                bytes: 0,
+                aspect: 1.0,
+              ),
+            ),
       child: list,
     );
   }
