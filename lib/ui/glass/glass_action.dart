@@ -14,6 +14,7 @@ class TgGlassAction extends StatefulWidget {
     required this.onTap,
     this.icon,
     this.iconSize = 22,
+    this.iconColor,
     this.showLabel = false,
     super.key,
   });
@@ -22,6 +23,7 @@ class TgGlassAction extends StatefulWidget {
   final String label;
   final String? icon;
   final double iconSize;
+  final Color? iconColor;
   final bool showLabel;
   final TgGlassColors colors;
   final VoidCallback? onTap;
@@ -84,7 +86,7 @@ class _TgGlassActionState extends State<TgGlassAction> {
   Widget _icon() => TgIcon(
     widget.icon!,
     size: widget.iconSize,
-    color: const Color(0xffffffff),
+    color: widget.iconColor ?? const Color(0xffffffff),
   );
 }
 

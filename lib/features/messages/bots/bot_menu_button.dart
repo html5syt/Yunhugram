@@ -34,7 +34,7 @@ class _BotMenuButtonState extends State<BotMenuButton> {
   Widget build(BuildContext context) {
     final p = TgTheme.of(context);
     return Padding(
-      padding: const EdgeInsetsDirectional.only(start: 8, bottom: 6),
+      padding: const EdgeInsetsDirectional.only(start: 6, end: 2),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 120),
         child: TgRowInteraction(

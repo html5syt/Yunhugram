@@ -83,7 +83,7 @@ class HomeToolbar extends StatelessWidget {
     if (tab == 0 || searching) {
       return TgDesktopToolbar(
         startInset: TgDesktopToolbar.edgeInset,
-        actions: [if (tab == 0) _more()],
+        actions: const [],
         child: Padding(
           padding: const EdgeInsets.only(top: 9, bottom: 10),
           child: TgDesktopSearchField(

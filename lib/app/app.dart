@@ -8,6 +8,7 @@ import '../ui/button.dart';
 import '../ui/dialogs.dart';
 import '../ui/progress.dart';
 import '../ui/theme/theme.dart';
+import '../ui/theme/window_chrome.dart';
 import 'controller.dart';
 
 /// 应用顶层只在账号状态和语言切换时重建；列表更新独立处理。
@@ -33,6 +34,7 @@ class YunhugramApp extends StatelessWidget {
           AppTheme.night => Brightness.dark,
         };
         final palette = tgAccentPalette(brightness, controller.accent);
+        syncDesktopWindowChrome(palette);
         return TgTheme(
           palette: palette,
           child: AnnotatedRegion<SystemUiOverlayStyle>(

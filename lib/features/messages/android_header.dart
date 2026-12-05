@@ -90,6 +90,7 @@ class ChatAndroidHeader extends StatelessWidget {
               child: Builder(
                 builder: (anchor) => TgGlassAction(
                   icon: 'ic_ab_other',
+                  iconColor: palette.bar.icon,
                   label: moreLabel,
                   onTap: () => more(anchor),
                   colors: colors,
@@ -103,6 +104,7 @@ class ChatAndroidHeader extends StatelessWidget {
               height: pill,
               child: TgGlassAction(
                 icon: 'msg_search',
+                iconColor: palette.bar.icon,
                 label: moreLabel,
                 onTap: search,
                 colors: colors,

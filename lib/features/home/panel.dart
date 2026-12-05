@@ -102,6 +102,7 @@ class HomePanel extends StatelessWidget {
     if (desktop) {
       final desktopPages = _pages(context, palette, 0);
       return Row(
+        key: const ValueKey('home_panel_desktop'),
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           DesktopSidebar(
@@ -195,6 +196,7 @@ class HomePanel extends StatelessWidget {
       );
     }
     return HomeSearchMotion(
+      key: const ValueKey('home_panel_mobile'),
       active: searching,
       contacts: tab == 1,
       browse: HomeMobileTabs(

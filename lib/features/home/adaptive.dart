@@ -37,33 +37,44 @@ class _HomeAdaptiveState extends State<HomeAdaptive> {
   double? _dragStartX;
   double? _dragStartLeft;
   @override
-  Widget build(BuildContext context) => SafeArea(
-    top: false,
-    bottom: false,
-    child: LayoutBuilder(
-      builder: (context, constraints) {
-        final width = constraints.maxWidth;
-        final desktop = tgIsDesktopLayout(context);
-        final wide = HomeAdaptive.isWide(width, desktop: desktop);
-        final list = _HomeInsets(bottom: wide, child: widget.left);
-        final detail = widget.selected ? widget.details(!wide) : null;
-        final pane = detail == null
-            ? null
-            : widget.detailsUseWindowInsets
-            ? detail
-            : _HomeInsets(key: detail.key, bottom: true, child: detail);
-        return PopScope(
-          canPop: !widget.searching && (wide || !widget.selected),
-          onPopInvokedWithResult: (popped, result) {
-            if (!popped) widget.onBack();
-          },
-          child: wide
-              ? _split(width, desktop, list, pane, TgTheme.of(context).divider)
-              : _SingleColumn(list: list, detail: pane, onBack: widget.onBack),
-        );
-      },
-    ),
-  );
+  Widget build(BuildContext context) {
+    final desktop = tgIsDesktopLayout(context);
+    final divider = TgTheme.of(context).divider;
+    return SafeArea(
+      top: false,
+      bottom: false,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final width = constraints.maxWidth;
+          final wide = HomeAdaptive.isWide(width, desktop: desktop);
+          final list = _HomeInsets(bottom: wide, child: widget.left);
+          final detail = widget.selected ? widget.details(!wide) : null;
+          final pane = detail == null
+              ? null
+              : widget.detailsUseWindowInsets
+              ? detail
+              : _HomeInsets(key: detail.key, bottom: true, child: detail);
+          return PopScope(
+            canPop: !widget.searching && (wide || !widget.selected),
+            onPopInvokedWithResult: (popped, result) {
+              if (!popped) widget.onBack();
+            },
+            child: wide
+                ? KeyedSubtree(
+                    key: const ValueKey('home_layout_split'),
+                    child: _split(width, desktop, list, pane, divider),
+                  )
+                : _SingleColumn(
+                    key: const ValueKey('home_layout_single'),
+                    list: list,
+                    detail: pane,
+                    onBack: widget.onBack,
+                  ),
+          );
+        },
+      ),
+    );
+  }
 
   Widget _split(
     double width,
@@ -162,6 +173,7 @@ class _SingleColumn extends StatefulWidget {
     required this.list,
     required this.onBack,
     this.detail,
+    super.key,
   });
 
   final Widget list;

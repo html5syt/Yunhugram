@@ -397,6 +397,7 @@ class _MessagePageState extends State<MessagePage> {
   }
 
   Widget _androidChat(BuildContext context, Widget? board) => ListenableBuilder(
+    key: const ValueKey('chat_shell_android'),
     listenable: _model,
     builder: (context, _) => AndroidChatShell(
       peer: widget.peer,
@@ -418,6 +419,7 @@ class _MessagePageState extends State<MessagePage> {
   );
 
   Widget _desktopChat(BuildContext context, Widget? board) => LayoutBuilder(
+    key: const ValueKey('chat_shell_desktop'),
     builder: (context, constraints) => ListenableBuilder(
       listenable: _model,
       builder: (context, _) {
