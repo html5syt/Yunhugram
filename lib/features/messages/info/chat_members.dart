@@ -7,11 +7,13 @@ import '../../../l10n/strings.dart';
 import '../../../ui/dialogs.dart';
 import '../../../ui/controls/list_cell.dart';
 import '../../../ui/load_state.dart';
+import '../../../ui/bar.dart';
 import '../../../ui/button.dart';
 import '../../../ui/controls/search_field.dart';
 import '../../../ui/theme/theme.dart';
 import '../../home/models.dart';
 import '../../profile/subpage.dart';
+import 'group_invite_sheet.dart';
 import 'member_actions.dart';
 
 String memberRole(Strings strings, int permission) =>
@@ -143,6 +145,17 @@ class _ChatMembersPageState extends State<ChatMembersPage> {
       final action = await chooseMemberAction(anchor, s, peer.title);
       if (!mounted || action == null) return;
       final int? seconds;
+      if (action == MemberAction.tags) {
+        await showMemberTagSheet(
+          context: context,
+          client: widget.client,
+          groupId: widget.groupId,
+          userId: peer.id,
+          userName: peer.title,
+          strings: s,
+        );
+        return;
+      }
       if (action == MemberAction.remove) {
         if (!await confirmTg(
           context,
@@ -210,6 +223,23 @@ class _ChatMembersPageState extends State<ChatMembersPage> {
     return ProfileSubpage(
       title: s('groupMembers'),
       strings: s,
+      actions: [
+        TgBarButton(
+          'msg_contact_add',
+          label: s('inviteToGroup'),
+          onTap: () async {
+            if (await showGroupInviteSheet(
+                  context: context,
+                  client: widget.client,
+                  groupId: widget.groupId,
+                  strings: s,
+                ) &&
+                mounted) {
+              widget.onChanged?.call();
+            }
+          },
+        ),
+      ],
       body: Column(
         children: [
           TgSearchField(

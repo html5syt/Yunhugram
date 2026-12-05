@@ -210,6 +210,47 @@ impl Engine {
                     )
                     .await
             }
+            "setGroupAutoDelete" => {
+                let days = args["autoDeleteMessage"].as_i64().unwrap_or(0);
+                if !matches!(days, 0 | 90 | 365 | 730) {
+                    return Err(CoreError::new("request", "不支持的自动清理时长"));
+                }
+                self.net
+                    .json(
+                        "v1/group/edit-auto-delete-message",
+                        &self.token,
+                        json!({
+                            "groupId": required(args, "groupId")?,
+                            "autoDeleteMessage": days,
+                        }),
+                    )
+                    .await
+            }
+            "setGroupKeyword" => {
+                self.net
+                    .json(
+                        "v1/group/edit-group-keyword",
+                        &self.token,
+                        json!({
+                            "groupId": required(args, "groupId")?,
+                            "keyword": args["keyword"].as_str().unwrap_or_default(),
+                        }),
+                    )
+                    .await
+            }
+            "setGroupStopUpload" => {
+                let stop = if args["stop"] == true { 1 } else { 0 };
+                self.net
+                    .json(
+                        "v1/group/edit-stop-member-upload-group-file",
+                        &self.token,
+                        json!({
+                            "groupId": required(args, "groupId")?,
+                            "stopMemberUploadGroupFile": stop,
+                        }),
+                    )
+                    .await
+            }
             _ => Err(CoreError::new("request", "未知的群管理操作")),
         }
     }

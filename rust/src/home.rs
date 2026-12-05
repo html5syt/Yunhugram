@@ -30,7 +30,10 @@ impl Engine {
             | "editGroupTag"
             | "deleteGroupTag"
             | "relateGroupTag"
-            | "unrelateGroupTag" => self.group_admin_command(kind, args).await,
+            | "unrelateGroupTag"
+            | "setGroupAutoDelete"
+            | "setGroupKeyword"
+            | "setGroupStopUpload" => self.group_admin_command(kind, args).await,
             "getStickers" | "getExpressions" | "addExpression" | "deleteExpression" | "sendSticker" => {
                 self.sticker_command(kind, args).await
             }
