@@ -29,6 +29,31 @@ class HomeController {
   final int generation;
   final _conversations = ValueNotifier<List<Conversation>>(const []);
   ValueListenable<List<Conversation>> get conversations => _conversations;
+  final Set<String> _pinned = <String>{};
+  List<Conversation> _rawConversations = const [];
+
+  bool isPinned(String peerKey) => _pinned.contains(peerKey);
+
+  void togglePin(String peerKey) {
+    if (!_pinned.add(peerKey)) {
+      _pinned.remove(peerKey);
+    }
+    _conversations.value = _applyPins(_rawConversations);
+  }
+
+  List<Conversation> _applyPins(List<Conversation> rows) {
+    if (_pinned.isEmpty) return rows;
+    final pinned = <Conversation>[];
+    final regular = <Conversation>[];
+    for (final row in rows) {
+      if (_pinned.contains(row.peer.key)) {
+        pinned.add(row);
+      } else {
+        regular.add(row);
+      }
+    }
+    return [...pinned, ...regular];
+  }
   final ChatFolderStore folders;
   final contacts = ValueNotifier<List<ContactGroup>>(ContactGroup.parse([]));
   final chatError = ValueNotifier<String?>(null),
@@ -59,10 +84,11 @@ class HomeController {
     try {
       final data = await client.request('getConversations', {'force': force});
       if (!_disposed) {
-        final next = (data['list'] as List<dynamic>)
+        _rawConversations = (data['list'] as List<dynamic>)
             .cast<Map<String, dynamic>>()
             .map(Conversation.fromJson)
             .toList(growable: false);
+        final next = _applyPins(_rawConversations);
         if (!listEquals(next, _conversations.value)) {
           _conversations.value = next;
         }

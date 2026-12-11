@@ -287,7 +287,7 @@ class _DesktopDrawerBodyState extends State<_DesktopDrawerBody> {
                             ink: ink,
                             selected: widget.activeTab == 1,
                             leading: TgIcon(
-                              'msg_contact_add',
+                              'msg_contacts',
                               size: 22,
                               color: iconColor,
                             ),
@@ -340,7 +340,7 @@ class _DesktopDrawerBodyState extends State<_DesktopDrawerBody> {
                             title: s('settings'),
                             ink: ink,
                             leading: TgIcon(
-                              'msg_permissions',
+                              'msg_settings',
                               size: 22,
                               color: iconColor,
                             ),
@@ -349,10 +349,9 @@ class _DesktopDrawerBodyState extends State<_DesktopDrawerBody> {
                           _DrawerRow(
                             title: s('nightMode'),
                             ink: ink,
-                            leading: TgIcon(
-                              'msg_mute',
-                              size: 22,
-                              color: iconColor,
+                            leading: CustomPaint(
+                              size: const Size.square(22),
+                              painter: _NightMoonPainter(iconColor),
                             ),
                             trailing: TgSwitchMark(checked: dark),
                             onTap: () => widget.app.setTheme(
@@ -431,4 +430,37 @@ class _DrawerRow extends StatelessWidget {
       ),
     );
   }
+}
+
+class _NightMoonPainter extends CustomPainter {
+  const _NightMoonPainter(this.color);
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final stroke = Paint()
+      ..isAntiAlias = true
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.7
+      ..strokeJoin = StrokeJoin.round
+      ..strokeCap = StrokeCap.round;
+    final path = Path()
+      ..moveTo(13.6, 3.4)
+      ..arcToPoint(
+        const Offset(18.6, 14.3),
+        radius: const Radius.circular(8.2),
+        clockwise: false,
+      )
+      ..arcToPoint(
+        const Offset(13.6, 3.4),
+        radius: const Radius.circular(6.6),
+        largeArc: true,
+        clockwise: true,
+      );
+    canvas.drawPath(path, stroke);
+  }
+
+  @override
+  bool shouldRepaint(_NightMoonPainter old) => old.color != color;
 }

@@ -14,6 +14,7 @@ import 'package:yunhugram/ui/composer/composer.dart';
 import 'package:yunhugram/ui/desktop/desktop_connection_badge.dart';
 import 'package:yunhugram/ui/desktop/desktop_icon_button.dart';
 import 'package:yunhugram/ui/desktop/desktop_toolbar.dart';
+import 'package:yunhugram/ui/desktop/window_title_bar.dart';
 import 'package:yunhugram/ui/glass/glass_surface.dart';
 import 'package:yunhugram/ui/controls/peer_heading.dart';
 import 'package:yunhugram/ui/controls/section_row.dart';
@@ -384,7 +385,7 @@ void main() {
       await tester.pumpWidget(YunhugramApp(controller: c));
       await tester.pumpAndSettle();
       final search = find.byKey(const ValueKey('dialog_search'));
-      expect(tester.getRect(search).topLeft, const Offset(72 + 11, 9));
+      expect(tester.getRect(search).topLeft, const Offset(72 + 11, DesktopWindowTitleBar.height + 9));
       expect(tester.getSize(search).height, 35);
       final field = find.descendant(
         of: search,
@@ -807,12 +808,12 @@ void main() {
 
       tester.view.physicalSize = const Size(640, 480);
       await tester.pumpAndSettle();
-      expect(tester.getRect(back), const Rect.fromLTWH(0, 0, 52, 54));
+      expect(tester.getRect(back), const Rect.fromLTWH(0, DesktopWindowTitleBar.height, 52, 54));
       expect(
         tester.widget<TgPeerHeading>(heading).style,
         TgPeerHeadingStyle.desktopSingle,
       );
-      final press = await tester.startGesture(const Offset(34, 13));
+      final press = await tester.startGesture(const Offset(34, DesktopWindowTitleBar.height + 13));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
       expect(

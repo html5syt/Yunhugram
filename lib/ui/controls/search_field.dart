@@ -77,6 +77,7 @@ class TgSearchField extends StatelessWidget {
                             backgroundCursorColor: palette.divider,
                             selectionColor: palette.outlineField.selection,
                             textInputAction: TextInputAction.search,
+                            selectAllOnFocus: false,
                             onChanged: onChanged,
                             onSubmitted: (_) => focusNode.unfocus(),
                           ),

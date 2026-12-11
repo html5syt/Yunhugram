@@ -295,7 +295,7 @@ class _ChatMembersPageState extends State<ChatMembersPage> {
                             widget.selfId,
                             peer,
                           )
-                          ? (anchor) => _editMember(anchor, peer)
+                          ? (anchor, _) => _editMember(anchor, peer)
                           : null,
                     );
                   },

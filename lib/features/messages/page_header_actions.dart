@@ -76,6 +76,13 @@ extension _MessagePageHeaderActions on _MessagePageState {
     final items = <TgMenuItem>[
       if (!desktop)
         TgMenuItem('search', s('chatSearch'), 'msg_search'),
+      if (desktop)
+        TgMenuItem(
+          'newWindow',
+          s('openInNewWindow'),
+          'msg_viewchats',
+          desktopIcon: 'dialogs_chat',
+        ),
       TgMenuItem(
         'info',
         s(isGroup ? 'groupInfo' : 'chatProfile'),
@@ -105,6 +112,8 @@ extension _MessagePageHeaderActions on _MessagePageState {
     final action = await showTgMenu(anchor, items, label: s('more'));
     if (!mounted || action == null) return;
     switch (action) {
+      case 'newWindow':
+        await openNativeChatWindow(widget.peer);
       case 'search':
         _toggleChatSearch();
       case 'info':

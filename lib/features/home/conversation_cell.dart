@@ -12,7 +12,7 @@ TgListCell homeConversationCell(
   bool selected = false,
   ValueListenable<String?>? keyboardSelection,
   VoidCallback? onLongPress,
-  ValueChanged<BuildContext>? onContextMenu,
+  void Function(BuildContext anchor, Offset? position)? onContextMenu,
 }) => TgListCell(
   key: ValueKey(conversation.peer.key),
   id: conversation.peer.key,

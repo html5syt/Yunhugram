@@ -28,11 +28,13 @@ class _DesktopMenuOverlay extends StatelessWidget {
     required this.anchor,
     required this.items,
     required this.animation,
+    this.atPointer = false,
   });
 
   final Rect anchor;
   final List<TgMenuItem> items;
   final Animation<double> animation;
+  final bool atPointer;
 
   @override
   Widget build(BuildContext context) {
@@ -41,7 +43,9 @@ class _DesktopMenuOverlay extends StatelessWidget {
     final scale = MediaQuery.textScalerOf(context);
     final media = MediaQuery.of(context);
     final rowExtent = TgDesktopActionRow.scaledHeight(scale);
-    final wantedHeight = items.length * rowExtent + 2 * _desktopMenuPadding;
+    final separators = items.skip(1).where((item) => item.groupStart).length;
+    final wantedHeight =
+        items.length * rowExtent + separators * 9.0 + 2 * _desktopMenuPadding;
     final painter = TextPainter(
       textDirection: direction,
       textScaler: scale,
@@ -75,8 +79,10 @@ class _DesktopMenuOverlay extends StatelessWidget {
         if (width <= 0 || height <= 2 * _desktopMenuPadding) {
           return const SizedBox.shrink();
         }
-        final x = rtl ? anchor.left + 6 : anchor.right - 6 - width;
-        final preferredY = anchor.top + 45;
+        final x = atPointer
+            ? (anchor.left + width <= end ? anchor.left : anchor.left - width)
+            : (rtl ? anchor.left + 6 : anchor.right - 6 - width);
+        final preferredY = atPointer ? anchor.top : anchor.top + 45;
         final opensUp = preferredY + height > bottom && anchor.top > top;
         final y = opensUp ? anchor.top - height : preferredY;
         return Stack(
@@ -198,7 +204,15 @@ class _DesktopMenuSurfaceState extends State<_DesktopMenuSurface> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  for (final (index, item) in widget.items.indexed)
+                  for (final (index, item) in widget.items.indexed) ...[
+                    if (index > 0 && item.groupStart)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        child: ColoredBox(
+                          color: TgTheme.of(context).divider,
+                          child: const SizedBox(height: 1),
+                        ),
+                      ),
                     TgDesktopActionRow(
                       title: item.title,
                       icon: AssetImage(
@@ -211,16 +225,21 @@ class _DesktopMenuSurfaceState extends State<_DesktopMenuSurface> {
                       ink: item.destructive
                           ? TgTheme.of(context).errorText
                           : colors.ink,
-                      hotInk: colors.hotInk,
+                      hotInk: item.destructive
+                          ? TgTheme.of(context).errorText
+                          : colors.hotInk,
                       iconColor: item.destructive
                           ? TgTheme.of(context).errorText
                           : colors.icon,
-                      hotIconColor: colors.hotIcon,
+                      hotIconColor: item.destructive
+                          ? TgTheme.of(context).errorText
+                          : colors.hotIcon,
                       hover: colors.hover,
                       trailingInset: _desktopMenuTrailing,
                       focusNode: _nodes[index],
                       onTap: () => Navigator.pop(context, item.key),
                     ),
+                  ],
                 ],
               ),
             ),

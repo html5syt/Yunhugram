@@ -98,8 +98,8 @@ class DesktopChatInfoSidebar extends StatelessWidget {
               ),
             ),
             ColoredBox(
-              color: palette.divider,
-              child: const SizedBox(height: 0.5),
+              color: palette.desktopHeader.shadow,
+              child: const SizedBox(height: 1),
             ),
             Expanded(
               child: ListView(
@@ -221,9 +221,9 @@ class DesktopChatInfoSidebar extends StatelessWidget {
                   if (isGroup && onOpenTags != null)
                     TgDetailRow(
                       title: strings('manageGroupTags'),
-                      leading: TgIcon(
-                        'msg_permissions',
-                        color: palette.secondaryText,
+                      leading: CustomPaint(
+                        size: const Size.square(24),
+                        painter: _TagIconPainter(palette.secondaryText),
                       ),
                       divider: true,
                       onTap: onOpenTags,
@@ -231,7 +231,7 @@ class DesktopChatInfoSidebar extends StatelessWidget {
                   TgDetailRow(
                     title: strings(isGroup ? 'groupSettings' : 'chatProfile'),
                     leading: TgIcon(
-                      'msg_openprofile',
+                      isGroup ? 'msg_settings' : 'msg_openprofile',
                       color: palette.secondaryText,
                     ),
                     trailing: TgIcon(
@@ -256,4 +256,38 @@ class DesktopChatInfoSidebar extends StatelessWidget {
       ),
     );
   }
+}
+
+class _TagIconPainter extends CustomPainter {
+  const _TagIconPainter(this.color);
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final stroke = Paint()
+      ..isAntiAlias = true
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.7
+      ..strokeJoin = StrokeJoin.round
+      ..strokeCap = StrokeCap.round;
+    final path = Path()
+      ..moveTo(4.5, 4.5)
+      ..lineTo(11.8, 4.5)
+      ..lineTo(19.5, 12.2)
+      ..lineTo(12.2, 19.5)
+      ..lineTo(4.5, 11.8)
+      ..close();
+    canvas.drawPath(path, stroke);
+    canvas.drawCircle(
+      const Offset(8.5, 8.5),
+      1.4,
+      Paint()
+        ..isAntiAlias = true
+        ..color = color,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_TagIconPainter old) => old.color != color;
 }

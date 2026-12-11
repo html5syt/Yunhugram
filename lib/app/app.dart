@@ -1,68 +1,98 @@
+import 'package:flutter/foundation.dart';
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import '../features/auth/page.dart';
+import '../features/home/models.dart';
 import '../features/home/page.dart';
+import '../features/messages/page.dart';
 import '../l10n/strings.dart';
 import '../ui/button.dart';
+import '../ui/desktop/window_title_bar.dart';
 import '../ui/dialogs.dart';
-import '../ui/progress.dart';
 import '../ui/platform.dart';
+import '../ui/progress.dart';
 import '../ui/theme/theme.dart';
 import '../ui/theme/window_chrome.dart';
 import 'controller.dart';
 
 /// 应用顶层只在账号状态和语言切换时重建；列表更新独立处理。
 class YunhugramApp extends StatelessWidget {
-  const YunhugramApp({required this.controller, super.key});
+  const YunhugramApp({
+    required this.controller,
+    this.detachedPeer,
+    super.key,
+  });
+
   final AppController controller;
+  final Peer? detachedPeer;
+
   @override
-  Widget build(BuildContext context) => AnimatedBuilder(
-    animation: controller,
-    builder: (context, _) => WidgetsApp(
-      key: ValueKey((controller, controller.generation)),
-      color: Tg.blue,
-      debugShowCheckedModeBanner: false,
-      title: 'Yunhugram',
-      locale: controller.locale,
-      supportedLocales: const [Locale('zh'), Locale('en')],
-      localizationsDelegates: const [GlobalWidgetsLocalizations.delegate],
-      textStyle: Tg.text(16),
-      builder: (context, navigator) {
-        final brightness = switch (controller.theme) {
-          AppTheme.system => MediaQuery.platformBrightnessOf(context),
-          AppTheme.day => Brightness.light,
-          AppTheme.night => Brightness.dark,
-        };
-        final palette = tgAccentPalette(
-          brightness,
-          controller.accent,
-          style: controller.themeStyle,
-          desktop: tgIsDesktopLayout(context),
-        );
-        syncDesktopWindowChrome(palette);
-        return TgTheme(
-          palette: palette,
-          child: AnnotatedRegion<SystemUiOverlayStyle>(
-            value: TgTheme.barsOn(palette.surface),
-            child: navigator!,
+  Widget build(BuildContext context) {
+    final windowTitle = detachedPeer?.title.isNotEmpty == true
+        ? detachedPeer!.title
+        : 'Yunhugram';
+    if (detachedPeer != null) {
+      setDesktopWindowTitle(windowTitle);
+    }
+    return AnimatedBuilder(
+      animation: controller,
+      builder: (context, _) => WidgetsApp(
+        key: ValueKey((controller, controller.generation)),
+        color: Tg.blue,
+        debugShowCheckedModeBanner: false,
+        title: windowTitle,
+        locale: controller.locale,
+        supportedLocales: const [Locale('zh'), Locale('en')],
+        localizationsDelegates: const [GlobalWidgetsLocalizations.delegate],
+        textStyle: Tg.text(16),
+        builder: (context, navigator) {
+          final brightness = switch (controller.theme) {
+            AppTheme.system => MediaQuery.platformBrightnessOf(context),
+            AppTheme.day => Brightness.light,
+            AppTheme.night => Brightness.dark,
+          };
+          final palette = tgAccentPalette(
+            brightness,
+            controller.accent,
+            style: controller.themeStyle,
+            desktop: tgIsDesktopLayout(context),
+          );
+          syncDesktopWindowChrome(palette);
+          final body = defaultTargetPlatform == TargetPlatform.windows
+              ? Column(
+                  children: [
+                    DesktopWindowTitleBar(title: windowTitle),
+                    Expanded(child: navigator!),
+                  ],
+                )
+              : navigator!;
+          return TgTheme(
+            palette: palette,
+            child: AnnotatedRegion<SystemUiOverlayStyle>(
+              value: TgTheme.barsOn(palette.surface),
+              child: body,
+            ),
+          );
+        },
+        onGenerateRoute: (settings) => PageRouteBuilder<void>(
+          settings: settings,
+          pageBuilder: (context, animation, secondary) => ListenableBuilder(
+            listenable: controller,
+            builder: (context, _) => _Root(controller, detachedPeer),
           ),
-        );
-      },
-      onGenerateRoute: (settings) => PageRouteBuilder<void>(
-        settings: settings,
-        pageBuilder: (context, animation, secondary) => ListenableBuilder(
-          listenable: controller,
-          builder: (context, _) => _Root(controller),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _Root extends StatelessWidget {
-  const _Root(this.controller);
+  const _Root(this.controller, this.detachedPeer);
   final AppController controller;
+  final Peer? detachedPeer;
+
   @override
   Widget build(BuildContext context) {
     final s = Strings(controller.locale);
@@ -91,7 +121,17 @@ class _Root extends StatelessWidget {
           onLanguage: controller.toggleLanguage,
         );
       case AppPhase.home:
-        content = HomePage(app: controller, strings: s);
+        final detached = detachedPeer;
+        content = detached != null
+            ? MessagePage(
+                key: ValueKey('window_${detached.key}'),
+                client: controller.client!,
+                peer: detached,
+                selfId: controller.activeAccountId,
+                generation: controller.generation,
+                strings: s,
+              )
+            : HomePage(app: controller, strings: s);
       case AppPhase.error:
         content = SafeArea(
           child: Center(

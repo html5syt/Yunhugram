@@ -131,6 +131,7 @@ class _FolderEditorState extends State<FolderEditor> {
                 style: Tg.text(16, color: p.primaryText),
                 cursorColor: p.accentText,
                 backgroundCursorColor: p.divider,
+                selectAllOnFocus: false,
                 inputFormatters: [
                   LengthLimitingTextInputFormatter(ChatFolder.titleLimit),
                 ],

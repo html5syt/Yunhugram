@@ -39,7 +39,12 @@ class ChatsView extends StatefulWidget {
   final Strings strings;
   final ValueChanged<Peer> onOpen;
   final ValueChanged<Conversation>? onDelete;
-  final void Function(BuildContext anchor, Conversation conversation)? onMenu;
+  final void Function(
+    BuildContext anchor,
+    Conversation conversation,
+    Offset? position,
+  )?
+  onMenu;
   final String? selected;
   final double bottomPadding, topPadding;
   final FolderRows slice;
@@ -154,7 +159,7 @@ class _ChatsViewState extends State<ChatsView> with WidgetsBindingObserver {
                     : null,
                 onContextMenu: widget.onMenu == null
                     ? null
-                    : (anchor) => widget.onMenu!(anchor, c),
+                    : (anchor, pos) => widget.onMenu!(anchor, c, pos),
               );
             },
           ),

@@ -13,8 +13,10 @@ import '../../ui/painting/desktop_text.dart';
 import '../messages/page.dart';
 import '../messages/wallpaper/desktop_wallpaper.dart';
 import '../messages/wallpaper/wallpaper.dart';
+import '../../ui/theme/window_chrome.dart';
 import 'adaptive.dart';
 import 'bot_panel.dart';
+import 'detached_chat_window.dart';
 import 'group_panel.dart';
 import 'controller.dart';
 import 'folders/settings.dart';
@@ -47,6 +49,7 @@ class _HomePageState extends State<HomePage> {
   late final _search = HomeSearch(_client);
   final _input = TextEditingController();
   final _focus = FocusNode();
+  final _detached = DetachedChatManager();
   int _tab = 0;
   bool _searching = false;
   bool _settingsOpen = false;
@@ -59,6 +62,7 @@ class _HomePageState extends State<HomePage> {
     _search.dispose();
     _input.dispose();
     _focus.dispose();
+    _detached.dispose();
     super.dispose();
   }
 
@@ -133,17 +137,46 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
+  Future<void> _openInNewWindow(Peer peer) async {
+    final launched = await openNativeChatWindow(peer);
+    if (!launched && mounted) {
+      _detached.open(peer);
+    }
+  }
+
   Future<void> _conversationMenu(
     BuildContext anchor,
     Conversation c,
+    Offset? position,
   ) async {
+    final desktop = tgIsDesktopLayout(context);
+    final isGroup = c.peer.type == 2;
+    final pinned = _home.isPinned(c.peer.key);
     final items = <TgMenuItem>[
+      if (desktop)
+        TgMenuItem(
+          'newWindow',
+          s('openInNewWindow'),
+          'msg_viewchats',
+          desktopIcon: 'dialogs_chat',
+        ),
+      TgMenuItem(
+        'info',
+        s(isGroup ? 'groupInfo' : 'chatProfile'),
+        'msg_openprofile',
+      ),
       if (c.unread > 0)
-        TgMenuItem('markRead', s('markAsRead'), 'msg_viewchats'),
+        TgMenuItem('markRead', s('markAsRead'), 'ic_ab_done'),
       TgMenuItem(
         'mute',
         s(c.muted ? 'unmuteChat' : 'muteChat'),
         'msg_mute',
+      ),
+      TgMenuItem(
+        'pin',
+        s(pinned ? 'unpinChat' : 'pinChat'),
+        'msg_pin',
+        groupStart: true,
       ),
       TgMenuItem(
         'folders',
@@ -151,21 +184,34 @@ class _HomePageState extends State<HomePage> {
         'msg_groups',
         desktopIcon: 'groups_create',
       ),
-      TgMenuItem(
-        'info',
-        s(c.peer.type == 2 ? 'groupInfo' : 'chatProfile'),
-        'msg_openprofile',
-      ),
+      TgMenuItem('copyId', s('copyChatId'), 'menu_copy_s'),
+      if (isGroup)
+        TgMenuItem(
+          'leave',
+          s('leaveGroup'),
+          'msg_leave',
+          desktopIcon: 'leave',
+          destructive: true,
+          groupStart: true,
+        ),
       TgMenuItem(
         'delete',
         s('deleteChat'),
         'msg_delete',
         destructive: true,
+        groupStart: !isGroup,
       ),
     ];
-    final action = await showTgMenu(anchor, items, label: c.peer.title);
+    final action = await showTgMenu(
+      anchor,
+      items,
+      label: c.peer.title,
+      position: position,
+    );
     if (!mounted || action == null) return;
     switch (action) {
+      case 'newWindow':
+        await _openInNewWindow(c.peer);
       case 'markRead':
         await _markRead(c.peer);
       case 'mute':
@@ -178,12 +224,26 @@ class _HomePageState extends State<HomePage> {
         } on ClientError catch (e) {
           if (mounted) await noticeTg(context, s, e.message);
         }
+      case 'pin':
+        _home.togglePin(c.peer.key);
       case 'folders':
-        await openProfilePage<void>(
-          context,
-          widget.app,
-          (_) => FolderSettings(app: widget.app, home: _home, strings: s),
-        );
+        if (desktop) {
+          await showDesktopSettingsModal(
+            context,
+            widget.app,
+            _home,
+            initialSection: DesktopSettingsSection.folders,
+          );
+        } else {
+          await openProfilePage<void>(
+            context,
+            widget.app,
+            (_) => FolderSettings(app: widget.app, home: _home, strings: s),
+          );
+        }
+      case 'copyId':
+        await Clipboard.setData(ClipboardData(text: c.peer.id));
+        if (mounted) await noticeTg(context, s, s('copied'));
       case 'info':
         await openChatInfo(
           context,
@@ -193,6 +253,26 @@ class _HomePageState extends State<HomePage> {
           selfId: widget.app.activeAccountId,
           onChanged: () => _home.refresh(force: true),
         );
+      case 'leave':
+        if (!await confirmTg(
+              context,
+              s,
+              s('leaveGroup'),
+              s('leaveGroupConfirm'),
+              action: 'leave',
+            ) ||
+            !mounted) {
+          return;
+        }
+        try {
+          await _client.request('leaveGroup', {'groupId': c.peer.id});
+          if (mounted) {
+            if (_selected?.key == c.peer.key) setState(() => _selected = null);
+            await _home.refresh(force: true);
+          }
+        } on ClientError catch (e) {
+          if (mounted) await noticeTg(context, s, e.message);
+        }
       case 'delete':
         await _delete(c);
     }
@@ -288,11 +368,18 @@ class _HomePageState extends State<HomePage> {
     },
     child: Focus(
       autofocus: true,
-      child: HomeNotificationOverlay(
-        home: _home,
-        selectedKey: _selected?.key,
-        onOpen: _open,
-        child: HomeAdaptive(
+      child: DesktopDetachedChatLayer(
+        manager: _detached,
+        client: _client,
+        selfId: widget.app.activeAccountId,
+        generation: widget.app.generation,
+        strings: s,
+        onSent: () => _home.refresh(),
+        child: HomeNotificationOverlay(
+          home: _home,
+          selectedKey: _selected?.key,
+          onOpen: _open,
+          child: HomeAdaptive(
         left: HomePanel(
           app: widget.app,
           home: _home,
@@ -321,6 +408,7 @@ class _HomePageState extends State<HomePage> {
         selected: _settingsOpen || _selected != null,
         searching: _searching,
         onBack: _back,
+      ),
       ),
       ),
     ),

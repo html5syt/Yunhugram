@@ -24,12 +24,14 @@ class ProfileActivityPage extends StatefulWidget {
     required this.app,
     required this.strings,
     required this.activity,
+    this.embedded = false,
     super.key,
   });
 
   final AppController app;
   final Strings strings;
   final ProfileActivity activity;
+  final bool embedded;
 
   @override
   State<ProfileActivityPage> createState() => _ProfileActivityPageState();
@@ -136,10 +138,7 @@ class _ProfileActivityPageState extends State<ProfileActivityPage> {
   @override
   Widget build(BuildContext context) {
     final palette = TgTheme.of(context);
-    return ProfileSubpage(
-      title: s(widget.activity.name),
-      strings: s,
-      body: FutureBuilder(
+    final body = FutureBuilder(
         future: _data,
         builder: (context, snapshot) {
           final rows = _rows(snapshot.data ?? const {});
@@ -172,7 +171,12 @@ class _ProfileActivityPageState extends State<ProfileActivityPage> {
             ),
           );
         },
-      ),
+      );
+    if (widget.embedded) return body;
+    return ProfileSubpage(
+      title: s(widget.activity.name),
+      strings: s,
+      body: body,
     );
   }
 }

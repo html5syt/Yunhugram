@@ -18,11 +18,13 @@ class FolderSettings extends StatelessWidget {
     required this.app,
     required this.home,
     required this.strings,
+    this.embedded = false,
     super.key,
   });
   final AppController app;
   final HomeController home;
   final Strings strings;
+  final bool embedded;
 
   Future<void> _save(BuildContext context, List<ChatFolder> value) async {
     try {
@@ -83,10 +85,7 @@ class FolderSettings extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = strings;
     final store = home.folders;
-    return ProfileSubpage(
-      title: s('chatFolders'),
-      strings: s,
-      body: ListenableBuilder(
+    final body = ListenableBuilder(
         listenable: store,
         builder: (context, _) {
           final folders = store.folders;
@@ -173,7 +172,12 @@ class FolderSettings extends StatelessWidget {
             ],
           );
         },
-      ),
+      );
+    if (embedded) return body;
+    return ProfileSubpage(
+      title: s('chatFolders'),
+      strings: s,
+      body: body,
     );
   }
 }

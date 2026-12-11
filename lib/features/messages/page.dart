@@ -10,6 +10,7 @@ import '../../ui/controls/menu.dart';
 import '../../ui/dialogs.dart';
 import '../../ui/page_route.dart';
 import '../../ui/theme/theme.dart';
+import '../../ui/theme/window_chrome.dart';
 import '../home/models.dart';
 import 'attachment.dart';
 import 'attachment_kind.dart';
@@ -314,6 +315,7 @@ class _MessagePageState extends State<MessagePage> {
       return BotMenuButton(
         label: selected.label,
         open: true,
+        selected: true,
         onTap: () => setState(() => _selectedCommand = null),
       );
     }
@@ -333,6 +335,7 @@ class _MessagePageState extends State<MessagePage> {
       return DesktopBotCommandButton(
         label: selected.label,
         active: true,
+        selected: true,
         color: palette.desktopComposer.hint,
         activeColor: palette.desktopComposer.send,
         onTap: () => setState(() => _selectedCommand = null),

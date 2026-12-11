@@ -22,24 +22,30 @@ class TgDesktopToolbar extends StatelessWidget {
   final double startInset;
 
   @override
-  Widget build(BuildContext context) => ColoredBox(
-    color: TgTheme.of(context).desktopHeader.surface,
-    child: Padding(
-      padding: EdgeInsetsDirectional.only(start: startInset, end: edgeInset),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: height),
-        child: Row(
-          children: [
-            if (leading case final button?)
-              SizedBox(height: height, child: button),
-            Expanded(child: child),
-            for (final action in actions)
-              SizedBox(height: height, child: action),
-          ],
+  Widget build(BuildContext context) {
+    final header = TgTheme.of(context).desktopHeader;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: header.surface,
+        border: Border(bottom: BorderSide(color: header.shadow, width: 1)),
+      ),
+      child: Padding(
+        padding: EdgeInsetsDirectional.only(start: startInset, end: edgeInset),
+        child: SizedBox(
+          height: height,
+          child: Row(
+            children: [
+              if (leading case final button?)
+                SizedBox(height: height, child: button),
+              Expanded(child: child),
+              for (final action in actions)
+                SizedBox(height: height, child: action),
+            ],
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 /// 24 像素的桌面顶栏图标，复用自绘按钮的悬停和按下反馈。

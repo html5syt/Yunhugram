@@ -64,6 +64,7 @@ Future<String?> showTgMenu(
             anchor: anchor,
             items: items,
             animation: animation,
+            atPointer: position != null,
           ),
         ),
       ),

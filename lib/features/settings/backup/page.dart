@@ -18,9 +18,15 @@ import 'service.dart';
 
 /// 文件选择和分类确认在此页完成，不新增设置层级。
 class DataStoragePage extends StatefulWidget {
-  const DataStoragePage({required this.app, required this.folders, super.key});
+  const DataStoragePage({
+    required this.app,
+    required this.folders,
+    this.embedded = false,
+    super.key,
+  });
   final AppController app;
   final ChatFolderStore folders;
+  final bool embedded;
 
   @override
   State<DataStoragePage> createState() => _DataStoragePageState();
@@ -99,21 +105,15 @@ class _DataStoragePageState extends State<DataStoragePage> {
   }
 
   @override
-  Widget build(BuildContext context) => ProfileSubpage(
-    title: _s('dataStorage'),
-    strings: _s,
-    actions: [
-      if (_busy)
-        const Center(
-          child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: 16),
-            child: TgProgress(),
-          ),
-        ),
-    ],
-    body: ListView(
+  Widget build(BuildContext context) {
+    final content = ListView(
       padding: const EdgeInsets.only(top: 8),
       children: [
+        if (_busy && widget.embedded)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 10),
+            child: Center(child: TgProgress()),
+          ),
         SettingsSectionCard(
           dividerIndent: 18,
           children: [
@@ -135,6 +135,21 @@ class _DataStoragePageState extends State<DataStoragePage> {
           ),
         ),
       ],
-    ),
-  );
+    );
+    if (widget.embedded) return content;
+    return ProfileSubpage(
+      title: _s('dataStorage'),
+      strings: _s,
+      actions: [
+        if (_busy)
+          const Center(
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: 16),
+              child: TgProgress(),
+            ),
+          ),
+      ],
+      body: content,
+    );
+  }
 }

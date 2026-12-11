@@ -222,6 +222,12 @@ class _SendPainter extends CustomPainter {
       }
     }
     if (plane case final icon? when !busy) {
+      const target = 22.0;
+      final longest = math.max(icon.size.width, icon.size.height);
+      final iconScale = longest > 0 ? target / longest : 1.0;
+      canvas.save();
+      canvas.translate(1.0, 0.0);
+      canvas.scale(iconScale);
       canvas.translate(-icon.size.width / 2, -icon.size.height / 2);
       if (opacity < 1) {
         _paint.color = Tg.background.withValues(alpha: opacity);
@@ -229,6 +235,7 @@ class _SendPainter extends CustomPainter {
       }
       canvas.drawPicture(icon.picture);
       if (opacity < 1) canvas.restore();
+      canvas.restore();
     }
     canvas.restore();
   }

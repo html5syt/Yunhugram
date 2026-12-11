@@ -156,6 +156,8 @@ class _SearchBarContent extends StatelessWidget {
                       backgroundCursorColor: bg,
                       selectionColor: palette.desktopSearch.selection,
                       textInputAction: TextInputAction.search,
+                      selectAllOnFocus: false,
+                      onTapOutside: (_) {},
                       onSubmitted: (_) => onNext(),
                     ),
                   ],

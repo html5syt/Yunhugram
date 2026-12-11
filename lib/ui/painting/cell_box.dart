@@ -6,19 +6,27 @@ abstract class TgCellBox extends RenderBox {
   final _tap = TapGestureRecognizer();
   final _longPress = LongPressGestureRecognizer();
 
-  void setActions(VoidCallback? tap, VoidCallback? longPress) {
+  void setActions(
+    VoidCallback? tap,
+    VoidCallback? longPress, {
+    ValueChanged<Offset>? onSecondaryAt,
+  }) {
     final changed =
         (_tap.onTap == null) != (tap == null) ||
         (_longPress.onLongPress == null) != (longPress == null);
     _tap.onTap = tap;
-    _tap.onSecondaryTap = longPress;
+    _tap.onSecondaryTapUp = onSecondaryAt != null
+        ? (details) => onSecondaryAt(details.globalPosition)
+        : (longPress == null ? null : (_) => longPress());
     _longPress.onLongPress = longPress;
     if (changed) markNeedsSemanticsUpdate();
   }
 
   @override
   bool hitTestSelf(Offset position) =>
-      _tap.onTap != null || _longPress.onLongPress != null;
+      _tap.onTap != null ||
+      _tap.onSecondaryTapUp != null ||
+      _longPress.onLongPress != null;
 
   @override
   void handleEvent(PointerEvent event, BoxHitTestEntry entry) {

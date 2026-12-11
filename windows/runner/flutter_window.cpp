@@ -2,14 +2,20 @@
 #include "clipboard_image.h"
 
 #include <dwmapi.h>
+#include <shellapi.h>
+#include <windowsx.h>
 
 #include <cstdint>
 #include <optional>
+#include <string>
+#include <vector>
 
 #include "flutter/generated_plugin_registrant.h"
 
 namespace {
+constexpr DWORD kDwmwaUseImmersiveDarkModeBefore20H1 = 19;
 constexpr DWORD kDwmwaUseImmersiveDarkMode = 20;
+constexpr DWORD kDwmwaBorderColor = 34;
 constexpr DWORD kDwmwaCaptionColor = 35;
 constexpr DWORD kDwmwaTextColor = 36;
 
@@ -18,6 +24,64 @@ COLORREF RgbToColorRef(uint32_t rgb) {
   const BYTE g = static_cast<BYTE>((rgb >> 8) & 0xFF);
   const BYTE b = static_cast<BYTE>(rgb & 0xFF);
   return RGB(r, g, b);
+}
+
+std::wstring Utf8ToWide(const std::string& utf8) {
+  if (utf8.empty()) return {};
+  const int needed = MultiByteToWideChar(
+      CP_UTF8, 0, utf8.data(), static_cast<int>(utf8.size()), nullptr, 0);
+  if (needed <= 0) return {};
+  std::wstring wide(static_cast<size_t>(needed), L'\0');
+  MultiByteToWideChar(CP_UTF8, 0, utf8.data(), static_cast<int>(utf8.size()),
+                      wide.data(), needed);
+  return wide;
+}
+
+UINT WindowDpi(HWND hwnd) {
+  if (hwnd) {
+    const UINT dpi = GetDpiForWindow(hwnd);
+    if (dpi > 0) return dpi;
+  }
+  return 96;
+}
+
+bool IsAutoHideTaskbarPresent(UINT edge, const RECT& monitor_rect) {
+  APPBARDATA abd{};
+  abd.cbSize = sizeof(abd);
+  abd.uEdge = edge;
+  abd.rc = monitor_rect;
+  const HWND taskbar = reinterpret_cast<HWND>(
+      SHAppBarMessage(ABM_GETAUTOHIDEBAREX, &abd));
+  return taskbar != nullptr;
+}
+
+constexpr const wchar_t kChildOrigProcProp[] = L"YunhugramChildOrigProc";
+
+bool PointOnResizeEdge(HWND parent, LPARAM lparam) {
+  if (!parent || IsZoomed(parent)) return false;
+  RECT win_rect{};
+  if (!GetWindowRect(parent, &win_rect)) return false;
+  const int x = GET_X_LPARAM(lparam);
+  const int y = GET_Y_LPARAM(lparam);
+  const UINT dpi = WindowDpi(parent);
+  const int border = MulDiv(6, static_cast<int>(dpi), 96);
+  const int top_border = MulDiv(4, static_cast<int>(dpi), 96);
+  return (x >= win_rect.left && x < win_rect.left + border) ||
+         (x <= win_rect.right && x > win_rect.right - border) ||
+         (y >= win_rect.top && y < win_rect.top + top_border) ||
+         (y <= win_rect.bottom && y > win_rect.bottom - border);
+}
+
+LRESULT CALLBACK ChildResizeHitTestProc(HWND hwnd, UINT message, WPARAM wparam,
+                                        LPARAM lparam) {
+  if (message == WM_NCHITTEST && PointOnResizeEdge(GetParent(hwnd), lparam)) {
+    return HTTRANSPARENT;
+  }
+  auto orig = reinterpret_cast<WNDPROC>(GetPropW(hwnd, kChildOrigProcProp));
+  if (orig) {
+    return CallWindowProcW(orig, hwnd, message, wparam, lparam);
+  }
+  return DefWindowProcW(hwnd, message, wparam, lparam);
 }
 }  // namespace
 
@@ -30,13 +94,54 @@ void FlutterWindow::ApplyTitleBarTheme(bool dark, uint32_t caption_rgb,
                                        uint32_t text_rgb) {
   HWND hwnd = GetHandle();
   if (!hwnd) return;
+  custom_theme_applied_ = true;
   const BOOL use_dark = dark ? TRUE : FALSE;
-  DwmSetWindowAttribute(hwnd, kDwmwaUseImmersiveDarkMode, &use_dark,
-                        sizeof(use_dark));
+  if (FAILED(DwmSetWindowAttribute(hwnd, kDwmwaUseImmersiveDarkMode, &use_dark,
+                                   sizeof(use_dark)))) {
+    DwmSetWindowAttribute(hwnd, kDwmwaUseImmersiveDarkModeBefore20H1, &use_dark,
+                          sizeof(use_dark));
+  }
   const COLORREF caption = RgbToColorRef(caption_rgb);
   DwmSetWindowAttribute(hwnd, kDwmwaCaptionColor, &caption, sizeof(caption));
+  DwmSetWindowAttribute(hwnd, kDwmwaBorderColor, &caption, sizeof(caption));
   const COLORREF text = RgbToColorRef(text_rgb);
   DwmSetWindowAttribute(hwnd, kDwmwaTextColor, &text, sizeof(text));
+}
+
+void FlutterWindow::NotifyMaximizedState(HWND hwnd) {
+  const bool zoomed = (IsZoomed(hwnd) != FALSE);
+  if (zoomed == is_maximized_) return;
+  is_maximized_ = zoomed;
+  if (window_channel_) {
+    window_channel_->InvokeMethod(
+        "maximizedChanged", std::make_unique<flutter::EncodableValue>(zoomed));
+  }
+}
+
+bool FlutterWindow::SpawnChatWindow(const std::string& payload) {
+  std::vector<wchar_t> exe_path(MAX_PATH, L'\0');
+  DWORD len = GetModuleFileNameW(nullptr, exe_path.data(),
+                                 static_cast<DWORD>(exe_path.size()));
+  while (len == exe_path.size() && exe_path.size() < 32768) {
+    exe_path.resize(exe_path.size() * 2, L'\0');
+    len = GetModuleFileNameW(nullptr, exe_path.data(),
+                             static_cast<DWORD>(exe_path.size()));
+  }
+  if (len == 0) return false;
+  std::wstring cmd = L"\"" + std::wstring(exe_path.data(), len) +
+                     L"\" --chat-window=" + Utf8ToWide(payload);
+  std::vector<wchar_t> mutable_cmd(cmd.begin(), cmd.end());
+  mutable_cmd.push_back(L'\0');
+
+  STARTUPINFOW si{};
+  si.cb = sizeof(si);
+  PROCESS_INFORMATION pi{};
+  const BOOL ok = CreateProcessW(nullptr, mutable_cmd.data(), nullptr, nullptr,
+                                 FALSE, 0, nullptr, nullptr, &si, &pi);
+  if (!ok) return false;
+  CloseHandle(pi.hThread);
+  CloseHandle(pi.hProcess);
+  return true;
 }
 
 bool FlutterWindow::OnCreate() {
@@ -44,13 +149,21 @@ bool FlutterWindow::OnCreate() {
     return false;
   }
 
+  HWND hwnd = GetHandle();
+  if (hwnd) {
+    // Extend 1px top frame for DWM shadow and rounded corners without standard caption.
+    const MARGINS margins = {0, 0, 1, 0};
+    DwmExtendFrameIntoClientArea(hwnd, &margins);
+    SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
+                 SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER |
+                     SWP_NOACTIVATE);
+    is_maximized_ = (IsZoomed(hwnd) != FALSE);
+  }
+
   RECT frame = GetClientArea();
 
-  // The size here must match the window dimensions to avoid unnecessary surface
-  // creation / destruction in the startup path.
   flutter_controller_ = std::make_unique<flutter::FlutterViewController>(
       frame.right - frame.left, frame.bottom - frame.top, project_);
-  // Ensure that basic setup of the controller was successful.
   if (!flutter_controller_->engine() || !flutter_controller_->view()) {
     return false;
   }
@@ -64,13 +177,15 @@ bool FlutterWindow::OnCreate() {
       [this](const flutter::MethodCall<flutter::EncodableValue>& call,
              std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
                  result) {
-        if (call.method_name() == "setTitleBar") {
+        HWND hwnd = GetHandle();
+        const auto& method = call.method_name();
+        if (method == "setTitleBar") {
           const auto* args =
               std::get_if<flutter::EncodableMap>(call.arguments());
           if (args) {
             bool dark = false;
-            uint32_t caption = 0xFFFFFF;
-            uint32_t text = 0x000000;
+            uint32_t caption = 0xEFEFEF;
+            uint32_t text = 0x222222;
             auto it_dark = args->find(flutter::EncodableValue("dark"));
             if (it_dark != args->end()) {
               if (const auto* b = std::get_if<bool>(&it_dark->second)) {
@@ -100,8 +215,57 @@ bool FlutterWindow::OnCreate() {
           result->Success();
           return;
         }
-        if (call.method_name() == "readClipboardImage") {
-          auto path = ReadClipboardImageToTempFile(GetHandle());
+        if (method == "setTitle") {
+          if (hwnd) {
+            if (const auto* title = std::get_if<std::string>(call.arguments())) {
+              SetWindowTextW(hwnd, Utf8ToWide(*title).c_str());
+            }
+          }
+          result->Success();
+          return;
+        }
+        if (method == "startDrag") {
+          if (hwnd) {
+            ReleaseCapture();
+            SendMessage(hwnd, WM_NCLBUTTONDOWN, HTCAPTION, 0);
+          }
+          result->Success();
+          return;
+        }
+        if (method == "minimize") {
+          if (hwnd) ShowWindow(hwnd, SW_MINIMIZE);
+          result->Success();
+          return;
+        }
+        if (method == "toggleMaximize") {
+          if (hwnd) {
+            ShowWindow(hwnd, IsZoomed(hwnd) ? SW_RESTORE : SW_MAXIMIZE);
+            NotifyMaximizedState(hwnd);
+          }
+          result->Success();
+          return;
+        }
+        if (method == "close") {
+          if (hwnd) PostMessage(hwnd, WM_CLOSE, 0, 0);
+          result->Success();
+          return;
+        }
+        if (method == "isMaximized") {
+          result->Success(
+              flutter::EncodableValue(hwnd ? (IsZoomed(hwnd) != FALSE) : false));
+          return;
+        }
+        if (method == "openChatWindow") {
+          bool ok = false;
+          if (const auto* payload =
+                  std::get_if<std::string>(call.arguments())) {
+            ok = SpawnChatWindow(*payload);
+          }
+          result->Success(flutter::EncodableValue(ok));
+          return;
+        }
+        if (method == "readClipboardImage") {
+          auto path = ReadClipboardImageToTempFile(hwnd);
           if (path.has_value()) {
             result->Success(flutter::EncodableValue(*path));
           } else {
@@ -112,21 +276,36 @@ bool FlutterWindow::OnCreate() {
         result->NotImplemented();
       });
 
-  SetChildContent(flutter_controller_->view()->GetNativeWindow());
+  child_hwnd_ = flutter_controller_->view()->GetNativeWindow();
+  SetChildContent(child_hwnd_);
+  if (child_hwnd_) {
+    orig_child_proc_ = reinterpret_cast<WNDPROC>(
+        GetWindowLongPtrW(child_hwnd_, GWLP_WNDPROC));
+    if (orig_child_proc_) {
+      SetPropW(child_hwnd_, kChildOrigProcProp,
+               reinterpret_cast<HANDLE>(orig_child_proc_));
+      SetWindowLongPtrW(child_hwnd_, GWLP_WNDPROC,
+                        reinterpret_cast<LONG_PTR>(ChildResizeHitTestProc));
+    }
+  }
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
     this->Show();
   });
 
-  // Flutter can complete the first frame before the "show window" callback is
-  // registered. The following call ensures a frame is pending to ensure the
-  // window is shown. It is a no-op if the first frame hasn't completed yet.
   flutter_controller_->ForceRedraw();
 
   return true;
 }
 
 void FlutterWindow::OnDestroy() {
+  if (child_hwnd_ && orig_child_proc_) {
+    SetWindowLongPtrW(child_hwnd_, GWLP_WNDPROC,
+                      reinterpret_cast<LONG_PTR>(orig_child_proc_));
+    RemovePropW(child_hwnd_, kChildOrigProcProp);
+  }
+  child_hwnd_ = nullptr;
+  orig_child_proc_ = nullptr;
   window_channel_.reset();
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
@@ -139,7 +318,85 @@ LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
-  // Give Flutter, including plugins, an opportunity to handle window messages.
+  // Handle custom borderless frame non-client layout, hit-testing, and window limits first.
+  switch (message) {
+    case WM_NCCALCSIZE: {
+      if (wparam == TRUE) {
+        auto* params = reinterpret_cast<NCCALCSIZE_PARAMS*>(lparam);
+        if (IsZoomed(hwnd)) {
+          HMONITOR monitor =
+              MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+          MONITORINFO info{};
+          info.cbSize = sizeof(info);
+          if (monitor && GetMonitorInfoW(monitor, &info)) {
+            RECT work = info.rcWork;
+            if (EqualRect(&info.rcMonitor, &info.rcWork)) {
+              if (IsAutoHideTaskbarPresent(ABE_BOTTOM, info.rcMonitor)) {
+                work.bottom -= 1;
+              } else if (IsAutoHideTaskbarPresent(ABE_TOP, info.rcMonitor)) {
+                work.top += 1;
+              } else if (IsAutoHideTaskbarPresent(ABE_LEFT, info.rcMonitor)) {
+                work.left += 1;
+              } else if (IsAutoHideTaskbarPresent(ABE_RIGHT, info.rcMonitor)) {
+                work.right -= 1;
+              }
+            }
+            params->rgrc[0] = work;
+          }
+        }
+        return 0;
+      }
+      break;
+    }
+
+    case WM_NCACTIVATE:
+      return TRUE;
+
+    case WM_NCHITTEST: {
+      if (!IsZoomed(hwnd)) {
+        RECT win_rect{};
+        GetWindowRect(hwnd, &win_rect);
+        const int x = GET_X_LPARAM(lparam);
+        const int y = GET_Y_LPARAM(lparam);
+        const UINT dpi = WindowDpi(hwnd);
+        const int border = MulDiv(6, static_cast<int>(dpi), 96);
+        const int top_border = MulDiv(4, static_cast<int>(dpi), 96);
+        const bool left = x >= win_rect.left && x < win_rect.left + border;
+        const bool right = x <= win_rect.right && x > win_rect.right - border;
+        const bool top = y >= win_rect.top && y < win_rect.top + top_border;
+        const bool bottom =
+            y <= win_rect.bottom && y > win_rect.bottom - border;
+        if (top && left) return HTTOPLEFT;
+        if (top && right) return HTTOPRIGHT;
+        if (bottom && left) return HTBOTTOMLEFT;
+        if (bottom && right) return HTBOTTOMRIGHT;
+        if (top) return HTTOP;
+        if (bottom) return HTBOTTOM;
+        if (left) return HTLEFT;
+        if (right) return HTRIGHT;
+      }
+      return HTCLIENT;
+    }
+
+    case WM_GETMINMAXINFO: {
+      auto* mmi = reinterpret_cast<MINMAXINFO*>(lparam);
+      const UINT dpi = WindowDpi(hwnd);
+      mmi->ptMinTrackSize.x = MulDiv(380, static_cast<int>(dpi), 96);
+      mmi->ptMinTrackSize.y = MulDiv(480, static_cast<int>(dpi), 96);
+      return 0;
+    }
+
+    case WM_DWMCOLORIZATIONCOLORCHANGED:
+      if (custom_theme_applied_) {
+        return 0;
+      }
+      break;
+
+    case WM_SIZE:
+      NotifyMaximizedState(hwnd);
+      break;
+  }
+
   if (flutter_controller_) {
     std::optional<LRESULT> result =
         flutter_controller_->HandleTopLevelWindowProc(hwnd, message, wparam,

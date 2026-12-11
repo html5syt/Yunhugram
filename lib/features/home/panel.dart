@@ -13,8 +13,7 @@ import 'bottom_fade.dart';
 import 'controller.dart';
 import 'desktop_drawer.dart';
 import 'desktop_sidebar.dart';
-import 'folders/settings.dart';
-import '../profile/subpage.dart';
+import '../settings/desktop_modal.dart';
 import 'bot_panel.dart';
 import 'group_panel.dart';
 import 'folders/view.dart';
@@ -69,7 +68,11 @@ class HomePanel extends StatelessWidget {
   final ValueChanged<BuildContext> onMenu;
   final ValueChanged<Peer> onOpen;
   final ValueChanged<Conversation> onDelete;
-  final void Function(BuildContext anchor, Conversation conversation)?
+  final void Function(
+    BuildContext anchor,
+    Conversation conversation,
+    Offset? position,
+  )?
   onConversationMenu;
   final String? selected;
   Widget _placeholder(TgPalette palette) => ColoredBox(
@@ -158,10 +161,11 @@ class HomePanel extends StatelessWidget {
               home.folders.select(id);
               if (tab != 0 || searching) onTab(0);
             },
-            onEditFolders: () => openProfilePage<void>(
+            onEditFolders: () => showDesktopSettingsModal(
               context,
               app,
-              (_) => FolderSettings(app: app, home: home, strings: strings),
+              home,
+              initialSection: DesktopSettingsSection.folders,
             ),
           ),
           Expanded(

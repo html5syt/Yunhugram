@@ -15,19 +15,30 @@ import '../home/controller.dart';
 import '../home/folders/settings.dart';
 import '../profile/activity_page.dart';
 import '../profile/qr_page.dart';
-import '../profile/subpage.dart';
-import 'about.dart';
-import 'accounts.dart';
 import 'appearance.dart';
 import 'backup/page.dart';
+import 'desktop_modal_subpages.dart';
 import 'page.dart';
 
-/// 复刻 Telegram Desktop 居中 392px 圆角设置弹窗（支持内部子页面切换与返回）。
+/// 桌面居中设置弹窗支持的全部内部子页面。
+enum DesktopSettingsSection {
+  main,
+  account,
+  appearance,
+  folders,
+  dataStorage,
+  language,
+  membership,
+  coinStore,
+}
+
+/// 复刻 Telegram Desktop 居中 392px 圆角设置弹窗：顺着左侧抽屉关闭方向（自右向左）滑入，并在弹窗内切换全部子页面。
 Future<void> showDesktopSettingsModal(
   BuildContext context,
   AppController app,
-  HomeController home,
-) {
+  HomeController home, {
+  DesktopSettingsSection initialSection = DesktopSettingsSection.main,
+}) {
   final reduced = MediaQuery.disableAnimationsOf(context);
   return showGeneralDialog<void>(
     context: context,
@@ -36,21 +47,26 @@ Future<void> showDesktopSettingsModal(
     barrierColor: const Color(0x66000000),
     transitionDuration: reduced
         ? Duration.zero
-        : const Duration(milliseconds: 180),
+        : const Duration(milliseconds: 240),
     pageBuilder: (dialogContext, _, _) => _DesktopSettingsDialog(
       app: app,
       home: home,
+      initialSection: initialSection,
       onClose: () => Navigator.pop(dialogContext),
     ),
     transitionBuilder: (_, animation, _, child) {
       final curve = CurvedAnimation(
         parent: animation,
-        curve: const Cubic(0.23, 1.0, 0.32, 1.0),
+        curve: const Cubic(0.16, 1.0, 0.3, 1.0),
+        reverseCurve: Curves.easeInCubic,
       );
       return FadeTransition(
         opacity: curve,
-        child: ScaleTransition(
-          scale: Tween<double>(begin: 0.94, end: 1.0).animate(curve),
+        child: SlideTransition(
+          position: Tween<Offset>(
+            begin: const Offset(0.22, 0.0),
+            end: Offset.zero,
+          ).animate(curve),
           child: child,
         ),
       );
@@ -58,17 +74,17 @@ Future<void> showDesktopSettingsModal(
   );
 }
 
-enum _DesktopSettingsSubpage { main, appearance }
-
 class _DesktopSettingsDialog extends StatefulWidget {
   const _DesktopSettingsDialog({
     required this.app,
     required this.home,
+    required this.initialSection,
     required this.onClose,
   });
 
   final AppController app;
   final HomeController home;
+  final DesktopSettingsSection initialSection;
   final VoidCallback onClose;
 
   @override
@@ -76,20 +92,42 @@ class _DesktopSettingsDialog extends StatefulWidget {
 }
 
 class _DesktopSettingsDialogState extends State<_DesktopSettingsDialog> {
-  _DesktopSettingsSubpage _page = _DesktopSettingsSubpage.main;
+  late DesktopSettingsSection _page = widget.initialSection;
+
+  void _open(DesktopSettingsSection next) => setState(() => _page = next);
 
   void _back() {
-    if (_page != _DesktopSettingsSubpage.main) {
-      setState(() => _page = _DesktopSettingsSubpage.main);
+    if (_page != DesktopSettingsSection.main &&
+        widget.initialSection == DesktopSettingsSection.main) {
+      setState(() => _page = DesktopSettingsSection.main);
     } else {
       widget.onClose();
     }
   }
 
+  String _titleFor(Strings s) => switch (_page) {
+    DesktopSettingsSection.main => s('settings'),
+    DesktopSettingsSection.account => s('myAccount'),
+    DesktopSettingsSection.appearance => s('appearance'),
+    DesktopSettingsSection.folders => s('chatFolders'),
+    DesktopSettingsSection.dataStorage => s('dataStorage'),
+    DesktopSettingsSection.language => s('language'),
+    DesktopSettingsSection.membership => s('membership'),
+    DesktopSettingsSection.coinStore => s('coinStore'),
+  };
+
   Future<void> _openMore(BuildContext anchor, Strings s) async {
     final action = await showTgMenu(
       anchor,
-      [TgMenuItem('logout', s('logout'), 'msg_leave', desktopIcon: 'leave')],
+      [
+        TgMenuItem(
+          'logout',
+          s('logout'),
+          'msg_leave',
+          desktopIcon: 'leave',
+          destructive: true,
+        ),
+      ],
       label: s('more'),
     );
     if (action == 'logout' && mounted) {
@@ -109,9 +147,12 @@ class _DesktopSettingsDialogState extends State<_DesktopSettingsDialog> {
       final id = (user['id'] as String?) ?? '';
       final phone = (user['phone'] as String?) ?? '';
       final avatar = (user['avatarUrl'] as String?) ?? '';
-      final title = _page == _DesktopSettingsSubpage.appearance
-          ? s('appearance')
-          : s('settings');
+      final showBack =
+          _page != DesktopSettingsSection.main &&
+          widget.initialSection == DesktopSettingsSection.main;
+      final duration = MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : const Duration(milliseconds: 180);
       return CallbackShortcuts(
         bindings: {const SingleActivator(LogicalKeyboardKey.escape): _back},
         child: Focus(
@@ -141,23 +182,35 @@ class _DesktopSettingsDialogState extends State<_DesktopSettingsDialog> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          _header(palette, s, title),
+                          _header(palette, s, _titleFor(s), showBack: showBack),
+                          ColoredBox(
+                            color: palette.desktopHeader.shadow,
+                            child: const SizedBox(height: 1),
+                          ),
                           Expanded(
-                            child: _page == _DesktopSettingsSubpage.appearance
-                                ? AppearancePage(
-                                    app: widget.app,
-                                    embedded: true,
-                                  )
-                                : _mainList(
-                                    context,
-                                    palette,
-                                    s,
-                                    name,
-                                    id,
-                                    phone,
-                                    avatar,
-                                    user,
+                            child: AnimatedSwitcher(
+                              duration: duration,
+                              switchInCurve: Curves.easeOutCubic,
+                              switchOutCurve: Curves.easeInCubic,
+                              transitionBuilder: (child, animation) =>
+                                  FadeTransition(
+                                    opacity: animation,
+                                    child: child,
                                   ),
+                              child: KeyedSubtree(
+                                key: ValueKey(_page),
+                                child: _body(
+                                  context,
+                                  palette,
+                                  s,
+                                  name,
+                                  id,
+                                  phone,
+                                  avatar,
+                                  user,
+                                ),
+                              ),
+                            ),
                           ),
                         ],
                       ),
@@ -172,13 +225,75 @@ class _DesktopSettingsDialogState extends State<_DesktopSettingsDialog> {
     },
   );
 
-  Widget _header(TgPalette palette, Strings s, String title) => SizedBox(
+  Widget _body(
+    BuildContext context,
+    TgPalette palette,
+    Strings s,
+    String name,
+    String id,
+    String phone,
+    String avatar,
+    Map<String, dynamic> user,
+  ) => switch (_page) {
+    DesktopSettingsSection.main => _mainList(
+      context,
+      palette,
+      s,
+      name,
+      id,
+      phone,
+      avatar,
+      user,
+    ),
+    DesktopSettingsSection.account => DesktopSettingsAccountView(
+      app: widget.app,
+      strings: s,
+      onLogout: widget.onClose,
+    ),
+    DesktopSettingsSection.appearance => AppearancePage(
+      app: widget.app,
+      embedded: true,
+    ),
+    DesktopSettingsSection.folders => FolderSettings(
+      app: widget.app,
+      home: widget.home,
+      strings: s,
+      embedded: true,
+    ),
+    DesktopSettingsSection.dataStorage => DataStoragePage(
+      app: widget.app,
+      folders: widget.home.folders,
+      embedded: true,
+    ),
+    DesktopSettingsSection.language => DesktopSettingsLanguageView(
+      app: widget.app,
+    ),
+    DesktopSettingsSection.membership => ProfileActivityPage(
+      app: widget.app,
+      strings: s,
+      activity: ProfileActivity.membership,
+      embedded: true,
+    ),
+    DesktopSettingsSection.coinStore => ProfileActivityPage(
+      app: widget.app,
+      strings: s,
+      activity: ProfileActivity.coinStore,
+      embedded: true,
+    ),
+  };
+
+  Widget _header(
+    TgPalette palette,
+    Strings s,
+    String title, {
+    required bool showBack,
+  }) => SizedBox(
     height: 54,
     child: Padding(
       padding: const EdgeInsets.symmetric(horizontal: 10),
       child: Row(
         children: [
-          if (_page != _DesktopSettingsSubpage.main)
+          if (showBack)
             SizedBox.square(
               dimension: 38,
               child: TgButton(
@@ -205,24 +320,25 @@ class _DesktopSettingsDialogState extends State<_DesktopSettingsDialog> {
               style: tgDesktopText(16, palette.primaryText, semibold: true),
             ),
           ),
-          Builder(
-            builder: (anchor) => SizedBox.square(
-              dimension: 38,
-              child: TgButton(
-                label: s('more'),
-                radius: 19,
-                padding: EdgeInsets.zero,
-                onPressed: () => _openMore(anchor, s),
-                child: Center(
-                  child: TgIcon(
-                    'ic_ab_other',
-                    size: 20,
-                    color: palette.secondaryText,
+          if (_page == DesktopSettingsSection.main)
+            Builder(
+              builder: (anchor) => SizedBox.square(
+                dimension: 38,
+                child: TgButton(
+                  label: s('more'),
+                  radius: 19,
+                  padding: EdgeInsets.zero,
+                  onPressed: () => _openMore(anchor, s),
+                  child: Center(
+                    child: TgIcon(
+                      'ic_ab_other',
+                      size: 20,
+                      color: palette.secondaryText,
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
           SizedBox.square(
             dimension: 38,
             child: TgButton(
@@ -260,7 +376,7 @@ class _DesktopSettingsDialogState extends State<_DesktopSettingsDialog> {
       padding: const EdgeInsets.only(bottom: 12),
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(22, 8, 16, 18),
+          padding: const EdgeInsets.fromLTRB(22, 12, 16, 18),
           child: Row(
             children: [
               TgAvatar(id: id, name: name, url: avatar, size: 62),
@@ -297,21 +413,18 @@ class _DesktopSettingsDialogState extends State<_DesktopSettingsDialog> {
                 ),
               ),
               SizedBox.square(
-                dimension: 38,
+                dimension: 40,
                 child: TgButton(
                   label: s('profileQr'),
-                  radius: 19,
+                  radius: 20,
                   padding: EdgeInsets.zero,
-                  onPressed: () {
-                    widget.onClose();
-                    openProfileQr(
-                      context,
-                      widget.app,
-                      s,
-                      user,
-                      () => widget.home.refresh(force: true),
-                    );
-                  },
+                  onPressed: () => openProfileQr(
+                    context,
+                    widget.app,
+                    s,
+                    user,
+                    () => widget.home.refresh(force: true),
+                  ),
                   child: Center(
                     child: VectorGraphic(
                       loader: const AssetBytesLoader(
@@ -331,113 +444,52 @@ class _DesktopSettingsDialogState extends State<_DesktopSettingsDialog> {
           ),
         ),
         _gap(palette),
-        _DesktopSettingsRow(
-          icon: 'msg_openprofile',
+        DesktopSettingsRow(
+          leading: TgIcon('msg_openprofile', size: 22, color: iconColor),
           title: s('myAccount'),
-          iconColor: iconColor,
-          onTap: () => _openAccounts(context, s),
+          onTap: () => _open(DesktopSettingsSection.account),
         ),
-        _DesktopSettingsRow(
-          icon: 'msg_gallery',
+        DesktopSettingsRow(
+          leading: desktopSettingsVecIcon('settings_chat.vec', iconColor),
           title: s('appearance'),
-          iconColor: iconColor,
-          onTap: () =>
-              setState(() => _page = _DesktopSettingsSubpage.appearance),
+          onTap: () => _open(DesktopSettingsSection.appearance),
         ),
-        _DesktopSettingsRow(
-          icon: 'msg_viewchats',
+        DesktopSettingsRow(
+          leading: desktopSettingsVecIcon('settings_folders.vec', iconColor),
           title: s('chatFolders'),
-          iconColor: iconColor,
-          onTap: () {
-            widget.onClose();
-            openProfilePage<void>(
-              context,
-              widget.app,
-              (_) => FolderSettings(
-                app: widget.app,
-                home: widget.home,
-                strings: s,
-              ),
-            );
-          },
+          onTap: () => _open(DesktopSettingsSection.folders),
         ),
-        _DesktopSettingsRow(
-          icon: 'msg_download',
+        DesktopSettingsRow(
+          leading: desktopSettingsVecIcon('settings_data.vec', iconColor),
           title: s('dataStorage'),
-          iconColor: iconColor,
-          onTap: () {
-            widget.onClose();
-            openProfilePage<void>(
-              context,
-              widget.app,
-              (_) => DataStoragePage(app: widget.app, folders: widget.home.folders),
-            );
-          },
+          onTap: () => _open(DesktopSettingsSection.dataStorage),
         ),
-        _DesktopSettingsRow(
-          icon: 'msg_permissions',
+        DesktopSettingsRow(
+          leading: desktopSettingsVecIcon('settings_language.vec', iconColor),
           title: s('language'),
           value: widget.app.locale.languageCode == 'zh' ? '简体中文' : 'English',
-          iconColor: iconColor,
-          onTap: widget.app.toggleLanguage,
+          onTap: () => _open(DesktopSettingsSection.language),
         ),
         _gap(palette),
-        _DesktopSettingsRow(
-          icon: 'msg_premium_prolfilestar',
+        DesktopSettingsRow(
+          leading: desktopSettingsVecIcon(
+            'settings_premium.vec',
+            const Color(0xff9b7bd2),
+          ),
           title: s('membership'),
-          iconColor: const Color(0xff9b7bd2),
-          onTap: () {
-            widget.onClose();
-            openProfilePage<void>(
-              context,
-              widget.app,
-              (_) => ProfileActivityPage(
-                app: widget.app,
-                strings: s,
-                activity: ProfileActivity.membership,
-              ),
-            );
-          },
+          onTap: () => _open(DesktopSettingsSection.membership),
         ),
-        _DesktopSettingsRow(
-          icon: 'menu_shop',
-          title: s('coinShop'),
-          iconColor: const Color(0xffe2962b),
-          onTap: () {
-            widget.onClose();
-            openProfilePage<void>(
-              context,
-              widget.app,
-              (_) => ProfileActivityPage(
-                app: widget.app,
-                strings: s,
-                activity: ProfileActivity.coinStore,
-              ),
-            );
-          },
+        DesktopSettingsRow(
+          leading: desktopSettingsVecIcon(
+            'settings_stars.vec',
+            const Color(0xffe2962b),
+          ),
+          title: s('coinStore'),
+          onTap: () => _open(DesktopSettingsSection.coinStore),
         ),
         _gap(palette),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-          child: SettingsAbout(strings: s),
-        ),
+        DesktopSettingsAboutSection(strings: s),
       ],
-    );
-  }
-
-  Future<void> _openAccounts(BuildContext context, Strings s) async {
-    widget.onClose();
-    await openProfilePage<void>(
-      context,
-      widget.app,
-      (_) => ProfileSubpage(
-        title: s('accounts'),
-        strings: s,
-        body: ListView(
-          padding: const EdgeInsets.symmetric(vertical: 12),
-          children: [SettingsAccountsCard(app: widget.app, strings: s)],
-        ),
-      ),
     );
   }
 
@@ -445,48 +497,4 @@ class _DesktopSettingsDialogState extends State<_DesktopSettingsDialog> {
     color: palette.groupedSurface,
     child: const SizedBox(height: 8),
   );
-}
-
-class _DesktopSettingsRow extends StatelessWidget {
-  const _DesktopSettingsRow({
-    required this.icon,
-    required this.title,
-    required this.iconColor,
-    required this.onTap,
-    this.value,
-  });
-
-  final String icon, title;
-  final String? value;
-  final Color iconColor;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = TgTheme.of(context);
-    return TgButton(
-      onPressed: onTap,
-      radius: 0,
-      padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 11),
-      child: Row(
-        children: [
-          TgIcon(icon, size: 22, color: iconColor),
-          const SizedBox(width: 24),
-          Expanded(
-            child: Text(
-              title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: tgDesktopText(14, palette.primaryText),
-            ),
-          ),
-          if (value != null)
-            Text(
-              value!,
-              style: tgDesktopText(14, palette.accentText),
-            ),
-        ],
-      ),
-    );
-  }
 }

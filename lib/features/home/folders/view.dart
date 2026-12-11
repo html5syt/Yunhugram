@@ -26,7 +26,12 @@ class FolderChatsView extends StatefulWidget {
   final Strings strings;
   final ValueChanged<Peer> onOpen;
   final ValueChanged<Conversation> onDelete;
-  final void Function(BuildContext anchor, Conversation conversation)? onMenu;
+  final void Function(
+    BuildContext anchor,
+    Conversation conversation,
+    Offset? position,
+  )?
+  onMenu;
   final double bottomPadding;
   final String? selected;
 

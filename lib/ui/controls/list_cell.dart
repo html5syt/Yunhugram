@@ -35,7 +35,7 @@ class TgListCell extends LeafRenderObjectWidget {
   final DesktopDialogKind desktopKind;
   final VoidCallback onTap;
   final VoidCallback? onLongPress;
-  final ValueChanged<BuildContext>? onContextMenu;
+  final void Function(BuildContext anchor, Offset? position)? onContextMenu;
 
   static double extent(BuildContext context, {bool contact = false}) =>
       _style(context, contact).extent(MediaQuery.textScalerOf(context));
@@ -74,7 +74,12 @@ class TgListCell extends LeafRenderObjectWidget {
       ..setPalette(TgTheme.of(context))
       ..setActions(
         onTap,
-        onContextMenu == null ? onLongPress : () => onContextMenu!(context),
+        onContextMenu == null
+            ? onLongPress
+            : () => onContextMenu!(context, null),
+        onSecondaryAt: onContextMenu == null
+            ? null
+            : (pos) => onContextMenu!(context, pos),
       );
   }
 
