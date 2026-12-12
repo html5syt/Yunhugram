@@ -1,6 +1,6 @@
 part of 'search.dart';
 
-/// 桌面对象搜索先画最近会话，再单列云湖返回的其他对象。
+/// 桌面搜索对齐 Telegram Desktop：顶部对象分类栏、空关键词下「常用联系人」头像条与「最近」记录、输入时本地+全局结果与键盘导航。
 class _DesktopSearchView extends StatefulWidget {
   const _DesktopSearchView({
     required this.search,
@@ -78,7 +78,6 @@ class _DesktopSearchViewState extends State<_DesktopSearchView> {
 
   int get _cursor => _indices[_highlight.value] ?? -1;
 
-  /// 保留编辑焦点，使用与鼠标悬停相同的颜色标记当前行。
   KeyEventResult _handleKey(KeyEvent event) {
     final keyboard = HardwareKeyboard.instance;
     if (event is KeyUpEvent ||
@@ -92,11 +91,11 @@ class _DesktopSearchViewState extends State<_DesktopSearchView> {
     if (key == LogicalKeyboardKey.enter ||
         key == LogicalKeyboardKey.numpadEnter) {
       if (event is KeyDownEvent) {
-        final selected = _cursor;
-        if (selected >= 0) {
-          widget.onOpen(_peerAt(selected));
-        } else if (_local.isNotEmpty) {
-          widget.onOpen(_local.first.peer);
+        final index = _cursor;
+        if (index >= 0) {
+          final peer = _peerAt(index);
+          widget.search._remember(peer);
+          widget.onOpen(peer);
         } else {
           widget.search._submitPending();
         }
@@ -124,7 +123,6 @@ class _DesktopSearchViewState extends State<_DesktopSearchView> {
     return KeyEventResult.handled;
   }
 
-  /// 首个全局结果连同它的分组标题一起滚入视口。
   void _reveal(int index, ScrollPosition position) {
     final rowTop =
         index * _rowHeight + (index >= _local.length ? _sectionHeight : 0);
@@ -151,15 +149,16 @@ class _DesktopSearchViewState extends State<_DesktopSearchView> {
     super.dispose();
   }
 
-  static final _wordBreak = RegExp(r'[\s\p{P}\p{S}]+', unicode: true);
-
-  /// 本地匹配对象名称和备注。输入中的每个词都须匹配词首。
-  static bool _matches(Peer peer, List<String> queryWords) {
-    if (queryWords.isEmpty) return true;
-    final words = '${peer.title} ${peer.name}'.toLowerCase().split(_wordBreak);
-    return queryWords.every(
-      (query) => words.any((word) => word.startsWith(query)),
+  Future<void> _clearRecent(BuildContext context, HomeSearch search) async {
+    final confirmed = await confirmTg(
+      context,
+      widget.strings,
+      widget.strings('clearRecentSearch'),
+      widget.strings('clearRecentSearchMessage'),
+      action: 'clear',
+      destructive: true,
     );
+    if (confirmed && context.mounted) search._clearRecent(null);
   }
 
   @override
@@ -174,90 +173,166 @@ class _DesktopSearchViewState extends State<_DesktopSearchView> {
     return ListenableBuilder(
       listenable: search,
       builder: (context, _) {
-        final words = search.query
-            .toLowerCase()
-            .split(_wordBreak)
-            .where((word) => word.isNotEmpty)
-            .toList(growable: false);
-        // 暂未添加桌面搜索建议与历史，空关键词时展示最近会话。
+        final tab = search.tab;
+        final query = search.query;
+        final known = {for (final row in widget.local) row.peer.key: row};
         final local = _local = [
           for (final row in widget.local)
-            if (_matches(row.peer, words)) row,
+            if (HomeSearch.matchesTab(row.peer, tab) &&
+                (tab == HomeSearchTab.messages
+                    ? HomeSearch.matchesMessage(row, query)
+                    : HomeSearch.matchesPeer(row.peer, query)))
+              row,
         ];
         final indices = _indices = {
           for (var i = 0; i < local.length; i++) local[i].peer.key: i,
         };
         final remote = _remote = <Peer>[];
-        for (final peer in search.peers) {
-          if (indices.containsKey(peer.key)) continue;
-          indices[peer.key] = local.length + remote.length;
-          remote.add(peer);
+        if (tab != HomeSearchTab.messages) {
+          for (final peer in search.peers) {
+            if (!HomeSearch.matchesTab(peer, tab) ||
+                indices.containsKey(peer.key)) {
+              continue;
+            }
+            indices[peer.key] = local.length + remote.length;
+            remote.add(peer);
+          }
         }
+        final recent = query.isEmpty && tab == HomeSearchTab.chats
+            ? [
+                for (final p in search._recent)
+                  if (HomeSearch.matchesTab(p, tab)) known[p.key]?.peer ?? p,
+              ]
+            : const <Peer>[];
         if (_cursor < 0) _clearHighlight();
         final now = DateTime.now();
-        return LoadState(
-          palette: palette,
-          strings: strings,
-          loading: search.loading,
-          error: search.error,
-          emptyLabel: 'noResults',
-          isEmpty: local.isEmpty && remote.isEmpty,
-          onRetry: () => search.change(search.query),
-          child: MouseRegion(
-            onHover: (_) => _clearHighlight(),
-            child: CustomScrollView(
-              controller: _scroll,
-              primary: false,
-              slivers: [
-                SliverFixedExtentList.builder(
-                  itemExtent: extent,
-                  itemCount: local.length,
-                  itemBuilder: (context, index) {
-                    final row = local[index];
-                    return homeConversationCell(
-                      row,
-                      time: desktopDialogDateLabel(
-                        strings,
-                        row.sentAt,
-                        now,
-                        shortDate: _calendar.date,
-                        shortTime: _calendar.time,
-                      ),
-                      selected: widget.selected == row.peer.key,
-                      keyboardSelection: _highlight,
-                      onTap: () => widget.onOpen(row.peer),
-                    );
-                  },
-                ),
-                if (remote.isNotEmpty) ...[
-                  SliverToBoxAdapter(
-                    child: TgSectionRow(
-                      title: strings('globalSearchResults'),
-                      style: TgSectionStyle.desktopSearch,
-                    ),
-                  ),
-                  SliverFixedExtentList.builder(
-                    itemExtent: extent,
-                    itemCount: remote.length,
-                    itemBuilder: (context, index) {
-                      final peer = remote[index];
-                      return TgListCell(
-                        key: ValueKey(peer.key),
-                        id: peer.key,
-                        title: peer.title,
-                        subtitle: '',
-                        avatar: peer.avatar,
-                        desktopKind: desktopKindOf(peer),
-                        selected: widget.selected == peer.key,
-                        keyboardSelection: _highlight,
-                        onTap: () => widget.onOpen(peer),
-                      );
-                    },
-                  ),
-                ],
-              ],
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            HomeSearchTabBar(
+              selected: tab,
+              strings: strings,
+              desktop: true,
+              onSelect: search.setTab,
             ),
-          ),
+            Expanded(
+              child: LoadState(
+                palette: palette,
+                strings: strings,
+                loading: search.loading,
+                error: search.error,
+                emptyLabel: 'noResults',
+                isEmpty: local.isEmpty && remote.isEmpty && recent.isEmpty,
+                onRetry: () => search.change(search.query),
+                child: MouseRegion(
+                  onHover: (_) => _clearHighlight(),
+                  child: CustomScrollView(
+                    controller: _scroll,
+                    primary: false,
+                    slivers: [
+                      if (query.isEmpty &&
+                          tab == HomeSearchTab.chats &&
+                          widget.local.isNotEmpty)
+                        SliverToBoxAdapter(
+                          child: HomeSearchTopPeers(
+                            conversations: widget.local,
+                            strings: strings,
+                            desktop: true,
+                            onOpen: (peer) {
+                              search._remember(peer);
+                              widget.onOpen(peer);
+                            },
+                          ),
+                        ),
+                      if (recent.isNotEmpty) ...[
+                        SliverToBoxAdapter(
+                          child: TgSectionRow(
+                            title: strings('recentSearch'),
+                            style: TgSectionStyle.desktopSearch,
+                            trailing: strings('clear'),
+                            onTrailingTap: () => _clearRecent(context, search),
+                          ),
+                        ),
+                        SliverFixedExtentList.builder(
+                          itemExtent: TgListCell.extent(context, contact: true),
+                          itemCount: recent.length,
+                          itemBuilder: (context, index) {
+                            final peer = recent[index];
+                            return TgListCell(
+                              key: ValueKey('recent_${peer.key}'),
+                              id: peer.key,
+                              title: peer.title,
+                              subtitle: '${strings('cloudId')} ${peer.id}',
+                              avatar: peer.avatar,
+                              contact: true,
+                              selected: peer.key == widget.selected,
+                              onTap: () {
+                                search._remember(peer);
+                                widget.onOpen(peer);
+                              },
+                            );
+                          },
+                        ),
+                      ],
+                      SliverFixedExtentList.builder(
+                        itemExtent: extent,
+                        itemCount: local.length,
+                        itemBuilder: (context, index) {
+                          final row = local[index];
+                          return homeConversationCell(
+                            row,
+                            time: desktopDialogDateLabel(
+                              strings,
+                              row.sentAt,
+                              now,
+                              shortDate: _calendar.date,
+                              shortTime: _calendar.time,
+                            ),
+                            selected: row.peer.key == widget.selected,
+                            keyboardSelection: _highlight,
+                            onTap: () {
+                              search._remember(row.peer);
+                              widget.onOpen(row.peer);
+                            },
+                          );
+                        },
+                      ),
+                      if (remote.isNotEmpty) ...[
+                        SliverToBoxAdapter(
+                          child: TgSectionRow(
+                            title: strings('globalSearchResults'),
+                            style: TgSectionStyle.desktopSearch,
+                          ),
+                        ),
+                        SliverFixedExtentList.builder(
+                          itemExtent: extent,
+                          itemCount: remote.length,
+                          itemBuilder: (context, index) {
+                            final peer = remote[index];
+                            return TgListCell(
+                              key: ValueKey(peer.key),
+                              id: peer.key,
+                              title: peer.title,
+                              subtitle: '${strings('cloudId')} ${peer.id}',
+                              avatar: peer.avatar,
+                              desktopKind: desktopKindOf(peer),
+                              selected: peer.key == widget.selected,
+                              keyboardSelection: _highlight,
+                              onTap: () {
+                                search._remember(peer);
+                                widget.onOpen(peer);
+                              },
+                            );
+                          },
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
         );
       },
     );

@@ -1,10 +1,12 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:vector_graphics/vector_graphics.dart';
+
 import '../button.dart';
+import '../motion.dart';
 import '../theme/theme.dart';
 
-/// 搜索按钮和打开后的输入框共用 `FragmentSearchField` 的尺寸和图标。
+/// 对照 Telegram Android 搜索栏：未激活为圆角搜索胶囊，激活后左侧切为返回键、聚焦描边高亮，右侧仅在有文本时显示清除键。
 class TgSearchField extends StatelessWidget {
   const TgSearchField({
     required this.label,
@@ -17,6 +19,7 @@ class TgSearchField extends StatelessWidget {
     this.active = false,
     super.key,
   });
+
   final String label, closeLabel;
   final TextEditingController controller;
   final FocusNode focusNode;
@@ -29,25 +32,45 @@ class TgSearchField extends StatelessWidget {
     final palette = TgTheme.of(context);
     final colors = palette.search;
     final hintStyle = Tg.text(15, color: colors.ink.withValues(alpha: .5));
-    final icon = _SearchIcon(colors.ink.withValues(alpha: .6));
+    final iconColor = colors.ink.withValues(alpha: .65);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
+      padding: const EdgeInsets.fromLTRB(8, 4, 8, 6),
       child: SizedBox(
         height: 40,
-        child: DecoratedBox(
+        child: AnimatedContainer(
+          duration: TgMotion.of(context, TgMotion.control),
+          curve: TgMotion.easeOutQuint,
           decoration: BoxDecoration(
-            color: colors.fill,
+            color: active ? palette.surface : colors.fill,
             borderRadius: const BorderRadius.all(Radius.circular(20)),
+            border: Border.all(
+              color: active
+                  ? palette.accentText.withValues(alpha: 0.7)
+                  : const Color(0x00000000),
+              width: 1.4,
+            ),
           ),
           child: active
               ? Row(
                   children: [
-                    Padding(
-                      padding: const EdgeInsetsDirectional.only(
-                        start: 12,
-                        end: 12,
+                    SizedBox(
+                      width: 40,
+                      height: 40,
+                      child: TgButton(
+                        key: const ValueKey('search_back_button'),
+                        label: closeLabel,
+                        onPressed: onClose,
+                        padding: EdgeInsets.zero,
+                        radius: 20,
+                        highlightColor: palette.rowHighlight,
+                        child: Center(
+                          child: TgIcon(
+                            'ic_ab_back',
+                            size: 20,
+                            color: iconColor,
+                          ),
+                        ),
                       ),
-                      child: icon,
                     ),
                     Expanded(
                       child: ListenableBuilder(
@@ -84,20 +107,36 @@ class TgSearchField extends StatelessWidget {
                         ),
                       ),
                     ),
-                    TgButton(
-                      label: closeLabel,
-                      onPressed: onClose,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 8,
-                      ),
-                      radius: 20,
-                      highlightColor: palette.rowHighlight,
-                      child: TgIcon(
-                        'miniplayer_close',
-                        size: 18,
-                        color: colors.ink.withValues(alpha: .6),
-                      ),
+                    ListenableBuilder(
+                      listenable: controller,
+                      builder: (context, _) {
+                        if (controller.text.isEmpty) {
+                          return const SizedBox(width: 10);
+                        }
+                        return SizedBox(
+                          width: 38,
+                          height: 40,
+                          child: TgButton(
+                            key: const ValueKey('search_clear_text'),
+                            label: closeLabel,
+                            onPressed: () {
+                              controller.clear();
+                              onChanged('');
+                              focusNode.requestFocus();
+                            },
+                            padding: EdgeInsets.zero,
+                            radius: 20,
+                            highlightColor: palette.rowHighlight,
+                            child: Center(
+                              child: TgIcon(
+                                'miniplayer_close',
+                                size: 18,
+                                color: iconColor,
+                              ),
+                            ),
+                          ),
+                        );
+                      },
                     ),
                   ],
                 )
@@ -108,8 +147,8 @@ class TgSearchField extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(horizontal: 12),
                   child: Row(
                     children: [
-                      icon,
-                      const SizedBox(width: 12),
+                      _SearchIcon(iconColor),
+                      const SizedBox(width: 10),
                       Expanded(
                         child: Text(
                           label,
@@ -133,8 +172,8 @@ class _SearchIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) => VectorGraphic(
     loader: const AssetBytesLoader('assets/telegram/outline_search_1_24.vec'),
-    height: 24,
-    width: 24,
+    height: 20,
+    width: 20,
     colorFilter: ColorFilter.mode(color, BlendMode.srcIn),
   );
 }

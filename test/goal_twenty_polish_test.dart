@@ -7,6 +7,8 @@ import 'package:yunhugram/app/app.dart';
 import 'package:yunhugram/app/controller.dart';
 import 'package:yunhugram/core/client.dart';
 import 'package:yunhugram/features/home/models.dart';
+import 'package:yunhugram/features/home/search.dart';
+import 'package:yunhugram/features/home/search_tabs.dart';
 import 'package:yunhugram/features/messages/a2ui/document.dart';
 import 'package:yunhugram/features/messages/bubbles/chat_html_view.dart';
 import 'package:yunhugram/features/messages/bubbles/chat_markdown.dart';
@@ -247,9 +249,13 @@ void main() {
     expect(docs.first.components.containsKey('s1_slider'), isTrue);
   });
 
-  testWidgets('竖屏搜索栏清除图标尺寸均衡为 18px', (tester) async {
+  testWidgets('搜索框与 Telegram 行为对齐：激活左返右清、支持分类标签、常用联系人、子串与云湖号匹配', (
+    tester,
+  ) async {
     final c = TextEditingController(text: 'abc');
     final f = FocusNode();
+    var closed = false;
+    var latest = 'abc';
     addTearDown(() {
       c.dispose();
       f.dispose();
@@ -266,14 +272,105 @@ void main() {
             controller: c,
             focusNode: f,
             onOpen: () {},
-            onClose: () {},
-            onChanged: (_) {},
+            onClose: () => closed = true,
+            onChanged: (v) => latest = v,
           ),
         ),
       ),
     );
     await tester.pumpAndSettle();
-    final icon = tester.widget<TgIcon>(find.byType(TgIcon));
-    expect(icon.size, 18);
+
+    // 激活态左侧为 20px 返回键，右侧为 18px 清除键
+    final backIcon = tester.widget<TgIcon>(
+      find.descendant(
+        of: find.byKey(const ValueKey('search_back_button')),
+        matching: find.byType(TgIcon),
+      ),
+    );
+    final clearIcon = tester.widget<TgIcon>(
+      find.descendant(
+        of: find.byKey(const ValueKey('search_clear_text')),
+        matching: find.byType(TgIcon),
+      ),
+    );
+    expect(backIcon.size, 20);
+    expect(clearIcon.size, 18);
+
+    // 点击清除键仅清空文字不退出搜索，点击返回键才退出搜索
+    await tester.tap(find.byKey(const ValueKey('search_clear_text')));
+    await tester.pumpAndSettle();
+    expect(c.text, isEmpty);
+    expect(latest, isEmpty);
+    expect(closed, isFalse);
+    expect(find.byKey(const ValueKey('search_clear_text')), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('search_back_button')));
+    await tester.pumpAndSettle();
+    expect(closed, isTrue);
+
+    // 验证中文字串与云湖号匹配 + 分类标签过滤
+    const groupPeer = Peer(id: '2885433', type: 2, name: 'Yunhugram测试群');
+    const botPeer = Peer(id: '9001', type: 3, name: '留声机');
+    expect(HomeSearch.matchesPeer(groupPeer, '测试'), isTrue);
+    expect(HomeSearch.matchesPeer(groupPeer, '2885'), isTrue);
+    expect(HomeSearch.matchesTab(groupPeer, HomeSearchTab.groups), isTrue);
+    expect(HomeSearch.matchesTab(groupPeer, HomeSearchTab.bots), isFalse);
+    expect(HomeSearch.matchesTab(botPeer, HomeSearchTab.bots), isTrue);
+
+    // 验证桌面搜索展示分类标签栏与「常用联系人」头像条
+    final client = _TwentyFakeClient();
+    final search = HomeSearch(client);
+    addTearDown(() {
+      search.dispose();
+      client.dispose();
+    });
+    final convs = [
+      Conversation(
+        peer: groupPeer,
+        preview: '今天天气不错',
+        sentAt: DateTime(2026, 12, 12, 12, 0),
+        unread: 3,
+        muted: false,
+        mentioned: false,
+      ),
+      Conversation(
+        peer: botPeer,
+        preview: '机器人推送',
+        sentAt: DateTime(2026, 12, 12, 11, 0),
+        unread: 0,
+        muted: false,
+        mentioned: false,
+      ),
+    ];
+    await tester.pumpWidget(
+      TgTheme(
+        palette: tgAccentPalette(
+          Brightness.light,
+          TgAccent.classic,
+          desktop: true,
+        ),
+        child: Directionality(
+          textDirection: TextDirection.ltr,
+          child: SearchView(
+            search: search,
+            strings: const Strings(Locale('zh')),
+            local: convs,
+            onOpen: (_) {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(HomeSearchTabBar), findsOneWidget);
+    expect(find.byType(HomeSearchTopPeers), findsOneWidget);
+    expect(find.bySemanticsLabel('常用联系人'), findsOneWidget);
+    expect(find.text('3'), findsOneWidget);
+
+    // 切换到「机器人」分类仅保留机器人
+    await tester.tap(find.byKey(const ValueKey('search_tab_bots')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('3:9001')), findsOneWidget);
+    expect(find.byKey(const ValueKey('2:2885433')), findsNothing);
   });
 }

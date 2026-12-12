@@ -76,6 +76,12 @@ class _ChatBoardsPageState extends State<ChatBoardsPage> {
   DesktopBubbleTail? _tail;
   bool _sidebarLayout = false;
 
+  void _ensureTail(BuildContext context, bool desktop) {
+    if (!desktop) return;
+    final tail = _tail ??= DesktopBubbleTail();
+    tail.resolve(createLocalImageConfiguration(context));
+  }
+
   /// `null` 表示「全部」选项卡；非空表示单个看板索引。
   late int? _selectedIndex = widget.initialBoardIndex != null &&
           widget.initialBoardIndex! >= 0 &&
@@ -343,9 +349,7 @@ class _ChatBoardsPageState extends State<ChatBoardsPage> {
   Widget build(BuildContext context) {
     final palette = TgTheme.of(context);
     final desktop = tgIsDesktopLayout(context);
-    if (desktop) {
-      _tail ??= DesktopBubbleTail();
-    }
+    _ensureTail(context, desktop);
     final title = widget.groupTitle.trim().isNotEmpty
         ? widget.groupTitle.trim()
         : widget.strings('chatBoard');

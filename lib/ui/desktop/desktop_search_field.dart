@@ -42,7 +42,7 @@ class _TgDesktopSearchFieldState extends State<TgDesktopSearchField>
   final _highlight = ValueNotifier(false), _hover = ValueNotifier(false);
   late final _focusProgress = AnimationController(
     vsync: this,
-    value: widget.focusNode.hasFocus ? 1 : 0,
+    value: (widget.active || widget.focusNode.hasFocus) ? 1 : 0,
     duration: const Duration(milliseconds: 150),
   );
   bool _reduceMotion = false;
@@ -60,7 +60,7 @@ class _TgDesktopSearchFieldState extends State<TgDesktopSearchField>
   void didChangeDependencies() {
     super.didChangeDependencies();
     _reduceMotion = MediaQuery.disableAnimationsOf(context);
-    if (_reduceMotion) _focusProgress.value = widget.focusNode.hasFocus ? 1 : 0;
+    if (_reduceMotion) _focusProgress.value = (widget.active || widget.focusNode.hasFocus) ? 1 : 0;
   }
 
   @override
@@ -76,12 +76,24 @@ class _TgDesktopSearchFieldState extends State<TgDesktopSearchField>
       widget.controller.addListener(_textChanged);
       _lastDispatched = widget.controller.text;
     }
+    if (oldWidget.active != widget.active) {
+      _syncFocusVisual();
+    }
+  }
+
+  void _syncFocusVisual() {
+    final target = (widget.active || widget.focusNode.hasFocus) ? 1.0 : 0.0;
+    if (_reduceMotion) {
+      _focusProgress.value = target;
+    } else {
+      _focusProgress.animateTo(target);
+    }
   }
 
   void _focusChanged() {
     final focused = widget.focusNode.hasFocus;
     if (focused && !widget.active) widget.onOpen();
-    final target = focused ? 1.0 : 0.0;
+    final target = (widget.active || focused) ? 1.0 : 0.0;
     if (_reduceMotion) {
       _focusProgress.value = target;
     } else {

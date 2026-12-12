@@ -1,6 +1,6 @@
 part of 'search.dart';
 
-/// 移动端先显示最近与本地对象，再显示云湖返回的新对象。
+/// 移动端搜索对齐 Telegram Android：分类选项卡、空关键词下「常用联系人」头像栏与「最近搜索」，输入时支持名称/云湖号/消息搜索与去重。
 class _MobileSearchView extends StatelessWidget {
   const _MobileSearchView({
     required this.search,
@@ -19,52 +19,143 @@ class _MobileSearchView extends StatelessWidget {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: search,
     builder: (context, _) {
-      final query = search.query.toLowerCase();
+      final query = search.query;
+      final tab = search.tab;
       final known = {for (final row in local) row.peer.key: row.peer};
-      bool matches(Peer p) =>
-          p.title.toLowerCase().contains(query) ||
-          p.name.toLowerCase().contains(query);
       final seen = <String>{};
       final recent = [for (final p in search._recent) known[p.key] ?? p]
-          .where(matches)
+          .where(
+            (p) =>
+                HomeSearch.matchesTab(p, tab) &&
+                HomeSearch.matchesPeer(p, query),
+          )
           .take(query.isEmpty ? search._recent.length : _filteredRecentLimit)
           .toList();
       seen.addAll(recent.map((p) => p.key));
-      if (query.isEmpty && recent.isEmpty) return const SizedBox.expand();
-      final chats = [
-        if (query.isNotEmpty)
-          for (final p in known.values)
-            if (matches(p) && seen.add(p.key)) p,
-      ];
+
+      final showTopPeers =
+          query.isEmpty && tab == HomeSearchTab.chats && local.isNotEmpty;
+
+      final List<Peer> chats;
+      final List<Conversation> messageRows;
+      if (tab == HomeSearchTab.messages) {
+        chats = const [];
+        messageRows = [
+          if (query.isNotEmpty)
+            for (final row in local)
+              if (HomeSearch.matchesMessage(row, query)) row,
+        ];
+      } else {
+        messageRows = const [];
+        chats = [
+          if (query.isNotEmpty)
+            for (final p in known.values)
+              if (HomeSearch.matchesTab(p, tab) &&
+                  HomeSearch.matchesPeer(p, query) &&
+                  seen.add(p.key))
+                p,
+        ];
+      }
+
       final global = [
-        for (final p in search.peers)
-          if (seen.add(p.key)) known[p.key] ?? p,
+        if (tab != HomeSearchTab.messages)
+          for (final p in search.peers)
+            if (HomeSearch.matchesTab(p, tab) && seen.add(p.key))
+              known[p.key] ?? p,
       ];
-      return LoadState(
-        palette: TgTheme.of(context),
-        strings: strings,
-        loading: search.loading,
-        error: search.error,
-        emptyLabel: 'noResults',
-        isEmpty: recent.isEmpty && chats.isEmpty && global.isEmpty,
-        onRetry: () => search.change(search.query),
-        child: CustomScrollView(
-          key: ValueKey(search.query),
-          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-          slivers: [
-            ..._section(
-              context,
-              'recentSearch',
-              recent,
-              onClear: () => _clear(
-                context,
-                query.isEmpty ? null : recent.map((p) => p.key).toSet(),
-              ),
-            ),
-            ..._section(context, 'searchLocalChats', chats),
-            ..._section(context, 'globalSearch', global),
-          ],
-        ),
+
+      final isEmpty =
+          !showTopPeers &&
+          recent.isEmpty &&
+          chats.isEmpty &&
+          messageRows.isEmpty &&
+          global.isEmpty;
+
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          HomeSearchTabBar(
+            selected: tab,
+            strings: strings,
+            desktop: false,
+            onSelect: search.setTab,
+          ),
+          Expanded(
+            child: query.isEmpty && recent.isEmpty && !showTopPeers
+                ? const SizedBox.expand()
+                : LoadState(
+                    palette: TgTheme.of(context),
+                    strings: strings,
+                    loading: search.loading,
+                    error: search.error,
+                    emptyLabel: 'noResults',
+                    isEmpty: isEmpty,
+                    onRetry: () => search.change(search.query),
+                    child: CustomScrollView(
+                      key: ValueKey('${tab.name}:$query'),
+                      keyboardDismissBehavior:
+                          ScrollViewKeyboardDismissBehavior.onDrag,
+                      slivers: [
+                        if (showTopPeers)
+                          SliverToBoxAdapter(
+                            child: HomeSearchTopPeers(
+                              conversations: local,
+                              strings: strings,
+                              desktop: false,
+                              onOpen: (peer) {
+                                FocusScope.of(context).unfocus();
+                                search._remember(peer);
+                                onOpen(peer);
+                              },
+                            ),
+                          ),
+                        ..._section(
+                          context,
+                          'recentSearch',
+                          recent,
+                          onClear: () => _clear(
+                            context,
+                            query.isEmpty
+                                ? null
+                                : recent.map((p) => p.key).toSet(),
+                          ),
+                        ),
+                        ..._section(context, 'searchLocalChats', chats),
+                        if (messageRows.isNotEmpty) ...[
+                          SliverToBoxAdapter(
+                            child: TgSectionRow(
+                              title: strings('searchTabMessages'),
+                            ),
+                          ),
+                          SliverFixedExtentList.builder(
+                            itemExtent: TgListCell.extent(context),
+                            itemCount: messageRows.length,
+                            itemBuilder: (context, index) {
+                              final row = messageRows[index];
+                              return homeConversationCell(
+                                row,
+                                time: androidDialogDateLabel(
+                                  strings,
+                                  row.sentAt,
+                                  DateTime.now(),
+                                  use24h: MediaQuery.alwaysUse24HourFormatOf(context),
+                                ),
+                                selected: false,
+                                onTap: () {
+                                  FocusScope.of(context).unfocus();
+                                  search._remember(row.peer);
+                                  onOpen(row.peer);
+                                },
+                              );
+                            },
+                          ),
+                        ],
+                        ..._section(context, 'globalSearch', global),
+                      ],
+                    ),
+                  ),
+          ),
+        ],
       );
     },
   );

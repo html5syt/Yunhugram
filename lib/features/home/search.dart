@@ -14,15 +14,17 @@ import '../../ui/controls/section_row.dart';
 import '../../ui/theme/theme.dart';
 import 'conversation_cell.dart';
 import 'models.dart';
+import 'search_tabs.dart';
 
 part 'desktop_search.dart';
 part 'mobile_search.dart';
 
-/// 输入停止后查询；过期响应不覆盖最新关键词结果。
+/// 输入停止后查询；过期响应不覆盖最新关键词结果，并支持 Telegram 分类筛选、常用联系人与最近历史。
 class HomeSearch extends ChangeNotifier {
   HomeSearch(this.client);
   final CoreClient client;
   String query = '';
+  HomeSearchTab tab = HomeSearchTab.chats;
   List<Peer> peers = [];
   bool loading = false;
   String? error;
@@ -30,12 +32,18 @@ class HomeSearch extends ChangeNotifier {
   int _revision = 0;
   bool _disposed = false;
   KeyEventResult Function(KeyEvent)? _desktopKeys;
-  // 历史随当前账号的主页销毁，尚不写入本地缓存。
   final _recent = <Peer>[];
+
+  void setTab(HomeSearchTab next) {
+    if (tab == next) return;
+    tab = next;
+    notifyListeners();
+  }
 
   void _remember(Peer peer) {
     _recent.removeWhere((p) => p.key == peer.key);
     _recent.insert(0, peer);
+    if (_recent.length > 20) _recent.removeLast();
     notifyListeners();
   }
 
@@ -46,6 +54,29 @@ class HomeSearch extends ChangeNotifier {
       _recent.removeWhere((p) => matching.contains(p.key));
     }
     notifyListeners();
+  }
+
+  static bool matchesTab(Peer peer, HomeSearchTab tab) => switch (tab) {
+    HomeSearchTab.chats || HomeSearchTab.messages => true,
+    HomeSearchTab.users => peer.type == 1,
+    HomeSearchTab.groups => peer.type == 2,
+    HomeSearchTab.bots => peer.type == 3,
+  };
+
+  /// 同时支持中英文子串匹配、备注匹配与云湖号精确/片段匹配。
+  static bool matchesPeer(Peer peer, String rawQuery) {
+    final q = rawQuery.trim().toLowerCase();
+    if (q.isEmpty) return true;
+    final tokens = q.split(RegExp(r'\s+')).where((t) => t.isNotEmpty);
+    final hay = '${peer.title} ${peer.name} ${peer.id}'.toLowerCase();
+    return tokens.every(hay.contains);
+  }
+
+  static bool matchesMessage(Conversation row, String rawQuery) {
+    final q = rawQuery.trim().toLowerCase();
+    if (q.isEmpty) return row.preview.trim().isNotEmpty;
+    return row.preview.toLowerCase().contains(q) ||
+        matchesPeer(row.peer, rawQuery);
   }
 
   KeyEventResult handleDesktopKey(KeyEvent event) =>
