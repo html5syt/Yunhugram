@@ -1,11 +1,17 @@
 import 'dart:async';
+import 'dart:io';
 
+import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:path_provider/path_provider.dart';
+
+import '../features/messages/media/transfer.dart';
 
 /// 跨平台系统通知与桌面独立通知窗口管理服务：
-/// - Android：申请 Android 13+ POST_NOTIFICATIONS 权限并发送到系统通知通道；
-/// - Windows：支持 Telegram Desktop 风格独立置顶悬浮通知窗口（位于主窗口外）或系统通知。
+/// - Android：申请 Android 13+ POST_NOTIFICATIONS 权限并以聊天头像大图标发送到系统通知通道；
+/// - Windows：支持独立悬浮通知窗口或系统通知（含聊天头像图标与任务栏闪动），并播放 Telegram 默认或自定义提示音。
 class NotificationService {
   NotificationService._();
 
@@ -13,6 +19,8 @@ class NotificationService {
   static const _channel = MethodChannel('yunhugram/notifications');
 
   bool _bound = false;
+  AudioPlayer? _soundPlayer;
+  final _avatarCache = <String, String>{};
   void Function(String chatId, int chatType)? onOpenChat;
 
   void bind({void Function(String chatId, int chatType)? onOpenChat}) {
@@ -82,6 +90,59 @@ class NotificationService {
     } catch (_) {}
   }
 
+  /// 播放自定义提示音或内置 Telegram 默认提示音。
+  Future<void> playNotificationSound([String customPath = '']) async {
+    if (kIsWeb) return;
+    if (WidgetsBinding.instance.runtimeType.toString().contains('Test')) return;
+    try {
+      final player = _soundPlayer ??= AudioPlayer();
+      await player.stop();
+      await player.setReleaseMode(ReleaseMode.stop);
+      if (customPath.isNotEmpty && await File(customPath).exists()) {
+        await player.play(DeviceFileSource(customPath));
+      } else {
+        await player.play(AssetSource('telegram/notification_default.wav'));
+      }
+    } catch (_) {
+      // 音频设备不可用时不影响通知展示。
+    }
+  }
+
+  /// 将聊天头像下载缓存到本地供原生系统/悬浮通知直接绘制。
+  Future<String> _resolveAvatarPath(String avatarUrl) async {
+    if (kIsWeb || avatarUrl.trim().isEmpty) return '';
+    if (WidgetsBinding.instance.runtimeType.toString().contains('Test')) {
+      return '';
+    }
+    final cached = _avatarCache[avatarUrl];
+    if (cached != null && await File(cached).exists()) return cached;
+    final uri = Uri.tryParse(avatarUrl);
+    if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https')) {
+      return '';
+    }
+    try {
+      final tempRoot = await getTemporaryDirectory();
+      final dir = Directory(
+        '${tempRoot.path}${Platform.pathSeparator}yunhugram_cache',
+      );
+      if (!await dir.exists()) await dir.create(recursive: true);
+      final hash = avatarUrl.hashCode.toUnsigned(32).toRadixString(16);
+      final file = File('${dir.path}${Platform.pathSeparator}avatar_$hash.img');
+      if (!await file.exists() || await file.length() == 0) {
+        final transfer = ChatMediaTransfer();
+        try {
+          await transfer.save(uri, file, (_) {});
+        } finally {
+          transfer.close();
+        }
+      }
+      _avatarCache[avatarUrl] = file.path;
+      return file.path;
+    } catch (_) {
+      return '';
+    }
+  }
+
   /// 发送一条消息通知到系统通知栏（Android）或独立悬浮桌面通知窗口/系统通知（Windows）。
   Future<void> showMessageNotification({
     required String chatId,
@@ -94,21 +155,30 @@ class NotificationService {
     required String corner,
     required int maxCount,
     required bool dark,
+    String avatarUrl = '',
+    String customSoundPath = '',
+    bool flashTaskbar = true,
     int? accentRgb,
   }) async {
     if (kIsWeb) return;
+    final avatarPath = await _resolveAvatarPath(avatarUrl);
+    if (sound) {
+      unawaited(playNotificationSound(customSoundPath));
+    }
     try {
       await _channel.invokeMethod<void>('showNotification', {
         'chatId': chatId,
         'chatType': chatType,
         'title': title,
         'body': body,
-        'sound': sound,
+        'sound': false,
         'vibrate': vibrate,
         'useNative': useNative,
         'corner': corner,
         'maxCount': maxCount,
         'dark': dark,
+        'avatarPath': avatarPath,
+        'flashTaskbar': flashTaskbar,
         'accentRgb': accentRgb ?? 0x229af0,
       });
     } on MissingPluginException {

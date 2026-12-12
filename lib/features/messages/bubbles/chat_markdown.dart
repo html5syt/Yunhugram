@@ -15,6 +15,7 @@ import '../../../ui/platform.dart';
 import '../../../ui/theme/theme.dart';
 import '../../profile/subpage.dart';
 import 'chat_html.dart';
+import 'chat_html_view.dart';
 
 List<md.Node> _parse(String source) => md.Document(
   extensionSet: md.ExtensionSet.gitHubFlavored,
@@ -81,7 +82,16 @@ class _ChatDocumentViewState extends State<ChatDocumentView> {
   }
 
   @override
-  Widget build(BuildContext context) => FutureBuilder<List<md.Node>>(
+  Widget build(BuildContext context) {
+    if (widget.format == ChatDocumentFormat.html) {
+      return ChatHtmlRichView(
+        source: widget.source,
+        strings: widget.strings,
+        author: widget.author,
+        subtitle: widget.subtitle,
+      );
+    }
+    return FutureBuilder<List<md.Node>>(
     future: _parsed,
     builder: (context, state) {
       final palette = TgTheme.of(context);
@@ -157,6 +167,7 @@ class _ChatDocumentViewState extends State<ChatDocumentView> {
       );
     },
   );
+  }
 }
 
 /// 以全屏阅读页（桌面端为居中阅读弹窗）展示任意文本、Markdown 或 HTML 内容，支持复制、链接跳转与键盘返回。

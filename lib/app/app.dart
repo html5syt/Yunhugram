@@ -15,6 +15,7 @@ import '../ui/platform.dart';
 import '../ui/progress.dart';
 import '../ui/theme/preferences.dart';
 import '../ui/theme/theme.dart';
+import '../ui/theme/theme_reveal.dart';
 import '../ui/theme/window_chrome.dart';
 import 'controller.dart';
 
@@ -79,25 +80,26 @@ class YunhugramApp extends StatelessWidget {
                 style: Tg.text(14, color: palette.primaryText),
                 child: AnnotatedRegion<SystemUiOverlayStyle>(
                   value: TgTheme.barsOn(palette.surface),
-                  child: body,
+                  child: TgThemeRevealHost(
+                    brightness: brightness,
+                    child: body,
+                  ),
                 ),
               ),
             ),
           );
           final disableAnim = prefs.animationsDisabled || mq.disableAnimations;
           final scaled = (prefs.interfaceScale - 1.0).abs() > 0.01;
-          if (disableAnim != mq.disableAnimations || scaled) {
-            return MediaQuery(
-              data: mq.copyWith(
-                disableAnimations: disableAnim,
-                textScaler: scaled
-                    ? TextScaler.linear(prefs.interfaceScale)
-                    : mq.textScaler,
-              ),
-              child: content,
-            );
-          }
-          return content;
+          // 始终保持固定深度的 MediaQuery 节点，避免切换动画/缩放设置时重排 Navigator 导致 InheritedWidget 祖先断言崩溃。
+          return MediaQuery(
+            data: mq.copyWith(
+              disableAnimations: disableAnim,
+              textScaler: scaled
+                  ? TextScaler.linear(prefs.interfaceScale)
+                  : mq.textScaler,
+            ),
+            child: content,
+          );
         },
         onGenerateRoute: (settings) => PageRouteBuilder<void>(
           settings: settings,

@@ -263,11 +263,10 @@ class _ProfileViewState extends State<ProfileView> {
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
               child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                 children: [
                   for (final (label, value) in stats)
                     if (value is num)
-                      Flexible(
+                      Expanded(
                         child: Text.rich(
                           TextSpan(
                             children: [

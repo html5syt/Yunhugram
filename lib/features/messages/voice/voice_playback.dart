@@ -1,7 +1,11 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
+import 'package:path_provider/path_provider.dart';
+
+import '../media/transfer.dart';
 
 /// 语音播放状态快照，仅语音气泡订阅，避免刷新无关消息。
 typedef VoicePlaybackState = ({
@@ -20,7 +24,7 @@ const VoicePlaybackState _idleVoice = (
   duration: Duration.zero,
 );
 
-/// 每个聊天共用一个语音播放器，支持播放、暂停、续播与拖动波形跳转进度。
+/// 每个聊天共用一个语音播放器：先经带云湖来源请求头的传输器缓存到本地再播放，兼容 Windows 与 Android。
 class ChatVoicePlayback extends ValueNotifier<VoicePlaybackState> {
   ChatVoicePlayback() : super(_idleVoice);
 
@@ -30,6 +34,7 @@ class ChatVoicePlayback extends ValueNotifier<VoicePlaybackState> {
   StreamSubscription<Duration>? _durationSub;
   Future<void>? _pending;
   Uri? _currentUri;
+  final _cache = <Uri, String>{};
   bool _closed = false;
 
   /// 当前正在播放或暂停的消息编号。
@@ -73,6 +78,47 @@ class ChatVoicePlayback extends ValueNotifier<VoicePlaybackState> {
     } on Exception {
       // 部分音频源未就绪时忽略本次跳转错误。
     }
+  }
+
+  String _extFromUri(Uri uri) {
+    final seg = uri.pathSegments.lastOrNull ?? '';
+    final dot = seg.lastIndexOf('.');
+    if (dot > 0 && seg.length - dot <= 6) {
+      final ext = seg.substring(dot).toLowerCase();
+      if (const {'.m4a', '.mp4', '.mp3', '.wav', '.ogg', '.aac', '.amr'}
+          .contains(ext)) {
+        return ext;
+      }
+    }
+    return '.m4a';
+  }
+
+  Future<Source> _resolveSource(Uri uri) async {
+    if (uri.scheme == 'file') {
+      return DeviceFileSource(uri.toFilePath());
+    }
+    final cached = _cache[uri];
+    if (cached != null && await File(cached).exists()) {
+      return DeviceFileSource(cached);
+    }
+    final tempRoot = await getTemporaryDirectory();
+    final dir = Directory(
+      '${tempRoot.path}${Platform.pathSeparator}yunhugram_cache',
+    );
+    if (!await dir.exists()) await dir.create(recursive: true);
+    final ext = _extFromUri(uri);
+    final hash = uri.toString().hashCode.toUnsigned(32).toRadixString(16);
+    final file = File('${dir.path}${Platform.pathSeparator}voice_$hash$ext');
+    if (!await file.exists() || await file.length() == 0) {
+      final transfer = ChatMediaTransfer();
+      try {
+        await transfer.save(uri, file, (_) {});
+      } finally {
+        transfer.close();
+      }
+    }
+    _cache[uri] = file.path;
+    return DeviceFileSource(file.path);
   }
 
   Future<void> _toggle(
@@ -119,7 +165,10 @@ class ChatVoicePlayback extends ValueNotifier<VoicePlaybackState> {
         position: Duration.zero,
         duration: total,
       );
-      await player.play(UrlSource(uri.toString(), mimeType: 'audio/mp4'));
+      final source = await _resolveSource(uri);
+      if (_closed) return;
+      await player.setReleaseMode(ReleaseMode.stop);
+      await player.play(source);
     } catch (_) {
       if (!_closed) {
         _currentUri = null;
@@ -160,7 +209,7 @@ class ChatVoicePlayback extends ValueNotifier<VoicePlaybackState> {
       final total = value.duration;
       final progress = total > Duration.zero
           ? (position.inMilliseconds / total.inMilliseconds).clamp(0.0, 1.0)
-          : 0.0;
+          : value.progress;
       value = (
         id: value.id,
         playing: value.playing,
@@ -172,26 +221,15 @@ class ChatVoicePlayback extends ValueNotifier<VoicePlaybackState> {
     return player;
   }
 
-  Future<void> _finish() async {
-    try {
-      await _pending;
-    } on Exception {
-      // 播放失败由打开语音的操作提示。
-    }
-    try {
-      await _completed?.cancel();
-      await _positionSub?.cancel();
-      await _durationSub?.cancel();
-      await _player?.dispose();
-    } on Exception {
-      // 播放设备可能已断开。
-    }
-  }
-
   @override
   void dispose() {
     _closed = true;
-    unawaited(_finish());
+    unawaited(_completed?.cancel());
+    unawaited(_positionSub?.cancel());
+    unawaited(_durationSub?.cancel());
+    final player = _player;
+    _player = null;
+    if (player != null) unawaited(player.dispose());
     super.dispose();
   }
 }

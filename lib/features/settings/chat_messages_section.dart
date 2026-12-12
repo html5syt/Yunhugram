@@ -3,9 +3,7 @@ import 'package:flutter/widgets.dart';
 import '../../app/controller.dart';
 import '../../l10n/strings.dart';
 import '../../ui/controls/selection_marks.dart';
-import '../../ui/theme/theme.dart';
 import 'card.dart';
-import 'preferences_pages.dart';
 import 'row.dart';
 
 /// 复刻 Telegram 聊天设置中的「消息」与「会话列表」分组（发送按键单选、双击行为与常用交互复选框）。
@@ -17,7 +15,6 @@ class ChatMessagesSettingsSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = Strings(app.locale);
-    final palette = TgTheme.of(context);
     final prefs = app.preferences;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -30,10 +27,6 @@ class ChatMessagesSettingsSection extends StatelessWidget {
             SettingsRow(
               leading: TgRadioMark(selected: prefs.sendWithEnter),
               title: s('sendByEnterOption'),
-              trailing: SettingsBellIcon(
-                color: palette.secondaryText,
-                size: 19,
-              ),
               onTap: () => app.updatePreferences(sendWithEnter: true),
             ),
             SettingsRow(

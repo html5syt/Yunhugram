@@ -4,6 +4,7 @@ import '../../ui/controls/peer_heading.dart';
 import '../../ui/glass/glass_action.dart';
 import '../../ui/glass/glass_back_button.dart';
 import '../../ui/glass/glass_surface.dart';
+import '../../ui/avatar.dart';
 import '../../ui/theme/theme.dart';
 import '../home/models.dart';
 
@@ -72,11 +73,33 @@ class ChatAndroidHeader extends StatelessWidget {
                 colors: colors,
                 solid: TgGlassSurface.prefersSolidOf(context),
                 child: _clickable(
-                  TgPeerHeading(
-                    id: peer.key,
-                    title: peer.title,
-                    subtitle: subtitle,
-                    avatar: peer.avatar,
+                  Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      TgPeerHeading(
+                        id: peer.key,
+                        title: peer.title,
+                        subtitle: subtitle,
+                        avatar: peer.avatar,
+                      ),
+                      PositionedDirectional(
+                        start: 4,
+                        top: 4,
+                        width: 36,
+                        height: 36,
+                        child: IgnorePointer(
+                          child: Hero(
+                            tag: 'peer_profile_avatar_${peer.id}',
+                            child: TgAvatar(
+                              id: peer.id,
+                              name: peer.title,
+                              url: peer.avatar,
+                              size: 36,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),

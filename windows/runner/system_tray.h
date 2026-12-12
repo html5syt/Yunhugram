@@ -3,7 +3,10 @@
 
 #include <windows.h>
 #include <shellapi.h>
+#include <shobjidl.h>
+#include <wrl/client.h>
 
+#include <cstdint>
 #include <functional>
 #include <string>
 
@@ -23,7 +26,7 @@ struct TrayConfig {
   std::wstring tooltip = L"Yunhugram";
 };
 
-/// 复刻 Telegram Desktop 的 Windows 系统托盘图标与右键菜单管理。
+/// 复刻 Telegram Desktop 的 Windows 系统托盘图标、右键菜单、任务栏未读数角标与聊天头像系统通知。
 class SystemTrayManager {
  public:
   struct Callbacks {
@@ -43,7 +46,8 @@ class SystemTrayManager {
   void HideMainWindow();
   void ToggleMainWindow();
   void ShowNativeToast(const std::wstring& title, const std::wstring& body,
-                       bool sound);
+                       bool sound, const std::wstring& avatar_path = L"",
+                       uint32_t accent_rgb = 0x229AF0);
 
   bool HandleTrayMessage(WPARAM wparam, LPARAM lparam);
   bool HandleCommand(UINT command_id);
@@ -54,6 +58,7 @@ class SystemTrayManager {
  private:
   void AddOrUpdateIcon();
   void RemoveIcon();
+  void UpdateTaskbarBadge(int unread_count);
   void ShowContextMenu();
   bool IsMainWindowVisibleAndActive() const;
 
@@ -63,6 +68,10 @@ class SystemTrayManager {
   bool initialized_ = false;
   bool icon_added_ = false;
   DWORD last_click_tick_ = 0;
+  Microsoft::WRL::ComPtr<ITaskbarList3> taskbar_;
+  HICON badge_icon_ = nullptr;
+  HICON toast_icon_ = nullptr;
+  int last_badge_count_ = -1;
 };
 
 #endif  // RUNNER_SYSTEM_TRAY_H_

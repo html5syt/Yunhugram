@@ -10,6 +10,7 @@
 #include <memory>
 #include <string>
 
+#include "media_overlay.h"
 #include "notification_windows.h"
 #include "system_tray.h"
 #include "win32_window.h"
@@ -47,6 +48,7 @@ class FlutterWindow : public Win32Window {
       notification_channel_;
   SystemTrayManager tray_;
   DesktopNotificationManager notifications_;
+  DesktopMediaOverlay media_overlay_;
   bool is_maximized_ = false;
   bool custom_theme_applied_ = false;
   HWND child_hwnd_ = nullptr;

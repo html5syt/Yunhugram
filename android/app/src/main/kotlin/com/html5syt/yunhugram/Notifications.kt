@@ -9,6 +9,13 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
+import android.graphics.Rect
 import android.os.Build
 import android.provider.Settings
 import io.flutter.embedding.engine.FlutterEngine
@@ -55,6 +62,7 @@ class NotificationBridge(private val activity: Activity) {
                         body = call.argument<String>("body") ?: "",
                         sound = call.argument<Boolean>("sound") ?: true,
                         vibrate = call.argument<Boolean>("vibrate") ?: true,
+                        avatarPath = call.argument<String>("avatarPath") ?: "",
                     )
                     result.success(null)
                 }
@@ -183,6 +191,7 @@ class NotificationBridge(private val activity: Activity) {
         body: String,
         sound: Boolean,
         vibrate: Boolean,
+        avatarPath: String = "",
     ) {
         if (!hasNotificationPermission()) return
         ensureChannels()
@@ -216,8 +225,30 @@ class NotificationBridge(private val activity: Activity) {
             .setContentText(body)
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
+        loadCircularAvatar(avatarPath)?.let { builder.setLargeIcon(it) }
 
         val nm = activity.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.notify(chatId.hashCode(), builder.build())
+    }
+
+    private fun loadCircularAvatar(path: String): Bitmap? {
+        if (path.isEmpty()) return null
+        return try {
+            val raw = BitmapFactory.decodeFile(path) ?: return null
+            val side = minOf(raw.width, raw.height).coerceAtMost(192)
+            val scaled = Bitmap.createScaledBitmap(raw, side, side, true)
+            val out = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(out)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+            val r = side / 2f
+            canvas.drawCircle(r, r, r, paint)
+            paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_IN)
+            canvas.drawBitmap(scaled, Rect(0, 0, side, side), Rect(0, 0, side, side), paint)
+            if (scaled != raw) scaled.recycle()
+            raw.recycle()
+            out
+        } catch (_: Exception) {
+            null
+        }
     }
 }

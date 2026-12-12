@@ -4,6 +4,7 @@
 #include <cwchar>
 
 #include "resource.h"
+#include "wic_image.h"
 
 namespace {
 constexpr UINT kTrayIconId = 1;
@@ -18,6 +19,20 @@ void CopyWideString(wchar_t* dest, size_t capacity, const std::wstring& src) {
   wmemcpy(dest, src.data(), count);
   dest[count] = L'\0';
 }
+
+std::wstring FormatUnreadBadge(int count) {
+  if (count <= 0) return L"";
+  if (count < 1000) return std::to_wstring(count);
+  if (count < 1000000) return std::to_wstring(count / 1000) + L"K";
+  return L"999K";
+}
+
+std::wstring FirstChar(const std::wstring& s) {
+  for (wchar_t ch : s) {
+    if (ch != L' ' && ch != L'\t') return std::wstring(1, ch);
+  }
+  return L"Y";
+}
 }  // namespace
 
 SystemTrayManager::~SystemTrayManager() { Destroy(); }
@@ -26,8 +41,15 @@ void SystemTrayManager::Initialize(HWND owner, Callbacks callbacks) {
   owner_ = owner;
   callbacks_ = std::move(callbacks);
   initialized_ = (owner_ != nullptr);
-  if (initialized_ && config_.enabled) {
-    AddOrUpdateIcon();
+  if (initialized_) {
+    if (SUCCEEDED(CoCreateInstance(CLSID_TaskbarList, nullptr,
+                                   CLSCTX_INPROC_SERVER,
+                                   IID_PPV_ARGS(&taskbar_)))) {
+      taskbar_->HrInit();
+    }
+    if (config_.enabled) {
+      AddOrUpdateIcon();
+    }
   }
 }
 
@@ -39,9 +61,40 @@ void SystemTrayManager::Sync(const TrayConfig& config) {
   } else {
     RemoveIcon();
   }
+  UpdateTaskbarBadge(config_.unread_count);
+}
+
+void SystemTrayManager::UpdateTaskbarBadge(int unread_count) {
+  if (!owner_ || !taskbar_) return;
+  if (unread_count == last_badge_count_) return;
+  last_badge_count_ = unread_count;
+
+  if (badge_icon_) {
+    DestroyIcon(badge_icon_);
+    badge_icon_ = nullptr;
+  }
+  if (unread_count <= 0) {
+    taskbar_->SetOverlayIcon(owner_, nullptr, L"");
+    return;
+  }
+  const std::wstring text = FormatUnreadBadge(unread_count);
+  badge_icon_ = CreateTaskbarBadgeIcon(text);
+  taskbar_->SetOverlayIcon(owner_, badge_icon_, text.c_str());
 }
 
 void SystemTrayManager::Destroy() {
+  if (owner_ && taskbar_) {
+    taskbar_->SetOverlayIcon(owner_, nullptr, L"");
+  }
+  if (badge_icon_) {
+    DestroyIcon(badge_icon_);
+    badge_icon_ = nullptr;
+  }
+  if (toast_icon_) {
+    DestroyIcon(toast_icon_);
+    toast_icon_ = nullptr;
+  }
+  taskbar_.Reset();
   RemoveIcon();
   initialized_ = false;
   owner_ = nullptr;
@@ -115,18 +168,30 @@ void SystemTrayManager::ToggleMainWindow() {
 }
 
 void SystemTrayManager::ShowNativeToast(const std::wstring& title,
-                                        const std::wstring& body, bool sound) {
+                                        const std::wstring& body, bool sound,
+                                        const std::wstring& avatar_path,
+                                        uint32_t accent_rgb) {
   if (!owner_) return;
   if (!icon_added_) {
     AddOrUpdateIcon();
   }
   if (!icon_added_) return;
+
+  if (toast_icon_) {
+    DestroyIcon(toast_icon_);
+    toast_icon_ = nullptr;
+  }
+  toast_icon_ = CreateCircularAvatarIcon(avatar_path, 64, accent_rgb,
+                                         FirstChar(title));
+
   NOTIFYICONDATAW nid{};
   nid.cbSize = sizeof(nid);
   nid.hWnd = owner_;
   nid.uID = kTrayIconId;
   nid.uFlags = NIF_INFO;
-  nid.dwInfoFlags = NIIF_USER | (sound ? 0 : NIIF_NOSOUND);
+  nid.dwInfoFlags =
+      NIIF_USER | NIIF_LARGE_ICON | (sound ? 0 : NIIF_NOSOUND);
+  nid.hBalloonIcon = toast_icon_;
   CopyWideString(nid.szInfoTitle,
                  sizeof(nid.szInfoTitle) / sizeof(nid.szInfoTitle[0]), title);
   CopyWideString(nid.szInfo, sizeof(nid.szInfo) / sizeof(nid.szInfo[0]), body);

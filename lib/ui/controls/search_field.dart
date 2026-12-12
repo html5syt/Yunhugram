@@ -95,6 +95,7 @@ class TgSearchField extends StatelessWidget {
                       highlightColor: palette.rowHighlight,
                       child: TgIcon(
                         'miniplayer_close',
+                        size: 18,
                         color: colors.ink.withValues(alpha: .6),
                       ),
                     ),

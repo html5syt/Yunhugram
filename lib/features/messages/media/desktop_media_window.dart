@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:path_provider/path_provider.dart';
 
 import '../../../l10n/strings.dart';
 import '../../../ui/desktop/window_title_bar.dart';
@@ -12,6 +13,7 @@ import '../../../ui/theme/theme.dart';
 import '../attachment_kind.dart';
 import '../video/viewer.dart';
 import 'page.dart';
+import 'transfer.dart';
 
 const _windowChannel = MethodChannel('yunhugram/window');
 
@@ -130,7 +132,37 @@ DesktopMediaWindowPayload? parseMediaViewerArg(List<String> args) {
   return null;
 }
 
-/// 在 Windows 桌面端将图片、文件或视频查看器作为独立系统窗口打开；若当前环境不支持则返回 false 供调用方平滑回退。
+Future<String?> _cacheImageFile(Uri uri) async {
+  if (uri.scheme == 'file') return uri.toFilePath();
+  if (uri.scheme != 'http' && uri.scheme != 'https') return null;
+  try {
+    final root = await getTemporaryDirectory();
+    final dir = Directory(
+      '${root.path}${Platform.pathSeparator}yunhugram_cache',
+    );
+    if (!await dir.exists()) await dir.create(recursive: true);
+    final hash = uri.toString().hashCode.toUnsigned(32).toRadixString(16);
+    final file = File('${dir.path}${Platform.pathSeparator}media_$hash.img');
+    if (await file.exists() && await file.length() > 0) return file.path;
+    final transfer = ChatMediaTransfer();
+    try {
+      await transfer.save(uri, file, (_) {});
+    } finally {
+      transfer.close();
+    }
+    return file.path;
+  } catch (_) {
+    return null;
+  }
+}
+
+String _formatMediaTime(DateTime date) {
+  String two(int v) => v.toString().padLeft(2, '0');
+  return '${date.year}-${two(date.month)}-${two(date.day)} '
+      '${two(date.hour)}:${two(date.minute)}';
+}
+
+/// 在 Windows 桌面端以进程内原生全屏半透明悬浮窗瞬间打开图片查看器（无二次拉起进程延迟，按 Esc 退出）。
 Future<bool> openNativeMediaViewer({
   required ChatMedia media,
   required Strings strings,
@@ -139,37 +171,53 @@ Future<bool> openNativeMediaViewer({
   int initialIndex = 0,
   bool isVideo = false,
 }) async {
-  if (kIsWeb || defaultTargetPlatform != TargetPlatform.windows || !Platform.isWindows) {
+  if (kIsWeb ||
+      defaultTargetPlatform != TargetPlatform.windows ||
+      !Platform.isWindows) {
     return false;
   }
-  // 单元测试绑定下保持应用内查看，确保控件测试可验证查看器内容。
   if (WidgetsBinding.instance.runtimeType.toString().contains('Test')) {
     return false;
   }
+  // 仅图片走原生毫秒级全屏半透明悬浮窗；视频与普通文件沿用应用内查看器，保证无启动延迟。
+  if (isVideo || media.kind != ChatAttachmentKind.image) {
+    return false;
+  }
   try {
-    final payload = DesktopMediaWindowPayload(
-      media: media,
-      localeCode: strings.locale.languageCode,
-      sender: details?.sender ?? '',
-      sentAtMs: details?.sentAt.millisecondsSinceEpoch ?? 0,
-      gallery: gallery ?? const [],
-      initialIndex: initialIndex,
-      isVideo: isVideo,
-    );
-    final file = File(
-      '${Directory.systemTemp.path}${Platform.pathSeparator}'
-      'yunhugram_viewer_${DateTime.now().microsecondsSinceEpoch}.json',
-    );
-    await file.writeAsString(jsonEncode(payload.toJson()), encoding: utf8);
-    final ok =
-        await _windowChannel.invokeMethod<bool>('openMediaViewer', file.path) ??
-        false;
-    if (!ok) {
-      try {
-        if (await file.exists()) await file.delete();
-      } catch (_) {}
+    final entries = gallery != null && gallery.isNotEmpty
+        ? gallery
+        : [
+            (
+              media: media,
+              sender: details?.sender ?? '',
+              sentAt: details?.sentAt ?? DateTime.now(),
+            ),
+          ];
+    final safeIndex = initialIndex.clamp(0, entries.length - 1);
+    final paths = await Future.wait([
+      for (final item in entries)
+        item.media.uri == null
+            ? Future<String?>.value(null)
+            : _cacheImageFile(item.media.uri!),
+    ]);
+    final payloadItems = <Map<String, String>>[];
+    var mappedIndex = 0;
+    for (var i = 0; i < entries.length; i++) {
+      final path = paths[i];
+      if (path == null || path.isEmpty) continue;
+      if (i == safeIndex) mappedIndex = payloadItems.length;
+      payloadItems.add({
+        'path': path,
+        'sender': entries[i].sender,
+        'subtitle': _formatMediaTime(entries[i].sentAt),
+      });
     }
-    return ok;
+    if (payloadItems.isEmpty) return false;
+    return await _windowChannel.invokeMethod<bool>('openMediaOverlay', {
+          'items': payloadItems,
+          'initialIndex': mappedIndex,
+        }) ??
+        false;
   } catch (_) {
     return false;
   }

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../app/controller.dart';
@@ -131,7 +132,53 @@ class _NotificationsSettingsPageState extends State<NotificationsSettingsPage> {
                     inAppVibrate: !prefs.inAppVibrate,
                   ),
                 ),
-              if (isDesktop)
+              SettingsRow(
+                title: s('notificationSound'),
+                subtitle: prefs.customNotificationSound.isEmpty
+                    ? s('notificationSoundDefault')
+                    : prefs.customNotificationSound
+                          .split(RegExp(r'[/\\]'))
+                          .last,
+                onTap: () async {
+                  final picked = await openFile(
+                    acceptedTypeGroups: const [
+                      XTypeGroup(
+                        label: 'Audio',
+                        extensions: ['wav', 'mp3', 'ogg', 'm4a'],
+                      ),
+                    ],
+                  );
+                  if (picked == null) return;
+                  await widget.app.updatePreferences(
+                    customNotificationSound: picked.path,
+                  );
+                  unawaited(
+                    NotificationService.instance.playNotificationSound(
+                      picked.path,
+                    ),
+                  );
+                },
+              ),
+              if (prefs.customNotificationSound.isNotEmpty)
+                SettingsRow(
+                  title: s('notificationSoundReset'),
+                  onTap: () async {
+                    await widget.app.updatePreferences(
+                      customNotificationSound: '',
+                    );
+                    unawaited(
+                      NotificationService.instance.playNotificationSound(),
+                    );
+                  },
+                ),
+              if (isDesktop) ...[
+                SettingsRow(
+                  title: s('flashTaskbar'),
+                  trailing: TgSwitchMark(checked: prefs.flashTaskbar),
+                  onTap: () => widget.app.updatePreferences(
+                    flashTaskbar: !prefs.flashTaskbar,
+                  ),
+                ),
                 SettingsRow(
                   title: s('useNativeNotifications'),
                   subtitle: s('useNativeNotificationsSub'),
@@ -140,6 +187,7 @@ class _NotificationsSettingsPageState extends State<NotificationsSettingsPage> {
                     useNativeNotifications: !prefs.useNativeNotifications,
                   ),
                 ),
+              ],
             ],
           ),
           const SizedBox(height: 12),
@@ -283,6 +331,8 @@ class _NotificationsSettingsPageState extends State<NotificationsSettingsPage> {
                     corner: prefs.notificationCorner,
                     maxCount: prefs.notificationMaxCount,
                     dark: palette.brightness == Brightness.dark,
+                    customSoundPath: prefs.customNotificationSound,
+                    flashTaskbar: prefs.flashTaskbar,
                     accentRgb: palette.accentText.toARGB32() & 0xFFFFFF,
                   );
                 },

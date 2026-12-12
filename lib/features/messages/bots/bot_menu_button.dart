@@ -180,7 +180,7 @@ class _DesktopBotCommandButtonState extends State<DesktopBotCommandButton> {
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
       child: SizedBox(
-        width: 38,
+        width: 40,
         height: 46,
         child: TgButton(
           label: widget.label,

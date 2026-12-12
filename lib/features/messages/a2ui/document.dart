@@ -14,10 +14,16 @@ class A2uiDocument {
     'Text',
     'Column',
     'Row',
+    'List',
     'Card',
+    'Image',
+    'Badge',
+    'Icon',
     'Divider',
     'TextField',
     'CheckBox',
+    'Slider',
+    'ChoicePicker',
     'Button',
   };
 
@@ -161,7 +167,7 @@ class A2uiDocument {
 
   static List<String>? _children(Map<String, dynamic> node) {
     final kind = node['component'];
-    if (kind == 'Row' || kind == 'Column') {
+    if (kind == 'Row' || kind == 'Column' || kind == 'List') {
       final ids = node['children'];
       if (ids is! List || ids.length > 32 || ids.any((id) => id is! String)) {
         return null;
@@ -188,7 +194,7 @@ class A2uiDocument {
         return false;
       }
       final kind = node['component'];
-      if (kind == 'TextField' || kind == 'CheckBox') {
+      if (kind == 'TextField' || kind == 'CheckBox' || kind == 'Slider' || kind == 'ChoicePicker') {
         final path = binding(node['value']);
         if (path == null ||
             !inputs.add(path) ||

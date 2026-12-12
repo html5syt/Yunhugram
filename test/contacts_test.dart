@@ -134,7 +134,7 @@ void main() {
       ),
     );
     await tester.pump();
-    expect(tester.getSize(group), const Size(360, 32));
+    expect(tester.getSize(group), const Size(340, 32));
     expect(
       group,
       paints

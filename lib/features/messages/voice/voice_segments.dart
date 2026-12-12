@@ -16,26 +16,61 @@ class ChatVoiceSegments {
       Platform.isWindows && defaultTargetPlatform == TargetPlatform.windows;
   static bool get canPreview =>
       defaultTargetPlatform == TargetPlatform.android || isWindows;
-  static const _config = RecordConfig(
-    encoder: AudioEncoder.aacLc,
-    numChannels: 1,
-    sampleRate: 44100,
-    bitRate: 64000,
-  );
+  static const _candidates = <({RecordConfig config, String ext})>[
+    (
+      config: RecordConfig(
+        encoder: AudioEncoder.aacLc,
+        numChannels: 1,
+        sampleRate: 44100,
+        bitRate: 64000,
+      ),
+      ext: 'm4a',
+    ),
+    (
+      config: RecordConfig(
+        encoder: AudioEncoder.aacLc,
+        numChannels: 2,
+        sampleRate: 48000,
+        bitRate: 96000,
+      ),
+      ext: 'm4a',
+    ),
+    (
+      config: RecordConfig(
+        encoder: AudioEncoder.wav,
+        numChannels: 1,
+        sampleRate: 16000,
+      ),
+      ext: 'wav',
+    ),
+  ];
 
   Directory? _directory;
   String? _ready;
+  String _ext = 'm4a';
   int _serial = 0;
 
   String? get ready => _ready;
 
-  String _path(int id) => '${_directory!.path}${Platform.pathSeparator}$id.m4a';
+  String _path(int id, [String? ext]) =>
+      '${_directory!.path}${Platform.pathSeparator}$id.${ext ?? _ext}';
 
   Future<void> start(AudioRecorder recorder) async {
     _directory ??= await (await getTemporaryDirectory()).createTemp(
       'yunhugram-voice-',
     );
-    await recorder.start(_config, path: _path(++_serial));
+    Object? lastError;
+    for (final candidate in _candidates) {
+      try {
+        final out = _path(++_serial, candidate.ext);
+        await recorder.start(candidate.config, path: out);
+        _ext = candidate.ext;
+        return;
+      } catch (e) {
+        lastError = e;
+      }
+    }
+    throw lastError ?? const FileSystemException('无法启动语音录制');
   }
 
   Future<String> seal(AudioRecorder recorder) async {

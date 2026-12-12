@@ -4,6 +4,8 @@
 
 #include <algorithm>
 
+#include "wic_image.h"
+
 namespace {
 constexpr const wchar_t kNotifWindowClass[] = L"YunhugramDesktopNotification";
 constexpr UINT_PTR kTimerFadeIn = 1;
@@ -35,6 +37,8 @@ struct DesktopNotificationManager::PopupWindow {
   bool hovered = false;
   bool closing = false;
   RECT close_rect{};
+  HBITMAP avatar_bmp = nullptr;
+  ~PopupWindow() { if (avatar_bmp) DeleteObject(avatar_bmp); }
 };
 
 DesktopNotificationManager::DesktopNotificationManager() = default;
@@ -86,6 +90,8 @@ void DesktopNotificationManager::Show(
 
   popup->width = MulDiv(328, popup->dpi, 96);
   popup->height = MulDiv(78, popup->dpi, 96);
+  const int av_px = MulDiv(46, popup->dpi, 96);
+  popup->avatar_bmp = CreateCircularAvatarBitmap(payload.avatar_path, av_px, payload.accent_rgb, FirstInitial(payload.title));
 
   HWND hwnd = CreateWindowExW(
       WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED,
@@ -280,27 +286,39 @@ LRESULT CALLBACK DesktopNotificationManager::WndProc(HWND hwnd, UINT msg,
       const int rad = MulDiv(10, popup->dpi, 96);
       RoundRect(hdc, rc.left, rc.top, rc.right, rc.bottom, rad * 2, rad * 2);
 
-      // 左侧头像圆与首字
+      // 左侧圆形聊天头像（使用真实头像位图，无头像时自动绘制彩色首字圆）
       const int av_size = MulDiv(46, popup->dpi, 96);
       const int av_left = MulDiv(14, popup->dpi, 96);
       const int av_top = (rc.bottom - av_size) / 2;
       HBRUSH av_brush = CreateSolidBrush(accent);
       HPEN null_pen = CreatePen(PS_NULL, 0, 0);
-      SelectObject(hdc, av_brush);
-      SelectObject(hdc, null_pen);
-      Ellipse(hdc, av_left, av_top, av_left + av_size, av_top + av_size);
-
       SetBkMode(hdc, TRANSPARENT);
       HFONT av_font = CreateFontW(
           -MulDiv(18, popup->dpi, 96), 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE,
           FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
           CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Microsoft YaHei UI");
       HGDIOBJ old_font = SelectObject(hdc, av_font);
-      SetTextColor(hdc, RGB(255, 255, 255));
-      RECT av_rc{av_left, av_top, av_left + av_size, av_top + av_size};
-      const std::wstring initial = FirstInitial(popup->payload.title);
-      DrawTextW(hdc, initial.c_str(), static_cast<int>(initial.size()), &av_rc,
-                DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+      if (popup->avatar_bmp) {
+        HDC av_dc = CreateCompatibleDC(hdc);
+        HGDIOBJ old_av = SelectObject(av_dc, popup->avatar_bmp);
+        BLENDFUNCTION bf{};
+        bf.BlendOp = AC_SRC_OVER;
+        bf.SourceConstantAlpha = 255;
+        bf.AlphaFormat = AC_SRC_ALPHA;
+        AlphaBlend(hdc, av_left, av_top, av_size, av_size, av_dc, 0, 0,
+                   av_size, av_size, bf);
+        SelectObject(av_dc, old_av);
+        DeleteDC(av_dc);
+      } else {
+        SelectObject(hdc, av_brush);
+        SelectObject(hdc, null_pen);
+        Ellipse(hdc, av_left, av_top, av_left + av_size, av_top + av_size);
+        SetTextColor(hdc, RGB(255, 255, 255));
+        RECT av_rc{av_left, av_top, av_left + av_size, av_top + av_size};
+        const std::wstring initial = FirstInitial(popup->payload.title);
+        DrawTextW(hdc, initial.c_str(), static_cast<int>(initial.size()),
+                  &av_rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+      }
 
       // 标题与正文
       const int text_left = av_left + av_size + MulDiv(12, popup->dpi, 96);

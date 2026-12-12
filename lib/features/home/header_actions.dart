@@ -96,21 +96,67 @@ class _SortGlyph extends StatelessWidget {
 }
 
 /// 竖屏会话主界面在线时显示 Yunhugram 标题，断线时显示连接状态。
-class _ChatListTitle extends StatelessWidget {
+/// 竖屏聊天页顶栏标题：正常显示 Yunhugram，遇到短暂重连时静默宽限 3.5 秒，仅持续断网才显示连接状态。
+class _ChatListTitle extends StatefulWidget {
   const _ChatListTitle({required this.title, this.connectionLabel});
   final String title;
   final String? connectionLabel;
 
   @override
+  State<_ChatListTitle> createState() => _ChatListTitleState();
+}
+
+class _ChatListTitleState extends State<_ChatListTitle> {
+  static const _grace = Duration(milliseconds: 3500);
+  Timer? _timer;
+  bool _showStatus = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _sync(widget.connectionLabel);
+  }
+
+  @override
+  void didUpdateWidget(_ChatListTitle oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.connectionLabel != widget.connectionLabel) {
+      _sync(widget.connectionLabel);
+    }
+  }
+
+  void _sync(String? label) {
+    if (label == null) {
+      _timer?.cancel();
+      _timer = null;
+      if (_showStatus) setState(() => _showStatus = false);
+      return;
+    }
+    if (_showStatus) return;
+    _timer ??= Timer(_grace, () {
+      _timer = null;
+      if (mounted && widget.connectionLabel != null) {
+        setState(() => _showStatus = true);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final palette = TgTheme.of(context);
-    final status = connectionLabel;
+    final status = _showStatus ? widget.connectionLabel : null;
     if (status != null) return TgBarTitle(status);
     return Align(
       alignment: AlignmentDirectional.centerStart,
       child: Semantics(
         header: true,
-        label: title,
+        label: widget.title,
         child: Text(
           'Yunhugram',
           maxLines: 1,

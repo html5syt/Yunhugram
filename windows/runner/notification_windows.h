@@ -14,6 +14,7 @@ struct DesktopNotificationPayload {
   int chat_type = 1;
   std::wstring title;
   std::wstring body;
+  std::wstring avatar_path;
   std::string corner = "bottomRight";
   int max_count = 3;
   bool dark = false;

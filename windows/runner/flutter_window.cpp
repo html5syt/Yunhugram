@@ -292,24 +292,41 @@ void FlutterWindow::RegisterTrayAndNotificationChannels() {
                   std::get_if<flutter::EncodableMap>(call.arguments())) {
             const bool use_native = ReadBoolArg(*map, "useNative", false);
             const bool sound = ReadBoolArg(*map, "sound", true);
+            const bool flash = ReadBoolArg(*map, "flashTaskbar", true);
             const std::wstring title =
                 Utf8ToWide(ReadStringArg(*map, "title", "Yunhugram"));
             const std::wstring body =
                 Utf8ToWide(ReadStringArg(*map, "body", ""));
+            const std::wstring avatar_path =
+                Utf8ToWide(ReadStringArg(*map, "avatarPath", ""));
+            const uint32_t accent_rgb = static_cast<uint32_t>(
+                ReadIntArg(*map, "accentRgb", 0x229AF0));
+            if (flash) {
+              HWND main_hwnd = GetHandle();
+              if (main_hwnd && GetForegroundWindow() != main_hwnd) {
+                FLASHWINFO fwi{};
+                fwi.cbSize = sizeof(fwi);
+                fwi.hwnd = main_hwnd;
+                fwi.dwFlags = FLASHW_TRAY | FLASHW_TIMERNOFG;
+                fwi.uCount = 3;
+                fwi.dwTimeout = 0;
+                FlashWindowEx(&fwi);
+              }
+            }
             if (use_native) {
-              tray_.ShowNativeToast(title, body, sound);
+              tray_.ShowNativeToast(title, body, sound, avatar_path, accent_rgb);
             } else {
               DesktopNotificationPayload p;
               p.chat_id = ReadStringArg(*map, "chatId", "");
               p.chat_type = ReadIntArg(*map, "chatType", 1);
               p.title = title;
               p.body = body;
+              p.avatar_path = avatar_path;
               p.corner = ReadStringArg(*map, "corner", "bottomRight");
               p.max_count = ReadIntArg(*map, "maxCount", 3);
               p.dark = ReadBoolArg(*map, "dark", false);
               p.sound = sound;
-              p.accent_rgb = static_cast<uint32_t>(
-                  ReadIntArg(*map, "accentRgb", 0x229AF0));
+              p.accent_rgb = accent_rgb;
               notifications_.Show(p);
             }
           }
@@ -448,6 +465,36 @@ bool FlutterWindow::OnCreate() {
           result->Success(flutter::EncodableValue(ok));
           return;
         }
+        if (method == "openMediaOverlay") {
+          bool ok = false;
+          if (const auto* map =
+                  std::get_if<flutter::EncodableMap>(call.arguments())) {
+            const int initial = ReadIntArg(*map, "initialIndex", 0);
+            std::vector<MediaOverlayItem> items;
+            auto it = map->find(flutter::EncodableValue("items"));
+            if (it != map->end()) {
+              if (const auto* list =
+                      std::get_if<flutter::EncodableList>(&it->second)) {
+                for (const auto& entry : *list) {
+                  if (const auto* item_map =
+                          std::get_if<flutter::EncodableMap>(&entry)) {
+                    MediaOverlayItem m;
+                    m.file_path =
+                        Utf8ToWide(ReadStringArg(*item_map, "path", ""));
+                    m.sender =
+                        Utf8ToWide(ReadStringArg(*item_map, "sender", ""));
+                    m.subtitle =
+                        Utf8ToWide(ReadStringArg(*item_map, "subtitle", ""));
+                    if (!m.file_path.empty()) items.push_back(std::move(m));
+                  }
+                }
+              }
+            }
+            ok = media_overlay_.Show(hwnd, items, initial);
+          }
+          result->Success(flutter::EncodableValue(ok));
+          return;
+        }
         if (method == "openMediaViewer") {
           bool ok = false;
           if (const auto* payload =
@@ -494,6 +541,7 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  media_overlay_.Close();
   notifications_.CloseAll();
   tray_.Destroy();
   if (child_hwnd_ && orig_child_proc_) {

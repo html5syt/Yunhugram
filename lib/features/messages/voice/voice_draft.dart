@@ -66,7 +66,7 @@ class ChatVoiceDraft extends ChangeNotifier {
     final player = AudioPlayer();
     try {
       await player.setReleaseMode(ReleaseMode.stop);
-      await player.setSourceDeviceFile(path, mimeType: 'audio/mp4');
+      await player.setSourceDeviceFile(path);
       _mediaDuration = await player.getDuration();
     } on Exception {
       await player.dispose();

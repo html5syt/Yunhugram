@@ -1,0 +1,688 @@
+import 'dart:math' as math;
+
+import 'package:flutter/widgets.dart';
+import 'package:html/dom.dart' as dom;
+import 'package:html/parser.dart' as html_parser;
+import 'package:url_launcher/url_launcher.dart';
+
+import '../../../l10n/strings.dart';
+import '../../../ui/dialogs.dart';
+import '../../../ui/theme/theme.dart';
+import '../attachment_kind.dart';
+
+/// 安全富文本 HTML 渲染器（用于群看板 HTML 与 HTML 富消息）：
+/// 完整解析常见内联 CSS、`<style>` 样式表、Flex 布局、卡片背景/圆角/阴影、表格与 `<img>` 头像图片，绝不执行脚本。
+class ChatHtmlRichView extends StatelessWidget {
+  const ChatHtmlRichView({
+    required this.source,
+    required this.strings,
+    this.author = '',
+    this.subtitle = '',
+    super.key,
+  });
+
+  final String source, author, subtitle;
+  final Strings strings;
+
+  static const _ignored = {
+    'script',
+    'noscript',
+    'template',
+    'iframe',
+    'object',
+    'embed',
+    'meta',
+    'link',
+    'title',
+    'head',
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = TgTheme.of(context);
+    const limit = 256 * 1024;
+    final clipped = source.length > limit ? source.substring(0, limit) : source;
+    final doc = html_parser.parse(clipped);
+    final rules = _parseStyleSheets(doc);
+    final body = doc.body;
+    final children = body == null
+        ? const <Widget>[]
+        : _buildNodeList(
+            context,
+            body.nodes,
+            rules,
+            palette,
+            _CssStyle(color: palette.primaryText, fontSize: 15),
+            0,
+          );
+    final hasHeader = author.isNotEmpty || subtitle.isNotEmpty;
+    return ColoredBox(
+      color: palette.surface,
+      child: ListView(
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
+        children: [
+          if (hasHeader)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (author.isNotEmpty)
+                    Text(
+                      author,
+                      style: Tg.text(
+                        15,
+                        color: palette.accentText,
+                        weight: FontWeight.w600,
+                      ),
+                    ),
+                  if (subtitle.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      style: Tg.text(13, color: palette.secondaryText),
+                    ),
+                  ],
+                  const SizedBox(height: 10),
+                  ColoredBox(
+                    color: palette.divider,
+                    child: const SizedBox(height: 0.5, width: double.infinity),
+                  ),
+                ],
+              ),
+            ),
+          if (children.isEmpty)
+            Text(
+              strings('chatBoardRichUnsupported'),
+              style: Tg.text(15, color: palette.secondaryText),
+            )
+          else
+            ...children,
+        ],
+      ),
+    );
+  }
+
+  Map<String, Map<String, String>> _parseStyleSheets(dom.Document doc) {
+    final out = <String, Map<String, String>>{};
+    for (final styleEl in doc.querySelectorAll('style')) {
+      final raw = styleEl.text.replaceAll(RegExp(r'/\*[\s\S]*?\*/'), '');
+      for (final match in RegExp(r'([^{}]+)\{([^{}]*)\}').allMatches(raw)) {
+        final selectors = match.group(1)!.split(',');
+        final decls = _parseInlineCss(match.group(2)!);
+        if (decls.isEmpty) continue;
+        for (final sel in selectors) {
+          final key = sel.trim();
+          if (key.isEmpty || key.startsWith('@')) continue;
+          out.putIfAbsent(key, () => <String, String>{}).addAll(decls);
+        }
+      }
+    }
+    return out;
+  }
+
+  Map<String, String> _parseInlineCss(String css) {
+    final map = <String, String>{};
+    for (final part in css.split(';')) {
+      final i = part.indexOf(':');
+      if (i <= 0) continue;
+      final k = part.substring(0, i).trim().toLowerCase();
+      final v = part
+          .substring(i + 1)
+          .replaceAll('!important', '')
+          .trim();
+      if (k.isNotEmpty && v.isNotEmpty) map[k] = v;
+    }
+    return map;
+  }
+
+  Map<String, String> _matchedCss(
+    dom.Element el,
+    Map<String, Map<String, String>> rules,
+  ) {
+    final combined = <String, String>{};
+    final tag = el.localName?.toLowerCase();
+    if (tag != null && rules[tag] != null) combined.addAll(rules[tag]!);
+    for (final cls in el.classes) {
+      if (rules['.$cls'] != null) combined.addAll(rules['.$cls']!);
+      if (tag != null && rules['$tag.$cls'] != null) {
+        combined.addAll(rules['$tag.$cls']!);
+      }
+    }
+    final id = el.id;
+    if (id.isNotEmpty && rules['#$id'] != null) combined.addAll(rules['#$id']!);
+    final inline = el.attributes['style'];
+    if (inline != null && inline.isNotEmpty) {
+      combined.addAll(_parseInlineCss(inline));
+    }
+    return combined;
+  }
+
+  List<Widget> _buildNodeList(
+    BuildContext context,
+    List<dom.Node> nodes,
+    Map<String, Map<String, String>> rules,
+    TgPalette palette,
+    _CssStyle inherited,
+    int depth,
+  ) {
+    if (depth >= 24) return const [];
+    final out = <Widget>[];
+    final inlineBuf = <dom.Node>[];
+
+    void flushInline() {
+      if (inlineBuf.isEmpty) return;
+      final spans = <InlineSpan>[];
+      for (final n in inlineBuf) {
+        _collectInlineSpan(context, n, rules, palette, inherited, spans, depth);
+      }
+      inlineBuf.clear();
+      final plain = spans.map((e) => e.toPlainText()).join().trim();
+      if (plain.isEmpty) return;
+      out.add(
+        Text.rich(
+          TextSpan(style: inherited.toTextStyle(), children: spans),
+          textAlign: inherited.textAlign ?? TextAlign.start,
+        ),
+      );
+    }
+
+    for (final node in nodes) {
+      if (node is dom.Text) {
+        if (node.data.trim().isNotEmpty || inlineBuf.isNotEmpty) {
+          inlineBuf.add(node);
+        }
+        continue;
+      }
+      if (node is! dom.Element) continue;
+      final tag = node.localName?.toLowerCase() ?? '';
+      if (_ignored.contains(tag) || tag == 'style') continue;
+      final css = _matchedCss(node, rules);
+      if (css['display'] == 'none' || node.attributes.containsKey('hidden')) {
+        continue;
+      }
+      final isInlineTag = const {
+        'span',
+        'a',
+        'strong',
+        'b',
+        'em',
+        'i',
+        'del',
+        's',
+        'code',
+        'small',
+        'sup',
+        'sub',
+        'br',
+      }.contains(tag);
+      final hasBoxDecoration =
+          css.containsKey('background') ||
+          css.containsKey('background-color') ||
+          css.containsKey('border') ||
+          css.containsKey('padding') ||
+          css['display'] == 'flex' ||
+          css['display'] == 'block' ||
+          css['display'] == 'inline-flex';
+      if (isInlineTag && !hasBoxDecoration) {
+        inlineBuf.add(node);
+        continue;
+      }
+      flushInline();
+      final built = _buildElement(
+        context,
+        node,
+        tag,
+        css,
+        rules,
+        palette,
+        inherited,
+        depth + 1,
+      );
+      if (built != null) out.add(built);
+    }
+    flushInline();
+    return out;
+  }
+
+  void _collectInlineSpan(
+    BuildContext context,
+    dom.Node node,
+    Map<String, Map<String, String>> rules,
+    TgPalette palette,
+    _CssStyle inherited,
+    List<InlineSpan> out,
+    int depth,
+  ) {
+    if (depth >= 24) return;
+    if (node is dom.Text) {
+      final clean = node.data.replaceAll(RegExp(r'\s+'), ' ');
+      if (clean.isNotEmpty) {
+        out.add(TextSpan(text: clean, style: inherited.toTextStyle()));
+      }
+      return;
+    }
+    if (node is! dom.Element) return;
+    final tag = node.localName?.toLowerCase() ?? '';
+    if (tag == 'br') {
+      out.add(const TextSpan(text: '\n'));
+      return;
+    }
+    if (tag == 'img') {
+      final img = _buildImage(node, _matchedCss(node, rules), palette);
+      if (img != null) {
+        out.add(WidgetSpan(alignment: PlaceholderAlignment.middle, child: img));
+      }
+      return;
+    }
+    final css = _matchedCss(node, rules);
+    var style = inherited.merge(css, tag: tag, palette: palette);
+    if (tag == 'a') {
+      style = style.copyWith(color: style.color ?? palette.accentText);
+    }
+    final children = <InlineSpan>[];
+    for (final child in node.nodes) {
+      _collectInlineSpan(context, child, rules, palette, style, children, depth + 1);
+    }
+    out.add(TextSpan(style: style.toTextStyle(), children: children));
+  }
+
+  Widget? _buildImage(
+    dom.Element el,
+    Map<String, String> css,
+    TgPalette palette,
+  ) {
+    final src = (el.attributes['src'] ?? '').trim();
+    final uri = Uri.tryParse(src);
+    if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https')) {
+      return null;
+    }
+    final w =
+        _parsePx(css['width']) ??
+        double.tryParse(el.attributes['width'] ?? '');
+    final h =
+        _parsePx(css['height']) ??
+        double.tryParse(el.attributes['height'] ?? '');
+    final radRaw = css['border-radius'] ?? '';
+    final isCircle = radRaw.contains('50%') || radRaw.contains('999');
+    final radius = isCircle
+        ? ((w ?? h ?? 40) / 2)
+        : (_parsePx(radRaw) ?? 6.0);
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(radius),
+      child: Image.network(
+        src,
+        headers: chatMediaHeaders,
+        width: w,
+        height: h,
+        fit: BoxFit.cover,
+        errorBuilder: (_, _, _) => Container(
+          width: w ?? 36,
+          height: h ?? 36,
+          color: palette.groupedSurface,
+        ),
+      ),
+    );
+  }
+
+  Widget? _buildElement(
+    BuildContext context,
+    dom.Element el,
+    String tag,
+    Map<String, String> css,
+    Map<String, Map<String, String>> rules,
+    TgPalette palette,
+    _CssStyle inherited,
+    int depth,
+  ) {
+    if (tag == 'hr') {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        child: ColoredBox(
+          color: palette.divider,
+          child: const SizedBox(height: 0.75, width: double.infinity),
+        ),
+      );
+    }
+    if (tag == 'img') {
+      final img = _buildImage(el, css, palette);
+      if (img == null) return null;
+      final margin = _parseEdges(css['margin']);
+      return margin == EdgeInsets.zero
+          ? img
+          : Padding(padding: margin, child: img);
+    }
+
+    final style = inherited.merge(css, tag: tag, palette: palette);
+    final display = (css['display'] ?? '').toLowerCase();
+    final flexDir = (css['flex-direction'] ?? 'row').toLowerCase();
+    final gap = _parsePx(css['gap'] ?? css['column-gap'] ?? css['row-gap']) ?? 8.0;
+    final children = _buildNodeList(context, el.nodes, rules, palette, style, depth);
+    if (children.isEmpty) return null;
+
+    Widget content;
+    if (display == 'flex' || display == 'inline-flex') {
+      final isRow = !flexDir.startsWith('column');
+      final mainAlign = _parseMainAxis(css['justify-content']);
+      final crossAlign = _parseCrossAxis(css['align-items']);
+      if (isRow) {
+        final rowChildren = <Widget>[];
+        for (var i = 0; i < children.length; i++) {
+          if (i > 0 && gap > 0) rowChildren.add(SizedBox(width: gap));
+          rowChildren.add(Flexible(child: children[i]));
+        }
+        content = Row(
+          mainAxisAlignment: mainAlign,
+          crossAxisAlignment: crossAlign,
+          mainAxisSize: display == 'inline-flex'
+              ? MainAxisSize.min
+              : MainAxisSize.max,
+          children: rowChildren,
+        );
+      } else {
+        content = Column(
+          mainAxisAlignment: mainAlign,
+          crossAxisAlignment: crossAlign,
+          spacing: gap,
+          children: children,
+        );
+      }
+    } else if (tag == 'tr') {
+      content = Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        spacing: 10,
+        children: [for (final c in children) Expanded(child: c)],
+      );
+    } else if (children.length == 1) {
+      content = children.first;
+    } else {
+      final align = switch (style.textAlign) {
+        TextAlign.center => CrossAxisAlignment.center,
+        TextAlign.right || TextAlign.end => CrossAxisAlignment.end,
+        _ => CrossAxisAlignment.stretch,
+      };
+      content = Column(
+        crossAxisAlignment: align,
+        spacing: math.min(gap, 8),
+        children: children,
+      );
+    }
+
+    final padding = _parseEdges(css['padding']);
+    final margin = _parseEdges(css['margin'], defaultBottom: _defaultMargin(tag));
+    final bgColor = _parseColor(css['background-color'] ?? css['background']);
+    final gradient = _parseLinearGradient(css['background'] ?? '');
+    final borderColor = _parseBorderColor(css['border']);
+    final borderRad = _parsePx(css['border-radius']) ?? 0.0;
+    final maxW = _parsePx(css['max-width']);
+
+    if (padding != EdgeInsets.zero) {
+      content = Padding(padding: padding, child: content);
+    }
+    if (bgColor != null || gradient != null || borderColor != null || borderRad > 0) {
+      content = DecoratedBox(
+        decoration: BoxDecoration(
+          color: gradient == null ? bgColor : null,
+          gradient: gradient,
+          borderRadius: borderRad > 0 ? BorderRadius.circular(borderRad) : null,
+          border: borderColor != null
+              ? Border.all(color: borderColor, width: 1)
+              : null,
+        ),
+        child: content,
+      );
+    }
+    if (maxW != null && maxW > 40) {
+      content = Center(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: maxW),
+          child: content,
+        ),
+      );
+    }
+    if (tag == 'a') {
+      final href = el.attributes['href'];
+      final uri = Uri.tryParse(href ?? '');
+      if (uri != null && (uri.scheme == 'http' || uri.scheme == 'https')) {
+        content = MouseRegion(
+          cursor: SystemMouseCursors.click,
+          child: GestureDetector(
+            onTap: () async {
+              if (!await confirmTg(
+                    context,
+                    strings,
+                    strings('openChatLink'),
+                    uri.toString(),
+                    action: 'openChatLink',
+                  ) ||
+                  !context.mounted) {
+                return;
+              }
+              await launchUrl(uri, mode: LaunchMode.externalApplication);
+            },
+            child: content,
+          ),
+        );
+      }
+    }
+    if (margin != EdgeInsets.zero) {
+      content = Padding(padding: margin, child: content);
+    }
+    return content;
+  }
+
+  double _defaultMargin(String tag) => switch (tag) {
+    'h1' || 'h2' || 'h3' || 'p' => 8.0,
+    'div' || 'section' || 'article' || 'li' || 'tr' => 4.0,
+    _ => 0.0,
+  };
+
+  MainAxisAlignment _parseMainAxis(String? v) => switch (v?.toLowerCase()) {
+    'center' => MainAxisAlignment.center,
+    'flex-end' || 'end' => MainAxisAlignment.end,
+    'space-between' => MainAxisAlignment.spaceBetween,
+    'space-around' => MainAxisAlignment.spaceAround,
+    'space-evenly' => MainAxisAlignment.spaceEvenly,
+    _ => MainAxisAlignment.start,
+  };
+
+  CrossAxisAlignment _parseCrossAxis(String? v) => switch (v?.toLowerCase()) {
+    'center' => CrossAxisAlignment.center,
+    'flex-end' || 'end' => CrossAxisAlignment.end,
+    'stretch' => CrossAxisAlignment.stretch,
+    _ => CrossAxisAlignment.center,
+  };
+}
+
+class _CssStyle {
+  const _CssStyle({
+    this.color,
+    this.fontSize = 15,
+    this.fontWeight = FontWeight.w400,
+    this.italic = false,
+    this.textAlign,
+  });
+
+  final Color? color;
+  final double fontSize;
+  final FontWeight fontWeight;
+  final bool italic;
+  final TextAlign? textAlign;
+
+  _CssStyle copyWith({Color? color}) => _CssStyle(
+    color: color ?? this.color,
+    fontSize: fontSize,
+    fontWeight: fontWeight,
+    italic: italic,
+    textAlign: textAlign,
+  );
+
+  _CssStyle merge(
+    Map<String, String> css, {
+    required String tag,
+    required TgPalette palette,
+  }) {
+    var fs = _parsePx(css['font-size']) ?? fontSize;
+    var fw = _parseWeight(css['font-weight']) ?? fontWeight;
+    var it = italic || tag == 'em' || tag == 'i' || css['font-style'] == 'italic';
+    if (tag == 'h1') {
+      fs = math.max(fs, 22);
+      fw = FontWeight.w700;
+    } else if (tag == 'h2') {
+      fs = math.max(fs, 19);
+      fw = FontWeight.w700;
+    } else if (tag == 'h3' || tag == 'strong' || tag == 'b' || tag == 'th') {
+      fw = FontWeight.w700;
+    } else if (tag == 'small') {
+      fs = math.min(fs, 12.5);
+    }
+    final align = switch (css['text-align']?.toLowerCase()) {
+      'center' => TextAlign.center,
+      'right' || 'end' => TextAlign.right,
+      'left' || 'start' => TextAlign.left,
+      _ => textAlign,
+    };
+    return _CssStyle(
+      color: _parseColor(css['color']) ?? color ?? palette.primaryText,
+      fontSize: fs.clamp(10.0, 32.0),
+      fontWeight: fw,
+      italic: it,
+      textAlign: align,
+    );
+  }
+
+  TextStyle toTextStyle() => Tg.text(
+    fontSize,
+    color: color ?? const Color(0xff1a1d21),
+    weight: fontWeight,
+  ).copyWith(fontStyle: italic ? FontStyle.italic : FontStyle.normal);
+}
+
+double? _parsePx(String? raw) {
+  if (raw == null || raw.isEmpty) return null;
+  final m = RegExp(r'(-?\d+(?:\.\d+)?)\s*(px|rem|em)?').firstMatch(raw.trim());
+  if (m == null) return null;
+  final v = double.tryParse(m.group(1)!);
+  if (v == null) return null;
+  final unit = m.group(2);
+  if (unit == 'rem' || unit == 'em') return v * 15.0;
+  return v;
+}
+
+FontWeight? _parseWeight(String? raw) {
+  if (raw == null) return null;
+  final lower = raw.trim().toLowerCase();
+  if (lower == 'bold' || lower == 'bolder') return FontWeight.w700;
+  if (lower == 'normal') return FontWeight.w400;
+  final n = int.tryParse(lower);
+  if (n == null) return null;
+  if (n >= 700) return FontWeight.w700;
+  if (n >= 600) return FontWeight.w600;
+  if (n >= 500) return FontWeight.w500;
+  return FontWeight.w400;
+}
+
+EdgeInsets _parseEdges(String? raw, {double defaultBottom = 0}) {
+  if (raw == null || raw.trim().isEmpty) {
+    return defaultBottom > 0
+        ? EdgeInsets.only(bottom: defaultBottom)
+        : EdgeInsets.zero;
+  }
+  final vals = raw
+      .trim()
+      .split(RegExp(r'\s+'))
+      .map((p) => _parsePx(p) ?? 0.0)
+      .toList();
+  return switch (vals.length) {
+    1 => EdgeInsets.all(vals[0].clamp(0, 48)),
+    2 => EdgeInsets.symmetric(
+      vertical: vals[0].clamp(0, 48),
+      horizontal: vals[1].clamp(0, 48),
+    ),
+    3 => EdgeInsets.fromLTRB(
+      vals[1].clamp(0, 48),
+      vals[0].clamp(0, 48),
+      vals[1].clamp(0, 48),
+      vals[2].clamp(0, 48),
+    ),
+    >= 4 => EdgeInsets.fromLTRB(
+      vals[3].clamp(0, 48),
+      vals[0].clamp(0, 48),
+      vals[1].clamp(0, 48),
+      vals[2].clamp(0, 48),
+    ),
+    _ => EdgeInsets.zero,
+  };
+}
+
+Color? _parseColor(String? raw) {
+  if (raw == null) return null;
+  final s = raw.trim().toLowerCase();
+  if (s.isEmpty || s == 'transparent' || s == 'none' || s.contains('gradient')) {
+    return null;
+  }
+  final hex = RegExp(r'#([0-9a-f]{3,8})\b').firstMatch(s);
+  if (hex != null) {
+    var h = hex.group(1)!;
+    if (h.length == 3) {
+      h = '${h[0]}${h[0]}${h[1]}${h[1]}${h[2]}${h[2]}';
+    }
+    if (h.length == 6) {
+      final v = int.tryParse('ff$h', radix: 16);
+      return v == null ? null : Color(v);
+    }
+    if (h.length == 8) {
+      // CSS #RRGGBBAA -> Flutter 0xAARRGGBB
+      final rrggbb = h.substring(0, 6);
+      final aa = h.substring(6, 8);
+      final v = int.tryParse('$aa$rrggbb', radix: 16);
+      return v == null ? null : Color(v);
+    }
+  }
+  final rgb = RegExp(
+    r'rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([\d.]+))?\s*\)',
+  ).firstMatch(s);
+  if (rgb != null) {
+    final r = int.parse(rgb.group(1)!).clamp(0, 255);
+    final g = int.parse(rgb.group(2)!).clamp(0, 255);
+    final b = int.parse(rgb.group(3)!).clamp(0, 255);
+    final a = ((double.tryParse(rgb.group(4) ?? '1') ?? 1.0) * 255)
+        .round()
+        .clamp(0, 255);
+    return Color.fromARGB(a, r, g, b);
+  }
+  return const {
+    'white': Color(0xffffffff),
+    'black': Color(0xff000000),
+    'red': Color(0xffe53935),
+    'blue': Color(0xff1e88e5),
+    'green': Color(0xff43a047),
+    'orange': Color(0xfffb8c00),
+    'gray': Color(0xff757575),
+    'grey': Color(0xff757575),
+  }[s];
+}
+
+LinearGradient? _parseLinearGradient(String raw) {
+  if (!raw.toLowerCase().contains('linear-gradient')) return null;
+  final colors = <Color>[];
+  for (final m in RegExp(r'#[0-9a-fA-F]{3,8}|rgba?\([^)]+\)').allMatches(raw)) {
+    final c = _parseColor(m.group(0));
+    if (c != null) colors.add(c);
+  }
+  if (colors.length < 2) return null;
+  return LinearGradient(
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+    colors: colors,
+  );
+}
+
+Color? _parseBorderColor(String? raw) {
+  if (raw == null || raw.isEmpty) return null;
+  for (final m in RegExp(r'#[0-9a-fA-F]{3,8}|rgba?\([^)]+\)').allMatches(raw)) {
+    final c = _parseColor(m.group(0));
+    if (c != null) return c;
+  }
+  return null;
+}

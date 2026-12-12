@@ -230,6 +230,9 @@ class _HomeNotificationOverlayState extends State<HomeNotificationOverlay> {
           corner: prefs.notificationCorner,
           maxCount: prefs.notificationMaxCount,
           dark: palette?.brightness == Brightness.dark,
+          avatarUrl: item.peer.avatar,
+          customSoundPath: prefs.customNotificationSound,
+          flashTaskbar: prefs.flashTaskbar,
           accentRgb: (palette?.accentText.toARGB32() ?? 0xff229af0) & 0xFFFFFF,
         ),
       );

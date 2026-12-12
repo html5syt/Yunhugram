@@ -6,8 +6,10 @@ import 'package:flutter/widgets.dart';
 import 'package:record/record.dart';
 
 import '../../../core/credentials.dart';
+import '../../../core/notifications.dart';
 import '../../../l10n/strings.dart';
 import '../../../ui/dialogs.dart';
+import '../../../ui/platform.dart';
 import '../../../ui/theme/theme.dart';
 import 'voice_draft.dart';
 import 'voice_recording.dart';
@@ -121,7 +123,9 @@ class _ChatVoiceButtonState extends State<ChatVoiceButton>
   Future<void> _start() async {
     final recorder = _recorder ??= AudioRecorder();
     try {
-      if (!await recorder.hasPermission()) {
+      final runtimeOk = await NotificationService.instance
+          .requestRuntimePermission('microphone');
+      if (!runtimeOk || !await recorder.hasPermission()) {
         _notice('voicePermission');
         return;
       }
@@ -321,12 +325,25 @@ class _ChatVoiceButtonState extends State<ChatVoiceButton>
                 onLongPressCancel: () {
                   if (_holding) _finish(send: false);
                 },
-                child: SizedBox.square(
-                  dimension: 44,
+                child: SizedBox(
+                  width: tgIsDesktopLayout(context) ? 40 : 44,
+                  height: tgIsDesktopLayout(context) ? 46 : 44,
                   child: Center(
                     child: _draft == null
-                        ? TgIcon('input_mic', color: p.chat.composer.hint)
-                        : TgIcon('msg_send', color: p.chat.composer.send),
+                        ? TgIcon(
+                            'input_mic',
+                            size: tgIsDesktopLayout(context) ? 22 : 24,
+                            color: tgIsDesktopLayout(context)
+                                ? p.desktopComposer.hint
+                                : p.chat.composer.hint,
+                          )
+                        : TgIcon(
+                            'msg_send',
+                            size: tgIsDesktopLayout(context) ? 22 : 24,
+                            color: tgIsDesktopLayout(context)
+                                ? p.desktopComposer.send
+                                : p.chat.composer.send,
+                          ),
                   ),
                 ),
               ),

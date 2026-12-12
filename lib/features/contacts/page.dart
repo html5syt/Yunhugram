@@ -294,8 +294,8 @@ class _ContactsViewState extends State<ContactsView>
                         }
                         if (row.group != null) {
                           final g = row.group!;
-                          return TgSectionRow(
-                            key: _key(row),
+                          final section = TgSectionRow(
+                            key: desktop != null ? _key(row) : null,
                             title: s(g.titleKey),
                             style: desktop != null
                                 ? TgSectionStyle.desktopContacts
@@ -306,9 +306,28 @@ class _ContactsViewState extends State<ContactsView>
                             expanded: _expanded.contains(g.type),
                             onTap: () => _toggle(g.type),
                           );
+                          if (desktop != null) return section;
+                          final expanded =
+                              _expanded.contains(g.type) && g.peers.isNotEmpty;
+                          const corner = Radius.circular(14);
+                          return Padding(
+                            padding: EdgeInsets.fromLTRB(
+                              10,
+                              6,
+                              10,
+                              expanded ? 0 : 4,
+                            ),
+                            child: ClipRRect(
+                              key: _key(row),
+                              borderRadius: expanded
+                                  ? const BorderRadius.vertical(top: corner)
+                                  : const BorderRadius.all(corner),
+                              child: section,
+                            ),
+                          );
                         }
                         final p = row.peer!;
-                        return TgListCell(
+                        final cell = TgListCell(
                           key: _key(row),
                           id: p.key,
                           title: p.title,
@@ -317,6 +336,26 @@ class _ContactsViewState extends State<ContactsView>
                           contact: true,
                           selected: p.key == widget.selected,
                           onTap: () => widget.onOpen(p),
+                        );
+                        if (desktop != null) return cell;
+                        final isLastInGroup =
+                            i + 1 >= rows.length ||
+                            rows[i + 1].peer == null;
+                        return Padding(
+                          padding: EdgeInsets.fromLTRB(
+                            10,
+                            0,
+                            10,
+                            isLastInGroup ? 4 : 0,
+                          ),
+                          child: ClipRRect(
+                            borderRadius: isLastInGroup
+                                ? const BorderRadius.vertical(
+                                    bottom: Radius.circular(14),
+                                  )
+                                : BorderRadius.zero,
+                            child: cell,
+                          ),
                         );
                       },
                     ),

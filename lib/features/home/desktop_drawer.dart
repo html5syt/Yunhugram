@@ -381,9 +381,20 @@ class _DesktopDrawerBodyState extends State<_DesktopDrawerBody> {
                                 painter: _NightMoonPainter(iconColor),
                               ),
                               trailing: TgSwitchMark(checked: dark),
-                              onTap: () => widget.app.setTheme(
-                                dark ? AppTheme.day : AppTheme.night,
-                              ),
+                              onTap: () async {
+                                final target = dark ? AppTheme.day : AppTheme.night;
+                                if (widget.app.theme == AppTheme.system) {
+                                  final ok = await confirmTg(
+                                    context,
+                                    s,
+                                    s('autoNightMode'),
+                                    s('autoNightModeActiveNotice'),
+                                    action: 'disableAction',
+                                  );
+                                  if (!ok) return;
+                                }
+                                await widget.app.setTheme(target);
+                              },
                             ),
                           ],
                         ),

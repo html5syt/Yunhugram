@@ -69,7 +69,7 @@ class ChatEmojiTabs extends StatelessWidget {
                 ),
                 alignment: Alignment.center,
                 child: index == 0
-                    ? TgIcon(name, color: color, size: 20)
+                    ? TgIcon(name, color: color, size: 18)
                     : ColorFiltered(
                         colorFilter: ColorFilter.mode(color, BlendMode.srcIn),
                         child: Lottie.asset(
@@ -79,8 +79,9 @@ class ChatEmojiTabs extends StatelessWidget {
                               active &&
                               !MediaQuery.disableAnimationsOf(context),
                           repeat: false,
-                          width: 22,
-                          height: 22,
+                          width: 30,
+                          height: 30,
+                          fit: BoxFit.contain,
                         ),
                       ),
               ),

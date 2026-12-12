@@ -95,7 +95,7 @@ async fn run(
                 .await
                 .is_ok()
             {
-                let mut interval = tokio::time::interval(Duration::from_secs(25));
+                let mut interval = tokio::time::interval_at(tokio::time::Instant::now() + Duration::from_millis(400), Duration::from_secs(25));
                 let mut last = tokio::time::Instant::now();
                 let mut online = false;
                 loop {
@@ -123,9 +123,9 @@ async fn run(
                                 if cmd == "bot_board_message" {
                                     publish(&queue, json!({"@type":"updateChatBoard","generation":generation}));
                                 }
-                                if matches!(cmd.as_str(),"heartbeat_ack"|"push_message"|"invite_apply"|"edit_message") {
+                                if matches!(cmd.as_str(),"login_ack"|"heartbeat_ack"|"push_message"|"invite_apply"|"edit_message"|"recall_message"|"file_send_message"|"bot_board_message") {
                                     if !online {online=true;delay=1;publish(&queue,json!({"@type":"updateConnection","state":"online","generation":generation}));}
-                                    if cmd!="heartbeat_ack" {publish(&queue,json!({"@type":"updateRefresh","generation":generation,"reason":cmd}));}
+                                    if cmd!="heartbeat_ack" && cmd!="login_ack" {publish(&queue,json!({"@type":"updateRefresh","generation":generation,"reason":cmd}));}
                                 }
                             }
                         }

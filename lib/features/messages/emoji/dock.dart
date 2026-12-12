@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import 'package:lottie/lottie.dart';
 
 import '../../../ui/button.dart';
+import '../../../ui/platform.dart';
 
 /// 输入栏表情和键盘按钮使用 Telegram 原版的两段过渡动画。
 class ChatEmojiToggle extends StatefulWidget {
@@ -49,9 +50,10 @@ class _ChatEmojiToggleState extends State<ChatEmojiToggle>
   @override
   Widget build(BuildContext context) {
     final asset = _target ? 'smile_to_keyboard' : 'keyboard_to_smile';
+    final desktop = tgIsDesktopLayout(context);
     return SizedBox(
-      width: 42,
-      height: 44,
+      width: desktop ? 40 : 42,
+      height: desktop ? 46 : 44,
       child: TgButton(
         label: widget.label,
         padding: EdgeInsets.zero,
@@ -74,8 +76,8 @@ class _ChatEmojiToggleState extends State<ChatEmojiToggle>
                   }
                 }
               },
-              width: 32,
-              height: 32,
+              width: desktop ? 28 : 32,
+              height: desktop ? 28 : 32,
             ),
           ),
         ),

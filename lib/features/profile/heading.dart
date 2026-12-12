@@ -181,11 +181,14 @@ class _MobileProfileHeadingState extends State<_MobileProfileHeading> {
         final cachePx = (math.max(width, ProfileHeading._avatarSize) * dpr)
             .round()
             .clamp(256, 1440);
-        final avatarVisual = _MorphingAvatarImage(
-          id: widget.id,
-          name: widget.name,
-          url: widget.avatarUrl,
-          cachePixels: cachePx,
+        final avatarVisual = Hero(
+          tag: 'peer_profile_avatar_${widget.id}',
+          child: _MorphingAvatarImage(
+            id: widget.id,
+            name: widget.name,
+            url: widget.avatarUrl,
+            cachePixels: cachePx,
+          ),
         );
 
         return AnimatedBuilder(

@@ -6,7 +6,9 @@ import '../../../l10n/strings.dart';
 import '../../../ui/avatar.dart';
 import '../../../ui/button.dart';
 import '../../../ui/controls/menu.dart';
-import '../../../ui/desktop/desktop_chat_metrics.dart';
+import '../history/history_rows.dart';
+import '../history/history_sliver.dart';
+import '../history/history_top_layer.dart';
 import '../../../ui/dialogs.dart';
 import '../../../ui/motion.dart';
 import '../../../ui/page_route.dart';
@@ -70,6 +72,7 @@ class ChatBoardsPage extends StatefulWidget {
 
 class _ChatBoardsPageState extends State<ChatBoardsPage> {
   final _wallpaperUpdates = ValueNotifier<int>(0);
+  final _floatingDate = HistoryFloatingDate();
   DesktopBubbleTail? _tail;
   bool _sidebarLayout = false;
 
@@ -83,6 +86,7 @@ class _ChatBoardsPageState extends State<ChatBoardsPage> {
   @override
   void dispose() {
     _wallpaperUpdates.dispose();
+    _floatingDate.dispose();
     _tail?.dispose();
     super.dispose();
   }
@@ -209,74 +213,115 @@ class _ChatBoardsPageState extends State<ChatBoardsPage> {
     final desktopDateBg = desktop ? palette.desktopDateBackground : null;
     final dateLabel = desktop ? desktopChatDateLabel : chatDateLabel;
 
-    final entries = [
+    // 与真实群聊历史一致：倒序数组 + HistoryRows + HistorySliver（桌面端自动粘底头像与浮动日期）。
+    final indexed = [
       for (var i = 0; i < widget.boards.length; i++)
         (index: i, board: widget.boards[i], message: _toGroupMessage(widget.boards[i], i)),
     ];
+    final byId = {for (final item in indexed) item.message.id: item};
+    final ordered = [for (var i = indexed.length - 1; i >= 0; i--) indexed[i].message];
+    final rows = HistoryRows(ordered);
 
-    final list = ListView.builder(
-      padding: EdgeInsets.only(
-        top: desktop ? 10 : 8,
-        bottom: desktop ? 18 : 16,
-      ),
-      itemCount: entries.length,
-      itemBuilder: (context, idx) {
-        final item = entries[idx];
-        final prevDay = idx > 0 ? entries[idx - 1].message.day : null;
-        final showDate = prevDay != item.message.day;
-        final bubble = MessageBubble(
-          key: ValueKey('board_bubble_${item.index}'),
-          data: item.message,
-          strings: widget.strings,
-          group: true,
-          desktop: desktop,
-          desktopTime: desktop ? item.message.time : null,
-          tail: desktop ? _tail : null,
-          onContextMenu: (pos) =>
-              _showBoardBubbleMenu(context, pos, item.board, item.index),
-        );
-        final row = desktop
-            ? Stack(
-                children: [
-                  bubble,
-                  PositionedDirectional(
-                    start: TgDesktopChatMetrics.avatarLeft,
-                    bottom: TgDesktopChatMetrics.messageBottom + 2,
-                    child: TgAvatar(
-                      id: item.message.senderId,
-                      name: item.message.sender,
-                      url: item.message.senderAvatar,
-                      size: TgDesktopChatMetrics.avatarSize,
-                    ),
+    final scroll = HistoryTopLayer(
+      date: ordered.isEmpty ? null : _floatingDate,
+      opacity: const AlwaysStoppedAnimation<double>(1.0),
+      desktopDateBackground: desktopDateBg,
+      surface: surface,
+      topObstruction: 0,
+      child: CustomScrollView(
+        reverse: true,
+        slivers: [
+          const SliverToBoxAdapter(child: SizedBox(height: 12)),
+          HistorySliver(
+            rows: rows,
+            group: true,
+            strings: widget.strings,
+            now: now,
+            desktop: desktop,
+            floatingDate: _floatingDate,
+            surface: surface,
+            topObstruction: 0,
+            delegate: SliverChildBuilderDelegate(
+              (context, rowIdx) {
+                final row = rows[rowIdx];
+                if (row.isDate) {
+                  return TgServiceLabel(
+                    dateLabel(widget.strings, row.date, now),
+                    desktopBackground: desktopDateBg,
+                    heading: true,
+                    surface: surface,
+                    key: row.key,
+                  );
+                }
+                final message = rows.messageAt(row);
+                final meta = byId[message.id]!;
+                final joinAbove = rows.joinsNeighbor(
+                  row,
+                  1,
+                  group: true,
+                  desktop: desktop,
+                );
+                final joinBelow = rows.joinsNeighbor(
+                  row,
+                  -1,
+                  group: true,
+                  desktop: desktop,
+                );
+                final bubble = MessageBubble(
+                  key: ValueKey('board_bubble_${meta.index}'),
+                  data: message,
+                  strings: widget.strings,
+                  group: true,
+                  desktop: desktop,
+                  desktopTime: desktop ? message.time : null,
+                  tail: desktop ? _tail : null,
+                  joinAbove: joinAbove,
+                  joinBelow: joinBelow,
+                  onContextMenu: (pos) => _showBoardBubbleMenu(
+                    context,
+                    pos,
+                    meta.board,
+                    meta.index,
                   ),
-                ],
-              )
-            : bubble;
-        if (!showDate) return row;
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            TgServiceLabel(
-              dateLabel(widget.strings, item.message.sentAt, now),
-              desktopBackground: desktopDateBg,
-              surface: surface,
+                );
+                if (desktop || joinBelow) return bubble;
+                return Stack(
+                  key: row.key,
+                  children: [
+                    bubble,
+                    PositionedDirectional(
+                      start: 6,
+                      bottom: 4,
+                      child: TgAvatar(
+                        id: message.senderId,
+                        name: message.sender,
+                        url: message.senderAvatar,
+                        size: 36,
+                      ),
+                    ),
+                  ],
+                );
+              },
+              addRepaintBoundaries: false,
+              findChildIndexCallback: rows.indexOf,
+              childCount: rows.length,
             ),
-            row,
-          ],
-        );
-      },
+          ),
+          const SliverToBoxAdapter(child: SizedBox(height: 10)),
+        ],
+      ),
     );
 
     return desktop
         ? DesktopChatWallpaper(
             key: const ValueKey('board_view_all'),
             updates: _wallpaperUpdates,
-            child: list,
+            child: scroll,
           )
         : ChatWallpaper(
             key: const ValueKey('board_view_all'),
             updates: _wallpaperUpdates,
-            child: list,
+            child: scroll,
           );
   }
 

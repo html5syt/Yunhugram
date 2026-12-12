@@ -8,12 +8,14 @@ import '../theme/window_chrome.dart';
 class DesktopWindowTitleBar extends StatelessWidget {
   const DesktopWindowTitleBar({
     required this.title,
+    this.showTitle = false,
     super.key,
   });
 
   static const double height = 28;
 
   final String title;
+  final bool showTitle;
 
   @override
   Widget build(BuildContext context) {
@@ -40,12 +42,14 @@ class DesktopWindowTitleBar extends StatelessWidget {
                       start: 12,
                       end: 8,
                     ),
-                    child: Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: tgDesktopText(12, colors.ink, semibold: true),
-                    ),
+                    child: showTitle
+                        ? Text(
+                            title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: tgDesktopText(12, colors.ink, semibold: true),
+                          )
+                        : const SizedBox.shrink(),
                   ),
                 ),
               ),

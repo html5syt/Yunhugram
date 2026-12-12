@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import '../../../l10n/calendar.dart';
 import '../../../l10n/desktop_calendar.dart';
 import '../../../l10n/strings.dart';
+import '../../../ui/avatar.dart';
 import '../../../ui/button.dart';
 import '../../../ui/glass/glass_sampling.dart';
 import '../../../ui/load_state.dart';

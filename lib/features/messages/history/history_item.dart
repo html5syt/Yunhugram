@@ -222,6 +222,33 @@ extension _MessageHistoryItem on _MessageHistoryState {
                               ),
                             );
                           }
+                          Widget withPortraitAvatar(Widget child, {Key? key}) {
+                            final joinBelow = rows.joinsNeighbor(
+                              row,
+                              -1,
+                              group: group,
+                              desktop: desktop,
+                            );
+                            if (desktop || !group || message.outgoing || joinBelow) {
+                              return child;
+                            }
+                            return Stack(
+                              key: key,
+                              children: [
+                                child,
+                                PositionedDirectional(
+                                  start: 6,
+                                  bottom: 4,
+                                  child: TgAvatar(
+                                    id: message.senderId,
+                                    name: message.sender,
+                                    url: message.senderAvatar,
+                                    size: 36,
+                                  ),
+                                ),
+                              ],
+                            );
+                          }
 
                           if (message.media?.kind == ChatAttachmentKind.audio &&
                               !message.recalled) {
@@ -235,7 +262,7 @@ extension _MessageHistoryItem on _MessageHistoryState {
                               ),
                             );
                           }
-                          final built = bubble(key: row.key);
+                          final built = withPortraitAvatar(bubble(key: row.key));
                           if (_freshMessageIds.contains(message.id)) {
                             return _MessageEntryMotion(
                               key: ValueKey('entry_${message.id}'),

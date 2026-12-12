@@ -68,7 +68,7 @@ class TgDesktopComposerFrame extends StatelessWidget {
                     icon: const AssetImage(
                       'assets/telegram/msg_input_attach2.webp',
                     ),
-                    iconBounds: const Rect.fromLTWH(11, 11, 24, 24),
+                    iconBounds: const Rect.fromLTWH(12, 12, 22, 22),
                     pressBounds: const Rect.fromLTWH(3, 3, 40, 40),
                     color: colors.hint,
                     hoverColor: colors.ink,

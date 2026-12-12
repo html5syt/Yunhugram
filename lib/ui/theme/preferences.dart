@@ -19,6 +19,8 @@ class TgPreferencesData {
     this.showNotificationName = true,
     this.inAppPreview = true,
     this.inAppSounds = true,
+    this.customNotificationSound = '',
+    this.flashTaskbar = true,
     this.inAppVibrate = true,
     this.useNativeNotifications = false,
     this.notificationCorner = 'bottomRight',
@@ -55,6 +57,8 @@ class TgPreferencesData {
   final bool showNotificationName;
   final bool inAppPreview;
   final bool inAppSounds;
+  final String customNotificationSound;
+  final bool flashTaskbar;
   final bool inAppVibrate;
   final bool useNativeNotifications;
   final String notificationCorner;
@@ -95,6 +99,8 @@ class TgPreferencesData {
     bool? showNotificationName,
     bool? inAppPreview,
     bool? inAppSounds,
+    String? customNotificationSound,
+    bool? flashTaskbar,
     bool? inAppVibrate,
     bool? useNativeNotifications,
     String? notificationCorner,
@@ -129,6 +135,8 @@ class TgPreferencesData {
     showNotificationName: showNotificationName ?? this.showNotificationName,
     inAppPreview: inAppPreview ?? this.inAppPreview,
     inAppSounds: inAppSounds ?? this.inAppSounds,
+    customNotificationSound: customNotificationSound ?? this.customNotificationSound,
+    flashTaskbar: flashTaskbar ?? this.flashTaskbar,
     inAppVibrate: inAppVibrate ?? this.inAppVibrate,
     useNativeNotifications:
         useNativeNotifications ?? this.useNativeNotifications,
@@ -168,6 +176,8 @@ class TgPreferencesData {
     'showNotificationName': showNotificationName,
     'inAppPreview': inAppPreview,
     'inAppSounds': inAppSounds,
+    'customNotificationSound': customNotificationSound,
+    'flashTaskbar': flashTaskbar,
     'inAppVibrate': inAppVibrate,
     'useNativeNotifications': useNativeNotifications,
     'notificationCorner': notificationCorner,
@@ -210,6 +220,8 @@ class TgPreferencesData {
       showNotificationName: flag('showNotificationName', true),
       inAppPreview: flag('inAppPreview', true),
       inAppSounds: flag('inAppSounds', true),
+      customNotificationSound: (map['customNotificationSound'] as String?) ?? '',
+      flashTaskbar: flag('flashTaskbar', true),
       inAppVibrate: flag('inAppVibrate', true),
       useNativeNotifications: flag('useNativeNotifications', false),
       notificationCorner: validCorners.contains(corner) ? corner : 'bottomRight',
@@ -251,6 +263,8 @@ class TgPreferencesData {
       showNotificationName == other.showNotificationName &&
       inAppPreview == other.inAppPreview &&
       inAppSounds == other.inAppSounds &&
+      customNotificationSound == other.customNotificationSound &&
+      flashTaskbar == other.flashTaskbar &&
       inAppVibrate == other.inAppVibrate &&
       useNativeNotifications == other.useNativeNotifications &&
       notificationCorner == other.notificationCorner &&
@@ -287,6 +301,8 @@ class TgPreferencesData {
     showNotificationName,
     inAppPreview,
     inAppSounds,
+    customNotificationSound,
+    flashTaskbar,
     inAppVibrate,
     useNativeNotifications,
     notificationCorner,

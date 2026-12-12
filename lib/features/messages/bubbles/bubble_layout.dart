@@ -179,9 +179,10 @@ BubbleLayout measureAndroidBubble(
   double textSize = 16.0,
   double cornerRadius = 16.0,
 }) {
+  final groupAvatarInset = data.group && !data.outgoing ? 42.0 : 0.0;
   final maxText = math.max(
     0.0,
-    math.min(width - 40.0, width * .84 - _side * 2),
+    math.min(width - 40.0 - groupAvatarInset, width * .84 - _side * 2 - groupAvatarInset),
   );
   final hasSender = data.sender.isNotEmpty;
   final roleWidth = _roleWidth(data, env, role, maxText, 12);
@@ -239,7 +240,7 @@ BubbleLayout measureAndroidBubble(
   );
   final x = data.outgoing
       ? math.max(0.0, width - bubbleWidth - 8.0)
-      : math.min(8.0, math.max(0.0, width - bubbleWidth));
+      : math.min(8.0 + groupAvatarInset, math.max(0.0, width - bubbleWidth));
   final y = data.joinAbove ? 1.0 : 3.0;
   final quoteY = y + topPad + (hasSender ? sender.height + 4 : 0);
   final textY = quoteY + (hasQuote ? quoteHeight + 5 : 0);
