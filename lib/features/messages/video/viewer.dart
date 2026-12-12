@@ -8,6 +8,9 @@ import '../../../l10n/strings.dart';
 import '../../../ui/progress.dart';
 import '../../../ui/theme/theme.dart';
 import '../attachment_kind.dart';
+import '../../../ui/motion.dart';
+import '../../../ui/platform.dart';
+import '../media/desktop_media_window.dart';
 import '../media/page.dart';
 import '../media/viewer_chrome.dart';
 import 'controls.dart';
@@ -19,6 +22,17 @@ Future<void> openChatVideo(
   ChatMedia media,
 ) async {
   final uri = media.uri!;
+  final duration = TgMotion.of(context, TgMotion.modal);
+  final navigator = Navigator.of(context, rootNavigator: true);
+  final theme = InheritedTheme.capture(from: context, to: navigator.context);
+  if (tgIsDesktopLayout(context)) {
+    final opened = await openNativeMediaViewer(
+      media: media,
+      strings: s,
+      isVideo: true,
+    );
+    if (opened || !context.mounted) return;
+  }
   if (!(Platform.isAndroid ||
       Platform.isIOS ||
       Platform.isWindows ||
@@ -26,13 +40,9 @@ Future<void> openChatVideo(
     await openChatMedia(context, s, media);
     return;
   }
-  final navigator = Navigator.of(context, rootNavigator: true);
-  final theme = InheritedTheme.capture(from: context, to: navigator.context);
   await navigator.push<void>(
     PageRouteBuilder(
-      transitionDuration: MediaQuery.disableAnimationsOf(context)
-          ? Duration.zero
-          : const Duration(milliseconds: 200),
+      transitionDuration: duration,
       reverseTransitionDuration: MediaQuery.disableAnimationsOf(context)
           ? Duration.zero
           : const Duration(milliseconds: 200),
@@ -42,6 +52,9 @@ Future<void> openChatVideo(
     ),
   );
 }
+
+/// 为桌面独立查看器窗口构建视频播放页。
+Widget buildChatVideoViewerPage(Strings s, ChatMedia media) => _VideoPage(media.uri!, s);
 
 class _VideoPage extends StatefulWidget {
   const _VideoPage(this.uri, this.s);

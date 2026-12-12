@@ -1,26 +1,236 @@
 import 'package:flutter/widgets.dart';
 
-/// 应用级界面与聊天偏好，向下传递到消息气泡、输入栏与媒体控件，改动后即时生效。
+/// 应用级界面、消息、通知、隐私、存储与桌面集成偏好，改动后即时生效并随备份保存。
 class TgPreferencesData {
   const TgPreferencesData({
     this.messageTextSize = 16.0,
     this.bubbleRadius = 16.0,
     this.sendWithEnter = true,
-    this.inAppSounds = true,
-    this.inAppPreview = true,
+    this.doubleClickReply = true,
+    this.showQuickReplyButton = true,
+    this.largeEmoji = true,
+    this.replaceEmoji = true,
+    this.use24HourTime = true,
+    this.compactChatList = false,
     this.desktopNotifications = true,
-    this.reduceAnimations = false,
+    this.notifyPrivate = true,
+    this.notifyGroups = true,
+    this.notifyBots = true,
+    this.showNotificationName = true,
+    this.inAppPreview = true,
+    this.inAppSounds = true,
+    this.inAppVibrate = true,
+    this.useNativeNotifications = false,
+    this.notificationCorner = 'bottomRight',
+    this.notificationMaxCount = 3,
+    this.countMutedUnread = false,
+    this.countUnreadChats = false,
+    this.confirmBeforeOpenLinks = true,
+    this.autoDownloadPhotos = true,
+    this.autoDownloadVideos = true,
+    this.autoDownloadFiles = false,
     this.autoPlayMedia = true,
+    this.loopAnimatedStickers = true,
+    this.showTrayIcon = true,
+    this.closeToTray = true,
+    this.interfaceScale = 1.0,
+    this.reduceAnimations = false,
+    this.powerSavingMode = false,
   });
 
   final double messageTextSize;
   final double bubbleRadius;
   final bool sendWithEnter;
-  final bool inAppSounds;
-  final bool inAppPreview;
+  final bool doubleClickReply;
+  final bool showQuickReplyButton;
+  final bool largeEmoji;
+  final bool replaceEmoji;
+  final bool use24HourTime;
+  final bool compactChatList;
+
   final bool desktopNotifications;
-  final bool reduceAnimations;
+  final bool notifyPrivate;
+  final bool notifyGroups;
+  final bool notifyBots;
+  final bool showNotificationName;
+  final bool inAppPreview;
+  final bool inAppSounds;
+  final bool inAppVibrate;
+  final bool useNativeNotifications;
+  final String notificationCorner;
+  final int notificationMaxCount;
+  final bool countMutedUnread;
+  final bool countUnreadChats;
+
+  final bool confirmBeforeOpenLinks;
+
+  final bool autoDownloadPhotos;
+  final bool autoDownloadVideos;
+  final bool autoDownloadFiles;
   final bool autoPlayMedia;
+  final bool loopAnimatedStickers;
+
+  final bool showTrayIcon;
+  final bool closeToTray;
+  final double interfaceScale;
+  final bool reduceAnimations;
+  final bool powerSavingMode;
+
+  bool get animationsDisabled => reduceAnimations || powerSavingMode;
+
+  TgPreferencesData copyWith({
+    double? messageTextSize,
+    double? bubbleRadius,
+    bool? sendWithEnter,
+    bool? doubleClickReply,
+    bool? showQuickReplyButton,
+    bool? largeEmoji,
+    bool? replaceEmoji,
+    bool? use24HourTime,
+    bool? compactChatList,
+    bool? desktopNotifications,
+    bool? notifyPrivate,
+    bool? notifyGroups,
+    bool? notifyBots,
+    bool? showNotificationName,
+    bool? inAppPreview,
+    bool? inAppSounds,
+    bool? inAppVibrate,
+    bool? useNativeNotifications,
+    String? notificationCorner,
+    int? notificationMaxCount,
+    bool? countMutedUnread,
+    bool? countUnreadChats,
+    bool? confirmBeforeOpenLinks,
+    bool? autoDownloadPhotos,
+    bool? autoDownloadVideos,
+    bool? autoDownloadFiles,
+    bool? autoPlayMedia,
+    bool? loopAnimatedStickers,
+    bool? showTrayIcon,
+    bool? closeToTray,
+    double? interfaceScale,
+    bool? reduceAnimations,
+    bool? powerSavingMode,
+  }) => TgPreferencesData(
+    messageTextSize: (messageTextSize ?? this.messageTextSize).clamp(12.0, 22.0),
+    bubbleRadius: (bubbleRadius ?? this.bubbleRadius).clamp(4.0, 20.0),
+    sendWithEnter: sendWithEnter ?? this.sendWithEnter,
+    doubleClickReply: doubleClickReply ?? this.doubleClickReply,
+    showQuickReplyButton: showQuickReplyButton ?? this.showQuickReplyButton,
+    largeEmoji: largeEmoji ?? this.largeEmoji,
+    replaceEmoji: replaceEmoji ?? this.replaceEmoji,
+    use24HourTime: use24HourTime ?? this.use24HourTime,
+    compactChatList: compactChatList ?? this.compactChatList,
+    desktopNotifications: desktopNotifications ?? this.desktopNotifications,
+    notifyPrivate: notifyPrivate ?? this.notifyPrivate,
+    notifyGroups: notifyGroups ?? this.notifyGroups,
+    notifyBots: notifyBots ?? this.notifyBots,
+    showNotificationName: showNotificationName ?? this.showNotificationName,
+    inAppPreview: inAppPreview ?? this.inAppPreview,
+    inAppSounds: inAppSounds ?? this.inAppSounds,
+    inAppVibrate: inAppVibrate ?? this.inAppVibrate,
+    useNativeNotifications:
+        useNativeNotifications ?? this.useNativeNotifications,
+    notificationCorner: notificationCorner ?? this.notificationCorner,
+    notificationMaxCount:
+        (notificationMaxCount ?? this.notificationMaxCount).clamp(1, 5),
+    countMutedUnread: countMutedUnread ?? this.countMutedUnread,
+    countUnreadChats: countUnreadChats ?? this.countUnreadChats,
+    confirmBeforeOpenLinks:
+        confirmBeforeOpenLinks ?? this.confirmBeforeOpenLinks,
+    autoDownloadPhotos: autoDownloadPhotos ?? this.autoDownloadPhotos,
+    autoDownloadVideos: autoDownloadVideos ?? this.autoDownloadVideos,
+    autoDownloadFiles: autoDownloadFiles ?? this.autoDownloadFiles,
+    autoPlayMedia: autoPlayMedia ?? this.autoPlayMedia,
+    loopAnimatedStickers: loopAnimatedStickers ?? this.loopAnimatedStickers,
+    showTrayIcon: showTrayIcon ?? this.showTrayIcon,
+    closeToTray: closeToTray ?? this.closeToTray,
+    interfaceScale: (interfaceScale ?? this.interfaceScale).clamp(0.85, 1.25),
+    reduceAnimations: reduceAnimations ?? this.reduceAnimations,
+    powerSavingMode: powerSavingMode ?? this.powerSavingMode,
+  );
+
+  Map<String, dynamic> toJson() => {
+    'messageTextSize': messageTextSize,
+    'bubbleRadius': bubbleRadius,
+    'sendWithEnter': sendWithEnter,
+    'doubleClickReply': doubleClickReply,
+    'showQuickReplyButton': showQuickReplyButton,
+    'largeEmoji': largeEmoji,
+    'replaceEmoji': replaceEmoji,
+    'use24HourTime': use24HourTime,
+    'compactChatList': compactChatList,
+    'desktopNotifications': desktopNotifications,
+    'notifyPrivate': notifyPrivate,
+    'notifyGroups': notifyGroups,
+    'notifyBots': notifyBots,
+    'showNotificationName': showNotificationName,
+    'inAppPreview': inAppPreview,
+    'inAppSounds': inAppSounds,
+    'inAppVibrate': inAppVibrate,
+    'useNativeNotifications': useNativeNotifications,
+    'notificationCorner': notificationCorner,
+    'notificationMaxCount': notificationMaxCount,
+    'countMutedUnread': countMutedUnread,
+    'countUnreadChats': countUnreadChats,
+    'confirmBeforeOpenLinks': confirmBeforeOpenLinks,
+    'autoDownloadPhotos': autoDownloadPhotos,
+    'autoDownloadVideos': autoDownloadVideos,
+    'autoDownloadFiles': autoDownloadFiles,
+    'autoPlayMedia': autoPlayMedia,
+    'loopAnimatedStickers': loopAnimatedStickers,
+    'showTrayIcon': showTrayIcon,
+    'closeToTray': closeToTray,
+    'interfaceScale': interfaceScale,
+    'reduceAnimations': reduceAnimations,
+    'powerSavingMode': powerSavingMode,
+  };
+
+  static TgPreferencesData fromJson(Map<String, dynamic> map) {
+    bool flag(String k, bool fallback) => map[k] is bool ? map[k] as bool : fallback;
+    final corner = map['notificationCorner'] as String? ?? 'bottomRight';
+    const validCorners = {'bottomRight', 'topRight', 'bottomLeft', 'topLeft'};
+    return TgPreferencesData(
+      messageTextSize:
+          ((map['messageTextSize'] as num?)?.toDouble() ?? 16.0).clamp(12.0, 22.0),
+      bubbleRadius:
+          ((map['bubbleRadius'] as num?)?.toDouble() ?? 16.0).clamp(4.0, 20.0),
+      sendWithEnter: flag('sendWithEnter', true),
+      doubleClickReply: flag('doubleClickReply', true),
+      showQuickReplyButton: flag('showQuickReplyButton', true),
+      largeEmoji: flag('largeEmoji', true),
+      replaceEmoji: flag('replaceEmoji', true),
+      use24HourTime: flag('use24HourTime', true),
+      compactChatList: flag('compactChatList', false),
+      desktopNotifications: flag('desktopNotifications', true),
+      notifyPrivate: flag('notifyPrivate', true),
+      notifyGroups: flag('notifyGroups', true),
+      notifyBots: flag('notifyBots', true),
+      showNotificationName: flag('showNotificationName', true),
+      inAppPreview: flag('inAppPreview', true),
+      inAppSounds: flag('inAppSounds', true),
+      inAppVibrate: flag('inAppVibrate', true),
+      useNativeNotifications: flag('useNativeNotifications', false),
+      notificationCorner: validCorners.contains(corner) ? corner : 'bottomRight',
+      notificationMaxCount:
+          ((map['notificationMaxCount'] as num?)?.toInt() ?? 3).clamp(1, 5),
+      countMutedUnread: flag('countMutedUnread', false),
+      countUnreadChats: flag('countUnreadChats', false),
+      confirmBeforeOpenLinks: flag('confirmBeforeOpenLinks', true),
+      autoDownloadPhotos: flag('autoDownloadPhotos', true),
+      autoDownloadVideos: flag('autoDownloadVideos', true),
+      autoDownloadFiles: flag('autoDownloadFiles', false),
+      autoPlayMedia: flag('autoPlayMedia', true),
+      loopAnimatedStickers: flag('loopAnimatedStickers', true),
+      showTrayIcon: flag('showTrayIcon', true),
+      closeToTray: flag('closeToTray', true),
+      interfaceScale:
+          ((map['interfaceScale'] as num?)?.toDouble() ?? 1.0).clamp(0.85, 1.25),
+      reduceAnimations: flag('reduceAnimations', false),
+      powerSavingMode: flag('powerSavingMode', false),
+    );
+  }
 
   @override
   bool operator ==(Object other) =>
@@ -28,26 +238,76 @@ class TgPreferencesData {
       messageTextSize == other.messageTextSize &&
       bubbleRadius == other.bubbleRadius &&
       sendWithEnter == other.sendWithEnter &&
-      inAppSounds == other.inAppSounds &&
-      inAppPreview == other.inAppPreview &&
+      doubleClickReply == other.doubleClickReply &&
+      showQuickReplyButton == other.showQuickReplyButton &&
+      largeEmoji == other.largeEmoji &&
+      replaceEmoji == other.replaceEmoji &&
+      use24HourTime == other.use24HourTime &&
+      compactChatList == other.compactChatList &&
       desktopNotifications == other.desktopNotifications &&
+      notifyPrivate == other.notifyPrivate &&
+      notifyGroups == other.notifyGroups &&
+      notifyBots == other.notifyBots &&
+      showNotificationName == other.showNotificationName &&
+      inAppPreview == other.inAppPreview &&
+      inAppSounds == other.inAppSounds &&
+      inAppVibrate == other.inAppVibrate &&
+      useNativeNotifications == other.useNativeNotifications &&
+      notificationCorner == other.notificationCorner &&
+      notificationMaxCount == other.notificationMaxCount &&
+      countMutedUnread == other.countMutedUnread &&
+      countUnreadChats == other.countUnreadChats &&
+      confirmBeforeOpenLinks == other.confirmBeforeOpenLinks &&
+      autoDownloadPhotos == other.autoDownloadPhotos &&
+      autoDownloadVideos == other.autoDownloadVideos &&
+      autoDownloadFiles == other.autoDownloadFiles &&
+      autoPlayMedia == other.autoPlayMedia &&
+      loopAnimatedStickers == other.loopAnimatedStickers &&
+      showTrayIcon == other.showTrayIcon &&
+      closeToTray == other.closeToTray &&
+      interfaceScale == other.interfaceScale &&
       reduceAnimations == other.reduceAnimations &&
-      autoPlayMedia == other.autoPlayMedia;
+      powerSavingMode == other.powerSavingMode;
 
   @override
-  int get hashCode => Object.hash(
+  int get hashCode => Object.hashAll([
     messageTextSize,
     bubbleRadius,
     sendWithEnter,
-    inAppSounds,
-    inAppPreview,
+    doubleClickReply,
+    showQuickReplyButton,
+    largeEmoji,
+    replaceEmoji,
+    use24HourTime,
+    compactChatList,
     desktopNotifications,
-    reduceAnimations,
+    notifyPrivate,
+    notifyGroups,
+    notifyBots,
+    showNotificationName,
+    inAppPreview,
+    inAppSounds,
+    inAppVibrate,
+    useNativeNotifications,
+    notificationCorner,
+    notificationMaxCount,
+    countMutedUnread,
+    countUnreadChats,
+    confirmBeforeOpenLinks,
+    autoDownloadPhotos,
+    autoDownloadVideos,
+    autoDownloadFiles,
     autoPlayMedia,
-  );
+    loopAnimatedStickers,
+    showTrayIcon,
+    closeToTray,
+    interfaceScale,
+    reduceAnimations,
+    powerSavingMode,
+  ]);
 }
 
-/// 向下共享聊天字号、气泡圆角与快捷键偏好；无祖先时回退到 Telegram 默认值。
+/// 向下共享聊天字号、气泡圆角与交互偏好；无祖先时回退到 Telegram 默认值。
 class TgPreferences extends InheritedWidget {
   const TgPreferences({
     required this.data,

@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import '../../l10n/strings.dart';
 import '../../ui/button.dart';
 import '../../ui/controls/menu_glyphs.dart';
+import '../../ui/motion.dart';
 import '../../ui/theme/theme.dart';
 import 'bubbles/bubble_markdown.dart';
 import 'message.dart';
@@ -30,10 +31,10 @@ class ComposerContextBanner extends StatelessWidget {
     final target = editing ?? replyTo;
     final duration = MediaQuery.disableAnimationsOf(context)
         ? Duration.zero
-        : const Duration(milliseconds: 160);
+        : TgMotion.control;
     return AnimatedSwitcher(
       duration: duration,
-      switchInCurve: Curves.easeOutCubic,
+      switchInCurve: TgMotion.easeOutQuint,
       switchOutCurve: Curves.easeInCubic,
       transitionBuilder: (child, animation) => SizeTransition(
         sizeFactor: animation,

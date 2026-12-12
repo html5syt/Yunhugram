@@ -82,9 +82,10 @@ class _TgDetailRowState extends State<TgDetailRow> {
                 children: [
                   if (widget.leading case final leading?)
                     PositionedDirectional(
-                      start: 23,
+                      start: 20,
                       top: 0,
                       bottom: 0,
+                      width: 28,
                       child: Center(child: leading),
                     ),
                   if (widget.trailing case final trailing?)

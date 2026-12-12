@@ -54,7 +54,7 @@ class ChatDesktopHeader extends StatelessWidget {
     final trailingWidth = hasActions
         ? (onSearch != null ? 40.0 : 0.0) +
               (onInfo != null ? 40.0 : 0.0) +
-              (hasMore ? 44.0 : 0.0) +
+              (hasMore ? 40.0 : 0.0) +
               4.0
         : 0.0;
     return SizedBox(
@@ -120,7 +120,7 @@ class ChatDesktopHeader extends StatelessWidget {
                   if (hasMore)
                     Builder(
                       builder: (anchor) => _HeaderActionButton(
-                        width: 44,
+                        width: 40,
                         label: strings?.call('more') ?? '更多',
                         icon: _HeaderIcon.more,
                         color: colors.back,
@@ -223,7 +223,7 @@ class _HeaderIconPainter extends CustomPainter {
       ..isAntiAlias = true
       ..color = color
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.8
+      ..strokeWidth = 1.6
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round;
     final fill = Paint()
@@ -244,7 +244,7 @@ class _HeaderIconPainter extends CustomPainter {
         canvas.drawLine(const Offset(12.5, 3), const Offset(12.5, 17), stroke);
       case _HeaderIcon.more:
         for (final y in [4.5, 10.0, 15.5]) {
-          canvas.drawCircle(Offset(10, y), 1.6, fill);
+          canvas.drawCircle(Offset(10, y), 1.4, fill);
         }
     }
   }

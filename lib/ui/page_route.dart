@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/widgets.dart';
 
+import 'motion.dart';
 import 'platform.dart';
 import 'theme/theme.dart';
 
@@ -14,9 +15,9 @@ typedef TgPageTransition = ({
 });
 
 /// 对照 Telegram `ActionBarLayout` 的标准切页时长与缓动曲线（EASE_OUT_QUINT）。
-const tgPageDuration = Duration(milliseconds: 220);
-const tgPageReverseDuration = Duration(milliseconds: 190);
-const tgPageCurve = Cubic(0.23, 1.0, 0.32, 1.0);
+const tgPageDuration = TgMotion.mobilePageEnter;
+const tgPageReverseDuration = TgMotion.mobilePageExit;
+const tgPageCurve = TgMotion.easeOutQuint;
 
 /// 打开独立页面，复刻 Telegram `ActionBarLayout` 前后页协同视差、遮罩与移动端左边缘侧滑返回。
 Future<T?> pushTgPage<T>(

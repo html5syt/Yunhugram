@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import '../../../l10n/strings.dart';
 import '../../../ui/avatar.dart';
 import '../../../ui/button.dart';
+import '../../../ui/motion.dart';
 import '../../../ui/painting/desktop_text.dart';
 import '../../../ui/theme/theme.dart';
 
@@ -13,12 +14,14 @@ class ChatBoardHeader extends StatelessWidget {
     required this.backLabel,
     required this.desktop,
     required this.onBack,
+    this.trailing,
     super.key,
   });
 
   final String title, subtitle, backLabel;
   final bool desktop;
   final VoidCallback onBack;
+  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
@@ -39,7 +42,7 @@ class ChatBoardHeader extends StatelessWidget {
               child: Center(
                 child: TgIcon(
                   'ic_ab_back',
-                  size: desktop ? 21 : 24,
+                  size: desktop ? 20 : 24,
                   color: desktop ? p.secondaryText : p.bar.title,
                 ),
               ),
@@ -71,14 +74,15 @@ class ChatBoardHeader extends StatelessWidget {
               ],
             ),
           ),
-          const SizedBox(width: 12),
+          ?trailing,
+          const SizedBox(width: 8),
         ],
       ),
     );
   }
 }
 
-/// 复刻 Telegram 群话题顶部横排分区栏：左侧分区图标 + 「全部」+ 各群看板标签与底部激活色条。
+/// 复刻 Telegram 群话题顶部横排分区栏：左侧可点击切换顶部/左侧栏布局，右侧展示「全部」与各群看板选项卡。
 class ChatBoardTopicStrip extends StatelessWidget {
   const ChatBoardTopicStrip({
     required this.strings,
@@ -88,6 +92,7 @@ class ChatBoardTopicStrip extends StatelessWidget {
     required this.boardName,
     required this.boardBotId,
     required this.onSelect,
+    required this.onToggleLayout,
     super.key,
   });
 
@@ -98,6 +103,7 @@ class ChatBoardTopicStrip extends StatelessWidget {
   final String Function(Map<String, dynamic>, int) boardName;
   final String Function(Map<String, dynamic>, int) boardBotId;
   final ValueChanged<int?> onSelect;
+  final VoidCallback onToggleLayout;
 
   @override
   Widget build(BuildContext context) {
@@ -111,13 +117,27 @@ class ChatBoardTopicStrip extends StatelessWidget {
         height: height,
         child: Row(
           children: [
-            Padding(
-              padding: const EdgeInsetsDirectional.only(start: 16, end: 8),
-              child: CustomPaint(
-                size: const Size.square(20),
-                painter: _TopicsStripIconPainter(p.secondaryText),
+            const SizedBox(width: 8),
+            SizedBox.square(
+              dimension: 36,
+              child: TgButton(
+                key: const ValueKey('board_layout_toggle'),
+                label: strings('switchTopicsLayout'),
+                radius: 18,
+                padding: EdgeInsets.zero,
+                onPressed: onToggleLayout,
+                child: Center(
+                  child: CustomPaint(
+                    size: const Size.square(20),
+                    painter: _TopicsLayoutIconPainter(
+                      p.secondaryText,
+                      sidebarMode: false,
+                    ),
+                  ),
+                ),
               ),
             ),
+            const SizedBox(width: 2),
             Expanded(
               child: SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
@@ -156,6 +176,185 @@ class ChatBoardTopicStrip extends StatelessWidget {
   }
 }
 
+/// 复刻 Telegram 群话题左侧竖排分区栏：点击顶部切换图标可在顶部横条与左侧栏之间自由切换。
+class ChatBoardTopicSidebar extends StatelessWidget {
+  const ChatBoardTopicSidebar({
+    required this.strings,
+    required this.boards,
+    required this.selectedIndex,
+    required this.desktop,
+    required this.boardName,
+    required this.boardBotId,
+    required this.onSelect,
+    required this.onToggleLayout,
+    super.key,
+  });
+
+  final Strings strings;
+  final List<Map<String, dynamic>> boards;
+  final int? selectedIndex;
+  final bool desktop;
+  final String Function(Map<String, dynamic>, int) boardName;
+  final String Function(Map<String, dynamic>, int) boardBotId;
+  final ValueChanged<int?> onSelect;
+  final VoidCallback onToggleLayout;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = TgTheme.of(context);
+    final width = desktop ? 196.0 : 148.0;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: p.surface,
+        border: BorderDirectional(
+          end: BorderSide(color: p.divider, width: 0.75),
+        ),
+      ),
+      child: SizedBox(
+        width: width,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 6, 8, 4),
+              child: Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: SizedBox.square(
+                  dimension: 36,
+                  child: TgButton(
+                    key: const ValueKey('board_layout_toggle'),
+                    label: strings('switchTopicsLayout'),
+                    radius: 18,
+                    padding: EdgeInsets.zero,
+                    onPressed: onToggleLayout,
+                    child: Center(
+                      child: CustomPaint(
+                        size: const Size.square(20),
+                        painter: _TopicsLayoutIconPainter(
+                          p.accentText,
+                          sidebarMode: true,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 6),
+                children: [
+                  _SidebarTopicTile(
+                    key: const ValueKey('board_tab_all'),
+                    title: strings('allBoardsTab'),
+                    selected: selectedIndex == null,
+                    desktop: desktop,
+                    onTap: () => onSelect(null),
+                  ),
+                  for (var i = 0; i < boards.length; i++)
+                    _SidebarTopicTile(
+                      key: ValueKey('board_tab_$i'),
+                      title: boardName(boards[i], i),
+                      selected: selectedIndex == i,
+                      desktop: desktop,
+                      leading: TgAvatar(
+                        id: boardBotId(boards[i], i),
+                        name: boardName(boards[i], i),
+                        url: (boards[i]['botAvatar'] as String?) ?? '',
+                        size: 20,
+                      ),
+                      onTap: () => onSelect(i),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SidebarTopicTile extends StatefulWidget {
+  const _SidebarTopicTile({
+    required this.title,
+    required this.selected,
+    required this.desktop,
+    required this.onTap,
+    this.leading,
+    super.key,
+  });
+
+  final String title;
+  final bool selected, desktop;
+  final Widget? leading;
+  final VoidCallback onTap;
+
+  @override
+  State<_SidebarTopicTile> createState() => _SidebarTopicTileState();
+}
+
+class _SidebarTopicTileState extends State<_SidebarTopicTile> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = TgTheme.of(context);
+    final bg = widget.selected
+        ? p.accentText.withValues(alpha: 0.14)
+        : (_hovered ? p.rowHighlight : const Color(0x00000000));
+    final fg = widget.selected ? p.accentText : p.primaryText;
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: Semantics(
+        button: true,
+        selected: widget.selected,
+        label: widget.title,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onTap,
+          child: AnimatedContainer(
+            duration: TgMotion.of(context, TgMotion.control),
+            curve: TgMotion.easeOutQuint,
+            margin: const EdgeInsets.symmetric(vertical: 2),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+            decoration: BoxDecoration(
+              color: bg,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Row(
+              children: [
+                if (widget.leading case final icon?) ...[
+                  icon,
+                  const SizedBox(width: 8),
+                ],
+                Expanded(
+                  child: Text(
+                    widget.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: widget.desktop
+                        ? tgDesktopText(13, fg, semibold: widget.selected)
+                        : Tg.text(
+                            13.5,
+                            color: fg,
+                            weight: widget.selected
+                                ? FontWeight.w600
+                                : FontWeight.w400,
+                          ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _TopicTab extends StatefulWidget {
   const _TopicTab({
     required this.title,
@@ -184,6 +383,7 @@ class _TopicTabState extends State<_TopicTab> {
     final textColor = widget.selected
         ? p.accentText
         : (_hovered ? p.primaryText : p.secondaryText);
+    final motion = TgMotion.of(context, TgMotion.control);
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hovered = true),
@@ -223,27 +423,36 @@ class _TopicTabState extends State<_TopicTab> {
                                   color: textColor,
                                   weight: widget.selected
                                       ? FontWeight.w600
-                                      : FontWeight.w500,
+                                      : FontWeight.w400,
                                 ),
                         ),
                       ],
                     ),
                   ),
-                  if (widget.selected)
-                    Positioned(
-                      left: 0,
-                      right: 0,
-                      bottom: 0,
-                      child: Container(
-                        height: 3,
-                        decoration: BoxDecoration(
-                          color: p.accentText,
-                          borderRadius: const BorderRadius.vertical(
-                            top: Radius.circular(2),
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    child: AnimatedOpacity(
+                      duration: motion,
+                      curve: TgMotion.easeOutQuint,
+                      opacity: widget.selected ? 1.0 : 0.0,
+                      child: AnimatedScale(
+                        duration: motion,
+                        curve: TgMotion.easeOutQuint,
+                        scale: widget.selected ? 1.0 : 0.6,
+                        child: Container(
+                          height: 3,
+                          decoration: BoxDecoration(
+                            color: p.accentText,
+                            borderRadius: const BorderRadius.vertical(
+                              top: Radius.circular(2),
+                            ),
                           ),
                         ),
                       ),
                     ),
+                  ),
                 ],
               ),
             ),
@@ -254,10 +463,11 @@ class _TopicTabState extends State<_TopicTab> {
   }
 }
 
-/// 复刻 Telegram 话题栏最左侧的分栏样式图标。
-class _TopicsStripIconPainter extends CustomPainter {
-  const _TopicsStripIconPainter(this.color);
+/// 复刻 Telegram 话题栏最左侧的分栏样式切换图标：顶部栏形态与左侧栏形态。
+class _TopicsLayoutIconPainter extends CustomPainter {
+  const _TopicsLayoutIconPainter(this.color, {required this.sidebarMode});
   final Color color;
+  final bool sidebarMode;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -274,13 +484,22 @@ class _TopicsStripIconPainter extends CustomPainter {
       ),
       stroke,
     );
-    canvas.drawLine(
-      Offset(2, s * 0.46),
-      Offset(s - 2, s * 0.46),
-      stroke,
-    );
+    if (sidebarMode) {
+      canvas.drawLine(
+        Offset(s * 0.38, 3.5),
+        Offset(s * 0.38, s - 3.5),
+        stroke,
+      );
+    } else {
+      canvas.drawLine(
+        Offset(2, s * 0.46),
+        Offset(s - 2, s * 0.46),
+        stroke,
+      );
+    }
   }
 
   @override
-  bool shouldRepaint(_TopicsStripIconPainter old) => old.color != color;
+  bool shouldRepaint(_TopicsLayoutIconPainter old) =>
+      old.color != color || old.sidebarMode != sidebarMode;
 }

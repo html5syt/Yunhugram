@@ -14,6 +14,7 @@ class SettingsRow extends StatelessWidget {
     this.subtitle,
     this.value,
     this.trailing,
+    this.destructive = false,
     this.onTap,
     super.key,
   });
@@ -22,6 +23,7 @@ class SettingsRow extends StatelessWidget {
   final String? icon, subtitle, value;
   final (int, int)? colors;
   final Widget? leading, trailing;
+  final bool destructive;
   final VoidCallback? onTap;
 
   @override
@@ -40,7 +42,7 @@ class SettingsRow extends StatelessWidget {
         child: Row(
           children: [
             if (leading case final custom?) ...[
-              custom,
+              SizedBox.square(dimension: 28, child: Center(child: custom)),
               const SizedBox(width: 18),
             ] else if (icon case final icon?) ...[
               SizedBox.square(
@@ -72,7 +74,7 @@ class SettingsRow extends StatelessWidget {
                     title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: Tg.text(16, color: p.primaryText),
+                    style: Tg.text(16, color: destructive ? p.errorText : p.primaryText),
                   ),
                   if (subtitle case final subtitle?) ...[
                     const SizedBox(height: 4),

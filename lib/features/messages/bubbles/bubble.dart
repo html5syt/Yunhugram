@@ -87,8 +87,10 @@ class MessageBubble extends LeafRenderObjectWidget {
       onToggle: onToggleSelect,
     );
     box.configureHighlight(highlightPulse, reduceMotion: reduced);
+    final allowReply =
+        !desktop || TgPreferences.of(context).doubleClickReply;
     box.configureSwipeReply(
-      onQuickReply,
+      allowReply ? onQuickReply : null,
       desktop: desktop,
       reduceMotion: reduced,
     );

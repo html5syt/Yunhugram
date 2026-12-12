@@ -1,26 +1,28 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../../../l10n/calendar.dart';
 import '../../../l10n/strings.dart';
 import '../../../ui/avatar.dart';
+import '../../../ui/button.dart';
 import '../../../ui/controls/menu.dart';
 import '../../../ui/desktop/desktop_chat_metrics.dart';
 import '../../../ui/dialogs.dart';
+import '../../../ui/motion.dart';
 import '../../../ui/page_route.dart';
 import '../../../ui/platform.dart';
+import '../../../ui/service_label.dart';
 import '../../../ui/theme/theme.dart';
 import '../bubbles/bubble.dart';
-import '../bubbles/bubble_markdown.dart';
 import '../bubbles/chat_html.dart';
 import '../bubbles/chat_markdown.dart';
 import '../bubbles/desktop_bubble_tail.dart';
-import '../bubbles/inline_action.dart';
 import '../message.dart';
 import '../wallpaper/desktop_wallpaper.dart';
 import '../wallpaper/wallpaper.dart';
 import 'chat_board_tabs.dart';
 
-/// 直接打开 Telegram 话题分区样式的群看板子界面。
+/// 打开群看板子界面（竖屏/移动端推入完整页；桌面端推荐内嵌在聊天右栏中展示）。
 Future<void> openChatBoardsPage(
   BuildContext context,
   Strings strings,
@@ -40,7 +42,10 @@ Future<void> openChatBoardsPage(
   ),
 );
 
-/// 群看板子界面：顶部按 Telegram 话题分区横条分开展示各机器人看板，正文使用真实群消息气泡渲染。
+/// 群看板子界面：
+/// - 左侧图标按钮可在「顶部话题横条」与「左侧话题边栏」之间切换；
+/// - 「全部」选项卡使用与群聊完全一致的消息气泡样式（含日期标签与桌面头像，无底部全屏按钮）；
+/// - 选中单个看板选项卡时，原地切换为全屏文档阅读容器（无需新开页面）。
 class ChatBoardsPage extends StatefulWidget {
   const ChatBoardsPage({
     required this.strings,
@@ -66,8 +71,9 @@ class ChatBoardsPage extends StatefulWidget {
 class _ChatBoardsPageState extends State<ChatBoardsPage> {
   final _wallpaperUpdates = ValueNotifier<int>(0);
   DesktopBubbleTail? _tail;
+  bool _sidebarLayout = false;
 
-  /// `null` 表示「全部」分区；非空表示单个看板索引。
+  /// `null` 表示「全部」选项卡；非空表示单个看板索引。
   late int? _selectedIndex = widget.initialBoardIndex != null &&
           widget.initialBoardIndex! >= 0 &&
           widget.initialBoardIndex! < widget.boards.length
@@ -93,14 +99,25 @@ class _ChatBoardsPageState extends State<ChatBoardsPage> {
     return id.isNotEmpty ? id : 'board_$index';
   }
 
-  ChatMessage _toGroupMessage(Map<String, dynamic> board, int index) {
-    final raw = (board['content'] as String?) ?? '';
-    final kind = board['contentType'];
+  DateTime _boardDate(Map<String, dynamic> board) {
     final tsRaw = (board['lastUpdateTimestamp'] as num?)?.toInt() ?? 0;
     final ms = tsRaw <= 0
         ? DateTime.now().millisecondsSinceEpoch
         : (tsRaw < 1000000000000 ? tsRaw * 1000 : tsRaw);
-    final sentAt = DateTime.fromMillisecondsSinceEpoch(ms);
+    return DateTime.fromMillisecondsSinceEpoch(ms);
+  }
+
+  ChatDocumentFormat _boardFormat(Map<String, dynamic> board) =>
+      switch (board['contentType']) {
+        2 => ChatDocumentFormat.markdown,
+        3 => ChatDocumentFormat.html,
+        _ => ChatDocumentFormat.text,
+      };
+
+  ChatMessage _toGroupMessage(Map<String, dynamic> board, int index) {
+    final raw = (board['content'] as String?) ?? '';
+    final kind = board['contentType'];
+    final sentAt = _boardDate(board);
     String two(int v) => v.toString().padLeft(2, '0');
     final name = _boardName(board, index);
     final botId = _boardBotId(board, index);
@@ -134,12 +151,12 @@ class _ChatBoardsPageState extends State<ChatBoardsPage> {
       media: null,
       buttons: '',
       a2ui: null,
-      sender: name,
-      senderTags: '',
-      senderId: botId,
-      senderAvatar: (board['botAvatar'] as String?) ?? '',
       quoteId: '',
       quoteText: '',
+      senderId: botId,
+      sender: name,
+      senderAvatar: (board['botAvatar'] as String?) ?? '',
+      senderTags: '',
       edited: false,
       outgoing: false,
       recalled: false,
@@ -147,180 +164,255 @@ class _ChatBoardsPageState extends State<ChatBoardsPage> {
     );
   }
 
-  Future<void> _openFullscreen(Map<String, dynamic> board, int index) {
-    final kind = board['contentType'];
-    final raw = (board['content'] as String?) ?? '';
-    final msg = _toGroupMessage(board, index);
-    final stamp =
-        '${msg.sentAt.year}-${msg.sentAt.month.toString().padLeft(2, '0')}-${msg.sentAt.day.toString().padLeft(2, '0')} ${msg.time}';
-    return openChatDocument(
-      context,
-      widget.strings,
-      widget.strings('chatBoard'),
-      kind == 1 || kind == 2 || kind == 3
-          ? raw
-          : widget.strings('chatBoardRichUnsupported'),
-      author: _boardName(board, index),
-      subtitle: stamp,
-      format: switch (kind) {
-        2 => ChatDocumentFormat.markdown,
-        3 => ChatDocumentFormat.html,
-        _ => ChatDocumentFormat.text,
-      },
-    );
+  String _formatFullTimestamp(DateTime date) {
+    String two(int v) => v.toString().padLeft(2, '0');
+    return '${date.year}-${two(date.month)}-${two(date.day)} '
+        '${two(date.hour)}:${two(date.minute)}';
   }
 
-  Future<void> _showBoardMenu(
-    Offset globalPosition,
+  Future<void> _showBoardBubbleMenu(
+    BuildContext context,
+    Offset pos,
     Map<String, dynamic> board,
     int index,
   ) async {
     final s = widget.strings;
-    final raw = ((board['content'] as String?) ?? '').trim();
+    final raw = (board['content'] as String?) ?? '';
     final action = await showTgMenu(
       context,
       [
         TgMenuItem(
           'fullScreenView',
           s('fullScreenView'),
-          'msg_viewchats',
+          'msg_openprofile',
           glyph: TgMenuGlyph.fullscreen,
         ),
-        if (raw.isNotEmpty) TgMenuItem('copy', s('copy'), 'menu_copy_s'),
+        if (raw.trim().isNotEmpty) TgMenuItem('copy', s('copy'), 'menu_copy_s'),
       ],
       label: s('more'),
-      position: globalPosition,
+      position: pos,
     );
-    if (action == null || !mounted) return;
+    if (!context.mounted || action == null) return;
     if (action == 'fullScreenView') {
-      await _openFullscreen(board, index);
+      setState(() => _selectedIndex = index);
+      widget.onSelectBoard?.call(index);
     } else if (action == 'copy') {
       await Clipboard.setData(ClipboardData(text: raw));
-      if (mounted) await noticeTg(context, s, s('copied'));
+      if (context.mounted) await noticeTg(context, s, s('copied'));
     }
   }
 
-  void _selectTab(int? index) {
-    setState(() => _selectedIndex = index);
-    if (index != null) widget.onSelectBoard?.call(index);
+  Widget _buildAllMessagesView(BuildContext context, bool desktop) {
+    final palette = TgTheme.of(context);
+    final now = DateTime.now();
+    final surface = desktop ? null : ChatWallpaper.gradientOf(context);
+    final desktopDateBg = desktop ? palette.desktopDateBackground : null;
+    final dateLabel = desktop ? desktopChatDateLabel : chatDateLabel;
+
+    final entries = [
+      for (var i = 0; i < widget.boards.length; i++)
+        (index: i, board: widget.boards[i], message: _toGroupMessage(widget.boards[i], i)),
+    ];
+
+    final list = ListView.builder(
+      padding: EdgeInsets.only(
+        top: desktop ? 10 : 8,
+        bottom: desktop ? 18 : 16,
+      ),
+      itemCount: entries.length,
+      itemBuilder: (context, idx) {
+        final item = entries[idx];
+        final prevDay = idx > 0 ? entries[idx - 1].message.day : null;
+        final showDate = prevDay != item.message.day;
+        final bubble = MessageBubble(
+          key: ValueKey('board_bubble_${item.index}'),
+          data: item.message,
+          strings: widget.strings,
+          group: true,
+          desktop: desktop,
+          desktopTime: desktop ? item.message.time : null,
+          tail: desktop ? _tail : null,
+          onContextMenu: (pos) =>
+              _showBoardBubbleMenu(context, pos, item.board, item.index),
+        );
+        final row = desktop
+            ? Stack(
+                children: [
+                  bubble,
+                  PositionedDirectional(
+                    start: TgDesktopChatMetrics.avatarLeft,
+                    bottom: TgDesktopChatMetrics.messageBottom + 2,
+                    child: TgAvatar(
+                      id: item.message.senderId,
+                      name: item.message.sender,
+                      url: item.message.senderAvatar,
+                      size: TgDesktopChatMetrics.avatarSize,
+                    ),
+                  ),
+                ],
+              )
+            : bubble;
+        if (!showDate) return row;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TgServiceLabel(
+              dateLabel(widget.strings, item.message.sentAt, now),
+              desktopBackground: desktopDateBg,
+              surface: surface,
+            ),
+            row,
+          ],
+        );
+      },
+    );
+
+    return desktop
+        ? DesktopChatWallpaper(
+            key: const ValueKey('board_view_all'),
+            updates: _wallpaperUpdates,
+            child: list,
+          )
+        : ChatWallpaper(
+            key: const ValueKey('board_view_all'),
+            updates: _wallpaperUpdates,
+            child: list,
+          );
+  }
+
+  Widget _buildSingleBoardDocument(BuildContext context, int index) {
+    final board = widget.boards[index];
+    final raw = (board['content'] as String?) ?? '';
+    return ChatDocumentView(
+      key: ValueKey('board_view_$index'),
+      strings: widget.strings,
+      source: raw,
+      format: _boardFormat(board),
+      author: _boardName(board, index),
+      subtitle: _formatFullTimestamp(_boardDate(board)),
+      centerOnDesktop: false,
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final p = TgTheme.of(context);
-    final s = widget.strings;
+    final palette = TgTheme.of(context);
     final desktop = tgIsDesktopLayout(context);
-    if (desktop) _tail ??= DesktopBubbleTail();
-    final headerBg = desktop ? p.desktopHeader.surface : p.bar.surface;
-    final title = widget.groupTitle.isNotEmpty
-        ? widget.groupTitle
-        : s('chatBoard');
-    final subtitle = s('boardCount').replaceFirst(
+    if (desktop) {
+      _tail ??= DesktopBubbleTail();
+    }
+    final title = widget.groupTitle.trim().isNotEmpty
+        ? widget.groupTitle.trim()
+        : widget.strings('chatBoard');
+    final subtitle = widget.strings('chatBoardCount').replaceFirst(
       '{count}',
       '${widget.boards.length}',
     );
-    final visibleIndices = _selectedIndex == null
-        ? [for (var i = 0; i < widget.boards.length; i++) i]
-        : [_selectedIndex!];
+    final selected = _selectedIndex;
+    final activeRaw = selected != null && selected < widget.boards.length
+        ? ((widget.boards[selected]['content'] as String?) ?? '')
+        : '';
 
-    final content = visibleIndices.isEmpty
-        ? Center(
-            child: Text(
-              s('noBoardsInTab'),
-              style: Tg.text(15, color: p.secondaryText),
-            ),
-          )
-        : ListView.builder(
-            padding: EdgeInsets.symmetric(vertical: desktop ? 14 : 12),
-            itemCount: visibleIndices.length,
-            itemBuilder: (context, pos) {
-              final i = visibleIndices[pos];
-              final board = widget.boards[i];
-              final msg = _toGroupMessage(board, i);
-              final needsExpand =
-                  (msg.markdown != null &&
-                      isLongMarkdownDocument(msg.markdown!)) ||
-                  msg.html != null;
-              final actions = needsExpand
-                  ? [
-                      [
-                        (
-                          label: s('fullScreenView'),
-                          kind: InlineActionKind.markdown,
-                          value: '',
-                        ),
-                      ],
-                    ]
-                  : const <List<InlineAction>>[];
-              final bubble = MessageBubble(
-                data: msg,
-                strings: s,
-                group: true,
-                desktop: desktop,
-                tail: desktop ? _tail : null,
-                actions: actions,
-                onAction: actions.isEmpty
-                    ? null
-                    : (_) => _openFullscreen(board, i),
-                onContextMenu: (pos) => _showBoardMenu(pos, board, i),
-              );
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: desktop
-                    ? Stack(
-                        alignment: Alignment.bottomLeft,
-                        children: [
-                          bubble,
-                          Positioned(
-                            left: TgDesktopChatMetrics.avatarLeft,
-                            bottom: TgDesktopChatMetrics.messageBottom,
-                            child: TgAvatar(
-                              id: msg.senderId,
-                              name: msg.sender,
-                              url: msg.senderAvatar,
-                              size: TgDesktopChatMetrics.avatarSize,
-                            ),
-                          ),
-                        ],
-                      )
-                    : bubble,
-              );
-            },
-          );
+    final content = AnimatedSwitcher(
+      duration: TgMotion.of(context, TgMotion.desktopPage),
+      switchInCurve: TgMotion.desktopEaseOut,
+      switchOutCurve: TgMotion.easeIn,
+      child: selected == null || selected >= widget.boards.length
+          ? _buildAllMessagesView(context, desktop)
+          : _buildSingleBoardDocument(context, selected),
+    );
 
-    final body = desktop
-        ? DesktopChatWallpaper(updates: _wallpaperUpdates, child: content)
-        : ChatWallpaper(updates: _wallpaperUpdates, child: content);
-
-    return CallbackShortcuts(
-      bindings: {
-        const SingleActivator(LogicalKeyboardKey.escape): widget.onBack,
-      },
-      child: Focus(
-        autofocus: true,
-        child: ColoredBox(
-          color: headerBg,
-          child: SafeArea(
-            bottom: false,
+    return ColoredBox(
+      color: palette.surface,
+      child: SafeArea(
+        bottom: false,
+        child: CallbackShortcuts(
+          bindings: {
+            const SingleActivator(LogicalKeyboardKey.escape): widget.onBack,
+          },
+          child: Focus(
+            autofocus: true,
             child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 ChatBoardHeader(
                   title: title,
                   subtitle: subtitle,
-                  backLabel: s('back'),
+                  backLabel: widget.strings('back'),
                   desktop: desktop,
                   onBack: widget.onBack,
+                  trailing: activeRaw.trim().isEmpty
+                      ? null
+                      : SizedBox.square(
+                          dimension: 40,
+                          child: TgButton(
+                            label: widget.strings('copy'),
+                            radius: 20,
+                            padding: EdgeInsets.zero,
+                            onPressed: () async {
+                              await Clipboard.setData(
+                                ClipboardData(text: activeRaw),
+                              );
+                              if (context.mounted) {
+                                await noticeTg(
+                                  context,
+                                  widget.strings,
+                                  widget.strings('copied'),
+                                );
+                              }
+                            },
+                            child: Center(
+                              child: TgIcon(
+                                'menu_copy_s',
+                                size: 20,
+                                color: palette.secondaryText,
+                              ),
+                            ),
+                          ),
+                        ),
                 ),
-                ChatBoardTopicStrip(
-                  strings: s,
-                  boards: widget.boards,
-                  selectedIndex: _selectedIndex,
-                  desktop: desktop,
-                  boardName: _boardName,
-                  boardBotId: _boardBotId,
-                  onSelect: _selectTab,
+                if (!_sidebarLayout)
+                  ChatBoardTopicStrip(
+                    strings: widget.strings,
+                    boards: widget.boards,
+                    selectedIndex: selected,
+                    desktop: desktop,
+                    boardName: _boardName,
+                    boardBotId: _boardBotId,
+                    onToggleLayout: () =>
+                        setState(() => _sidebarLayout = !_sidebarLayout),
+                    onSelect: (index) {
+                      setState(() => _selectedIndex = index);
+                      if (index != null) widget.onSelectBoard?.call(index);
+                    },
+                  ),
+                Expanded(
+                  child: _sidebarLayout
+                      ? Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            ChatBoardTopicSidebar(
+                              strings: widget.strings,
+                              boards: widget.boards,
+                              selectedIndex: selected,
+                              desktop: desktop,
+                              boardName: _boardName,
+                              boardBotId: _boardBotId,
+                              onToggleLayout: () => setState(
+                                () => _sidebarLayout = !_sidebarLayout,
+                              ),
+                              onSelect: (index) {
+                                setState(() => _selectedIndex = index);
+                                if (index != null) {
+                                  widget.onSelectBoard?.call(index);
+                                }
+                              },
+                            ),
+                            Expanded(child: content),
+                          ],
+                        )
+                      : content,
                 ),
-                Expanded(child: body),
               ],
             ),
           ),
@@ -329,4 +421,3 @@ class _ChatBoardsPageState extends State<ChatBoardsPage> {
     );
   }
 }
-

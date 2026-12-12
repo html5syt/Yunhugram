@@ -216,6 +216,7 @@ class ChatBoardBar extends StatefulWidget {
     this.groupTitle = '',
     this.onCycle,
     this.onSelectBoard,
+    this.onOpenBoards,
     super.key,
   });
   static const height = 48.0;
@@ -226,6 +227,7 @@ class ChatBoardBar extends StatefulWidget {
   final String groupTitle;
   final VoidCallback? onCycle;
   final ValueChanged<int>? onSelectBoard;
+  final void Function(int? initialIndex)? onOpenBoards;
 
   @override
   State<ChatBoardBar> createState() => _ChatBoardBarState();
@@ -273,6 +275,8 @@ class _ChatBoardBarState extends State<ChatBoardBar> {
       onTap: () {
         if (total > 1 && widget.onCycle != null) {
           widget.onCycle!();
+        } else if (widget.onOpenBoards != null) {
+          widget.onOpenBoards!(widget.activeIndex);
         } else {
           openChatBoardsPage(
             context,
@@ -311,13 +315,19 @@ class _ChatBoardBarState extends State<ChatBoardBar> {
                 label: s('allBoards'),
                 radius: 18,
                 padding: EdgeInsets.zero,
-                onPressed: () => openChatBoardsPage(
-                  context,
-                  s,
-                  all,
-                  groupTitle: widget.groupTitle,
-                  onSelectBoard: widget.onSelectBoard,
-                ),
+                onPressed: () {
+                  if (widget.onOpenBoards != null) {
+                    widget.onOpenBoards!(null);
+                  } else {
+                    openChatBoardsPage(
+                      context,
+                      s,
+                      all,
+                      groupTitle: widget.groupTitle,
+                      onSelectBoard: widget.onSelectBoard,
+                    );
+                  }
+                },
                 child: Center(
                   child: TgIcon('msg_pinnedlist', color: p.secondaryText),
                 ),

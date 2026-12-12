@@ -1,6 +1,8 @@
 import 'package:flutter/widgets.dart';
 import '../l10n/strings.dart';
 import 'button.dart';
+import 'motion.dart';
+import 'platform.dart';
 import 'theme/theme.dart';
 
 /// 自定义 Telegram 风格模态面板，支持键盘关闭和屏幕阅读器。
@@ -18,24 +20,13 @@ Future<T?> showTgPanel<T>(
     barrierDismissible: true,
     barrierLabel: label,
     barrierColor: const Color(0x66000000),
-    transitionDuration: MediaQuery.disableAnimationsOf(context)
-        ? Duration.zero
-        : const Duration(milliseconds: 180),
+    transitionDuration: TgMotion.of(context, TgMotion.modal),
     pageBuilder: (_, _, _) => themes.wrap(_TgPanel(builder)),
-    transitionBuilder: (_, animation, _, child) {
-      final curved = CurvedAnimation(
-        parent: animation,
-        curve: Curves.easeOutCubic,
-        reverseCurve: Curves.easeInCubic,
-      );
-      return FadeTransition(
-        opacity: curved,
-        child: ScaleTransition(
-          scale: Tween<double>(begin: 0.90, end: 1.0).animate(curved),
-          child: child,
-        ),
-      );
-    },
+    transitionBuilder: (ctx, animation, _, child) => TgMotion.boxTransition(
+      animation,
+      child,
+      desktop: tgIsDesktopLayout(ctx),
+    ),
   );
 }
 

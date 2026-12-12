@@ -71,6 +71,13 @@ class ChatEmojiPreferences {
     unawaited(_save(data));
   }
 
+  Future<void> clearRecent() async {
+    _counts.clear();
+    try {
+      await _storage.saveEmoji(jsonEncode({'recent': const <String, int>{}, 'tones': const <String, String>{}}));
+    } catch (_) {}
+  }
+
   Future<void> _save(ChatEmojiData data) async {
     try {
       await _storage.saveEmoji(

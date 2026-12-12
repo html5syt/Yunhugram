@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../l10n/strings.dart';
 import '../../ui/glass/glass_sampling.dart';
+import '../../ui/motion.dart';
 import '../../ui/theme/theme.dart';
 import '../home/models.dart';
 import 'android_header.dart';
@@ -173,9 +174,7 @@ class DesktopChatShell extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = TgTheme.of(context);
-    final duration = MediaQuery.disableAnimationsOf(context)
-        ? Duration.zero
-        : const Duration(milliseconds: 200);
+    final duration = TgMotion.of(context, TgMotion.sidebar);
     return ColoredBox(
       color: palette.groupedSurface,
       child: SafeArea(
@@ -226,7 +225,7 @@ class DesktopChatShell extends StatelessWidget {
             ClipRect(
               child: AnimatedSize(
                 duration: duration,
-                curve: Curves.easeOutCubic,
+                curve: TgMotion.desktopEaseOut,
                 alignment: AlignmentDirectional.centerStart,
                 child: rightSidebar ?? const SizedBox.shrink(),
               ),

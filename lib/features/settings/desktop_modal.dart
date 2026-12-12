@@ -19,6 +19,7 @@ import 'appearance.dart';
 import 'backup/page.dart';
 import 'desktop_modal_subpages.dart';
 import '../../ui/dialogs.dart';
+import '../../ui/motion.dart';
 import '../contacts/invitations.dart';
 import 'page.dart';
 import 'preferences_pages.dart';
@@ -28,6 +29,7 @@ enum DesktopSettingsSection {
   main,
   account,
   notifications,
+  privacy,
   appearance,
   folders,
   dataStorage,
@@ -45,15 +47,12 @@ Future<void> showDesktopSettingsModal(
   HomeController home, {
   DesktopSettingsSection initialSection = DesktopSettingsSection.main,
 }) {
-  final reduced = MediaQuery.disableAnimationsOf(context);
   return showGeneralDialog<void>(
     context: context,
     barrierDismissible: true,
     barrierLabel: Strings(app.locale)('settings'),
     barrierColor: const Color(0x66000000),
-    transitionDuration: reduced
-        ? Duration.zero
-        : const Duration(milliseconds: 240),
+    transitionDuration: TgMotion.of(context, TgMotion.modal),
     pageBuilder: (dialogContext, _, _) => _DesktopSettingsDialog(
       app: app,
       home: home,
@@ -63,8 +62,8 @@ Future<void> showDesktopSettingsModal(
     transitionBuilder: (_, animation, _, child) {
       final curve = CurvedAnimation(
         parent: animation,
-        curve: const Cubic(0.16, 1.0, 0.3, 1.0),
-        reverseCurve: Curves.easeInCubic,
+        curve: TgMotion.desktopEaseOut,
+        reverseCurve: TgMotion.easeIn,
       );
       return FadeTransition(
         opacity: curve,
@@ -99,13 +98,20 @@ class _DesktopSettingsDialog extends StatefulWidget {
 
 class _DesktopSettingsDialogState extends State<_DesktopSettingsDialog> {
   late DesktopSettingsSection _page = widget.initialSection;
+  bool _forward = true;
 
-  void _open(DesktopSettingsSection next) => setState(() => _page = next);
+  void _open(DesktopSettingsSection next) => setState(() {
+    _forward = true;
+    _page = next;
+  });
 
   void _back() {
     if (_page != DesktopSettingsSection.main &&
         widget.initialSection == DesktopSettingsSection.main) {
-      setState(() => _page = DesktopSettingsSection.main);
+      setState(() {
+        _forward = false;
+        _page = DesktopSettingsSection.main;
+      });
     } else {
       widget.onClose();
     }
@@ -115,6 +121,7 @@ class _DesktopSettingsDialogState extends State<_DesktopSettingsDialog> {
     DesktopSettingsSection.main => s('settings'),
     DesktopSettingsSection.account => s('myAccount'),
     DesktopSettingsSection.notifications => s('notificationsSounds'),
+    DesktopSettingsSection.privacy => s('privacySecurity'),
     DesktopSettingsSection.appearance => s('appearance'),
     DesktopSettingsSection.folders => s('chatFolders'),
     DesktopSettingsSection.dataStorage => s('dataStorage'),
@@ -197,15 +204,9 @@ class _DesktopSettingsDialogState extends State<_DesktopSettingsDialog> {
                             child: const SizedBox(height: 1),
                           ),
                           Expanded(
-                            child: AnimatedSwitcher(
+                            child: TgSlideSwitcher(
+                              forward: _forward,
                               duration: duration,
-                              switchInCurve: Curves.easeOutCubic,
-                              switchOutCurve: Curves.easeInCubic,
-                              transitionBuilder: (child, animation) =>
-                                  FadeTransition(
-                                    opacity: animation,
-                                    child: child,
-                                  ),
                               child: KeyedSubtree(
                                 key: ValueKey(_page),
                                 child: _body(
@@ -262,6 +263,11 @@ class _DesktopSettingsDialogState extends State<_DesktopSettingsDialog> {
     DesktopSettingsSection.notifications => NotificationsSettingsPage(
       app: widget.app,
       embedded: true,
+    ),
+    DesktopSettingsSection.privacy => PrivacySecurityPage(
+      app: widget.app,
+      embedded: true,
+      onBeforeLogout: widget.onClose,
     ),
     DesktopSettingsSection.appearance => AppearancePage(
       app: widget.app,
@@ -468,14 +474,19 @@ class _DesktopSettingsDialogState extends State<_DesktopSettingsDialog> {
         ),
         _gap(palette),
         DesktopSettingsRow(
-          leading: TgIcon('msg_openprofile', size: 22, color: iconColor),
+          leading: TgIcon('msg_openprofile', size: 20, color: iconColor),
           title: s('myAccount'),
           onTap: () => _open(DesktopSettingsSection.account),
         ),
         DesktopSettingsRow(
-          leading: SettingsBellIcon(color: iconColor, size: 22),
+          leading: SettingsBellIcon(color: iconColor, size: 20),
           title: s('notificationsSounds'),
           onTap: () => _open(DesktopSettingsSection.notifications),
+        ),
+        DesktopSettingsRow(
+          leading: SettingsShieldIcon(color: iconColor, size: 20),
+          title: s('privacySecurity'),
+          onTap: () => _open(DesktopSettingsSection.privacy),
         ),
         DesktopSettingsRow(
           leading: desktopSettingsVecIcon('settings_chat.vec', iconColor),
@@ -493,7 +504,7 @@ class _DesktopSettingsDialogState extends State<_DesktopSettingsDialog> {
           onTap: () => _open(DesktopSettingsSection.dataStorage),
         ),
         DesktopSettingsRow(
-          leading: TgIcon('msg_settings', size: 22, color: iconColor),
+          leading: TgIcon('msg_settings', size: 20, color: iconColor),
           title: s('advancedSettings'),
           onTap: () => _open(DesktopSettingsSection.advanced),
         ),

@@ -10,7 +10,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../l10n/strings.dart';
 import '../../../ui/bar.dart';
 import '../../../ui/dialogs.dart';
-import '../../../ui/page_route.dart';
+import '../../../ui/desktop/desktop_box.dart';
 import '../../../ui/platform.dart';
 import '../../../ui/theme/theme.dart';
 import '../../profile/subpage.dart';
@@ -42,7 +42,124 @@ String _preview(String source) {
 
 enum ChatDocumentFormat { text, markdown, html }
 
-/// 以全屏阅读页展示任意文本、Markdown 或 HTML 内容，支持复制、链接跳转与键盘返回。
+/// 可复用的全屏文档阅读容器（支持纯文本、Markdown 与 HTML 渲染，用于全屏查看与群看板单看板视图）。
+class ChatDocumentView extends StatefulWidget {
+  const ChatDocumentView({
+    required this.strings,
+    required this.source,
+    this.format = ChatDocumentFormat.text,
+    this.author = '',
+    this.subtitle = '',
+    this.centerOnDesktop = false,
+    super.key,
+  });
+
+  final Strings strings;
+  final String source, author, subtitle;
+  final ChatDocumentFormat format;
+  final bool centerOnDesktop;
+
+  @override
+  State<ChatDocumentView> createState() => _ChatDocumentViewState();
+}
+
+class _ChatDocumentViewState extends State<ChatDocumentView> {
+  late Future<List<md.Node>> _parsed = _startParse();
+
+  Future<List<md.Node>> _startParse() => switch (widget.format) {
+    ChatDocumentFormat.markdown => compute(_parse, widget.source),
+    ChatDocumentFormat.html => compute(readChatHtml, widget.source),
+    ChatDocumentFormat.text => Future.value(<md.Node>[md.Text(widget.source)]),
+  };
+
+  @override
+  void didUpdateWidget(ChatDocumentView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.source != widget.source || oldWidget.format != widget.format) {
+      _parsed = _startParse();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<List<md.Node>>(
+    future: _parsed,
+    builder: (context, state) {
+      final palette = TgTheme.of(context);
+      final desktop = tgIsDesktopLayout(context);
+      final blocks = state.data;
+      if (blocks == null && state.connectionState != ConnectionState.done) {
+        return ColoredBox(
+          color: palette.surface,
+          child: Center(
+            child: Text(
+              widget.strings('loading'),
+              style: Tg.text(15, color: palette.secondaryText),
+            ),
+          ),
+        );
+      }
+      final rows = blocks == null || blocks.isEmpty
+          ? [md.Text(widget.strings('chatBoardRichUnsupported'))]
+          : blocks;
+      final hasHeader = widget.author.isNotEmpty || widget.subtitle.isNotEmpty;
+      final list = ListView.builder(
+        padding: EdgeInsets.symmetric(
+          horizontal: desktop ? 28 : 20,
+          vertical: 18,
+        ),
+        itemCount: rows.length + (hasHeader ? 1 : 0),
+        itemBuilder: (context, index) {
+          if (hasHeader && index == 0) {
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (widget.author.isNotEmpty)
+                    Text(
+                      widget.author,
+                      style: Tg.text(
+                        15,
+                        color: palette.accentText,
+                        weight: FontWeight.w600,
+                      ),
+                    ),
+                  if (widget.subtitle.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      widget.subtitle,
+                      style: Tg.text(13, color: palette.secondaryText),
+                    ),
+                  ],
+                  const SizedBox(height: 10),
+                  ColoredBox(
+                    color: palette.divider,
+                    child: const SizedBox(height: 0.5, width: double.infinity),
+                  ),
+                ],
+              ),
+            );
+          }
+          final block = rows[index - (hasHeader ? 1 : 0)];
+          return _DocumentBlock(block: block, strings: widget.strings);
+        },
+      );
+      return ColoredBox(
+        color: palette.surface,
+        child: !desktop || !widget.centerOnDesktop
+            ? list
+            : Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 820),
+                  child: list,
+                ),
+              ),
+      );
+    },
+  );
+}
+
+/// 以全屏阅读页（桌面端为居中阅读弹窗）展示任意文本、Markdown 或 HTML 内容，支持复制、链接跳转与键盘返回。
 Future<void> openChatDocument(
   BuildContext context,
   Strings strings,
@@ -52,13 +169,11 @@ Future<void> openChatDocument(
   String author = '',
   String subtitle = '',
 }) async {
-  final parsed = switch (format) {
-    ChatDocumentFormat.markdown => compute(_parse, source),
-    ChatDocumentFormat.html => compute(readChatHtml, source),
-    ChatDocumentFormat.text => Future.value(<md.Node>[md.Text(source)]),
-  };
-  await pushTgPage<void>(
+  await pushTgAdaptivePage<void>(
     context,
+    desktopWidth: 680,
+    desktopHeight: 680,
+    label: title,
     (pageContext) => CallbackShortcuts(
       bindings: {
         const SingleActivator(LogicalKeyboardKey.escape): () =>
@@ -82,91 +197,20 @@ Future<void> openChatDocument(
                 },
               ),
           ],
-          body: FutureBuilder<List<md.Node>>(
-            future: parsed,
-            builder: (context, state) {
-              final palette = TgTheme.of(context);
-              final desktop = tgIsDesktopLayout(context);
-              final blocks = state.data;
-              if (blocks == null &&
-                  state.connectionState != ConnectionState.done) {
-                return Center(
-                  child: Text(
-                    strings('loading'),
-                    style: Tg.text(15, color: palette.secondaryText),
-                  ),
-                );
-              }
-              final rows = blocks == null || blocks.isEmpty
-                  ? [md.Text(strings('chatBoardRichUnsupported'))]
-                  : blocks;
-              final hasHeader = author.isNotEmpty || subtitle.isNotEmpty;
-              final list = ListView.builder(
-                padding: EdgeInsets.symmetric(
-                  horizontal: desktop ? 32 : 20,
-                  vertical: 20,
-                ),
-                itemCount: rows.length + (hasHeader ? 1 : 0),
-                itemBuilder: (context, index) {
-                  if (hasHeader && index == 0) {
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: 14),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          if (author.isNotEmpty)
-                            Text(
-                              author,
-                              style: Tg.text(
-                                15,
-                                color: palette.accentText,
-                                weight: FontWeight.w600,
-                              ),
-                            ),
-                          if (subtitle.isNotEmpty) ...[
-                            const SizedBox(height: 2),
-                            Text(
-                              subtitle,
-                              style: Tg.text(
-                                13,
-                                color: palette.secondaryText,
-                              ),
-                            ),
-                          ],
-                          const SizedBox(height: 10),
-                          ColoredBox(
-                            color: palette.divider,
-                            child: const SizedBox(
-                              height: 0.5,
-                              width: double.infinity,
-                            ),
-                          ),
-                        ],
-                      ),
-                    );
-                  }
-                  final block = rows[index - (hasHeader ? 1 : 0)];
-                  return _DocumentBlock(block: block, strings: strings);
-                },
-              );
-              return ColoredBox(
-                color: palette.surface,
-                child: desktop
-                    ? Center(
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 820),
-                          child: list,
-                        ),
-                      )
-                    : list,
-              );
-            },
+          body: ChatDocumentView(
+            strings: strings,
+            source: source,
+            format: format,
+            author: author,
+            subtitle: subtitle,
+            centerOnDesktop: true,
           ),
         ),
       ),
     ),
   );
 }
+
 
 class _DocumentBlock extends StatefulWidget {
   const _DocumentBlock({required this.block, required this.strings});

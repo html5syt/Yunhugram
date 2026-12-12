@@ -12,6 +12,7 @@ import '../messages/wallpaper/wallpaper.dart';
 import '../profile/subpage.dart';
 import 'accent_picker.dart';
 import 'card.dart';
+import 'chat_messages_section.dart';
 import 'row.dart';
 
 /// 聊天设置（外观）页，复刻 Telegram 四套内置主题卡片、强调色盘、气泡预览与自动夜间切换。
@@ -142,6 +143,7 @@ class _AppearancePageState extends State<AppearancePage> {
                 ),
             ],
           ),
+          ChatMessagesSettingsSection(app: widget.app),
         ],
       );
       if (widget.embedded) return list;

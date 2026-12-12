@@ -75,18 +75,29 @@ class YunhugramApp extends StatelessWidget {
             data: prefs,
             child: TgTheme(
               palette: palette,
-              child: AnnotatedRegion<SystemUiOverlayStyle>(
-                value: TgTheme.barsOn(palette.surface),
-                child: body,
+              child: DefaultTextStyle(
+                style: Tg.text(14, color: palette.primaryText),
+                child: AnnotatedRegion<SystemUiOverlayStyle>(
+                  value: TgTheme.barsOn(palette.surface),
+                  child: body,
+                ),
               ),
             ),
           );
-          return prefs.reduceAnimations && !mq.disableAnimations
-              ? MediaQuery(
-                  data: mq.copyWith(disableAnimations: true),
-                  child: content,
-                )
-              : content;
+          final disableAnim = prefs.animationsDisabled || mq.disableAnimations;
+          final scaled = (prefs.interfaceScale - 1.0).abs() > 0.01;
+          if (disableAnim != mq.disableAnimations || scaled) {
+            return MediaQuery(
+              data: mq.copyWith(
+                disableAnimations: disableAnim,
+                textScaler: scaled
+                    ? TextScaler.linear(prefs.interfaceScale)
+                    : mq.textScaler,
+              ),
+              child: content,
+            );
+          }
+          return content;
         },
         onGenerateRoute: (settings) => PageRouteBuilder<void>(
           settings: settings,

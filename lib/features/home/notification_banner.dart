@@ -1,26 +1,36 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
-import '../../ui/avatar.dart';
-import '../../ui/platform.dart';
+import '../../app/controller.dart';
+import '../../core/notifications.dart';
+import '../../core/system_tray.dart';
+import '../../l10n/strings.dart';
+import '../../ui/theme/preferences.dart';
 import '../../ui/theme/theme.dart';
 import 'controller.dart';
 import 'models.dart';
 
-/// 统一桌面端与移动端的应用内新消息通知横幅：严格遵循免打扰状态，忽略当前已打开会话。
+/// 跨平台消息通知与桌面系统托盘协调器：
+/// - 移动端/竖屏不绘制应用内自定义通知横幅，统一经系统通知通道发送（并自动检查 Android 13+ 通知权限）；
+/// - 桌面端不局限在主窗口内绘制横幅，而是调用独立置顶桌面悬浮通知窗口或系统通知，并同步系统托盘状态与未读提示。
 class HomeNotificationOverlay extends StatefulWidget {
   const HomeNotificationOverlay({
     required this.home,
     required this.selectedKey,
     required this.onOpen,
     required this.child,
+    this.app,
+    this.onOpenSettings,
     super.key,
   });
 
   final HomeController home;
+  final AppController? app;
   final String? selectedKey;
   final ValueChanged<Peer> onOpen;
+  final VoidCallback? onOpenSettings;
   final Widget child;
 
   @override
@@ -31,14 +41,62 @@ class HomeNotificationOverlay extends StatefulWidget {
 class _HomeNotificationOverlayState extends State<HomeNotificationOverlay> {
   final _seen = <String, ({int unread, int ts})>{};
   bool _initialized = false;
-  Conversation? _active;
-  Timer? _hideTimer;
+  bool _askedPermission = false;
 
   @override
   void initState() {
     super.initState();
     widget.home.conversations.addListener(_onConversationsChanged);
+    widget.app?.addListener(_syncTray);
+    _bindPlatformCallbacks();
     _snapshot(widget.home.conversations.value);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _syncTray();
+      unawaited(_ensureMobileNotificationPermission());
+    });
+  }
+
+  void _bindPlatformCallbacks() {
+    NotificationService.instance.bind(
+      onOpenChat: (chatId, chatType) {
+        if (!mounted) return;
+        for (final c in widget.home.conversations.value) {
+          if (c.peer.id == chatId && c.peer.type == chatType) {
+            widget.onOpen(c.peer);
+            return;
+          }
+        }
+        widget.onOpen(Peer(id: chatId, type: chatType, name: chatId));
+      },
+    );
+    SystemTrayService.instance.bind(
+      onToggleNotifications: () {
+        final app = widget.app;
+        if (app == null) return;
+        unawaited(
+          app.updatePreferences(
+            desktopNotifications: !app.preferences.desktopNotifications,
+          ),
+        );
+      },
+      onOpenSettings: () {
+        if (mounted) widget.onOpenSettings?.call();
+      },
+    );
+  }
+
+  Future<void> _ensureMobileNotificationPermission() async {
+    if (_askedPermission || defaultTargetPlatform != TargetPlatform.android) {
+      return;
+    }
+    _askedPermission = true;
+    final prefs = widget.app?.preferences ?? const TgPreferencesData();
+    if (!prefs.desktopNotifications) return;
+    final has = await NotificationService.instance.hasPermission();
+    if (!has) {
+      await NotificationService.instance.requestPermission();
+    }
   }
 
   @override
@@ -51,10 +109,20 @@ class _HomeNotificationOverlayState extends State<HomeNotificationOverlay> {
       _initialized = false;
       _snapshot(widget.home.conversations.value);
     }
-    if (widget.selectedKey != null &&
-        _active?.peer.key == widget.selectedKey) {
-      _dismiss();
+    if (oldWidget.app != widget.app) {
+      oldWidget.app?.removeListener(_syncTray);
+      widget.app?.addListener(_syncTray);
     }
+    if (widget.selectedKey != null &&
+        widget.selectedKey != oldWidget.selectedKey) {
+      final sep = widget.selectedKey!.indexOf(':');
+      final chatId = sep >= 0
+          ? widget.selectedKey!.substring(sep + 1)
+          : widget.selectedKey!;
+      unawaited(NotificationService.instance.cancelChat(chatId));
+    }
+    _bindPlatformCallbacks();
+    _syncTray();
   }
 
   void _snapshot(List<Conversation> list) {
@@ -68,129 +136,113 @@ class _HomeNotificationOverlayState extends State<HomeNotificationOverlay> {
     _initialized = true;
   }
 
+  int _computeUnreadBadge(List<Conversation> list, TgPreferencesData prefs) {
+    var total = 0;
+    for (final c in list) {
+      if (c.unread <= 0) continue;
+      if (c.muted && !prefs.countMutedUnread) continue;
+      total += prefs.countUnreadChats ? 1 : c.unread;
+    }
+    return total;
+  }
+
+  void _syncTray() {
+    if (!mounted) return;
+    final app = widget.app;
+    final prefs = app?.preferences ?? TgPreferences.of(context);
+    final s = Strings(app?.locale ?? const Locale('zh'));
+    final unread = _computeUnreadBadge(widget.home.conversations.value, prefs);
+    final tooltip = unread > 0
+        ? s('trayUnreadTooltip').replaceFirst('{count}', '$unread')
+        : 'Yunhugram';
+    unawaited(
+      SystemTrayService.instance.sync(
+        enabled: prefs.showTrayIcon,
+        closeToTray: prefs.closeToTray,
+        notificationsEnabled: prefs.desktopNotifications,
+        unreadCount: unread,
+        openLabel: s('trayOpenApp'),
+        hideLabel: s('trayHideToTray'),
+        muteLabel: s('trayMuteNotifications'),
+        unmuteLabel: s('trayUnmuteNotifications'),
+        settingsLabel: s('settings'),
+        quitLabel: s('trayQuitApp'),
+        tooltip: tooltip,
+      ),
+    );
+  }
+
+  bool _scopeAllowed(int chatType, TgPreferencesData prefs) => switch (chatType) {
+    2 => prefs.notifyGroups,
+    3 => prefs.notifyBots,
+    _ => prefs.notifyPrivate,
+  };
+
   void _onConversationsChanged() {
     final list = widget.home.conversations.value;
+    _syncTray();
     if (!_initialized) {
       _snapshot(list);
       return;
     }
-    Conversation? latest;
+    final prefs = widget.app?.preferences ??
+        (mounted ? TgPreferences.of(context) : const TgPreferencesData());
+    final palette = mounted ? TgTheme.of(context) : null;
+    final s = Strings(widget.app?.locale ?? const Locale('zh'));
+
+    final newlyArrived = <Conversation>[];
     for (final c in list) {
       final key = c.peer.key;
       final ts = c.sentAt.millisecondsSinceEpoch;
       final prev = _seen[key];
       _seen[key] = (unread: c.unread, ts: ts);
       if (c.muted || key == widget.selectedKey || c.unread <= 0) continue;
-      final grew =
-          prev != null && (c.unread > prev.unread || ts > prev.ts);
-      if (grew &&
-          (latest == null ||
-              ts > latest.sentAt.millisecondsSinceEpoch)) {
-        latest = c;
+      if (!prefs.desktopNotifications || !_scopeAllowed(c.peer.type, prefs)) {
+        continue;
       }
+      final grew = prev != null && (c.unread > prev.unread || ts > prev.ts);
+      if (grew) newlyArrived.add(c);
     }
-    if (latest != null && mounted) {
-      _hideTimer?.cancel();
-      setState(() => _active = latest);
-      _hideTimer = Timer(const Duration(milliseconds: 3600), _dismiss);
-    }
-  }
 
-  void _dismiss() {
-    _hideTimer?.cancel();
-    if (_active != null && mounted) setState(() => _active = null);
+    if (newlyArrived.isEmpty || !mounted) return;
+    newlyArrived.sort(
+      (a, b) => a.sentAt.millisecondsSinceEpoch.compareTo(
+        b.sentAt.millisecondsSinceEpoch,
+      ),
+    );
+    final toDispatch = newlyArrived.length > prefs.notificationMaxCount
+        ? newlyArrived.sublist(newlyArrived.length - prefs.notificationMaxCount)
+        : newlyArrived;
+    for (final item in toDispatch) {
+      final title = prefs.showNotificationName ? item.peer.title : 'Yunhugram';
+      final body = prefs.inAppPreview && item.preview.trim().isNotEmpty
+          ? item.preview.trim()
+          : s('chats');
+      unawaited(
+        NotificationService.instance.showMessageNotification(
+          chatId: item.peer.id,
+          chatType: item.peer.type,
+          title: title,
+          body: body,
+          sound: prefs.inAppSounds,
+          vibrate: prefs.inAppVibrate,
+          useNative: prefs.useNativeNotifications,
+          corner: prefs.notificationCorner,
+          maxCount: prefs.notificationMaxCount,
+          dark: palette?.brightness == Brightness.dark,
+          accentRgb: (palette?.accentText.toARGB32() ?? 0xff229af0) & 0xFFFFFF,
+        ),
+      );
+    }
   }
 
   @override
   void dispose() {
-    _hideTimer?.cancel();
     widget.home.conversations.removeListener(_onConversationsChanged);
+    widget.app?.removeListener(_syncTray);
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) {
-    final active = _active;
-    final desktop = tgIsDesktopLayout(context);
-    final palette = TgTheme.of(context);
-    final topPad = MediaQuery.paddingOf(context).top;
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        widget.child,
-        if (active != null)
-          Positioned(
-            top: desktop ? null : topPad + 8,
-            bottom: desktop ? 18 : null,
-            left: desktop ? null : 12,
-            right: desktop ? 18 : 12,
-            width: desktop ? 310 : null,
-            child: GestureDetector(
-              onTap: () {
-                final peer = active.peer;
-                _dismiss();
-                widget.onOpen(peer);
-              },
-              onVerticalDragEnd: (_) => _dismiss(),
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: palette.surface,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: palette.divider, width: 0.5),
-                  boxShadow: const [
-                    BoxShadow(
-                      color: Color(0x38000000),
-                      blurRadius: 14,
-                      offset: Offset(0, 4),
-                    ),
-                  ],
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 10,
-                  ),
-                  child: Row(
-                    children: [
-                      TgAvatar(
-                        id: active.peer.key,
-                        name: active.peer.title,
-                        url: active.peer.avatar,
-                        size: 40,
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              active.peer.title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: Tg.text(
-                                14,
-                                color: palette.primaryText,
-                                weight: FontWeight.w600,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              active.preview,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: Tg.text(13, color: palette.secondaryText),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-      ],
-    );
-  }
+  Widget build(BuildContext context) => widget.child;
 }

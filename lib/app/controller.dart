@@ -230,29 +230,8 @@ class AppController extends ChangeNotifier {
   }
 
   /// 更新聊天字号、气泡圆角、通知或动画等本地设置，并同步保存到本机存储。
-  Future<void> updatePreferences({
-    double? messageTextSize,
-    double? bubbleRadius,
-    bool? sendWithEnter,
-    bool? inAppSounds,
-    bool? inAppPreview,
-    bool? desktopNotifications,
-    bool? reduceAnimations,
-    bool? autoPlayMedia,
-  }) async {
-    final next = TgPreferencesData(
-      messageTextSize: (messageTextSize ?? preferences.messageTextSize)
-          .clamp(12.0, 22.0),
-      bubbleRadius: (bubbleRadius ?? preferences.bubbleRadius)
-          .clamp(6.0, 18.0),
-      sendWithEnter: sendWithEnter ?? preferences.sendWithEnter,
-      inAppSounds: inAppSounds ?? preferences.inAppSounds,
-      inAppPreview: inAppPreview ?? preferences.inAppPreview,
-      desktopNotifications:
-          desktopNotifications ?? preferences.desktopNotifications,
-      reduceAnimations: reduceAnimations ?? preferences.reduceAnimations,
-      autoPlayMedia: autoPlayMedia ?? preferences.autoPlayMedia,
-    );
+  /// 保存新的界面与交互偏好对象，立即刷新界面并写入本地安全存储。
+  Future<void> applyPreferences(TgPreferencesData next) async {
     if (next == preferences) return;
     preferences = next;
     _notify();
@@ -263,51 +242,107 @@ class AppController extends ChangeNotifier {
     }
   }
 
-  /// 将可调节的聊天与高级设置恢复为 Telegram 默认值。
-  Future<void> resetPreferences() => updatePreferences(
-    messageTextSize: 16.0,
-    bubbleRadius: 16.0,
-    sendWithEnter: true,
-    inAppSounds: true,
-    inAppPreview: true,
-    desktopNotifications: true,
-    reduceAnimations: false,
-    autoPlayMedia: true,
+  Future<void> updatePreferences({
+    double? messageTextSize,
+    double? bubbleRadius,
+    bool? sendWithEnter,
+    bool? doubleClickReply,
+    bool? showQuickReplyButton,
+    bool? largeEmoji,
+    bool? replaceEmoji,
+    bool? use24HourTime,
+    bool? compactChatList,
+    bool? desktopNotifications,
+    bool? notifyPrivate,
+    bool? notifyGroups,
+    bool? notifyBots,
+    bool? showNotificationName,
+    bool? inAppPreview,
+    bool? inAppSounds,
+    bool? inAppVibrate,
+    bool? useNativeNotifications,
+    String? notificationCorner,
+    int? notificationMaxCount,
+    bool? countMutedUnread,
+    bool? countUnreadChats,
+    bool? confirmBeforeOpenLinks,
+    bool? autoDownloadPhotos,
+    bool? autoDownloadVideos,
+    bool? autoDownloadFiles,
+    bool? autoPlayMedia,
+    bool? loopAnimatedStickers,
+    bool? showTrayIcon,
+    bool? closeToTray,
+    double? interfaceScale,
+    bool? reduceAnimations,
+    bool? powerSavingMode,
+  }) => applyPreferences(
+    preferences.copyWith(
+      messageTextSize: messageTextSize,
+      bubbleRadius: bubbleRadius,
+      sendWithEnter: sendWithEnter,
+      doubleClickReply: doubleClickReply,
+      showQuickReplyButton: showQuickReplyButton,
+      largeEmoji: largeEmoji,
+      replaceEmoji: replaceEmoji,
+      use24HourTime: use24HourTime,
+      compactChatList: compactChatList,
+      desktopNotifications: desktopNotifications,
+      notifyPrivate: notifyPrivate,
+      notifyGroups: notifyGroups,
+      notifyBots: notifyBots,
+      showNotificationName: showNotificationName,
+      inAppPreview: inAppPreview,
+      inAppSounds: inAppSounds,
+      inAppVibrate: inAppVibrate,
+      useNativeNotifications: useNativeNotifications,
+      notificationCorner: notificationCorner,
+      notificationMaxCount: notificationMaxCount,
+      countMutedUnread: countMutedUnread,
+      countUnreadChats: countUnreadChats,
+      confirmBeforeOpenLinks: confirmBeforeOpenLinks,
+      autoDownloadPhotos: autoDownloadPhotos,
+      autoDownloadVideos: autoDownloadVideos,
+      autoDownloadFiles: autoDownloadFiles,
+      autoPlayMedia: autoPlayMedia,
+      loopAnimatedStickers: loopAnimatedStickers,
+      showTrayIcon: showTrayIcon,
+      closeToTray: closeToTray,
+      interfaceScale: interfaceScale,
+      reduceAnimations: reduceAnimations,
+      powerSavingMode: powerSavingMode,
+    ),
   );
 
-  Map<String, dynamic> exportPreferencesJson() => {
-    'messageTextSize': preferences.messageTextSize,
-    'bubbleRadius': preferences.bubbleRadius,
-    'sendWithEnter': preferences.sendWithEnter,
-    'inAppSounds': preferences.inAppSounds,
-    'inAppPreview': preferences.inAppPreview,
-    'desktopNotifications': preferences.desktopNotifications,
-    'reduceAnimations': preferences.reduceAnimations,
-    'autoPlayMedia': preferences.autoPlayMedia,
-  };
+  /// 将全部本地设置恢复为 Telegram 默认值。
+  Future<void> resetPreferences() =>
+      applyPreferences(const TgPreferencesData());
+
+  /// 仅将通知与声音相关开关恢复为默认值。
+  Future<void> resetNotificationPreferences() => updatePreferences(
+    desktopNotifications: true,
+    notifyPrivate: true,
+    notifyGroups: true,
+    notifyBots: true,
+    showNotificationName: true,
+    inAppPreview: true,
+    inAppSounds: true,
+    inAppVibrate: true,
+    useNativeNotifications: false,
+    notificationCorner: 'bottomRight',
+    notificationMaxCount: 3,
+    countMutedUnread: false,
+    countUnreadChats: false,
+  );
+
+  Map<String, dynamic> exportPreferencesJson() => preferences.toJson();
 
   static TgPreferencesData _decodePreferences(String? raw) {
     if (raw == null || raw.isEmpty) return const TgPreferencesData();
     try {
       final map = jsonDecode(raw);
       if (map is! Map<String, dynamic>) return const TgPreferencesData();
-      return TgPreferencesData(
-        messageTextSize:
-            ((map['messageTextSize'] as num?)?.toDouble() ?? 16.0).clamp(
-              12.0,
-              22.0,
-            ),
-        bubbleRadius: ((map['bubbleRadius'] as num?)?.toDouble() ?? 16.0).clamp(
-          6.0,
-          18.0,
-        ),
-        sendWithEnter: map['sendWithEnter'] as bool? ?? true,
-        inAppSounds: map['inAppSounds'] as bool? ?? true,
-        inAppPreview: map['inAppPreview'] as bool? ?? true,
-        desktopNotifications: map['desktopNotifications'] as bool? ?? true,
-        reduceAnimations: map['reduceAnimations'] as bool? ?? false,
-        autoPlayMedia: map['autoPlayMedia'] as bool? ?? true,
-      );
+      return TgPreferencesData.fromJson(map);
     } catch (_) {
       return const TgPreferencesData();
     }

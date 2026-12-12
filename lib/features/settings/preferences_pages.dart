@@ -1,71 +1,19 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../app/controller.dart';
 import '../../l10n/strings.dart';
+import '../../ui/controls/selection_marks.dart';
 import '../../ui/controls/switch_mark.dart';
 import '../../ui/theme/theme.dart';
 import '../profile/subpage.dart';
 import 'card.dart';
 import 'row.dart';
 
-/// 通知与声音设置页：控制应用内提示音、消息内容预览与桌面通知开关。
-class NotificationsSettingsPage extends StatelessWidget {
-  const NotificationsSettingsPage({
-    required this.app,
-    this.embedded = false,
-    super.key,
-  });
+export 'notifications_page.dart';
+export 'privacy_storage_pages.dart';
 
-  final AppController app;
-  final bool embedded;
-
-  @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: app,
-    builder: (context, _) {
-      final s = Strings(app.locale);
-      final prefs = app.preferences;
-      final list = ListView(
-        padding: EdgeInsets.only(top: embedded ? 8 : 12, bottom: 20),
-        children: [
-          SettingsSectionCard(
-            header: s('notificationsSounds'),
-            dividerIndent: 18,
-            children: [
-              SettingsRow(
-                title: s('inAppSounds'),
-                trailing: TgSwitchMark(checked: prefs.inAppSounds),
-                onTap: () =>
-                    app.updatePreferences(inAppSounds: !prefs.inAppSounds),
-              ),
-              SettingsRow(
-                title: s('inAppPreview'),
-                trailing: TgSwitchMark(checked: prefs.inAppPreview),
-                onTap: () =>
-                    app.updatePreferences(inAppPreview: !prefs.inAppPreview),
-              ),
-              SettingsRow(
-                title: s('desktopNotifications'),
-                trailing: TgSwitchMark(checked: prefs.desktopNotifications),
-                onTap: () => app.updatePreferences(
-                  desktopNotifications: !prefs.desktopNotifications,
-                ),
-              ),
-            ],
-          ),
-        ],
-      );
-      if (embedded) return list;
-      return ProfileSubpage(
-        title: s('notificationsSounds'),
-        strings: s,
-        body: list,
-      );
-    },
-  );
-}
-
-/// 高级设置页：控制动画减弱、自动播放媒体、桌面发送快捷键与默认设置恢复。
+/// 高级设置页：控制系统托盘集成、界面缩放、动效与省电模式、发送快捷键与默认恢复。
 class AdvancedSettingsPage extends StatelessWidget {
   const AdvancedSettingsPage({
     required this.app,
@@ -81,11 +29,58 @@ class AdvancedSettingsPage extends StatelessWidget {
     listenable: app,
     builder: (context, _) {
       final s = Strings(app.locale);
-      final palette = TgTheme.of(context);
       final prefs = app.preferences;
+      final isDesktop =
+          defaultTargetPlatform == TargetPlatform.windows ||
+          defaultTargetPlatform == TargetPlatform.linux ||
+          defaultTargetPlatform == TargetPlatform.macOS;
+      const scales = <(double, String)>[
+        (0.85, '85%'),
+        (1.0, '100%'),
+        (1.1, '110%'),
+        (1.25, '125%'),
+      ];
       final list = ListView(
-        padding: EdgeInsets.only(top: embedded ? 8 : 12, bottom: 20),
+        padding: EdgeInsets.only(top: embedded ? 8 : 12, bottom: 24),
         children: [
+          if (isDesktop) ...[
+            SettingsSectionCard(
+              header: s('systemIntegrationSection'),
+              dividerIndent: 18,
+              children: [
+                SettingsRow(
+                  title: s('showTrayIcon'),
+                  trailing: TgSwitchMark(checked: prefs.showTrayIcon),
+                  onTap: () => app.updatePreferences(
+                    showTrayIcon: !prefs.showTrayIcon,
+                  ),
+                ),
+                SettingsRow(
+                  title: s('closeToTray'),
+                  trailing: TgSwitchMark(checked: prefs.closeToTray),
+                  onTap: () => app.updatePreferences(
+                    closeToTray: !prefs.closeToTray,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            SettingsSectionCard(
+              header: s('interfaceScaleSection'),
+              dividerIndent: 52,
+              children: [
+                for (final (value, label) in scales)
+                  SettingsRow(
+                    leading: TgRadioMark(
+                      selected: (prefs.interfaceScale - value).abs() < 0.01,
+                    ),
+                    title: label,
+                    onTap: () => app.updatePreferences(interfaceScale: value),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 12),
+          ],
           SettingsSectionCard(
             header: s('advancedSettings'),
             dividerIndent: 18,
@@ -95,6 +90,13 @@ class AdvancedSettingsPage extends StatelessWidget {
                 trailing: TgSwitchMark(checked: prefs.reduceAnimations),
                 onTap: () => app.updatePreferences(
                   reduceAnimations: !prefs.reduceAnimations,
+                ),
+              ),
+              SettingsRow(
+                title: s('powerSavingMode'),
+                trailing: TgSwitchMark(checked: prefs.powerSavingMode),
+                onTap: () => app.updatePreferences(
+                  powerSavingMode: !prefs.powerSavingMode,
                 ),
               ),
               SettingsRow(
@@ -108,20 +110,16 @@ class AdvancedSettingsPage extends StatelessWidget {
           const SizedBox(height: 12),
           SettingsSectionCard(
             header: s('sendKeySetting'),
-            dividerIndent: 18,
+            dividerIndent: 52,
             children: [
               SettingsRow(
+                leading: TgRadioMark(selected: prefs.sendWithEnter),
                 title: s('sendWithEnter'),
-                trailing: prefs.sendWithEnter
-                    ? TgIcon('ic_ab_done', size: 20, color: palette.accentText)
-                    : null,
                 onTap: () => app.updatePreferences(sendWithEnter: true),
               ),
               SettingsRow(
+                leading: TgRadioMark(selected: !prefs.sendWithEnter),
                 title: s('sendWithCtrlEnter'),
-                trailing: !prefs.sendWithEnter
-                    ? TgIcon('ic_ab_done', size: 20, color: palette.accentText)
-                    : null,
                 onTap: () => app.updatePreferences(sendWithEnter: false),
               ),
             ],
@@ -132,6 +130,7 @@ class AdvancedSettingsPage extends StatelessWidget {
             children: [
               SettingsRow(
                 title: s('resetDefault'),
+                destructive: true,
                 onTap: app.resetPreferences,
               ),
             ],

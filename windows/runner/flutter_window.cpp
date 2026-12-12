@@ -85,8 +85,9 @@ LRESULT CALLBACK ChildResizeHitTestProc(HWND hwnd, UINT message, WPARAM wparam,
 }
 }  // namespace
 
-FlutterWindow::FlutterWindow(const flutter::DartProject& project)
-    : project_(project) {}
+FlutterWindow::FlutterWindow(const flutter::DartProject& project,
+                             bool is_secondary_window)
+    : project_(project), is_secondary_window_(is_secondary_window) {}
 
 FlutterWindow::~FlutterWindow() {}
 
@@ -118,7 +119,8 @@ void FlutterWindow::NotifyMaximizedState(HWND hwnd) {
   }
 }
 
-bool FlutterWindow::SpawnChatWindow(const std::string& payload) {
+bool FlutterWindow::SpawnSecondaryWindow(const std::wstring& flag,
+                                         const std::string& payload) {
   std::vector<wchar_t> exe_path(MAX_PATH, L'\0');
   DWORD len = GetModuleFileNameW(nullptr, exe_path.data(),
                                  static_cast<DWORD>(exe_path.size()));
@@ -128,8 +130,8 @@ bool FlutterWindow::SpawnChatWindow(const std::string& payload) {
                              static_cast<DWORD>(exe_path.size()));
   }
   if (len == 0) return false;
-  std::wstring cmd = L"\"" + std::wstring(exe_path.data(), len) +
-                     L"\" --chat-window=" + Utf8ToWide(payload);
+  std::wstring cmd = L"\"" + std::wstring(exe_path.data(), len) + L"\" " +
+                     flag + L"=\"" + Utf8ToWide(payload) + L"\"";
   std::vector<wchar_t> mutable_cmd(cmd.begin(), cmd.end());
   mutable_cmd.push_back(L'\0');
 
@@ -142,6 +144,188 @@ bool FlutterWindow::SpawnChatWindow(const std::string& payload) {
   CloseHandle(pi.hThread);
   CloseHandle(pi.hProcess);
   return true;
+}
+
+
+namespace {
+std::string ReadStringArg(const flutter::EncodableMap& map, const char* key,
+                          const std::string& fallback = "") {
+  auto it = map.find(flutter::EncodableValue(key));
+  if (it != map.end()) {
+    if (const auto* s = std::get_if<std::string>(&it->second)) return *s;
+  }
+  return fallback;
+}
+
+bool ReadBoolArg(const flutter::EncodableMap& map, const char* key,
+                 bool fallback) {
+  auto it = map.find(flutter::EncodableValue(key));
+  if (it != map.end()) {
+    if (const auto* b = std::get_if<bool>(&it->second)) return *b;
+  }
+  return fallback;
+}
+
+int ReadIntArg(const flutter::EncodableMap& map, const char* key,
+               int fallback) {
+  auto it = map.find(flutter::EncodableValue(key));
+  if (it != map.end()) {
+    if (const auto* v = std::get_if<int32_t>(&it->second)) return *v;
+    if (const auto* v64 = std::get_if<int64_t>(&it->second)) {
+      return static_cast<int>(*v64);
+    }
+  }
+  return fallback;
+}
+}  // namespace
+
+void FlutterWindow::RegisterTrayAndNotificationChannels() {
+  if (is_secondary_window_) return;
+  HWND hwnd = GetHandle();
+
+  tray_channel_ =
+      std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+          flutter_controller_->engine()->messenger(), "yunhugram/tray",
+          &flutter::StandardMethodCodec::GetInstance());
+  notification_channel_ =
+      std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+          flutter_controller_->engine()->messenger(), "yunhugram/notifications",
+          &flutter::StandardMethodCodec::GetInstance());
+
+  SystemTrayManager::Callbacks tray_callbacks;
+  tray_callbacks.on_toggle_notifications = [this]() {
+    if (tray_channel_) {
+      tray_channel_->InvokeMethod("toggleNotifications", nullptr);
+    }
+  };
+  tray_callbacks.on_open_settings = [this]() {
+    if (tray_channel_) {
+      tray_channel_->InvokeMethod("openSettings", nullptr);
+    }
+  };
+  tray_callbacks.on_quit = [this]() {
+    force_quit_ = true;
+    notifications_.CloseAll();
+    tray_.Destroy();
+    HWND h = GetHandle();
+    if (h) DestroyWindow(h);
+  };
+  tray_.Initialize(hwnd, std::move(tray_callbacks));
+
+  notifications_.Initialize(
+      [this](const std::string& chat_id, int chat_type) {
+        tray_.ShowMainWindow();
+        if (notification_channel_ && !chat_id.empty()) {
+          flutter::EncodableMap args;
+          args[flutter::EncodableValue("chatId")] =
+              flutter::EncodableValue(chat_id);
+          args[flutter::EncodableValue("chatType")] =
+              flutter::EncodableValue(chat_type);
+          notification_channel_->InvokeMethod(
+              "openChat", std::make_unique<flutter::EncodableValue>(args));
+        }
+      });
+
+  tray_channel_->SetMethodCallHandler(
+      [this](const flutter::MethodCall<flutter::EncodableValue>& call,
+             std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
+                 result) {
+        const auto& method = call.method_name();
+        if (method == "syncTray") {
+          if (const auto* map =
+                  std::get_if<flutter::EncodableMap>(call.arguments())) {
+            TrayConfig cfg;
+            cfg.enabled = ReadBoolArg(*map, "enabled", true);
+            cfg.close_to_tray = ReadBoolArg(*map, "closeToTray", true);
+            cfg.notifications_enabled =
+                ReadBoolArg(*map, "notificationsEnabled", true);
+            cfg.unread_count = ReadIntArg(*map, "unreadCount", 0);
+            cfg.open_label =
+                Utf8ToWide(ReadStringArg(*map, "openLabel", "打开 Yunhugram"));
+            cfg.hide_label =
+                Utf8ToWide(ReadStringArg(*map, "hideLabel", "隐藏到托盘"));
+            cfg.mute_label =
+                Utf8ToWide(ReadStringArg(*map, "muteLabel", "关闭通知"));
+            cfg.unmute_label =
+                Utf8ToWide(ReadStringArg(*map, "unmuteLabel", "开启通知"));
+            cfg.settings_label =
+                Utf8ToWide(ReadStringArg(*map, "settingsLabel", "设置"));
+            cfg.quit_label =
+                Utf8ToWide(ReadStringArg(*map, "quitLabel", "退出 Yunhugram"));
+            cfg.tooltip =
+                Utf8ToWide(ReadStringArg(*map, "tooltip", "Yunhugram"));
+            tray_.Sync(cfg);
+          }
+          result->Success();
+          return;
+        }
+        if (method == "quitApp") {
+          force_quit_ = true;
+          notifications_.CloseAll();
+          tray_.Destroy();
+          HWND h = GetHandle();
+          if (h) DestroyWindow(h);
+          result->Success();
+          return;
+        }
+        result->NotImplemented();
+      });
+
+  notification_channel_->SetMethodCallHandler(
+      [this](const flutter::MethodCall<flutter::EncodableValue>& call,
+             std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
+                 result) {
+        const auto& method = call.method_name();
+        if (method == "hasPermission" || method == "requestPermission" ||
+            method == "requestRuntimePermission") {
+          result->Success(flutter::EncodableValue(true));
+          return;
+        }
+        if (method == "openNotificationSettings") {
+          ShellExecuteW(nullptr, L"open", L"ms-settings:notifications", nullptr,
+                        nullptr, SW_SHOWNORMAL);
+          result->Success();
+          return;
+        }
+        if (method == "showNotification") {
+          if (const auto* map =
+                  std::get_if<flutter::EncodableMap>(call.arguments())) {
+            const bool use_native = ReadBoolArg(*map, "useNative", false);
+            const bool sound = ReadBoolArg(*map, "sound", true);
+            const std::wstring title =
+                Utf8ToWide(ReadStringArg(*map, "title", "Yunhugram"));
+            const std::wstring body =
+                Utf8ToWide(ReadStringArg(*map, "body", ""));
+            if (use_native) {
+              tray_.ShowNativeToast(title, body, sound);
+            } else {
+              DesktopNotificationPayload p;
+              p.chat_id = ReadStringArg(*map, "chatId", "");
+              p.chat_type = ReadIntArg(*map, "chatType", 1);
+              p.title = title;
+              p.body = body;
+              p.corner = ReadStringArg(*map, "corner", "bottomRight");
+              p.max_count = ReadIntArg(*map, "maxCount", 3);
+              p.dark = ReadBoolArg(*map, "dark", false);
+              p.sound = sound;
+              p.accent_rgb = static_cast<uint32_t>(
+                  ReadIntArg(*map, "accentRgb", 0x229AF0));
+              notifications_.Show(p);
+            }
+          }
+          result->Success();
+          return;
+        }
+        if (method == "cancelChat") {
+          if (const auto* map =
+                  std::get_if<flutter::EncodableMap>(call.arguments())) {
+            notifications_.CancelChat(ReadStringArg(*map, "chatId", ""));
+          }
+          result->Success();
+          return;
+        }
+        result->NotImplemented();
+      });
 }
 
 bool FlutterWindow::OnCreate() {
@@ -259,7 +443,16 @@ bool FlutterWindow::OnCreate() {
           bool ok = false;
           if (const auto* payload =
                   std::get_if<std::string>(call.arguments())) {
-            ok = SpawnChatWindow(*payload);
+            ok = SpawnSecondaryWindow(L"--chat-window", *payload);
+          }
+          result->Success(flutter::EncodableValue(ok));
+          return;
+        }
+        if (method == "openMediaViewer") {
+          bool ok = false;
+          if (const auto* payload =
+                  std::get_if<std::string>(call.arguments())) {
+            ok = SpawnSecondaryWindow(L"--media-viewer", *payload);
           }
           result->Success(flutter::EncodableValue(ok));
           return;
@@ -275,6 +468,8 @@ bool FlutterWindow::OnCreate() {
         }
         result->NotImplemented();
       });
+
+  RegisterTrayAndNotificationChannels();
 
   child_hwnd_ = flutter_controller_->view()->GetNativeWindow();
   SetChildContent(child_hwnd_);
@@ -299,6 +494,8 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  notifications_.CloseAll();
+  tray_.Destroy();
   if (child_hwnd_ && orig_child_proc_) {
     SetWindowLongPtrW(child_hwnd_, GWLP_WNDPROC,
                       reinterpret_cast<LONG_PTR>(orig_child_proc_));
@@ -320,6 +517,19 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               LPARAM const lparam) noexcept {
   // Handle custom borderless frame non-client layout, hit-testing, and window limits first.
   switch (message) {
+    case kTrayCallbackMessage:
+      if (!is_secondary_window_ && tray_.HandleTrayMessage(wparam, lparam)) {
+        return 0;
+      }
+      break;
+
+    case WM_CLOSE:
+      if (!is_secondary_window_ && !force_quit_ && tray_.ShouldHideOnClose()) {
+        tray_.HideMainWindow();
+        return 0;
+      }
+      break;
+
     case WM_NCCALCSIZE: {
       if (wparam == TRUE) {
         auto* params = reinterpret_cast<NCCALCSIZE_PARAMS*>(lparam);

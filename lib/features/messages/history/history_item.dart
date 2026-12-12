@@ -235,6 +235,50 @@ extension _MessageHistoryItem on _MessageHistoryState {
                               ),
                             );
                           }
-                          return bubble(key: row.key);
+                          final built = bubble(key: row.key);
+                          if (_freshMessageIds.contains(message.id)) {
+                            return _MessageEntryMotion(
+                              key: ValueKey('entry_${message.id}'),
+                              onDone: () => _freshMessageIds.remove(message.id),
+                              child: built,
+                            );
+                          }
+                          return built;
+  }
+}
+
+
+/// 复刻 Telegram 新发送/收到消息时的柔和上滑淡入动效（200ms EASE_OUT_QUINT，滚动旧历史零开销）。
+class _MessageEntryMotion extends StatelessWidget {
+  const _MessageEntryMotion({
+    required this.child,
+    required this.onDone,
+    super.key,
+  });
+
+  final Widget child;
+  final VoidCallback onDone;
+
+  @override
+  Widget build(BuildContext context) {
+    final duration = TgMotion.of(context, TgMotion.messageEntry);
+    if (duration == Duration.zero) {
+      onDone();
+      return child;
+    }
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(begin: 0, end: 1),
+      duration: duration,
+      curve: TgMotion.easeOutQuint,
+      onEnd: onDone,
+      child: child,
+      builder: (_, t, child) => Opacity(
+        opacity: t,
+        child: Transform.translate(
+          offset: Offset(0, 14 * (1 - t)),
+          child: child,
+        ),
+      ),
+    );
   }
 }

@@ -10,12 +10,16 @@
 #include <memory>
 #include <string>
 
+#include "notification_windows.h"
+#include "system_tray.h"
 #include "win32_window.h"
 
-// A window that hosts a Flutter view with Telegram Desktop custom Windows chrome.
+// A window that hosts a Flutter view with Telegram Desktop custom Windows chrome,
+// system tray menu, independent notification popups, and multi-window launching.
 class FlutterWindow : public Win32Window {
  public:
-  explicit FlutterWindow(const flutter::DartProject& project);
+  explicit FlutterWindow(const flutter::DartProject& project,
+                         bool is_secondary_window = false);
   virtual ~FlutterWindow();
 
  protected:
@@ -27,12 +31,22 @@ class FlutterWindow : public Win32Window {
  private:
   void ApplyTitleBarTheme(bool dark, uint32_t caption_rgb, uint32_t text_rgb);
   void NotifyMaximizedState(HWND hwnd);
-  bool SpawnChatWindow(const std::string& payload);
+  bool SpawnSecondaryWindow(const std::wstring& flag,
+                            const std::string& payload);
+  void RegisterTrayAndNotificationChannels();
 
   flutter::DartProject project_;
+  bool is_secondary_window_ = false;
+  bool force_quit_ = false;
   std::unique_ptr<flutter::FlutterViewController> flutter_controller_;
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
       window_channel_;
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
+      tray_channel_;
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
+      notification_channel_;
+  SystemTrayManager tray_;
+  DesktopNotificationManager notifications_;
   bool is_maximized_ = false;
   bool custom_theme_applied_ = false;
   HWND child_hwnd_ = nullptr;

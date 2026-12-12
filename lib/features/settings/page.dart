@@ -183,6 +183,21 @@ class _SettingsViewState extends State<SettingsView> {
                               (_) => NotificationsSettingsPage(app: widget.app),
                             ),
                           ),
+                          SettingsRow(
+                            title: s('privacySecurity'),
+                            leading: _badgeWidget(
+                              const (0xff667eea, 0xff4b63d6),
+                              const SettingsShieldIcon(
+                                color: Color(0xffffffff),
+                                size: 18,
+                              ),
+                            ),
+                            onTap: () => openProfilePage<void>(
+                              context,
+                              widget.app,
+                              (_) => PrivacySecurityPage(app: widget.app),
+                            ),
+                          ),
                           if (widget.app.client != null &&
                               widget.app.activeAccountId != null)
                             SettingsRow(

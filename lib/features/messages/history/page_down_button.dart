@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../../ui/button.dart';
 import '../../../ui/painting/desktop_text.dart';
+import '../../../ui/motion.dart';
 import '../../../ui/theme/theme.dart';
 
 /// 复刻 Telegram `ChatActivity.pagedownButton`：向上浏览历史时在右下角显示回到底部圆钮与未读角标。
@@ -26,7 +27,7 @@ class ChatPageDownButton extends StatelessWidget {
     final palette = TgTheme.of(context);
     final duration = MediaQuery.disableAnimationsOf(context)
         ? Duration.zero
-        : const Duration(milliseconds: 180);
+        : TgMotion.control;
     final dark = palette.brightness == Brightness.dark;
     final fill = desktop
         ? (dark ? const Color(0xff1d2b3a) : const Color(0xffffffff))
@@ -39,11 +40,11 @@ class ChatPageDownButton extends StatelessWidget {
       child: AnimatedOpacity(
         opacity: visible ? 1 : 0,
         duration: duration,
-        curve: Curves.easeOutCubic,
+        curve: TgMotion.easeOutQuint,
         child: AnimatedScale(
           scale: visible ? 1 : 0.72,
           duration: duration,
-          curve: Curves.easeOutCubic,
+          curve: TgMotion.easeOutQuint,
           child: Stack(
             clipBehavior: Clip.none,
             alignment: Alignment.center,

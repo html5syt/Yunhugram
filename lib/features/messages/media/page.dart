@@ -10,6 +10,7 @@ import '../../../ui/platform.dart';
 import '../../../ui/progress.dart';
 import '../../../ui/theme/theme.dart';
 import '../attachment_kind.dart';
+import 'desktop_media_window.dart';
 import 'document_card.dart';
 import 'export.dart';
 import 'photo.dart';
@@ -30,37 +31,53 @@ Future<void> openChatMedia(
   ({String sender, DateTime sentAt})? details,
   List<ChatMediaItem>? gallery,
   int initialIndex = 0,
-}) => pushMediaViewer<void>(
-  context,
-  origin: origin,
-  builder: (_) => _MediaPage(
-    s,
-    media,
-    details,
-    gallery: gallery,
-    initialIndex: initialIndex,
-  ),
-);
+}) async {
+  if (tgIsDesktopLayout(context)) {
+    final opened = await openNativeMediaViewer(
+      media: media,
+      strings: s,
+      details: details,
+      gallery: gallery,
+      initialIndex: initialIndex,
+    );
+    if (opened || !context.mounted) return;
+  }
+  await pushMediaViewer<void>(
+    context,
+    origin: origin,
+    builder: (_) => ChatMediaViewerPage(
+      s,
+      media,
+      details,
+      gallery: gallery,
+      initialIndex: initialIndex,
+    ),
+  );
+}
 
-class _MediaPage extends StatefulWidget {
-  const _MediaPage(
+/// 独立媒体查看器页（可供应用内弹层或 Windows 独立查看器窗口直接复用）。
+class ChatMediaViewerPage extends StatefulWidget {
+  const ChatMediaViewerPage(
     this.s,
     this.media,
     this.details, {
     this.gallery,
     this.initialIndex = 0,
+    this.onRequestClose,
+    super.key,
   });
   final Strings s;
   final ChatMedia media;
   final ({String sender, DateTime sentAt})? details;
   final List<ChatMediaItem>? gallery;
   final int initialIndex;
+  final VoidCallback? onRequestClose;
 
   @override
-  State<_MediaPage> createState() => _MediaPageState();
+  State<ChatMediaViewerPage> createState() => _MediaPageState();
 }
 
-class _MediaPageState extends State<_MediaPage> {
+class _MediaPageState extends State<ChatMediaViewerPage> {
   static const _white = Color(0xffffffff), _dim = Color(0xffbbbbbb);
   static const _textLimit = 128 * 1024;
   late int _index = _clampIndex(widget.initialIndex);

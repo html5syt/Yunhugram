@@ -8,7 +8,8 @@ import '../../l10n/strings.dart';
 import '../../ui/composer/composer.dart';
 import '../../ui/controls/menu.dart';
 import '../../ui/dialogs.dart';
-import '../../ui/page_route.dart';
+import '../../ui/desktop/desktop_box.dart';
+import '../../ui/theme/preferences.dart';
 import '../../ui/theme/theme.dart';
 import '../../ui/theme/window_chrome.dart';
 import '../home/models.dart';
@@ -101,7 +102,8 @@ class _MessagePageState extends State<MessagePage> {
   final _highlighted = ValueNotifier<({String id, int pulse})?>(null);
   int _pulseCounter = 0;
   final _selectedIds = <String>{};
-  bool _chatSearching = false, _desktopInfoOpen = false;
+  bool _chatSearching = false, _desktopInfoOpen = false, _showingBoards = false;
+  int? _boardsInitialIndex;
   List<int> _searchMatches = const [];
   int _activeMatch = 0;
   bool _commandMenuOpen = false, _commandLoadFailed = false;
@@ -195,14 +197,39 @@ class _MessagePageState extends State<MessagePage> {
     if (wasEditing) _input.clear();
   }
 
+  static String _applyEmojiShortcuts(String text) {
+    const shortcuts = {
+      ':)': '😊',
+      ':-)': '😊',
+      ':D': '😃',
+      ':(': '🙁',
+      ';)': '😉',
+      '<3': '❤️',
+      ':P': '😛',
+    };
+    var out = text;
+    for (final entry in shortcuts.entries) {
+      out = out.replaceAll(' ${entry.key} ', ' ${entry.value} ');
+      if (out.endsWith(' ${entry.key}')) {
+        out = '${out.substring(0, out.length - entry.key.length)}${entry.value}';
+      } else if (out == entry.key) {
+        out = entry.value;
+      }
+    }
+    return out;
+  }
+
   Future<void> _send() async {
-    final draft = _input.text;
+    final rawDraft = _input.text;
+    final draft = TgPreferences.of(context).replaceEmoji
+        ? _applyEmojiShortcuts(rawDraft)
+        : rawDraft;
     final editing = _editing;
     if (editing != null) {
       if (await _model.edit(editing, draft) && mounted) {
         if (identical(editing, _editing)) {
           setState(() => _editing = null);
-          if (_input.text == draft) _input.clear();
+          if (_input.text == rawDraft) _input.clear();
         }
         widget.onSent?.call();
       }
@@ -227,7 +254,7 @@ class _MessagePageState extends State<MessagePage> {
       // 请求期间输入的新草稿留给下一条消息。
       if (identical(command, _selectedCommand) && identical(reply, _replyTo)) {
         _mentions.clear();
-        if (_input.text == draft) _input.clear();
+        if (_input.text == rawDraft) _input.clear();
         if (command != null || reply != null) {
           setState(() {
             _selectedCommand = null;
@@ -393,6 +420,29 @@ class _MessagePageState extends State<MessagePage> {
         : widget.strings('people');
   }
 
+  void _openBoards([int? initialIndex]) {
+    final boardObj = _board;
+    final list = boardObj != null && boardObj.boards.isNotEmpty
+        ? boardObj.boards
+        : (boardObj?.value != null ? [boardObj!.value!] : const <Map<String, dynamic>>[]);
+    if (list.isEmpty) return;
+    if (!MessagePage.usesWindowInsetsOf(context)) {
+      setState(() {
+        _boardsInitialIndex = initialIndex;
+        _showingBoards = true;
+      });
+      return;
+    }
+    openChatBoardsPage(
+      context,
+      widget.strings,
+      list,
+      groupTitle: widget.peer.title,
+      initialBoardIndex: initialIndex,
+      onSelectBoard: boardObj?.selectBoard,
+    );
+  }
+
   void _toggleDesktopInfo(double chatWidth) {
     if (chatWidth >= 720) {
       setState(() => _desktopInfoOpen = !_desktopInfoOpen);
@@ -428,6 +478,24 @@ class _MessagePageState extends State<MessagePage> {
     builder: (context, constraints) => ListenableBuilder(
       listenable: _model,
       builder: (context, _) {
+        if (_showingBoards && _board != null) {
+          final list = _board!.boards.isNotEmpty
+              ? _board!.boards
+              : (_board!.value != null
+                    ? [_board!.value!]
+                    : const <Map<String, dynamic>>[]);
+          if (list.isNotEmpty) {
+            return ChatBoardsPage(
+              key: ValueKey('inline_boards_${widget.peer.key}'),
+              strings: widget.strings,
+              boards: list,
+              groupTitle: widget.peer.title,
+              initialBoardIndex: _boardsInitialIndex,
+              onSelectBoard: _board!.selectBoard,
+              onBack: () => setState(() => _showingBoards = false),
+            );
+          }
+        }
         final sub = _chatSubtitle();
         final showSidebar = _desktopInfoOpen && constraints.maxWidth >= 720;
         return DesktopChatShell(
@@ -459,6 +527,7 @@ class _MessagePageState extends State<MessagePage> {
                   onInvite: widget.peer.type == 2 ? _openInvite : null,
                   onOpenBots: widget.peer.type == 2 ? _openGroupBots : null,
                   onOpenTags: widget.peer.type == 2 ? _openGroupTags : null,
+                  onOpenBoards: _board != null ? () => _openBoards(null) : null,
                 )
               : null,
           onBack: widget.onBack,
@@ -488,6 +557,7 @@ class _MessagePageState extends State<MessagePage> {
                   ? boardObj.nextBoard
                   : null,
               onSelectBoard: boardObj?.selectBoard,
+              onOpenBoards: _openBoards,
             );
       return MessagePage.usesWindowInsetsOf(context)
           ? _androidChat(context, board)

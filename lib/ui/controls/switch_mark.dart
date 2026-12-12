@@ -1,8 +1,9 @@
 import 'package:flutter/widgets.dart';
 
+import '../motion.dart';
 import '../theme/theme.dart';
 
-/// Telegram 开关的轨道和滑钮；外层操作行负责交互。
+/// 复刻 Telegram 桌面与移动统一的圆角开关，轨道颜色与滑块位置按 EASE_OUT_QUINT 平滑过渡。
 class TgSwitchMark extends StatelessWidget {
   const TgSwitchMark({required this.checked, super.key});
 
@@ -11,56 +12,39 @@ class TgSwitchMark extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = TgTheme.of(context);
-    return TweenAnimationBuilder<double>(
-      tween: Tween(end: checked ? 1 : 0),
-      duration: MediaQuery.disableAnimationsOf(context)
-          ? Duration.zero
-          : const Duration(milliseconds: 200),
-      curve: Curves.easeInOut,
-      builder: (_, progress, _) => CustomPaint(
-        size: const Size(37, 20),
-        painter: _SwitchPainter(
-          progress,
-          Color.lerp(palette.secondaryText, palette.accentText, progress)!,
-          palette.surface,
-          Directionality.of(context),
+    final track = checked
+        ? palette.accentText
+        : palette.secondaryText.withValues(alpha: 0.35);
+    final duration = TgMotion.of(context, TgMotion.control);
+    return AnimatedContainer(
+      duration: duration,
+      curve: TgMotion.easeOutQuint,
+      width: 38,
+      height: 20,
+      padding: const EdgeInsets.all(2),
+      decoration: BoxDecoration(
+        color: track,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: AnimatedAlign(
+        duration: duration,
+        curve: TgMotion.easeOutQuint,
+        alignment: checked ? Alignment.centerRight : Alignment.centerLeft,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: const Color(0xffffffff),
+            shape: BoxShape.circle,
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x28000000),
+                blurRadius: 2,
+                offset: Offset(0, 1),
+              ),
+            ],
+          ),
+          child: const SizedBox.square(dimension: 16),
         ),
       ),
     );
   }
-}
-
-class _SwitchPainter extends CustomPainter {
-  const _SwitchPainter(this.progress, this.track, this.thumb, this.direction);
-
-  final double progress;
-  final Color track, thumb;
-  final TextDirection direction;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final t = direction == TextDirection.ltr ? progress : 1 - progress;
-    final center = Offset(10 + 17 * t, size.height / 2);
-    final paint = Paint()..color = track;
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromCenter(
-          center: size.center(Offset.zero),
-          width: 31,
-          height: 14,
-        ),
-        const Radius.circular(7),
-      ),
-      paint,
-    );
-    canvas.drawCircle(center, 10, paint);
-    canvas.drawCircle(center, 8, paint..color = thumb);
-  }
-
-  @override
-  bool shouldRepaint(_SwitchPainter old) =>
-      old.progress != progress ||
-      old.track != track ||
-      old.thumb != thumb ||
-      old.direction != direction;
 }

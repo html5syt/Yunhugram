@@ -6,7 +6,7 @@ import '../../../l10n/strings.dart';
 import '../../../ui/bar.dart';
 import '../../../ui/controls/detail_row.dart';
 import '../../../ui/dialogs.dart';
-import '../../../ui/page_route.dart';
+import '../../../ui/desktop/desktop_box.dart';
 import '../../../ui/progress.dart';
 import '../../../ui/controls/switch_mark.dart';
 import '../../../ui/theme/theme.dart';
@@ -18,7 +18,7 @@ Future<void> openGroupPermissions(
   Strings strings,
   String id,
   Map<String, dynamic> group,
-) => pushTgPage<void>(
+) => pushTgAdaptivePage<void>(
   context,
   (_) => _GroupPermissions(client, strings, id, group),
 );

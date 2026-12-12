@@ -1,0 +1,223 @@
+package com.html5syt.yunhugram
+
+import android.Manifest
+import android.app.Activity
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.provider.Settings
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
+
+/** 负责 Android 系统通知通道、Android 13+ 通知与媒体运行时权限申请以及点击通知跳转会话。 */
+class NotificationBridge(private val activity: Activity) {
+    companion object {
+        const val CHANNEL_PRIVATE = "yunhugram_private"
+        const val CHANNEL_GROUPS = "yunhugram_groups"
+        const val CHANNEL_BOTS = "yunhugram_bots"
+        const val CHANNEL_SILENT = "yunhugram_silent"
+        const val EXTRA_CHAT_ID = "yunhugram_chat_id"
+        const val EXTRA_CHAT_TYPE = "yunhugram_chat_type"
+        private const val REQ_NOTIFICATIONS = 9101
+        private const val REQ_RUNTIME = 9102
+    }
+
+    private var channel: MethodChannel? = null
+    private var pendingNotifResult: MethodChannel.Result? = null
+    private var pendingRuntimeResult: MethodChannel.Result? = null
+
+    fun register(engine: FlutterEngine) {
+        ensureChannels()
+        val ch = MethodChannel(engine.dartExecutor.binaryMessenger, "yunhugram/notifications")
+        channel = ch
+        ch.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "hasPermission" -> result.success(hasNotificationPermission())
+                "requestPermission" -> requestNotificationPermission(result)
+                "requestRuntimePermission" -> {
+                    val kind = call.argument<String>("kind") ?: ""
+                    requestRuntimePermission(kind, result)
+                }
+                "openNotificationSettings" -> {
+                    openSystemNotificationSettings()
+                    result.success(null)
+                }
+                "showNotification" -> {
+                    showSystemNotification(
+                        chatId = call.argument<String>("chatId") ?: "",
+                        chatType = call.argument<Int>("chatType") ?: 1,
+                        title = call.argument<String>("title") ?: "Yunhugram",
+                        body = call.argument<String>("body") ?: "",
+                        sound = call.argument<Boolean>("sound") ?: true,
+                        vibrate = call.argument<Boolean>("vibrate") ?: true,
+                    )
+                    result.success(null)
+                }
+                "cancelChat" -> {
+                    val chatId = call.argument<String>("chatId") ?: ""
+                    if (chatId.isNotEmpty()) {
+                        val nm = activity.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                        nm.cancel(chatId.hashCode())
+                    }
+                    result.success(null)
+                }
+                else -> result.notImplemented()
+            }
+        }
+    }
+
+    fun handleIntent(intent: Intent?) {
+        val chatId = intent?.getStringExtra(EXTRA_CHAT_ID) ?: return
+        if (chatId.isEmpty()) return
+        val chatType = intent.getIntExtra(EXTRA_CHAT_TYPE, 1)
+        channel?.invokeMethod("openChat", mapOf("chatId" to chatId, "chatType" to chatType))
+    }
+
+    fun onRequestPermissionsResult(requestCode: Int, grantResults: IntArray): Boolean {
+        val granted = grantResults.isNotEmpty() && grantResults.all { it == PackageManager.PERMISSION_GRANTED }
+        if (requestCode == REQ_NOTIFICATIONS) {
+            pendingNotifResult?.success(granted)
+            pendingNotifResult = null
+            return true
+        }
+        if (requestCode == REQ_RUNTIME) {
+            pendingRuntimeResult?.success(granted)
+            pendingRuntimeResult = null
+            return true
+        }
+        return false
+    }
+
+    private fun hasNotificationPermission(): Boolean {
+        val nm = activity.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
+                PackageManager.PERMISSION_GRANTED
+            return granted && nm.areNotificationsEnabled()
+        }
+        return nm.areNotificationsEnabled()
+    }
+
+    private fun requestNotificationPermission(result: MethodChannel.Result) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            result.success(hasNotificationPermission())
+            return
+        }
+        if (hasNotificationPermission()) {
+            result.success(true)
+            return
+        }
+        pendingNotifResult?.success(false)
+        pendingNotifResult = result
+        activity.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIFICATIONS)
+    }
+
+    private fun requestRuntimePermission(kind: String, result: MethodChannel.Result) {
+        val perms = when (kind) {
+            "microphone" -> arrayOf(Manifest.permission.RECORD_AUDIO)
+            "media" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO)
+            } else {
+                arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+            }
+            else -> {
+                result.success(true)
+                return
+            }
+        }
+        val missing = perms.filter {
+            activity.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED
+        }
+        if (missing.isEmpty()) {
+            result.success(true)
+            return
+        }
+        pendingRuntimeResult?.success(false)
+        pendingRuntimeResult = result
+        activity.requestPermissions(missing.toTypedArray(), REQ_RUNTIME)
+    }
+
+    private fun openSystemNotificationSettings() {
+        val intent = Intent().apply {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                action = Settings.ACTION_APP_NOTIFICATION_SETTINGS
+                putExtra(Settings.EXTRA_APP_PACKAGE, activity.packageName)
+            } else {
+                action = Settings.ACTION_APPLICATION_DETAILS_SETTINGS
+                data = android.net.Uri.parse("package:${activity.packageName}")
+            }
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        try {
+            activity.startActivity(intent)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun ensureChannels() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val nm = activity.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val specs = listOf(
+            NotificationChannel(CHANNEL_PRIVATE, "私聊消息", NotificationManager.IMPORTANCE_HIGH),
+            NotificationChannel(CHANNEL_GROUPS, "群聊消息", NotificationManager.IMPORTANCE_HIGH),
+            NotificationChannel(CHANNEL_BOTS, "机器人消息", NotificationManager.IMPORTANCE_DEFAULT),
+            NotificationChannel(CHANNEL_SILENT, "静音消息", NotificationManager.IMPORTANCE_LOW).apply {
+                setSound(null, null)
+                enableVibration(false)
+            },
+        )
+        for (c in specs) {
+            nm.createNotificationChannel(c)
+        }
+    }
+
+    private fun showSystemNotification(
+        chatId: String,
+        chatType: Int,
+        title: String,
+        body: String,
+        sound: Boolean,
+        vibrate: Boolean,
+    ) {
+        if (!hasNotificationPermission()) return
+        ensureChannels()
+        val channelId = if (!sound && !vibrate) {
+            CHANNEL_SILENT
+        } else {
+            when (chatType) {
+                2 -> CHANNEL_GROUPS
+                3 -> CHANNEL_BOTS
+                else -> CHANNEL_PRIVATE
+            }
+        }
+        val tapIntent = Intent(activity, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(EXTRA_CHAT_ID, chatId)
+            putExtra(EXTRA_CHAT_TYPE, chatType)
+        }
+        val piFlags = PendingIntent.FLAG_UPDATE_CURRENT or
+            (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0)
+        val pendingIntent = PendingIntent.getActivity(activity, chatId.hashCode(), tapIntent, piFlags)
+
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(activity, channelId)
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(activity)
+        }
+        builder
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setAutoCancel(true)
+            .setContentIntent(pendingIntent)
+
+        val nm = activity.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        nm.notify(chatId.hashCode(), builder.build())
+    }
+}

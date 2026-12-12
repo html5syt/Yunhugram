@@ -8,6 +8,7 @@ import '../../../ui/button.dart';
 import '../../../ui/glass/glass_sampling.dart';
 import '../../../ui/load_state.dart';
 import '../../../ui/service_label.dart';
+import '../../../ui/motion.dart';
 import '../../../ui/theme/theme.dart';
 import '../bubbles/bubble.dart';
 import '../attachment_kind.dart';
@@ -72,6 +73,9 @@ class MessageHistory extends StatefulWidget {
 
 class _MessageHistoryState extends State<MessageHistory>
     with SingleTickerProviderStateMixin {
+  final _knownMessageIds = <String>{};
+  final _freshMessageIds = <String>{};
+  bool _historyPrimed = false;
   DesktopShortCalendar? _calendar;
   DesktopBubbleTail? _tail;
   final _scroll = ScrollController();
@@ -260,6 +264,20 @@ class _MessageHistoryState extends State<MessageHistory>
       final strings = widget.strings;
       final group = widget.group;
       final messages = model.messages;
+      if (!_historyPrimed) {
+        if (messages.isNotEmpty) {
+          _historyPrimed = true;
+          for (final m in messages) {
+            _knownMessageIds.add(m.id);
+          }
+        }
+      } else {
+        for (final m in messages.take(6)) {
+          if (_knownMessageIds.add(m.id)) {
+            _freshMessageIds.add(m.id);
+          }
+        }
+      }
       final rows = model.historyRows;
       final now = DateTime.now();
       final desktop = widget.desktop;

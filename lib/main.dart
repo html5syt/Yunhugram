@@ -2,11 +2,17 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'app/app.dart';
 import 'app/controller.dart';
+import 'features/messages/media/desktop_media_window.dart';
 import 'ui/theme/window_chrome.dart';
 
-/// 系统插件与 Dart FFI 初始化后，按真实登录状态选择页面；支持独立对话窗口启动参数。
+/// 系统插件与 Dart FFI 初始化后，按启动参数打开独立媒体查看器、独立对话窗口或主应用。
 void main(List<String> args) {
   WidgetsFlutterBinding.ensureInitialized();
+  final mediaPayload = parseMediaViewerArg(args);
+  if (mediaPayload != null) {
+    runApp(DesktopMediaViewerApp(payload: mediaPayload));
+    return;
+  }
   final detachedPeer = parseDetachedChatArg(args);
   final controller = AppController();
   runApp(YunhugramApp(controller: controller, detachedPeer: detachedPeer));

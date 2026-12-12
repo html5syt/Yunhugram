@@ -377,8 +377,10 @@ class _HomePageState extends State<HomePage> {
         onSent: () => _home.refresh(),
         child: HomeNotificationOverlay(
           home: _home,
+          app: widget.app,
           selectedKey: _selected?.key,
           onOpen: _open,
+          onOpenSettings: _openSettings,
           child: HomeAdaptive(
         left: HomePanel(
           app: widget.app,

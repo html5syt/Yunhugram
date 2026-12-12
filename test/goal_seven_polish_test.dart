@@ -10,6 +10,7 @@ import 'package:yunhugram/features/home/models.dart';
 import 'package:yunhugram/features/messages/bots/bot_menu_button.dart';
 import 'package:yunhugram/features/messages/bubbles/bubble.dart';
 import 'package:yunhugram/features/messages/bubbles/bubble_markdown.dart';
+import 'package:yunhugram/features/messages/bubbles/chat_markdown.dart';
 import 'package:yunhugram/features/messages/emoji/dock.dart';
 import 'package:yunhugram/features/messages/info/chat_board.dart';
 import 'package:yunhugram/features/messages/page.dart';
@@ -232,11 +233,12 @@ void main() {
 
     expect(find.bySemanticsLabel('全屏查看'), findsOneWidget);
     await tester.tap(find.bySemanticsLabel('全屏查看'));
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 120)),
-    );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 150)),
+    );
+    await tester.pump();
     expect(find.text('全屏查看'), findsOneWidget);
     expect(find.text('每日登录金币bot'), findsAtLeastNWidgets(1));
   });
@@ -296,13 +298,9 @@ void main() {
     expect(find.text('发布助手'), findsOneWidget);
     expect(find.byType(MessageBubble), findsNWidgets(2));
 
-    // 切换到第二个看板话题分区，仅展示该看板
-    await tester.tap(find.byKey(const ValueKey('board_tab_1')));
-    await tester.pumpAndSettle();
-    expect(find.byType(MessageBubble), findsOneWidget);
-
-    // 右键看板气泡弹出包含「全屏查看」的菜单
-    final bubbleRect = tester.getRect(find.byType(MessageBubble));
+    // 「全部」选项卡下右键看板气泡弹出包含「全屏查看」的菜单，且气泡下方无内联「全屏查看」按钮
+    expect(find.text('全屏查看'), findsNothing);
+    final bubbleRect = tester.getRect(find.byType(MessageBubble).first);
     final gesture = await tester.createGesture(
       kind: PointerDeviceKind.mouse,
       buttons: kSecondaryMouseButton,
@@ -314,6 +312,14 @@ void main() {
     await gesture.up();
     await tester.pumpAndSettle();
     expect(find.bySemanticsLabel('全屏查看'), findsOneWidget);
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+
+    // 切换到第二个看板话题分区，原地替换为全屏文档容器（不新开页面）
+    await tester.tap(find.byKey(const ValueKey('board_tab_1')));
+    await tester.pumpAndSettle();
+    expect(find.byType(MessageBubble), findsNothing);
+    expect(find.byType(ChatDocumentView), findsOneWidget);
   });
 
   testWidgets('桌面设置弹窗包含通知与声音、高级设置、字号圆角滑块及全部活动入口', (
@@ -340,9 +346,14 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('通知与声音'), findsOneWidget);
+    expect(find.text('隐私与安全'), findsOneWidget);
     expect(find.text('高级设置'), findsOneWidget);
+    await tester.drag(find.byType(ListView).last, const Offset(0, -180));
+    await tester.pumpAndSettle();
     expect(find.text('邀请好友'), findsOneWidget);
     expect(find.text('任务中心'), findsOneWidget);
+    await tester.drag(find.byType(ListView).last, const Offset(0, 180));
+    await tester.pumpAndSettle();
 
     // 进入通知与声音并切换开关
     await tester.tap(find.text('通知与声音'));
@@ -357,10 +368,20 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('高级设置'));
     await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('减弱界面动画'),
+      180,
+      scrollable: find.byType(Scrollable).last,
+    );
     await tester.tap(find.text('减弱界面动画'));
     await tester.pumpAndSettle();
     expect(app.preferences.reduceAnimations, isTrue);
 
+    await tester.scrollUntilVisible(
+      find.text('按 Ctrl+Enter 发送'),
+      180,
+      scrollable: find.byType(Scrollable).last,
+    );
     await tester.tap(find.text('按 Ctrl+Enter 发送'));
     await tester.pumpAndSettle();
     expect(app.preferences.sendWithEnter, isFalse);

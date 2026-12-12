@@ -3,6 +3,7 @@ import 'dart:convert';
 import '../../../app/controller.dart';
 import '../../../core/account_vault.dart';
 import '../../../core/client.dart';
+import '../../../ui/theme/preferences.dart';
 import '../../../ui/theme/theme.dart';
 import '../../home/folders/store.dart';
 
@@ -127,16 +128,7 @@ class BackupService {
       }
       await app.setTheme(prefs.theme);
       await app.setAccent(prefs.accent);
-      await app.updatePreferences(
-        messageTextSize: prefs.messageTextSize,
-        bubbleRadius: prefs.bubbleRadius,
-        sendWithEnter: prefs.sendWithEnter,
-        inAppSounds: prefs.inAppSounds,
-        inAppPreview: prefs.inAppPreview,
-        desktopNotifications: prefs.desktopNotifications,
-        reduceAnimations: prefs.reduceAnimations,
-        autoPlayMedia: prefs.autoPlayMedia,
-      );
+      await app.applyPreferences(prefs.uiPrefs);
     }
     if (accounts != null) {
       await app.restoreAccountBackup(accounts, _generation);
@@ -149,14 +141,7 @@ class BackupService {
   AppTheme theme,
   TgThemeStyle? themeStyle,
   TgAccent accent,
-  double? messageTextSize,
-  double? bubbleRadius,
-  bool? sendWithEnter,
-  bool? inAppSounds,
-  bool? inAppPreview,
-  bool? desktopNotifications,
-  bool? reduceAnimations,
-  bool? autoPlayMedia,
+  TgPreferencesData uiPrefs,
 }) _preferences(Map<String, dynamic> data) {
   final String language = data['language'] as String;
   final theme = AppTheme.values.asNameMap()[data['theme']];
@@ -171,13 +156,6 @@ class BackupService {
     theme: theme,
     themeStyle: TgThemeStyle.values.asNameMap()[data['themeStyle']],
     accent: accent,
-    messageTextSize: (data['messageTextSize'] as num?)?.toDouble(),
-    bubbleRadius: (data['bubbleRadius'] as num?)?.toDouble(),
-    sendWithEnter: data['sendWithEnter'] as bool?,
-    inAppSounds: data['inAppSounds'] as bool?,
-    inAppPreview: data['inAppPreview'] as bool?,
-    desktopNotifications: data['desktopNotifications'] as bool?,
-    reduceAnimations: data['reduceAnimations'] as bool?,
-    autoPlayMedia: data['autoPlayMedia'] as bool?,
+    uiPrefs: TgPreferencesData.fromJson(data),
   );
 }

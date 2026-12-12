@@ -9,13 +9,17 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.common.StandardMethodCodec
 
-/** 负责系统分享、保存和打开附件等平台操作。 */
+/** 负责系统分享、保存附件、系统通知及运行时权限等平台操作。 */
 class MainActivity : FlutterActivity() {
+    private val notifications by lazy { NotificationBridge(this) }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         registerGallery(flutterEngine)
         registerDownloads(flutterEngine, this)
         registerVoiceSegments(flutterEngine)
+        notifications.register(flutterEngine)
+        notifications.handleIntent(intent)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "yunhugram/sharing")
             .setMethodCallHandler { call, result ->
                 val target = when (call.argument<String>("target")) {
@@ -55,6 +59,23 @@ class MainActivity : FlutterActivity() {
                     result.error("share", "无法打开分享", null)
                 }
             }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        notifications.handleIntent(intent)
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        if (notifications.onRequestPermissionsResult(requestCode, grantResults)) {
+            return
+        }
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
     }
 
     private fun registerGallery(engine: FlutterEngine) {

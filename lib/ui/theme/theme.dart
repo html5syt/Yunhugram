@@ -39,7 +39,7 @@ abstract final class Tg {
     String? fontFamily,
   }) =>
       tgPlatformFont(
-        fontFamily ?? (weight == FontWeight.w500 ? 'TelegramMedium' : null),
+        fontFamily ?? (weight == FontWeight.w500 ? 'TelegramMedium' : 'TelegramDesktop'),
       ).copyWith(
         fontSize: size,
         color: color,

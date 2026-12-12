@@ -10,7 +10,7 @@ import '../../../ui/button.dart';
 import '../../../ui/controls/detail_row.dart';
 import '../../../ui/dialogs.dart';
 import '../../../ui/load_state.dart';
-import '../../../ui/page_route.dart';
+import '../../../ui/desktop/desktop_box.dart';
 import '../../../ui/platform.dart';
 import '../../../ui/theme/theme.dart';
 import '../../home/models.dart';
@@ -41,7 +41,7 @@ Future<void> openChatInfo(
   ChatBoard? board,
   List<ChatMessage> messages = const [],
 }) async {
-  await pushTgPage<void>(
+  await pushTgAdaptivePage<void>(
     context,
     (_) => _ChatInfoPage(
       client: client,
@@ -157,7 +157,7 @@ class _ChatInfoPageState extends State<_ChatInfoPage> {
     }
   }
 
-  void _openMembers(int permission) => pushTgPage<void>(
+  void _openMembers(int permission) => pushTgAdaptivePage<void>(
     context,
     (_) => ChatMembersPage(
       client: widget.client,
@@ -315,7 +315,7 @@ class _ChatInfoPageState extends State<_ChatInfoPage> {
             title: s('groupBots'),
             leading: TgIcon('msg_addbot', color: palette.secondaryText),
             divider: true,
-            onTap: () => pushTgPage<void>(
+            onTap: () => pushTgAdaptivePage<void>(
               context,
               (_) => GroupBotsPage(
                 client: widget.client,
@@ -328,7 +328,7 @@ class _ChatInfoPageState extends State<_ChatInfoPage> {
           TgDetailRow(
             title: s('manageGroupTags'),
             leading: TgIcon('msg_permissions', color: palette.secondaryText),
-            onTap: () => pushTgPage<void>(
+            onTap: () => pushTgAdaptivePage<void>(
               context,
               (_) => GroupTagsManagePage(
                 client: widget.client,

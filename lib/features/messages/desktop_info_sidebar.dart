@@ -28,6 +28,7 @@ class DesktopChatInfoSidebar extends StatelessWidget {
     this.onInvite,
     this.onOpenBots,
     this.onOpenTags,
+    this.onOpenBoards,
     super.key,
   });
 
@@ -37,7 +38,7 @@ class DesktopChatInfoSidebar extends StatelessWidget {
   final String subtitle, description;
   final Strings strings;
   final VoidCallback onClose, onOpenFullInfo;
-  final VoidCallback? onOpenMembers, onInvite, onOpenBots, onOpenTags;
+  final VoidCallback? onOpenMembers, onInvite, onOpenBots, onOpenTags, onOpenBoards;
   final ChatBoard? board;
   final List<ChatMessage> messages;
 
@@ -181,16 +182,23 @@ class DesktopChatInfoSidebar extends StatelessWidget {
                           subtitle: (value['content'] as String?) ?? '',
                           leading: TgIcon(
                             'msg_pin',
+                            size: 20,
                             color: palette.secondaryText,
                           ),
                           divider: true,
-                          onTap: () => openChatBoardsPage(
-                            context,
-                            strings,
-                            board!.boards.isNotEmpty ? board!.boards : [value],
-                            groupTitle: peer.title,
-                            onSelectBoard: board!.selectBoard,
-                          ),
+                          onTap: () {
+                            if (onOpenBoards != null) {
+                              onOpenBoards!();
+                            } else {
+                              openChatBoardsPage(
+                                context,
+                                strings,
+                                board!.boards.isNotEmpty ? board!.boards : [value],
+                                groupTitle: peer.title,
+                                onSelectBoard: board!.selectBoard,
+                              );
+                            }
+                          },
                         );
                       },
                     ),
@@ -199,6 +207,7 @@ class DesktopChatInfoSidebar extends StatelessWidget {
                       title: strings('groupMembers'),
                       leading: TgIcon(
                         'msg_groups',
+                        size: 20,
                         color: palette.secondaryText,
                       ),
                       divider: true,
@@ -209,6 +218,7 @@ class DesktopChatInfoSidebar extends StatelessWidget {
                       title: strings('inviteToGroup'),
                       leading: TgIcon(
                         'msg_contact_add',
+                        size: 20,
                         color: palette.secondaryText,
                       ),
                       divider: true,
@@ -219,6 +229,7 @@ class DesktopChatInfoSidebar extends StatelessWidget {
                       title: strings('groupBots'),
                       leading: TgIcon(
                         'msg_addbot',
+                        size: 20,
                         color: palette.secondaryText,
                       ),
                       divider: true,
@@ -228,7 +239,7 @@ class DesktopChatInfoSidebar extends StatelessWidget {
                     TgDetailRow(
                       title: strings('manageGroupTags'),
                       leading: CustomPaint(
-                        size: const Size.square(24),
+                        size: const Size.square(20),
                         painter: _TagIconPainter(palette.secondaryText),
                       ),
                       divider: true,
@@ -238,6 +249,7 @@ class DesktopChatInfoSidebar extends StatelessWidget {
                     title: strings(isGroup ? 'groupSettings' : 'chatProfile'),
                     leading: TgIcon(
                       isGroup ? 'msg_settings' : 'msg_openprofile',
+                      size: 20,
                       color: palette.secondaryText,
                     ),
                     trailing: TgIcon(

@@ -7,7 +7,7 @@ import '../../../ui/controls/detail_row.dart';
 import '../../../ui/button.dart';
 import '../../../ui/controls/field.dart';
 import '../../../ui/dialogs.dart';
-import '../../../ui/page_route.dart';
+import '../../../ui/desktop/desktop_box.dart';
 import '../../../ui/progress.dart';
 import '../../../ui/controls/switch_mark.dart';
 import '../../../ui/theme/theme.dart';
@@ -23,7 +23,7 @@ Future<bool?> openChatSettings(
   Map<String, dynamic> data,
   ChatSettingsKind kind, {
   VoidCallback? onDismissed,
-}) => pushTgPage<bool>(
+}) => pushTgAdaptivePage<bool>(
   context,
   (_) => _ChatSettingsPage(
     client: client,

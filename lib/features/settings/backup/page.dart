@@ -11,6 +11,7 @@ import '../../../ui/theme/theme.dart';
 import '../../profile/subpage.dart';
 import '../../home/folders/store.dart';
 import '../card.dart';
+import '../privacy_storage_pages.dart';
 import '../row.dart';
 import 'dialogs.dart';
 import 'files.dart';
@@ -114,7 +115,9 @@ class _DataStoragePageState extends State<DataStoragePage> {
             padding: EdgeInsets.symmetric(vertical: 10),
             child: Center(child: TgProgress()),
           ),
+        StoragePreferencesSection(app: widget.app),
         SettingsSectionCard(
+          header: _s('backupExport'),
           dividerIndent: 18,
           children: [
             SettingsRow(

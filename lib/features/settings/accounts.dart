@@ -7,7 +7,7 @@ import '../../l10n/strings.dart';
 import '../../ui/avatar.dart';
 import '../../ui/button.dart';
 import '../../ui/dialogs.dart';
-import '../../ui/page_route.dart';
+import '../../ui/desktop/desktop_box.dart';
 import '../../ui/progress.dart';
 import '../../ui/theme/theme.dart';
 import '../auth/page.dart';
@@ -77,7 +77,7 @@ class SettingsAccountsCard extends StatelessWidget {
 Future<void> openAddAccountPage(BuildContext context, AppController app) async {
   final client = app.client;
   if (client == null) return;
-  await pushTgPage<void>(
+  await pushTgAdaptivePage<void>(
     context,
     (_) => ListenableBuilder(
       listenable: app,

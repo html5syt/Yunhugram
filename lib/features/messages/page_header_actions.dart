@@ -9,7 +9,7 @@ extension _MessagePageHeaderActions on _MessagePageState {
         !_model.canManageGroup) {
       return;
     }
-    pushTgPage<void>(
+    pushTgAdaptivePage<void>(
       context,
       (_) => ChatMembersPage(
         client: widget.client,
@@ -40,7 +40,7 @@ extension _MessagePageHeaderActions on _MessagePageState {
     if (invited && mounted) await _model.loadGroupRoles();
   }
 
-  void _openGroupBots() => pushTgPage<void>(
+  void _openGroupBots() => pushTgAdaptivePage<void>(
     context,
     (_) => GroupBotsPage(
       client: widget.client,
@@ -50,7 +50,7 @@ extension _MessagePageHeaderActions on _MessagePageState {
     ),
   );
 
-  void _openGroupTags() => pushTgPage<void>(
+  void _openGroupTags() => pushTgAdaptivePage<void>(
     context,
     (_) => GroupTagsManagePage(
       client: widget.client,
@@ -121,7 +121,7 @@ extension _MessagePageHeaderActions on _MessagePageState {
       case 'members':
         _openMembers();
       case 'board':
-        if (boardData != null) await openChatBoard(context, s, boardData);
+        if (boardData != null) _openBoards();
       case 'invite':
         await _openInvite();
       case 'bots':

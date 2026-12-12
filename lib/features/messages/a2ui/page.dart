@@ -6,7 +6,7 @@ import '../../../l10n/strings.dart';
 import '../../../ui/button.dart';
 import '../../../ui/dialogs.dart';
 import '../../../ui/controls/field.dart';
-import '../../../ui/page_route.dart';
+import '../../../ui/desktop/desktop_box.dart';
 import '../../../ui/progress.dart';
 import '../../../ui/theme/theme.dart';
 import '../../profile/subpage.dart';
@@ -23,7 +23,7 @@ Future<void> openA2ui(
 ) async {
   final source = message.a2ui!;
   final documents = compute(_readMessage, source);
-  await pushTgPage<void>(
+  await pushTgAdaptivePage<void>(
     context,
     (_) => ProfileSubpage(
       title: s('chatBotCard'),
