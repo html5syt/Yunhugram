@@ -5,7 +5,9 @@ import '../../core/client.dart';
 import '../../l10n/strings.dart';
 import '../../ui/controls/menu.dart';
 import '../../ui/dialogs.dart';
+import 'a2ui/page.dart';
 import 'attachment_kind.dart';
+import 'bubbles/chat_markdown.dart';
 import 'controller.dart';
 import 'edit_history_sheet.dart';
 import 'forward_sheet.dart';
@@ -37,7 +39,62 @@ String buildQuotePayload(ChatMessage message, Strings s) {
   return message.sender.isEmpty ? trimmed : '${message.sender}: $trimmed';
 }
 
-/// 在长按或桌面右键位置弹出 Telegram 风格消息操作菜单（回复、转发、复制、链接、另存为、编辑、选择、撤回、删除）。
+/// 全屏查看任意一条消息：媒体消息进入全屏媒体查看器，表单卡片进入卡片页，文本/Markdown/HTML 进入全屏阅读页。
+Future<void> openMessageFullscreen({
+  required BuildContext context,
+  required Strings strings,
+  required ChatMessage message,
+  MessageController? model,
+}) async {
+  final media = message.media;
+  if (media != null && media.uri != null) {
+    if (media.kind == ChatAttachmentKind.video) {
+      await openChatVideo(context, strings, media);
+      return;
+    }
+    if (media.kind == ChatAttachmentKind.image ||
+        media.kind == ChatAttachmentKind.file) {
+      await openChatMedia(
+        context,
+        strings,
+        media,
+        details: (sender: message.sender, sentAt: message.sentAt),
+      );
+      return;
+    }
+  }
+  if (message.a2ui != null && model != null) {
+    await openA2ui(context, strings, model, message);
+    return;
+  }
+  final ChatDocumentFormat format;
+  final String source;
+  if (message.markdown != null) {
+    format = ChatDocumentFormat.markdown;
+    source = message.markdown!;
+  } else if (message.html != null) {
+    format = ChatDocumentFormat.html;
+    source = message.html!;
+  } else {
+    format = ChatDocumentFormat.text;
+    source = message.text.isNotEmpty
+        ? message.text
+        : messagePreviewText(message, strings);
+  }
+  final stamp =
+      '${message.sentAt.year}-${message.sentAt.month.toString().padLeft(2, '0')}-${message.sentAt.day.toString().padLeft(2, '0')} ${message.time}';
+  await openChatDocument(
+    context,
+    strings,
+    strings('fullScreenView'),
+    source,
+    format: format,
+    author: message.sender,
+    subtitle: stamp,
+  );
+}
+
+/// 在长按或桌面右键位置弹出 Telegram 风格消息操作菜单（回复、转发、全屏查看、复制、链接、另存为、编辑、选择、撤回、删除）。
 Future<void> showMessageContextMenu({
   required BuildContext context,
   required Offset globalPosition,
@@ -50,7 +107,7 @@ Future<void> showMessageContextMenu({
   bool canRecall = false,
 }) async {
   if (message.recalled) return;
-  final copyable = (message.markdown ?? message.text).trim();
+  final copyable = (message.markdown ?? message.html ?? message.text).trim();
   final firstLink = _urlPattern.firstMatch(copyable)?.group(0);
   final media = message.media;
   final hasMediaUri = media?.uri != null;
@@ -59,10 +116,27 @@ Future<void> showMessageContextMenu({
       media == null &&
       message.a2ui == null &&
       message.markdown == null &&
+      message.html == null &&
       message.text.trim().isNotEmpty;
   final items = <TgMenuItem>[
-    TgMenuItem('reply', strings('reply'), 'msg_arrow_forward'),
-    TgMenuItem('forward', strings('forward'), 'msg_arrow_forward'),
+    TgMenuItem(
+      'reply',
+      strings('reply'),
+      'msg_arrow_forward',
+      glyph: TgMenuGlyph.reply,
+    ),
+    TgMenuItem(
+      'forward',
+      strings('forward'),
+      'msg_arrow_forward',
+      glyph: TgMenuGlyph.forward,
+    ),
+    TgMenuItem(
+      'fullScreenView',
+      strings('fullScreenView'),
+      'msg_viewchats',
+      glyph: TgMenuGlyph.fullscreen,
+    ),
     if (editable) TgMenuItem('edit', strings('edit'), 'msg_edit'),
     if (message.edited)
       TgMenuItem('editHistory', strings('editHistory'), 'msg_edit'),
@@ -84,6 +158,7 @@ Future<void> showMessageContextMenu({
         'select',
         strings('selectMessage'),
         'ic_ab_done',
+        glyph: TgMenuGlyph.select,
         groupStart: true,
       ),
     if (canRecall || message.outgoing)
@@ -112,6 +187,13 @@ Future<void> showMessageContextMenu({
   switch (action) {
     case 'reply':
       onReply(message);
+    case 'fullScreenView':
+      await openMessageFullscreen(
+        context: context,
+        strings: strings,
+        message: message,
+        model: model,
+      );
     case 'select':
       onSelect?.call(message);
     case 'forward':

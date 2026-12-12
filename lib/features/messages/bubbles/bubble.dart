@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../../../l10n/strings.dart';
+import '../../../ui/theme/preferences.dart';
 import '../../../ui/theme/theme.dart';
 import '../attachment_kind.dart';
 import '../media/viewer_transition.dart';
@@ -158,14 +159,30 @@ class MessageBubble extends LeafRenderObjectWidget {
         locale: Localizations.maybeLocaleOf(context),
       ),
       desktop: desktop,
+      textSize: TgPreferences.of(context).messageTextSize,
+      cornerRadius: TgPreferences.of(context).bubbleRadius,
       tail: joinBelow ? null : tail,
     );
   }
 
   @override
   RenderMessageBubble createRenderObject(BuildContext context) {
-    final box = RenderMessageBubble();
+    final palette = TgTheme.of(context);
+    final desktopColors = desktop
+        ? palette.desktopBubbles(data.outgoing)
+        : null;
+    final colors =
+        desktopColors?.bubble ??
+        (data.outgoing ? palette.chat.outgoing : palette.chat.incoming);
+    final wallpaper = ChatWallpaper.gradientOf(context);
+    final hasSurface = colors.gradient != null && wallpaper != null;
+    final hasKeyboardWallpaper =
+        actions.isNotEmpty && !desktop && wallpaper != null;
+    final box = RenderMessageBubble(
+      repaintBoundary: !hasSurface && !hasKeyboardWallpaper,
+    );
     _configure(context, box);
+    box.finishInitialConfigure();
     return box;
   }
 

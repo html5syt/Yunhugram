@@ -4,6 +4,7 @@ import '../../app/controller.dart';
 import '../../core/client.dart';
 import '../../l10n/strings.dart';
 import '../../ui/button.dart';
+import '../../ui/controls/slider.dart';
 import '../../ui/dialogs.dart';
 import '../../ui/platform.dart';
 import '../../ui/theme/theme.dart';
@@ -68,10 +69,13 @@ class _AppearancePageState extends State<AppearancePage> {
           bottom: 20,
         ),
         children: [
-          if (!widget.embedded) ...[
-            _ChatPreviewCard(strings: s),
-            const SizedBox(height: 12),
-          ],
+          _ChatPreviewCard(
+            strings: s,
+            textSize: widget.app.preferences.messageTextSize,
+            bubbleRadius: widget.app.preferences.bubbleRadius,
+            embedded: widget.embedded,
+          ),
+          const SizedBox(height: 12),
           _ThemePresetStrip(
             selected: activeStyle,
             strings: s,
@@ -87,6 +91,32 @@ class _AppearancePageState extends State<AppearancePage> {
             onChanged: _saving
                 ? null
                 : (accent) => _save(() => widget.app.setAccent(accent), s),
+          ),
+          const SizedBox(height: 12),
+          SettingsSectionCard(
+            header: s('messageTextSize'),
+            dividerIndent: 18,
+            children: [
+              _SliderRow(
+                label: s('messageTextSize'),
+                valueText: '${widget.app.preferences.messageTextSize.round()}',
+                value: widget.app.preferences.messageTextSize,
+                min: 12,
+                max: 22,
+                divisions: 10,
+                onChanged: (v) =>
+                    widget.app.updatePreferences(messageTextSize: v),
+              ),
+              _SliderRow(
+                label: s('messageCorners'),
+                valueText: '${widget.app.preferences.bubbleRadius.round()}',
+                value: widget.app.preferences.bubbleRadius,
+                min: 6,
+                max: 18,
+                divisions: 12,
+                onChanged: (v) => widget.app.updatePreferences(bubbleRadius: v),
+              ),
+            ],
           ),
           const SizedBox(height: 12),
           SettingsSectionCard(
@@ -335,11 +365,75 @@ class _ThemePreviewTile extends StatelessWidget {
   }
 }
 
-/// 复刻 `ThemePreviewMessagesCell`，实时展示当前日夜模式和主题色下的收发气泡效果。
+class _SliderRow extends StatelessWidget {
+  const _SliderRow({
+    required this.label,
+    required this.valueText,
+    required this.value,
+    required this.min,
+    required this.max,
+    required this.divisions,
+    required this.onChanged,
+  });
+
+  final String label, valueText;
+  final double value, min, max;
+  final int divisions;
+  final ValueChanged<double> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = TgTheme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(18, 10, 18, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  label,
+                  style: Tg.text(15, color: palette.primaryText),
+                ),
+              ),
+              Text(
+                valueText,
+                style: Tg.text(
+                  14,
+                  color: palette.accentText,
+                  weight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          TgSlider(
+            value: value,
+            min: min,
+            max: max,
+            divisions: divisions,
+            semanticLabel: label,
+            onChanged: onChanged,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 复刻 `ThemePreviewMessagesCell`，实时展示当前日夜模式、主题色、字号和圆角下的收发气泡效果。
 class _ChatPreviewCard extends StatelessWidget {
-  const _ChatPreviewCard({required this.strings});
+  const _ChatPreviewCard({
+    required this.strings,
+    required this.textSize,
+    required this.bubbleRadius,
+    this.embedded = false,
+  });
 
   final Strings strings;
+  final double textSize, bubbleRadius;
+  final bool embedded;
 
   @override
   Widget build(BuildContext context) {
@@ -350,11 +444,11 @@ class _ChatPreviewCard extends StatelessWidget {
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 552),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
+          padding: EdgeInsets.symmetric(horizontal: embedded ? 14 : 16),
           child: ClipRRect(
             borderRadius: BorderRadius.circular(12),
             child: SizedBox(
-              height: 164,
+              height: embedded ? 144 : 164,
               child: Stack(
                 fit: StackFit.expand,
                 children: [
@@ -367,7 +461,7 @@ class _ChatPreviewCard extends StatelessWidget {
                   Padding(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 12,
-                      vertical: 14,
+                      vertical: 12,
                     ),
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
@@ -380,6 +474,8 @@ class _ChatPreviewCard extends StatelessWidget {
                             time: '12:04',
                             colors: incoming,
                             outgoing: false,
+                            textSize: textSize,
+                            radius: bubbleRadius,
                           ),
                         ),
                         const SizedBox(height: 8),
@@ -390,6 +486,8 @@ class _ChatPreviewCard extends StatelessWidget {
                             time: '12:05',
                             colors: outgoing,
                             outgoing: true,
+                            textSize: textSize,
+                            radius: bubbleRadius,
                           ),
                         ),
                       ],
@@ -411,15 +509,19 @@ class _PreviewBubble extends StatelessWidget {
     required this.time,
     required this.colors,
     required this.outgoing,
+    required this.textSize,
+    required this.radius,
   });
 
   final String text, time;
   final TgBubbleColors colors;
   final bool outgoing;
+  final double textSize, radius;
 
   @override
   Widget build(BuildContext context) {
     final gradient = colors.gradient;
+    final small = radius < 6 ? radius : 6.0;
     return DecoratedBox(
       decoration: BoxDecoration(
         color: gradient == null ? colors.fill : null,
@@ -431,10 +533,10 @@ class _PreviewBubble extends StatelessWidget {
                 colors: gradient,
               ),
         borderRadius: BorderRadius.only(
-          topLeft: const Radius.circular(16),
-          topRight: const Radius.circular(16),
-          bottomLeft: Radius.circular(outgoing ? 16 : 6),
-          bottomRight: Radius.circular(outgoing ? 6 : 16),
+          topLeft: Radius.circular(radius),
+          topRight: Radius.circular(radius),
+          bottomLeft: Radius.circular(outgoing ? radius : small),
+          bottomRight: Radius.circular(outgoing ? small : radius),
         ),
       ),
       child: Padding(
@@ -444,7 +546,12 @@ class _PreviewBubble extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
             Flexible(
-              child: Text(text, style: Tg.text(14.5, color: colors.text)),
+              child: Text(
+                text,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Tg.text(textSize - 1.5, color: colors.text),
+              ),
             ),
             const SizedBox(width: 8),
             Text(time, style: Tg.text(11, color: colors.time)),

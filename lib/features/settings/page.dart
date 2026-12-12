@@ -22,6 +22,7 @@ import 'appearance.dart';
 import 'backup/page.dart';
 import 'card.dart';
 import 'header.dart';
+import 'preferences_pages.dart';
 import 'row.dart';
 
 /// 在窄屏以整页方式打开应用设置。
@@ -167,6 +168,21 @@ class _SettingsViewState extends State<SettingsView> {
                               (_) => AppearancePage(app: widget.app),
                             ),
                           ),
+                          SettingsRow(
+                            title: s('notificationsSounds'),
+                            leading: _badgeWidget(
+                              const (0xfff45c5c, 0xffe23d46),
+                              const SettingsBellIcon(
+                                color: Color(0xffffffff),
+                                size: 18,
+                              ),
+                            ),
+                            onTap: () => openProfilePage<void>(
+                              context,
+                              widget.app,
+                              (_) => NotificationsSettingsPage(app: widget.app),
+                            ),
+                          ),
                           if (widget.app.client != null &&
                               widget.app.activeAccountId != null)
                             SettingsRow(
@@ -197,13 +213,29 @@ class _SettingsViewState extends State<SettingsView> {
                             ),
                           ),
                           SettingsRow(
+                            title: s('advancedSettings'),
+                            leading: _badgeIcon(
+                              const (0xff4cc36e, 0xff32a556),
+                              'msg_settings',
+                            ),
+                            onTap: () => openProfilePage<void>(
+                              context,
+                              widget.app,
+                              (_) => AdvancedSettingsPage(app: widget.app),
+                            ),
+                          ),
+                          SettingsRow(
                             title: s('language'),
                             value: widget.app.locale.languageCode == 'zh'
                                 ? '中文'
                                 : 'English',
                             icon: 'language',
                             colors: const (0xffc46ef4, 0xff9f55df),
-                            onTap: widget.app.toggleLanguage,
+                            onTap: () => openProfilePage<void>(
+                              context,
+                              widget.app,
+                              (_) => LanguageSettingsPage(app: widget.app),
+                            ),
                           ),
                         ],
                       ),
@@ -252,6 +284,26 @@ class _SettingsViewState extends State<SettingsView> {
         ),
       );
     },
+  );
+
+  Widget _badgeWidget((int, int) colors, Widget child) => SizedBox.square(
+    dimension: 28,
+    child: DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(10),
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(colors.$1), Color(colors.$2)],
+        ),
+      ),
+      child: Center(child: child),
+    ),
+  );
+
+  Widget _badgeIcon((int, int) colors, String asset) => _badgeWidget(
+    colors,
+    TgIcon(asset, size: 18, color: const Color(0xffffffff)),
   );
 
   Widget _activity(

@@ -184,7 +184,13 @@ class DesktopChatInfoSidebar extends StatelessWidget {
                             color: palette.secondaryText,
                           ),
                           divider: true,
-                          onTap: () => openChatBoard(context, strings, value),
+                          onTap: () => openChatBoardsPage(
+                            context,
+                            strings,
+                            board!.boards.isNotEmpty ? board!.boards : [value],
+                            groupTitle: peer.title,
+                            onSelectBoard: board!.selectBoard,
+                          ),
                         );
                       },
                     ),

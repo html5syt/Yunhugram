@@ -18,18 +18,24 @@ import '../profile/qr_page.dart';
 import 'appearance.dart';
 import 'backup/page.dart';
 import 'desktop_modal_subpages.dart';
+import '../../ui/dialogs.dart';
+import '../contacts/invitations.dart';
 import 'page.dart';
+import 'preferences_pages.dart';
 
 /// 桌面居中设置弹窗支持的全部内部子页面。
 enum DesktopSettingsSection {
   main,
   account,
+  notifications,
   appearance,
   folders,
   dataStorage,
+  advanced,
   language,
   membership,
   coinStore,
+  taskCenter,
 }
 
 /// 复刻 Telegram Desktop 居中 392px 圆角设置弹窗：顺着左侧抽屉关闭方向（自右向左）滑入，并在弹窗内切换全部子页面。
@@ -108,12 +114,15 @@ class _DesktopSettingsDialogState extends State<_DesktopSettingsDialog> {
   String _titleFor(Strings s) => switch (_page) {
     DesktopSettingsSection.main => s('settings'),
     DesktopSettingsSection.account => s('myAccount'),
+    DesktopSettingsSection.notifications => s('notificationsSounds'),
     DesktopSettingsSection.appearance => s('appearance'),
     DesktopSettingsSection.folders => s('chatFolders'),
     DesktopSettingsSection.dataStorage => s('dataStorage'),
+    DesktopSettingsSection.advanced => s('advancedSettings'),
     DesktopSettingsSection.language => s('language'),
     DesktopSettingsSection.membership => s('membership'),
     DesktopSettingsSection.coinStore => s('coinStore'),
+    DesktopSettingsSection.taskCenter => s('taskCenter'),
   };
 
   Future<void> _openMore(BuildContext anchor, Strings s) async {
@@ -250,6 +259,10 @@ class _DesktopSettingsDialogState extends State<_DesktopSettingsDialog> {
       strings: s,
       onLogout: widget.onClose,
     ),
+    DesktopSettingsSection.notifications => NotificationsSettingsPage(
+      app: widget.app,
+      embedded: true,
+    ),
     DesktopSettingsSection.appearance => AppearancePage(
       app: widget.app,
       embedded: true,
@@ -265,6 +278,10 @@ class _DesktopSettingsDialogState extends State<_DesktopSettingsDialog> {
       folders: widget.home.folders,
       embedded: true,
     ),
+    DesktopSettingsSection.advanced => AdvancedSettingsPage(
+      app: widget.app,
+      embedded: true,
+    ),
     DesktopSettingsSection.language => DesktopSettingsLanguageView(
       app: widget.app,
     ),
@@ -278,6 +295,12 @@ class _DesktopSettingsDialogState extends State<_DesktopSettingsDialog> {
       app: widget.app,
       strings: s,
       activity: ProfileActivity.coinStore,
+      embedded: true,
+    ),
+    DesktopSettingsSection.taskCenter => ProfileActivityPage(
+      app: widget.app,
+      strings: s,
+      activity: ProfileActivity.taskCenter,
       embedded: true,
     ),
   };
@@ -450,6 +473,11 @@ class _DesktopSettingsDialogState extends State<_DesktopSettingsDialog> {
           onTap: () => _open(DesktopSettingsSection.account),
         ),
         DesktopSettingsRow(
+          leading: SettingsBellIcon(color: iconColor, size: 22),
+          title: s('notificationsSounds'),
+          onTap: () => _open(DesktopSettingsSection.notifications),
+        ),
+        DesktopSettingsRow(
           leading: desktopSettingsVecIcon('settings_chat.vec', iconColor),
           title: s('appearance'),
           onTap: () => _open(DesktopSettingsSection.appearance),
@@ -463,6 +491,11 @@ class _DesktopSettingsDialogState extends State<_DesktopSettingsDialog> {
           leading: desktopSettingsVecIcon('settings_data.vec', iconColor),
           title: s('dataStorage'),
           onTap: () => _open(DesktopSettingsSection.dataStorage),
+        ),
+        DesktopSettingsRow(
+          leading: TgIcon('msg_settings', size: 22, color: iconColor),
+          title: s('advancedSettings'),
+          onTap: () => _open(DesktopSettingsSection.advanced),
         ),
         DesktopSettingsRow(
           leading: desktopSettingsVecIcon('settings_language.vec', iconColor),
@@ -487,10 +520,53 @@ class _DesktopSettingsDialogState extends State<_DesktopSettingsDialog> {
           title: s('coinStore'),
           onTap: () => _open(DesktopSettingsSection.coinStore),
         ),
+        DesktopSettingsRow(
+          leading: desktopSettingsVecIcon(
+            'settings_invite.vec',
+            const Color(0xff1ba4ed),
+          ),
+          title: s('profileInvite'),
+          onTap: () => _invite(context, s),
+        ),
+        DesktopSettingsRow(
+          leading: desktopSettingsVecIcon(
+            'settings_gift.vec',
+            const Color(0xfff38b31),
+          ),
+          title: s('taskCenter'),
+          onTap: () => _open(DesktopSettingsSection.taskCenter),
+        ),
         _gap(palette),
         DesktopSettingsAboutSection(strings: s),
       ],
     );
+  }
+
+  Future<void> _invite(BuildContext context, Strings s) async {
+    final generation = widget.app.generation;
+    final target = await showTgPanel<InviteTarget>(
+      context,
+      (panel) => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final target in InviteTarget.values)
+            TgTextButton(
+              s(target == InviteTarget.wechat ? 'inviteWechat' : 'inviteQQ'),
+              onPressed: () => Navigator.pop(panel, target),
+            ),
+        ],
+      ),
+      label: s('profileInvite'),
+    );
+    final client = widget.app.client;
+    if (context.mounted &&
+        client != null &&
+        target != null &&
+        widget.app.phase == AppPhase.home &&
+        widget.app.generation == generation) {
+      await inviteFriend(context, client, target, s);
+    }
   }
 
   Widget _gap(TgPalette palette) => ColoredBox(

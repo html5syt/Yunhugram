@@ -13,6 +13,7 @@ import '../ui/desktop/window_title_bar.dart';
 import '../ui/dialogs.dart';
 import '../ui/platform.dart';
 import '../ui/progress.dart';
+import '../ui/theme/preferences.dart';
 import '../ui/theme/theme.dart';
 import '../ui/theme/window_chrome.dart';
 import 'controller.dart';
@@ -68,13 +69,24 @@ class YunhugramApp extends StatelessWidget {
                   ],
                 )
               : navigator!;
-          return TgTheme(
-            palette: palette,
-            child: AnnotatedRegion<SystemUiOverlayStyle>(
-              value: TgTheme.barsOn(palette.surface),
-              child: body,
+          final prefs = controller.preferences;
+          final mq = MediaQuery.of(context);
+          final content = TgPreferences(
+            data: prefs,
+            child: TgTheme(
+              palette: palette,
+              child: AnnotatedRegion<SystemUiOverlayStyle>(
+                value: TgTheme.barsOn(palette.surface),
+                child: body,
+              ),
             ),
           );
+          return prefs.reduceAnimations && !mq.disableAnimations
+              ? MediaQuery(
+                  data: mq.copyWith(disableAnimations: true),
+                  child: content,
+                )
+              : content;
         },
         onGenerateRoute: (settings) => PageRouteBuilder<void>(
           settings: settings,

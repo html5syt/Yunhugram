@@ -55,6 +55,8 @@ class BackupService {
         'language': app.locale.languageCode,
         'theme': app.theme.name,
         'accent': app.accent.name,
+        if (app.themeStyle != null) 'themeStyle': app.themeStyle!.name,
+        ...app.exportPreferencesJson(),
       };
     }
     if (parts.contains(BackupPart.accounts)) {
@@ -120,8 +122,21 @@ class BackupService {
     if (prefs != null) {
       _checkAccount();
       await app.setLanguage(prefs.language);
+      if (prefs.themeStyle != null) {
+        await app.setThemeStyle(prefs.themeStyle!);
+      }
       await app.setTheme(prefs.theme);
       await app.setAccent(prefs.accent);
+      await app.updatePreferences(
+        messageTextSize: prefs.messageTextSize,
+        bubbleRadius: prefs.bubbleRadius,
+        sendWithEnter: prefs.sendWithEnter,
+        inAppSounds: prefs.inAppSounds,
+        inAppPreview: prefs.inAppPreview,
+        desktopNotifications: prefs.desktopNotifications,
+        reduceAnimations: prefs.reduceAnimations,
+        autoPlayMedia: prefs.autoPlayMedia,
+      );
     }
     if (accounts != null) {
       await app.restoreAccountBackup(accounts, _generation);
@@ -129,9 +144,20 @@ class BackupService {
   }
 }
 
-({String language, AppTheme theme, TgAccent accent}) _preferences(
-  Map<String, dynamic> data,
-) {
+({
+  String language,
+  AppTheme theme,
+  TgThemeStyle? themeStyle,
+  TgAccent accent,
+  double? messageTextSize,
+  double? bubbleRadius,
+  bool? sendWithEnter,
+  bool? inAppSounds,
+  bool? inAppPreview,
+  bool? desktopNotifications,
+  bool? reduceAnimations,
+  bool? autoPlayMedia,
+}) _preferences(Map<String, dynamic> data) {
   final String language = data['language'] as String;
   final theme = AppTheme.values.asNameMap()[data['theme']];
   final accent = TgAccent.values.asNameMap()[data['accent']];
@@ -140,5 +166,18 @@ class BackupService {
       accent == null) {
     throw const FormatException();
   }
-  return (language: language, theme: theme, accent: accent);
+  return (
+    language: language,
+    theme: theme,
+    themeStyle: TgThemeStyle.values.asNameMap()[data['themeStyle']],
+    accent: accent,
+    messageTextSize: (data['messageTextSize'] as num?)?.toDouble(),
+    bubbleRadius: (data['bubbleRadius'] as num?)?.toDouble(),
+    sendWithEnter: data['sendWithEnter'] as bool?,
+    inAppSounds: data['inAppSounds'] as bool?,
+    inAppPreview: data['inAppPreview'] as bool?,
+    desktopNotifications: data['desktopNotifications'] as bool?,
+    reduceAnimations: data['reduceAnimations'] as bool?,
+    autoPlayMedia: data['autoPlayMedia'] as bool?,
+  );
 }

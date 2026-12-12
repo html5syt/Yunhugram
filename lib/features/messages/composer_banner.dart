@@ -2,7 +2,9 @@ import 'package:flutter/widgets.dart';
 
 import '../../l10n/strings.dart';
 import '../../ui/button.dart';
+import '../../ui/controls/menu_glyphs.dart';
 import '../../ui/theme/theme.dart';
+import 'bubbles/bubble_markdown.dart';
 import 'message.dart';
 import 'message_menu.dart';
 
@@ -84,11 +86,10 @@ class _BannerBody extends StatelessWidget {
       child: Row(
         children: [
           const SizedBox(width: 12),
-          TgIcon(
-            isEdit ? 'msg_edit' : 'msg_arrow_forward',
-            size: 20,
-            color: accent,
-          ),
+          if (isEdit)
+            TgIcon('msg_edit', size: 20, color: accent)
+          else
+            TgMenuGlyphIcon(TgMenuGlyph.reply, size: 20, color: accent),
           const SizedBox(width: 12),
           Container(
             width: 2,
@@ -111,11 +112,15 @@ class _BannerBody extends StatelessWidget {
                   style: Tg.text(13, color: accent, weight: FontWeight.w600),
                 ),
                 const SizedBox(height: 1),
-                Text(
-                  snippet,
+                Text.rich(
+                  buildInlineMarkdownSpan(
+                    snippet,
+                    Tg.text(13, color: palette.secondaryText),
+                    linkColor: accent,
+                    codeBackground: palette.secondaryText.withValues(alpha: 0.12),
+                  ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: Tg.text(13, color: palette.secondaryText),
                 ),
               ],
             ),

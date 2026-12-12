@@ -6,6 +6,9 @@ import '../desktop/desktop_action_row.dart';
 import '../painting/desktop_text.dart';
 import '../platform.dart';
 import '../theme/theme.dart';
+import 'menu_glyphs.dart';
+
+export 'menu_glyphs.dart';
 
 part 'desktop_menu.dart';
 
@@ -16,6 +19,7 @@ class TgMenuItem {
     this.title,
     this.icon, {
     this.desktopIcon,
+    this.glyph,
     this.leading,
     this.selected = false,
     this.groupStart = false,
@@ -23,13 +27,14 @@ class TgMenuItem {
   });
   final String key, title, icon;
   final String? desktopIcon;
+  final TgMenuGlyph? glyph;
   final Widget? leading;
   final bool selected, groupStart, destructive;
 }
 
-const _rim = 8.0, _rowHeight = 48.0, _minimumWidth = 196.0;
+const _rim = 6.0, _rowHeight = 44.0, _groupGap = 6.0, _minimumWidth = 196.0;
 
-/// 在按钮同侧打开当前平台的弹出菜单。空间不足时限制菜单尺寸。
+/// 在按钮同侧或指针位置打开当前平台的弹出菜单。空间不足时限制菜单尺寸。
 Future<String?> showTgMenu(
   BuildContext anchorContext,
   List<TgMenuItem> items, {
@@ -54,7 +59,8 @@ Future<String?> showTgMenu(
   final reduced = MediaQuery.disableAnimationsOf(anchorContext);
   if (items.isEmpty) return Future.value();
   final theme = InheritedTheme.capture(from: anchorContext, to: nav.context);
-  if (tgIsDesktopLayout(anchorContext) && !items.any((item) => item.leading != null)) {
+  if (tgIsDesktopLayout(anchorContext) &&
+      !items.any((item) => item.leading != null)) {
     return nav.push<String>(
       _DesktopMenuRoute(
         label,
@@ -73,11 +79,12 @@ Future<String?> showTgMenu(
   final painter = TextPainter(textDirection: direction, textScaler: textScaler);
   var width = minimumWidth;
   for (final item in items) {
-    painter.text = TextSpan(text: item.title, style: Tg.text(16));
+    painter.text = TextSpan(text: item.title, style: Tg.text(15));
     painter.layout();
-    width = math.max(width, painter.width.ceilToDouble() + 18 * 2 + 43);
+    width = math.max(width, painter.width.ceilToDouble() + 16 * 2 + 38);
   }
   painter.dispose();
+  final groups = items.skip(1).where((item) => item.groupStart).length;
   final motion = _MenuTiming(items.length);
   return nav.push<String>(
     _MenuRoute(
@@ -89,26 +96,30 @@ Future<String?> showTgMenu(
         LayoutBuilder(
           builder: (context, constraints) {
             final media = MediaQuery.of(context);
-            final start = media.padding.left;
-            final end = constraints.maxWidth - media.padding.right;
-            final topEdge = media.padding.top;
+            final start = media.padding.left + 8;
+            final end = constraints.maxWidth - media.padding.right - 8;
+            final topEdge = media.padding.top + 8;
             final bottomEdge =
                 constraints.maxHeight -
-                math.max(media.padding.bottom, media.viewInsets.bottom);
-            final w = math.min(width + 2 * _rim, end - start);
-            final h = math.min(
-              items.length * _rowHeight + 2 * _rim,
-              bottomEdge - topEdge,
-            );
-            // 空间放不下底图边框时，不显示菜单内容。
+                math.max(media.padding.bottom, media.viewInsets.bottom) -
+                8;
+            final w = math.min(width, end - start);
+            final totalH =
+                items.length * _rowHeight + groups * _groupGap + 2 * _rim;
+            final h = math.min(totalH, bottomEdge - topEdge);
             if (w < 32 || h < 32) return const SizedBox.shrink();
-            final left =
-                (direction == TextDirection.rtl
-                        ? anchor.left
-                        : anchor.right - w)
-                    .clamp(start, end - w)
-                    .toDouble();
-            final top = anchor.top.clamp(topEdge, bottomEdge - h).toDouble();
+            final rawLeft = position != null
+                ? (anchor.left + w <= end ? anchor.left : anchor.left - w)
+                : (direction == TextDirection.rtl
+                      ? anchor.left
+                      : anchor.right - w);
+            final left = rawLeft.clamp(start, end - w).toDouble();
+            final rawTop = position != null &&
+                    anchor.top + h > bottomEdge &&
+                    anchor.top - h >= topEdge
+                ? anchor.top - h
+                : anchor.top;
+            final top = rawTop.clamp(topEdge, bottomEdge - h).toDouble();
             return Stack(
               children: [
                 Positioned(
@@ -156,8 +167,8 @@ class _MenuRoute extends RawDialogRoute<String> {
 class _MenuTiming {
   _MenuTiming(this.rows);
   final int rows;
-  static const _rowMillis = 180;
-  int get _backgroundMillis => 150 + 16 * rows;
+  static const _rowMillis = 160;
+  int get _backgroundMillis => 140 + 14 * rows;
   double _rowStart(int index) {
     final height = rows * _rowHeight + 2 * _rim;
     final threshold = ((index + .5) * _rowHeight) / height;
@@ -223,119 +234,73 @@ class _MenuSurfaceState extends State<_MenuSurface> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = widget.colors ?? TgTheme.of(context).menu;
+    final palette = TgTheme.of(context);
+    final colors = widget.colors ?? palette.menu;
+    final dark = palette.brightness == Brightness.dark;
+    final borderColor = dark
+        ? const Color(0x1fffffff)
+        : const Color(0x14000000);
+    final sectionColor = dark
+        ? const Color(0x38000000)
+        : const Color(0x0f000000);
+    const radius = BorderRadius.all(Radius.circular(12));
     return AnimatedBuilder(
       animation: widget.animation,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          AnimatedBuilder(
-            animation: widget.animation,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                image: DecorationImage(
-                  image: const AssetImage(
-                    'assets/telegram/popup_fixed_alert2.png',
-                  ),
-                  // 乘色只给底面上色，保留原图的阴影和透明边缘。
-                  colorFilter: ColorFilter.mode(
-                    colors.fill,
-                    BlendMode.modulate,
-                  ),
-                  centerSlice: const Rect.fromLTRB(16, 14, 48, 18),
-                ),
+      child: AnimatedBuilder(
+        animation: widget.animation,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: colors.fill,
+            borderRadius: radius,
+            border: Border.all(color: borderColor, width: 0.6),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x38000000),
+                blurRadius: 16,
+                offset: Offset(0, 4),
               ),
-            ),
-            builder: (_, child) {
-              final factor = widget.timing.background(_elapsed);
-              return Opacity(
-                opacity: factor,
-                child: ClipRect(clipper: _MenuReveal(factor), child: child),
-              );
-            },
+              BoxShadow(
+                color: Color(0x18000000),
+                blurRadius: 4,
+                offset: Offset(0, 1),
+              ),
+            ],
           ),
-          Padding(
-            padding: const EdgeInsets.all(_rim),
-            child: ClipRect(
-              child: ListView.builder(
-                padding: EdgeInsets.zero,
-                itemExtent: _rowHeight,
-                itemCount: widget.items.length,
-                itemBuilder: (context, index) {
-                  final item = widget.items[index];
-                  final start = widget.timing._rowStart(index);
-                  return AnimatedBuilder(
-                    animation: widget.animation,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        border: item.groupStart
-                            ? Border(
-                                top: BorderSide(
-                                  color: TgTheme.of(context).divider,
-                                  width:
-                                      1 /
-                                      MediaQuery.devicePixelRatioOf(context),
-                                ),
-                              )
-                            : null,
+          child: ClipRRect(
+            borderRadius: radius,
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(vertical: _rim),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final (index, item) in widget.items.indexed) ...[
+                    if (index > 0 && item.groupStart)
+                      ColoredBox(
+                        color: sectionColor,
+                        child: const SizedBox(height: _groupGap),
                       ),
-                      child: Semantics(
-                        selected: item.selected ? true : null,
-                        child: TgButton(
-                          padding: EdgeInsets.symmetric(
-                            horizontal: item.leading == null ? 18 : 12,
-                          ),
-                          onPressed: item.selected
-                              ? null
-                              : () => Navigator.pop(context, item.key),
-                          highlightColor: colors.selector,
-                          child: Row(
-                            children: [
-                              item.leading ??
-                                  TgIcon(
-                                    item.icon,
-                                    color: item.destructive
-                                        ? TgTheme.of(context).errorText
-                                        : colors.icon,
-                                  ),
-                              SizedBox(width: item.leading == null ? 19 : 13),
-                              Expanded(
-                                child: Text(
-                                  item.title,
-                                  style: Tg.text(
-                                    16,
-                                    color: item.destructive
-                                        ? TgTheme.of(context).errorText
-                                        : colors.ink,
-                                  ),
-                                  maxLines: item.leading == null ? 1 : 2,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
+                    _MobileMenuRow(
+                      item: item,
+                      index: index,
+                      animation: widget.animation,
+                      timing: widget.timing,
+                      elapsed: () => _elapsed,
+                      colors: colors,
+                      errorColor: palette.errorText,
                     ),
-                    builder: (_, child) {
-                      final factor = widget.timing.row(_elapsed, start);
-                      return IgnorePointer(
-                        ignoring: factor < 1,
-                        child: Opacity(
-                          opacity: factor,
-                          child: Transform.translate(
-                            offset: Offset(0, -6 * (1 - factor)),
-                            child: child,
-                          ),
-                        ),
-                      );
-                    },
-                  );
-                },
+                  ],
+                ],
               ),
             ),
           ),
-        ],
+        ),
+        builder: (_, child) {
+          final factor = widget.timing.background(_elapsed);
+          return Opacity(
+            opacity: factor,
+            child: ClipRect(clipper: _MenuReveal(factor), child: child),
+          );
+        },
       ),
       builder: (_, child) {
         // 关闭时整个菜单一起向上淡出，不倒放各选项的入场动作。
@@ -346,6 +311,85 @@ class _MenuSurfaceState extends State<_MenuSurface> {
               );
         return IgnorePointer(
           ignoring: _closing,
+          child: Opacity(
+            opacity: factor,
+            child: Transform.translate(
+              offset: Offset(0, -5 * (1 - factor)),
+              child: child,
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _MobileMenuRow extends StatelessWidget {
+  const _MobileMenuRow({
+    required this.item,
+    required this.index,
+    required this.animation,
+    required this.timing,
+    required this.elapsed,
+    required this.colors,
+    required this.errorColor,
+  });
+
+  final TgMenuItem item;
+  final int index;
+  final Animation<double> animation;
+  final _MenuTiming timing;
+  final double Function() elapsed;
+  final TgMenuColors colors;
+  final Color errorColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final start = timing._rowStart(index);
+    final iconColor = item.destructive ? errorColor : colors.icon;
+    final textColor = item.destructive ? errorColor : colors.ink;
+    return AnimatedBuilder(
+      animation: animation,
+      child: SizedBox(
+        height: _rowHeight,
+        child: Semantics(
+          selected: item.selected ? true : null,
+          child: TgButton(
+            padding: EdgeInsets.symmetric(
+              horizontal: item.leading == null ? 16 : 12,
+            ),
+            onPressed: item.selected
+                ? null
+                : () => Navigator.pop(context, item.key),
+            highlightColor: colors.selector,
+            child: Row(
+              children: [
+                item.leading ??
+                    (item.glyph != null
+                        ? TgMenuGlyphIcon(
+                            item.glyph!,
+                            size: 22,
+                            color: iconColor,
+                          )
+                        : TgIcon(item.icon, size: 22, color: iconColor)),
+                SizedBox(width: item.leading == null ? 14 : 12),
+                Expanded(
+                  child: Text(
+                    item.title,
+                    style: Tg.text(15, color: textColor),
+                    maxLines: item.leading == null ? 1 : 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+      builder: (_, child) {
+        final factor = timing.row(elapsed(), start);
+        return IgnorePointer(
+          ignoring: factor < 1,
           child: Opacity(
             opacity: factor,
             child: Transform.translate(

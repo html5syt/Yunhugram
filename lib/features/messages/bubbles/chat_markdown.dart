@@ -2,18 +2,22 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:markdown/markdown.dart' as md;
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../l10n/strings.dart';
+import '../../../ui/bar.dart';
 import '../../../ui/dialogs.dart';
 import '../../../ui/page_route.dart';
+import '../../../ui/platform.dart';
 import '../../../ui/theme/theme.dart';
 import '../../profile/subpage.dart';
 import 'chat_html.dart';
 
 List<md.Node> _parse(String source) => md.Document(
+  extensionSet: md.ExtensionSet.gitHubFlavored,
   encodeHtml: false,
 ).parseLines(const LineSplitter().convert(source));
 
@@ -38,6 +42,7 @@ String _preview(String source) {
 
 enum ChatDocumentFormat { text, markdown, html }
 
+/// 以全屏阅读页展示任意文本、Markdown 或 HTML 内容，支持复制、链接跳转与键盘返回。
 Future<void> openChatDocument(
   BuildContext context,
   Strings strings,
@@ -45,6 +50,7 @@ Future<void> openChatDocument(
   String source, {
   ChatDocumentFormat format = ChatDocumentFormat.text,
   String author = '',
+  String subtitle = '',
 }) async {
   final parsed = switch (format) {
     ChatDocumentFormat.markdown => compute(_parse, source),
@@ -53,46 +59,110 @@ Future<void> openChatDocument(
   };
   await pushTgPage<void>(
     context,
-    (_) => ProfileSubpage(
-      title: title,
-      strings: strings,
-      body: FutureBuilder<List<md.Node>>(
-        future: parsed,
-        builder: (context, state) {
-          final palette = TgTheme.of(context);
-          final blocks = state.data;
-          if (blocks == null && state.connectionState != ConnectionState.done) {
-            return Center(
-              child: Text(
-                strings('loading'),
-                style: Tg.text(15, color: palette.secondaryText),
+    (pageContext) => CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.escape): () =>
+            Navigator.pop(pageContext),
+      },
+      child: Focus(
+        autofocus: true,
+        child: ProfileSubpage(
+          title: title,
+          strings: strings,
+          actions: [
+            if (source.trim().isNotEmpty)
+              TgBarButton(
+                'menu_copy_s',
+                label: strings('copy'),
+                onTap: () async {
+                  await Clipboard.setData(ClipboardData(text: source));
+                  if (pageContext.mounted) {
+                    await noticeTg(pageContext, strings, strings('copied'));
+                  }
+                },
               ),
-            );
-          }
-          final rows = blocks == null || blocks.isEmpty
-              ? [md.Text(strings('chatBoardRichUnsupported'))]
-              : blocks;
-          return ColoredBox(
-            color: palette.surface,
-            child: ListView.builder(
-              padding: const EdgeInsets.all(20),
-              itemCount: rows.length + (author.isEmpty ? 0 : 1),
-              itemBuilder: (context, index) {
-                if (author.isNotEmpty && index == 0) {
-                  return Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
-                    child: Text(
-                      author,
-                      style: Tg.text(14, color: palette.secondaryText),
-                    ),
-                  );
-                }
-                final block = rows[index - (author.isEmpty ? 0 : 1)];
-                return _DocumentBlock(block: block, strings: strings);
-              },
-            ),
-          );
-        },
+          ],
+          body: FutureBuilder<List<md.Node>>(
+            future: parsed,
+            builder: (context, state) {
+              final palette = TgTheme.of(context);
+              final desktop = tgIsDesktopLayout(context);
+              final blocks = state.data;
+              if (blocks == null &&
+                  state.connectionState != ConnectionState.done) {
+                return Center(
+                  child: Text(
+                    strings('loading'),
+                    style: Tg.text(15, color: palette.secondaryText),
+                  ),
+                );
+              }
+              final rows = blocks == null || blocks.isEmpty
+                  ? [md.Text(strings('chatBoardRichUnsupported'))]
+                  : blocks;
+              final hasHeader = author.isNotEmpty || subtitle.isNotEmpty;
+              final list = ListView.builder(
+                padding: EdgeInsets.symmetric(
+                  horizontal: desktop ? 32 : 20,
+                  vertical: 20,
+                ),
+                itemCount: rows.length + (hasHeader ? 1 : 0),
+                itemBuilder: (context, index) {
+                  if (hasHeader && index == 0) {
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (author.isNotEmpty)
+                            Text(
+                              author,
+                              style: Tg.text(
+                                15,
+                                color: palette.accentText,
+                                weight: FontWeight.w600,
+                              ),
+                            ),
+                          if (subtitle.isNotEmpty) ...[
+                            const SizedBox(height: 2),
+                            Text(
+                              subtitle,
+                              style: Tg.text(
+                                13,
+                                color: palette.secondaryText,
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 10),
+                          ColoredBox(
+                            color: palette.divider,
+                            child: const SizedBox(
+                              height: 0.5,
+                              width: double.infinity,
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  }
+                  final block = rows[index - (hasHeader ? 1 : 0)];
+                  return _DocumentBlock(block: block, strings: strings);
+                },
+              );
+              return ColoredBox(
+                color: palette.surface,
+                child: desktop
+                    ? Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 820),
+                          child: list,
+                        ),
+                      )
+                    : list,
+              );
+            },
+          ),
+        ),
       ),
     ),
   );

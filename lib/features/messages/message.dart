@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'attachment_kind.dart';
+import 'bubbles/chat_html.dart';
 
 /// 收到消息后先提取显示所需的数据，绘制时直接使用。
 typedef ChatMessage = ({
@@ -11,6 +12,7 @@ typedef ChatMessage = ({
   String time,
   String text,
   String? markdown,
+  String? html,
   ChatMedia? media,
   String buttons,
   (String?, String)? a2ui,
@@ -39,6 +41,13 @@ ChatMessage parseChatMessage(
   final text = (content?['text'] as String?) ?? '';
   final kind = data['contentType'];
   final markdown = kind == 3 ? text : null;
+  final html = kind == 8 ? text : null;
+  final htmlPreview = html == null
+      ? null
+      : readChatHtml(html)
+          .map((n) => n.textContent.trim())
+          .where((s) => s.isNotEmpty)
+          .join('\n');
   final mediaKind = switch (kind) {
     2 || 7 => ChatAttachmentKind.image,
     4 => ChatAttachmentKind.file,
@@ -97,8 +106,13 @@ ChatMessage parseChatMessage(
     sentAt: date,
     day: date.year * 10000 + date.month * 100 + date.day,
     time: '${two(date.hour)}:${two(date.minute)}',
-    text: markdown == null ? text : (markdownPreview ?? ''),
+    text: markdown != null
+        ? (markdownPreview ?? '')
+        : html != null
+        ? (htmlPreview?.isNotEmpty == true ? htmlPreview! : text)
+        : text,
     markdown: markdown,
+    html: html,
     media: media,
     buttons: local ? '' : (content?['buttons'] as String?) ?? '',
     a2ui: a2ui,
@@ -111,7 +125,7 @@ ChatMessage parseChatMessage(
     edited: ((data['editTimestamp'] as num?) ?? 0) > 0,
     outgoing: data['direction'] == 'right',
     recalled: (data['recallTimestamp'] as num) > 0,
-    supported: kind == 1 || markdown != null || a2ui != null || media != null,
+    supported: kind == 1 || markdown != null || html != null || a2ui != null || media != null,
   );
 }
 

@@ -130,9 +130,10 @@ class WallpaperGradient extends ChangeNotifier
 
   Rect _boundsFor(RenderObject owner, Offset offset) {
     final wallpaper = _wallpaperBox();
-    final position = MatrixUtils.getAsTranslation(
-      owner.getTransformTo(wallpaper),
-    )!;
+    final transform = owner.getTransformTo(wallpaper);
+    final position =
+        MatrixUtils.getAsTranslation(transform) ??
+        MatrixUtils.transformPoint(transform, Offset.zero);
     return (offset - position) & wallpaper.size;
   }
 

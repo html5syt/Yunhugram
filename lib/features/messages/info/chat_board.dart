@@ -14,6 +14,9 @@ import '../../../ui/platform.dart';
 import '../../../ui/theme/theme.dart';
 import '../../home/models.dart';
 import '../bubbles/chat_markdown.dart';
+import 'chat_board_page.dart';
+
+export 'chat_board_page.dart';
 
 /// 看板独立更新，支持同时保存并切换多个群/机器人看板，不刷新消息历史。
 class ChatBoard extends ValueNotifier<Map<String, dynamic>?> {
@@ -210,6 +213,7 @@ class ChatBoardBar extends StatefulWidget {
     required this.board,
     this.boards = const [],
     this.activeIndex = 0,
+    this.groupTitle = '',
     this.onCycle,
     this.onSelectBoard,
     super.key,
@@ -219,6 +223,7 @@ class ChatBoardBar extends StatefulWidget {
   final Map<String, dynamic> board;
   final List<Map<String, dynamic>> boards;
   final int activeIndex;
+  final String groupTitle;
   final VoidCallback? onCycle;
   final ValueChanged<int>? onSelectBoard;
 
@@ -269,7 +274,14 @@ class _ChatBoardBarState extends State<ChatBoardBar> {
         if (total > 1 && widget.onCycle != null) {
           widget.onCycle!();
         } else {
-          openChatBoard(context, s, widget.board);
+          openChatBoardsPage(
+            context,
+            s,
+            all,
+            groupTitle: widget.groupTitle,
+            initialBoardIndex: widget.activeIndex,
+            onSelectBoard: widget.onSelectBoard,
+          );
         }
       },
       child: Stack(
@@ -299,11 +311,12 @@ class _ChatBoardBarState extends State<ChatBoardBar> {
                 label: s('allBoards'),
                 radius: 18,
                 padding: EdgeInsets.zero,
-                onPressed: () => showChatBoardsSheet(
+                onPressed: () => openChatBoardsPage(
                   context,
                   s,
                   all,
-                  onSelect: widget.onSelectBoard,
+                  groupTitle: widget.groupTitle,
+                  onSelectBoard: widget.onSelectBoard,
                 ),
                 child: Center(
                   child: TgIcon('msg_pinnedlist', color: p.secondaryText),

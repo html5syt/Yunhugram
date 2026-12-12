@@ -8,9 +8,10 @@ Path bubbleOutline(
   required bool outgoing,
   required bool joinedAbove,
   required bool joinedBelow,
+  double cornerRadius = 17.0,
 }) {
   final w = body.width, h = body.height;
-  final radius = math.min(17.0, math.min(h, w) / 2);
+  final radius = math.min(cornerRadius, math.min(h, w) / 2);
   final near = math.min(6.0, radius);
   final top = joinedAbove ? near : radius;
   final bottom = joinedBelow ? near : radius;

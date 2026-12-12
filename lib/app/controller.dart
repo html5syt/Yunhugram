@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/widgets.dart';
 import 'package:path_provider/path_provider.dart';
@@ -6,6 +7,7 @@ import '../core/account_vault.dart';
 import '../core/client.dart';
 import '../core/connection_status.dart';
 import '../core/credentials.dart';
+import '../ui/theme/preferences.dart';
 import '../ui/theme/theme.dart';
 
 part 'account_sessions.dart';
@@ -24,6 +26,7 @@ class AppController extends ChangeNotifier {
   AppTheme theme = AppTheme.system;
   TgThemeStyle? themeStyle;
   TgAccent accent = TgAccent.classic;
+  TgPreferencesData preferences = const TgPreferencesData();
   final Credentials credentials;
   CoreClient? _core;
   CoreClient? _scoped;
@@ -81,6 +84,8 @@ class AppController extends ChangeNotifier {
         themeStyle = TgThemeStyle.values.asNameMap()[savedStyle];
         final savedAccent = await credentials.readAccent();
         accent = TgAccent.values.asNameMap()[savedAccent] ?? TgAccent.classic;
+        final savedPrefs = await credentials.readPreferences();
+        preferences = _decodePreferences(savedPrefs);
         if (_core == null) {
           final directory = await getApplicationSupportDirectory();
           final device = await credentials.deviceId();
@@ -222,6 +227,90 @@ class AppController extends ChangeNotifier {
     if (_disposed) return;
     accent = value;
     notifyListeners();
+  }
+
+  /// 更新聊天字号、气泡圆角、通知或动画等本地设置，并同步保存到本机存储。
+  Future<void> updatePreferences({
+    double? messageTextSize,
+    double? bubbleRadius,
+    bool? sendWithEnter,
+    bool? inAppSounds,
+    bool? inAppPreview,
+    bool? desktopNotifications,
+    bool? reduceAnimations,
+    bool? autoPlayMedia,
+  }) async {
+    final next = TgPreferencesData(
+      messageTextSize: (messageTextSize ?? preferences.messageTextSize)
+          .clamp(12.0, 22.0),
+      bubbleRadius: (bubbleRadius ?? preferences.bubbleRadius)
+          .clamp(6.0, 18.0),
+      sendWithEnter: sendWithEnter ?? preferences.sendWithEnter,
+      inAppSounds: inAppSounds ?? preferences.inAppSounds,
+      inAppPreview: inAppPreview ?? preferences.inAppPreview,
+      desktopNotifications:
+          desktopNotifications ?? preferences.desktopNotifications,
+      reduceAnimations: reduceAnimations ?? preferences.reduceAnimations,
+      autoPlayMedia: autoPlayMedia ?? preferences.autoPlayMedia,
+    );
+    if (next == preferences) return;
+    preferences = next;
+    _notify();
+    try {
+      await credentials.savePreferences(jsonEncode(exportPreferencesJson()));
+    } catch (_) {
+      // 安全存储暂不可用时保留当前内存配置，避免阻断操作。
+    }
+  }
+
+  /// 将可调节的聊天与高级设置恢复为 Telegram 默认值。
+  Future<void> resetPreferences() => updatePreferences(
+    messageTextSize: 16.0,
+    bubbleRadius: 16.0,
+    sendWithEnter: true,
+    inAppSounds: true,
+    inAppPreview: true,
+    desktopNotifications: true,
+    reduceAnimations: false,
+    autoPlayMedia: true,
+  );
+
+  Map<String, dynamic> exportPreferencesJson() => {
+    'messageTextSize': preferences.messageTextSize,
+    'bubbleRadius': preferences.bubbleRadius,
+    'sendWithEnter': preferences.sendWithEnter,
+    'inAppSounds': preferences.inAppSounds,
+    'inAppPreview': preferences.inAppPreview,
+    'desktopNotifications': preferences.desktopNotifications,
+    'reduceAnimations': preferences.reduceAnimations,
+    'autoPlayMedia': preferences.autoPlayMedia,
+  };
+
+  static TgPreferencesData _decodePreferences(String? raw) {
+    if (raw == null || raw.isEmpty) return const TgPreferencesData();
+    try {
+      final map = jsonDecode(raw);
+      if (map is! Map<String, dynamic>) return const TgPreferencesData();
+      return TgPreferencesData(
+        messageTextSize:
+            ((map['messageTextSize'] as num?)?.toDouble() ?? 16.0).clamp(
+              12.0,
+              22.0,
+            ),
+        bubbleRadius: ((map['bubbleRadius'] as num?)?.toDouble() ?? 16.0).clamp(
+          6.0,
+          18.0,
+        ),
+        sendWithEnter: map['sendWithEnter'] as bool? ?? true,
+        inAppSounds: map['inAppSounds'] as bool? ?? true,
+        inAppPreview: map['inAppPreview'] as bool? ?? true,
+        desktopNotifications: map['desktopNotifications'] as bool? ?? true,
+        reduceAnimations: map['reduceAnimations'] as bool? ?? false,
+        autoPlayMedia: map['autoPlayMedia'] as bool? ?? true,
+      );
+    } catch (_) {
+      return const TgPreferencesData();
+    }
   }
 
   void toggleLanguage() {

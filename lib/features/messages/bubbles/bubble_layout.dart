@@ -94,30 +94,36 @@ void _layoutQuote(
   TextStyle baseStyle,
   Color accentColor,
   Color bodyColor,
+  Color codeBg,
   CellEnvironment env,
   double maxWidth,
   TgTextLayout quote,
 ) {
   final (title, body) = _splitQuote(raw);
-  if (title.isEmpty) {
-    quote.layout(body, baseStyle.copyWith(color: bodyColor), env, maxWidth);
-    return;
-  }
-  final span = TextSpan(
-    style: baseStyle.copyWith(color: bodyColor),
-    children: [
-      TextSpan(
-        text: '$title\n',
-        style: baseStyle.copyWith(
-          color: accentColor,
-          fontWeight: FontWeight.w600,
-        ),
-      ),
-      TextSpan(text: body),
-    ],
+  final bodyStyle = baseStyle.copyWith(color: bodyColor);
+  final bodySpan = buildInlineMarkdownSpan(
+    body,
+    bodyStyle,
+    linkColor: accentColor,
+    codeBackground: codeBg,
   );
+  final span = title.isEmpty
+      ? bodySpan
+      : TextSpan(
+          style: bodyStyle,
+          children: [
+            TextSpan(
+              text: '$title\n',
+              style: baseStyle.copyWith(
+                color: accentColor,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            bodySpan,
+          ],
+        );
   quote.layoutRich(
-    '$raw|${accentColor.toARGB32()}|${bodyColor.toARGB32()}',
+    '$raw|${accentColor.toARGB32()}|${bodyColor.toARGB32()}|${codeBg.toARGB32()}',
     span,
     baseStyle,
     env,
@@ -170,6 +176,8 @@ BubbleLayout measureAndroidBubble(
   required Color bodyColor,
   required Color linkColor,
   required Color codeBg,
+  double textSize = 16.0,
+  double cornerRadius = 16.0,
 }) {
   final maxText = math.max(
     0.0,
@@ -190,6 +198,7 @@ BubbleLayout measureAndroidBubble(
       Tg.text(13),
       linkColor,
       bodyColor,
+      codeBg,
       env,
       math.max(0, maxText - 16),
       quote,
@@ -200,7 +209,7 @@ BubbleLayout measureAndroidBubble(
   time.layout(data.time, Tg.text(12), env, maxText);
   final checkSpace = data.outgoing && !data.dimmed ? 16.0 : 0.0;
   final stampWidth = time.width + checkSpace;
-  _layoutBubbleBody(data, Tg.text(16, color: bodyColor), env, maxText, body, linkColor: linkColor, codeBg: codeBg);
+  _layoutBubbleBody(data, Tg.text(textSize, color: bodyColor), env, maxText, body, linkColor: linkColor, codeBg: codeBg);
   final media = _mediaSize(data, maxText);
   final lines = media == null ? body.lines : const <LineMetrics>[];
   final lastLine = lines.isEmpty ? 0.0 : lines.last.width;
@@ -280,6 +289,7 @@ BubbleLayout measureAndroidBubble(
       outgoing: data.outgoing,
       joinedAbove: data.joinAbove,
       joinedBelow: data.joinBelow,
+      cornerRadius: cornerRadius + 1.0,
     ),
     desktop: null,
     right: false,
@@ -302,6 +312,8 @@ BubbleLayout measureDesktopBubble(
   required Color bodyColor,
   required Color linkColor,
   required Color codeBg,
+  double textSize = 16.0,
+  double cornerRadius = 16.0,
 }) {
   const pad = 11.0, vertical = 8.0, dateDx = 2.0, dateDy = 5.0;
   const maxWidth = TgDesktopChatMetrics.messageMaxWidth;
@@ -326,6 +338,7 @@ BubbleLayout measureDesktopBubble(
       _desktopText,
       linkColor,
       bodyColor,
+      codeBg,
       env,
       math.max(0, maxText - 16),
       quote,
@@ -336,7 +349,7 @@ BubbleLayout measureDesktopBubble(
   time.layout(data.time, _desktopText, env, maxText);
   final checkSpace = data.outgoing && !data.dimmed ? 16.0 : 0.0;
   final stampWidth = time.width + checkSpace;
-  _layoutBubbleBody(data, _desktopText.copyWith(color: bodyColor), env, maxText, body, linkColor: linkColor, codeBg: codeBg);
+  _layoutBubbleBody(data, tgDesktopText(math.max(11.0, textSize - 3.0), bodyColor), env, maxText, body, linkColor: linkColor, codeBg: codeBg);
   final media = _mediaSize(data, maxText);
   final lines = media == null ? body.lines : const <LineMetrics>[];
   final lastLine = lines.isEmpty ? 0.0 : lines.last.width;
@@ -383,7 +396,7 @@ BubbleLayout measureDesktopBubble(
       ? 0.0
       : math.max(0.0, time.height - dateDy);
   final bottom = bodyEnd + extra + bottomPad;
-  const large = Radius.circular(16), small = Radius.circular(6);
+  final large = Radius.circular(cornerRadius), small = Radius.circular(math.min(6.0, cornerRadius));
   final top = data.joinAbove ? small : large;
   final lower = data.joinBelow ? small : Radius.zero;
   return (

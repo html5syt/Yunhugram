@@ -483,6 +483,7 @@ class _MessagePageState extends State<MessagePage> {
               board: value,
               boards: boardObj?.boards ?? const [],
               activeIndex: boardObj?.activeIndex ?? 0,
+              groupTitle: widget.peer.title,
               onCycle: boardObj != null && boardObj.boards.length > 1
                   ? boardObj.nextBoard
                   : null,

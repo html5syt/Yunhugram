@@ -133,10 +133,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.bySemanticsLabel(RegExp('2/2')), findsOneWidget);
 
-    // 点按右侧列表图标打开全部群看板列表
+    // 点按右侧图钉图标直接进入话题分区样式的群看板子界面
     await tester.tap(find.bySemanticsLabel(strings('allBoards')));
     await tester.pumpAndSettle();
-    expect(find.text('${strings('allBoards')} (2)'), findsOneWidget);
+    expect(find.byKey(const ValueKey('board_tab_all')), findsOneWidget);
+    expect(find.byKey(const ValueKey('board_tab_0')), findsOneWidget);
+    expect(find.byKey(const ValueKey('board_tab_1')), findsOneWidget);
   });
 
   testWidgets('桌面端设置以居中弹窗打开，支持内部进入聊天设置四主题页，且横竖屏切换无异常', (

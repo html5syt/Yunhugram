@@ -9,6 +9,7 @@ import 'composer_hint.dart';
 import 'composer_send.dart';
 import '../glass/glass_surface.dart';
 import '../painting/text_layout.dart';
+import '../theme/preferences.dart';
 import '../theme/theme.dart';
 
 /// 聊天文本输入栏。提示和发送键直接绘制，系统输入由编辑器处理。
@@ -112,11 +113,12 @@ class _TgComposerState extends State<TgComposer> {
     }
     final keyboard = HardwareKeyboard.instance;
     final desktop = tgIsDesktopLayout(context);
-    // 桌面用回车发送；移动端使用外接键盘时用 Ctrl+回车。
+    final enterSends = desktop && TgPreferences.of(context).sendWithEnter;
+    // 桌面按用户设置用 Enter 或 Ctrl+Enter 发送；移动端外接键盘用 Ctrl+Enter。
     if (keyboard.isShiftPressed ||
         keyboard.isAltPressed ||
         keyboard.isMetaPressed ||
-        keyboard.isControlPressed == desktop) {
+        keyboard.isControlPressed == enterSends) {
       return KeyEventResult.ignored;
     }
     if (_hasDraft.value && !widget.sending.value) widget.onSend();
@@ -244,7 +246,7 @@ class _TgComposerState extends State<TgComposer> {
           builder: (anchor) => TgBarButton(
             'msg_input_attach2',
             label: widget.attachLabel,
-            width: 38,
+            width: 42,
             height: 44,
             iconColor: colors.hint,
             onTap: () => attach(anchor),

@@ -282,7 +282,13 @@ class _ChatInfoPageState extends State<_ChatInfoPage> {
                     title: s('chatBoard'),
                     leading: TgIcon('msg_pin', color: palette.secondaryText),
                     divider: true,
-                    onTap: () => openChatBoard(context, s, value),
+                    onTap: () => openChatBoardsPage(
+                      context,
+                      s,
+                      board.boards.isNotEmpty ? board.boards : [value],
+                      groupTitle: peer.title,
+                      onSelectBoard: board.selectBoard,
+                    ),
                   ),
           ),
         if (showMembers)

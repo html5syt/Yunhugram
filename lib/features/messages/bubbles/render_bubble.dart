@@ -19,6 +19,10 @@ part 'render_bubble_events.dart';
 
 /// 测量和绘制使用同一份布局结果。最后一行放不下时间时才另起一行。
 class RenderMessageBubble extends RenderBox {
+  RenderMessageBubble({bool repaintBoundary = true})
+    : _initialRepaintBoundary = repaintBoundary;
+
+  bool? _initialRepaintBoundary;
   BubbleData? _data;
   late CellEnvironment _env;
   final _body = TgTextLayout(singleLine: false),
@@ -59,14 +63,22 @@ class RenderMessageBubble extends RenderBox {
   WallpaperGradient? _surface;
   BubbleLayout? _layout;
   bool _desktop = false;
+  double _textSize = 16.0;
+  double _cornerRadius = 16.0;
   DesktopBubbleTail? _tail;
   Color? _shadow;
   double? _width;
 
+  /// 首次参数配置完成后交由实际渐变状态动态决定重绘边界。
+  void finishInitialConfigure() {
+    _initialRepaintBoundary = null;
+  }
+
   // 固定配色可缓存整行。共享渐变随滚动位置取色，不能缓存整行。
   @override
   bool get isRepaintBoundary =>
-      _surface == null && _keyboard?.wallpaper == null;
+      _initialRepaintBoundary ??
+      (_surface == null && _keyboard?.wallpaper == null);
 
   void configureColors(
     TgBubbleColors colors, {
@@ -256,6 +268,8 @@ class RenderMessageBubble extends RenderBox {
     BubbleData data,
     CellEnvironment env, {
     required bool desktop,
+    double textSize = 16.0,
+    double cornerRadius = 16.0,
     DesktopBubbleTail? tail,
   }) {
     if (_tail != tail) {
@@ -264,8 +278,16 @@ class RenderMessageBubble extends RenderBox {
       if (attached) _tail?.addListener(markNeedsPaint);
       markNeedsPaint();
     }
-    if (_data == data && _env == env && _desktop == desktop) return;
+    if (_data == data &&
+        _env == env &&
+        _desktop == desktop &&
+        _textSize == textSize &&
+        _cornerRadius == cornerRadius) {
+      return;
+    }
     _desktop = desktop;
+    _textSize = textSize;
+    _cornerRadius = cornerRadius;
     _data = data;
     _env = env;
     _layout = null;
@@ -319,6 +341,8 @@ class RenderMessageBubble extends RenderBox {
       bodyColor: bodyColor,
       linkColor: linkColor,
       codeBg: codeBg,
+      textSize: _textSize,
+      cornerRadius: _cornerRadius,
     );
   }
 

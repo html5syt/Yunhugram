@@ -24,6 +24,7 @@ class Credentials {
       _themeStyle = 'yunhugram.theme_style.v1',
       _accent = 'yunhugram.accent.v1',
       _emoji = 'yunhugram.emoji.v1',
+      _prefs = 'yunhugram.prefs.v1',
       _voiceTrimConfirmed = 'yunhugram.voice_trim_confirmed.v1';
   final _writes = SerialWrites();
   Future<AccountVault> readAccounts() async {
@@ -60,6 +61,10 @@ class Credentials {
   Future<String?> readEmoji() => _storage.read(key: _emoji);
   Future<void> saveEmoji(String value) =>
       _writes.run(() => _storage.write(key: _emoji, value: value));
+
+  Future<String?> readPreferences() => _storage.read(key: _prefs);
+  Future<void> savePreferences(String value) =>
+      _writes.run(() => _storage.write(key: _prefs, value: value));
 
   Future<bool> readVoiceTrimConfirmed() async =>
       await _storage.read(key: _voiceTrimConfirmed) == 'true';

@@ -173,7 +173,9 @@ class _DesktopMenuSurfaceState extends State<_DesktopMenuSurface> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = TgTheme.of(context).desktopMenu;
+    final palette = TgTheme.of(context);
+    final colors = palette.desktopMenu;
+    final dark = palette.brightness == Brightness.dark;
     return CallbackShortcuts(
       bindings: {
         const SingleActivator(LogicalKeyboardKey.arrowDown): () => _move(1),
@@ -187,11 +189,22 @@ class _DesktopMenuSurfaceState extends State<_DesktopMenuSurface> {
           decoration: BoxDecoration(
             color: colors.fill,
             borderRadius: _desktopMenuRadius,
+            border: Border.all(
+              color: dark
+                  ? const Color(0x1fffffff)
+                  : const Color(0x14000000),
+              width: 0.75,
+            ),
             boxShadow: const [
               BoxShadow(
-                color: Color(0x40000000),
+                color: Color(0x38000000),
+                offset: Offset(0, 3),
+                blurRadius: 12,
+              ),
+              BoxShadow(
+                color: Color(0x1c000000),
                 offset: Offset(0, 1),
-                blurRadius: 5,
+                blurRadius: 3,
               ),
             ],
           ),
@@ -209,19 +222,22 @@ class _DesktopMenuSurfaceState extends State<_DesktopMenuSurface> {
                       Padding(
                         padding: const EdgeInsets.symmetric(vertical: 4),
                         child: ColoredBox(
-                          color: TgTheme.of(context).divider,
+                          color: palette.divider,
                           child: const SizedBox(height: 1),
                         ),
                       ),
                     TgDesktopActionRow(
                       title: item.title,
-                      icon: AssetImage(
-                        item.desktopIcon == null
-                            ? 'assets/telegram/${item.icon}.webp'
-                            : item.desktopIcon!.contains('.')
-                            ? 'assets/telegram/${item.desktopIcon}'
-                            : 'assets/telegram/${item.desktopIcon}.png',
-                      ),
+                      glyph: item.glyph,
+                      icon: item.glyph != null
+                          ? null
+                          : AssetImage(
+                              item.desktopIcon == null
+                                  ? 'assets/telegram/${item.icon}.webp'
+                                  : item.desktopIcon!.contains('.')
+                                  ? 'assets/telegram/${item.desktopIcon}'
+                                  : 'assets/telegram/${item.desktopIcon}.png',
+                            ),
                       ink: item.destructive
                           ? TgTheme.of(context).errorText
                           : colors.ink,

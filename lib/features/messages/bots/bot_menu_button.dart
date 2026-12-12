@@ -72,17 +72,17 @@ class BotMenuButton extends StatelessWidget {
       );
     }
     return SizedBox(
-      width: 38,
+      width: 42,
       height: 44,
       child: TgButton(
         label: label,
         padding: EdgeInsets.zero,
-        radius: 19,
+        radius: 21,
         highlightColor: p.bar.selector,
         onPressed: onTap,
         child: Center(
           child: CustomPaint(
-            size: const Size.square(22),
+            size: const Size.square(24),
             painter: _SlashBoxPainter(open ? accent : idle, filled: open),
           ),
         ),
@@ -206,9 +206,12 @@ class _SlashBoxPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    final s = size.shortestSide;
+    final inset = s * 0.085;
+    final box = s - inset * 2;
     final rect = RRect.fromRectAndRadius(
-      const Rect.fromLTWH(2, 2, 18, 18),
-      const Radius.circular(5),
+      Rect.fromLTWH(inset, inset, box, box),
+      Radius.circular(s * 0.25),
     );
     if (filled) {
       canvas.drawRRect(rect, Paint()..color = color.withValues(alpha: 0.16));
@@ -217,10 +220,14 @@ class _SlashBoxPainter extends CustomPainter {
       ..isAntiAlias = true
       ..color = color
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.6
+      ..strokeWidth = s * 0.08
       ..strokeCap = StrokeCap.round;
     canvas.drawRRect(rect, stroke);
-    canvas.drawLine(const Offset(13, 6.5), const Offset(9, 15.5), stroke);
+    canvas.drawLine(
+      Offset(s * 0.59, s * 0.28),
+      Offset(s * 0.41, s * 0.72),
+      stroke,
+    );
   }
 
   @override

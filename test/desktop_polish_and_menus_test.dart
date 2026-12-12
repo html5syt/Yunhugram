@@ -289,7 +289,7 @@ void main() {
       ),
     );
 
-    expect(tester.getSize(find.byType(BotMenuButton)).width, 38);
+    expect(tester.getSize(find.byType(BotMenuButton)).width, 42);
     expect(find.text('/help'), findsOneWidget);
   });
 

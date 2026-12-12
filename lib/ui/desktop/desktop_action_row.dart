@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import '../painting/cell_image.dart';
 import '../painting/desktop_text.dart';
 import '../painting/text_layout.dart';
+import '../controls/menu_glyphs.dart';
 import '../controls/row_interaction.dart';
 
 /// 自绘桌面操作行。菜单、邀请入口等可共用文字排版和图标。
@@ -15,6 +16,7 @@ class TgDesktopActionRow extends StatefulWidget {
     required this.ink,
     required this.hover,
     this.icon,
+    this.glyph,
     this.iconColor,
     this.hotIconColor,
     this.hotInk,
@@ -35,6 +37,7 @@ class TgDesktopActionRow extends StatefulWidget {
   final VoidCallback onTap;
   final Color ink, hover;
   final AssetImage? icon;
+  final TgMenuGlyph? glyph;
   final Color? iconColor, hotIconColor, hotInk;
   final double trailingInset;
   final FocusNode? focusNode;
@@ -132,12 +135,21 @@ class _ActionPainter extends CustomPainter {
     }
     double x(double start, double width) =>
         env.direction == TextDirection.ltr ? start : size.width - start - width;
-    final start = row.icon != null ? TgDesktopActionRow.textInset : 16.0;
-    if (row.icon != null) {
+    final hasLeading = row.glyph != null || row.icon != null;
+    final start = hasLeading ? TgDesktopActionRow.textInset : 16.0;
+    final tint = (selected ? row.hotIconColor : null) ?? row.iconColor ?? row.ink;
+    if (row.glyph case final glyph?) {
+      paintTgMenuGlyph(
+        canvas,
+        Rect.fromLTWH(x(17, 20), (size.height - 20) / 2, 20, 20),
+        glyph,
+        tint,
+      );
+    } else if (row.icon != null) {
       icon.paint(
         canvas,
-        Rect.fromLTWH(x(15, 24), (size.height - 24) / 2, 24, 24),
-        tint: (selected ? row.hotIconColor : null) ?? row.iconColor ?? row.ink,
+        Rect.fromLTWH(x(17, 20), (size.height - 20) / 2, 20, 20),
+        tint: tint,
       );
     }
     label.layout(
