@@ -3,9 +3,11 @@ import 'dart:io';
 
 import '../../ui/platform.dart';
 import 'package:flutter/widgets.dart';
+import '../../app/controller.dart';
 import '../../core/client.dart';
 import '../../l10n/strings.dart';
 import '../../ui/composer/composer.dart';
+import '../../ui/composer/markdown_controller.dart';
 import '../../ui/controls/menu.dart';
 import '../../ui/dialogs.dart';
 import '../../ui/desktop/desktop_box.dart';
@@ -84,8 +86,9 @@ class _MessagePageState extends State<MessagePage> {
     widget.client,
     widget.peer,
     widget.generation,
+    antiRecall: () => mounted && TgPreferences.readOf(context).antiRecall,
   );
-  final _input = TextEditingController();
+  final _input = MarkdownTextEditingController();
   final _inputFocus = FocusNode();
   final _recording = ChatVoiceRecording();
   final _emojiPanel = GlobalKey<ChatEmojiPanelState>();
@@ -98,7 +101,8 @@ class _MessagePageState extends State<MessagePage> {
   final _mentions = <String, String>{};
   final _chatSearchInput = TextEditingController();
   final _chatSearchFocus = FocusNode();
-  final _jumpToIndex = ValueNotifier<int?>(null);
+  final _jumpToIndex = ValueNotifier<({int index, int pulse})?>(null);
+  String? _selectionAnchorId;
   final _highlighted = ValueNotifier<({String id, int pulse})?>(null);
   int _pulseCounter = 0;
   final _selectedIds = <String>{};
@@ -111,9 +115,14 @@ class _MessagePageState extends State<MessagePage> {
   bool get _botChat => widget.peer.type == 3 || widget.peer.type == 2;
   void _update(VoidCallback fn) => setState(fn);
 
+  void _onRecalledPurged() {
+    _model.purgeRecalledLocal();
+  }
+
   @override
   void initState() {
     super.initState();
+    AppController.recalledPurgeVersion.addListener(_onRecalledPurged);
     _inputFocus.addListener(_inputFocusChanged);
     _chatSearchInput.addListener(_updateChatSearch);
     final history = _model.load();
@@ -156,6 +165,7 @@ class _MessagePageState extends State<MessagePage> {
   void dispose() {
     _model.dispose();
     _input.dispose();
+    AppController.recalledPurgeVersion.removeListener(_onRecalledPurged);
     _inputFocus.removeListener(_inputFocusChanged);
     _inputFocus.dispose();
     _recording.dispose();
@@ -221,7 +231,7 @@ class _MessagePageState extends State<MessagePage> {
 
   Future<void> _send() async {
     final rawDraft = _input.text;
-    final draft = TgPreferences.of(context).replaceEmoji
+    final draft = TgPreferences.readOf(context).replaceEmoji
         ? _applyEmojiShortcuts(rawDraft)
         : rawDraft;
     final editing = _editing;

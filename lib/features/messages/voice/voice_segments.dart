@@ -1,49 +1,81 @@
 import 'dart:ffi';
 import 'dart:io';
 import 'dart:isolate';
+import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
-
-import 'package:flutter/foundation.dart';
+import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
 
-/// 暂停时先结束当前 AAC 段，得到可播放的 M4A。
+/// 续录与裁剪在隔离目录内完成。Windows 优先使用 WAV 录音以确保各类麦克风稳定输出音频。
 class ChatVoiceSegments {
   static const _channel = MethodChannel('yunhugram/voice');
+
   static bool get isWindows =>
       Platform.isWindows && defaultTargetPlatform == TargetPlatform.windows;
+
   static bool get canPreview =>
       defaultTargetPlatform == TargetPlatform.android || isWindows;
-  static const _candidates = <({RecordConfig config, String ext})>[
-    (
-      config: RecordConfig(
-        encoder: AudioEncoder.aacLc,
-        numChannels: 1,
-        sampleRate: 44100,
-        bitRate: 64000,
-      ),
-      ext: 'm4a',
-    ),
-    (
-      config: RecordConfig(
-        encoder: AudioEncoder.aacLc,
-        numChannels: 2,
-        sampleRate: 48000,
-        bitRate: 96000,
-      ),
-      ext: 'm4a',
-    ),
-    (
-      config: RecordConfig(
-        encoder: AudioEncoder.wav,
-        numChannels: 1,
-        sampleRate: 16000,
-      ),
-      ext: 'wav',
-    ),
-  ];
+
+  static List<({RecordConfig config, String ext})> get _candidates => isWindows
+      ? const [
+          (
+            config: RecordConfig(
+              encoder: AudioEncoder.wav,
+              numChannels: 1,
+              sampleRate: 16000,
+            ),
+            ext: 'wav',
+          ),
+          (
+            config: RecordConfig(
+              encoder: AudioEncoder.wav,
+              numChannels: 1,
+              sampleRate: 44100,
+            ),
+            ext: 'wav',
+          ),
+          (
+            config: RecordConfig(
+              encoder: AudioEncoder.aacLc,
+              numChannels: 1,
+              sampleRate: 44100,
+              bitRate: 64000,
+            ),
+            ext: 'm4a',
+          ),
+        ]
+      : const [
+          (
+            config: RecordConfig(
+              encoder: AudioEncoder.aacLc,
+              numChannels: 1,
+              sampleRate: 44100,
+              bitRate: 64000,
+            ),
+            ext: 'm4a',
+          ),
+          (
+            config: RecordConfig(
+              encoder: AudioEncoder.aacLc,
+              numChannels: 2,
+              sampleRate: 48000,
+              bitRate: 96000,
+            ),
+            ext: 'm4a',
+          ),
+          (
+            config: RecordConfig(
+              encoder: AudioEncoder.wav,
+              numChannels: 1,
+              sampleRate: 16000,
+            ),
+            ext: 'wav',
+          ),
+        ];
 
   Directory? _directory;
   String? _ready;
@@ -76,10 +108,19 @@ class ChatVoiceSegments {
   Future<String> seal(AudioRecorder recorder) async {
     final segment = await recorder.stop();
     if (segment == null) throw const FileSystemException('录音没有输出文件');
+    final file = File(segment);
+    final minBytes = _ext == 'wav' ? 44 : 0;
+    if (!await file.exists() || await file.length() <= minBytes) {
+      throw const FileSystemException('未录到有效语音内容');
+    }
     final previous = _ready;
     if (previous == null) return _ready = segment;
     final output = _path(++_serial);
-    await _remux(previous, output, segment: segment);
+    if (_ext == 'wav') {
+      await _joinWav(previous, segment, output);
+    } else {
+      await _remux(previous, output, segment: segment);
+    }
     _ready = output;
     await _delete(previous);
     await _delete(segment);
@@ -89,10 +130,113 @@ class ChatVoiceSegments {
   Future<String> trim(double left, double right) async {
     final previous = _ready!;
     final output = _path(++_serial);
-    await _remux(previous, output, left: left, right: right);
+    if (_ext == 'wav') {
+      await _trimWav(previous, output, left, right);
+    } else {
+      await _remux(previous, output, left: left, right: right);
+    }
     _ready = output;
     await _delete(previous);
     return output;
+  }
+
+  static Future<void> _joinWav(String a, String b, String output) async {
+    final p1 = _readWav(await File(a).readAsBytes());
+    final p2 = _readWav(await File(b).readAsBytes());
+    final pcm = Uint8List(p1.pcm.length + p2.pcm.length)
+      ..setRange(0, p1.pcm.length, p1.pcm)
+      ..setRange(p1.pcm.length, p1.pcm.length + p2.pcm.length, p2.pcm);
+    await File(output).writeAsBytes(
+      _encodeWav(pcm, p1.sampleRate, p1.channels, p1.bitsPerSample),
+      flush: true,
+    );
+  }
+
+  static Future<void> _trimWav(
+    String input,
+    String output,
+    double left,
+    double right,
+  ) async {
+    final parsed = _readWav(await File(input).readAsBytes());
+    final frameBytes = math.max(
+      2,
+      parsed.channels * (parsed.bitsPerSample ~/ 8),
+    );
+    final totalFrames = parsed.pcm.length ~/ frameBytes;
+    final start = (left.clamp(0.0, 1.0) * totalFrames).floor();
+    final end = math.max(
+      start + 1,
+      (right.clamp(0.0, 1.0) * totalFrames).ceil().clamp(1, totalFrames),
+    );
+    final sliced = Uint8List.sublistView(
+      parsed.pcm,
+      start * frameBytes,
+      end * frameBytes,
+    );
+    await File(output).writeAsBytes(
+      _encodeWav(sliced, parsed.sampleRate, parsed.channels, parsed.bitsPerSample),
+      flush: true,
+    );
+  }
+
+  static ({Uint8List pcm, int sampleRate, int channels, int bitsPerSample})
+  _readWav(Uint8List bytes) {
+    if (bytes.length < 44) throw const FileSystemException('语音文件不完整');
+    final data = ByteData.sublistView(bytes);
+    var offset = 12;
+    var channels = 1;
+    var sampleRate = 16000;
+    var bitsPerSample = 16;
+    while (offset + 8 <= bytes.length) {
+      final id = String.fromCharCodes(bytes.sublist(offset, offset + 4));
+      final size = data.getUint32(offset + 4, Endian.little);
+      final body = offset + 8;
+      if (id == 'fmt ' && body + 16 <= bytes.length) {
+        channels = data.getUint16(body + 2, Endian.little);
+        sampleRate = data.getUint32(body + 4, Endian.little);
+        bitsPerSample = data.getUint16(body + 14, Endian.little);
+      } else if (id == 'data') {
+        final len = (size == 0 || size == 0xFFFFFFFF)
+            ? (bytes.length - body)
+            : math.min(size, bytes.length - body);
+        return (
+          pcm: Uint8List.sublistView(bytes, body, body + len),
+          sampleRate: sampleRate,
+          channels: channels,
+          bitsPerSample: bitsPerSample,
+        );
+      }
+      offset = body + size + (size.isOdd ? 1 : 0);
+    }
+    throw const FileSystemException('语音文件缺少音频数据');
+  }
+
+  static Uint8List _encodeWav(
+    Uint8List pcm,
+    int sampleRate,
+    int channels,
+    int bitsPerSample,
+  ) {
+    final byteRate = sampleRate * channels * (bitsPerSample ~/ 8);
+    final blockAlign = channels * (bitsPerSample ~/ 8);
+    final out = Uint8List(44 + pcm.length);
+    final header = ByteData.sublistView(out, 0, 44);
+    out.setRange(0, 4, 'RIFF'.codeUnits);
+    header.setUint32(4, 36 + pcm.length, Endian.little);
+    out.setRange(8, 12, 'WAVE'.codeUnits);
+    out.setRange(12, 16, 'fmt '.codeUnits);
+    header.setUint32(16, 16, Endian.little);
+    header.setUint16(20, 1, Endian.little);
+    header.setUint16(22, channels, Endian.little);
+    header.setUint32(24, sampleRate, Endian.little);
+    header.setUint32(28, byteRate, Endian.little);
+    header.setUint16(32, blockAlign, Endian.little);
+    header.setUint16(34, bitsPerSample, Endian.little);
+    out.setRange(36, 40, 'data'.codeUnits);
+    header.setUint32(40, pcm.length, Endian.little);
+    out.setRange(44, 44 + pcm.length, pcm);
+    return out;
   }
 
   static Future<void> _remux(

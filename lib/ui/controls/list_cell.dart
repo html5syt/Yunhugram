@@ -21,6 +21,7 @@ class TgListCell extends LeafRenderObjectWidget {
     this.keyboardSelection,
     this.muted = false,
     this.mentioned = false,
+    this.pinned = false,
     this.contact = false,
     this.desktopKind = DesktopDialogKind.person,
     this.onLongPress,
@@ -30,7 +31,7 @@ class TgListCell extends LeafRenderObjectWidget {
 
   final String id, title, subtitle, avatar, time;
   final int unread;
-  final bool selected, muted, mentioned, contact;
+  final bool selected, muted, mentioned, pinned, contact;
   final ValueListenable<String?>? keyboardSelection;
   final DesktopDialogKind desktopKind;
   final VoidCallback onTap;
@@ -60,6 +61,7 @@ class TgListCell extends LeafRenderObjectWidget {
           selected: selected,
           muted: muted,
           mentioned: mentioned,
+          pinned: pinned,
           desktopKind: desktopKind,
         ),
         _style(context, contact),

@@ -57,6 +57,18 @@ pub struct MessageContent {
     #[prost(string, tag = "8")]
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub parent: String,
+    #[prost(string, tag = "10")]
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub post_id: String,
+    #[prost(string, tag = "11")]
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub post_title: String,
+    #[prost(string, tag = "12")]
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub post_content: String,
+    #[prost(string, tag = "13")]
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub post_content_type: String,
     #[prost(string, tag = "15")]
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub expression_id: String,

@@ -188,7 +188,9 @@ class HomeSearchTopPeers extends StatelessWidget {
               : TgSectionStyle.android,
         ),
         SizedBox(
-          height: desktop ? 86 : 92,
+          height:
+              (desktop ? 74 : 80) +
+              MediaQuery.textScalerOf(context).scale(22),
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             padding: EdgeInsets.symmetric(

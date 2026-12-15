@@ -170,7 +170,11 @@ void SystemTrayManager::ToggleMainWindow() {
 void SystemTrayManager::ShowNativeToast(const std::wstring& title,
                                         const std::wstring& body, bool sound,
                                         const std::wstring& avatar_path,
-                                        uint32_t accent_rgb) {
+                                        uint32_t accent_rgb,
+                                        const std::string& chat_id,
+                                        int chat_type) {
+  last_toast_chat_id_ = chat_id;
+  last_toast_chat_type_ = chat_type;
   if (!owner_) return;
   if (!icon_added_) {
     AddOrUpdateIcon();
@@ -249,6 +253,9 @@ bool SystemTrayManager::HandleTrayMessage(WPARAM /*wparam*/, LPARAM lparam) {
       return true;
     case NIN_BALLOONUSERCLICK:
       ShowMainWindow();
+      if (callbacks_.on_toast_click && !last_toast_chat_id_.empty()) {
+        callbacks_.on_toast_click(last_toast_chat_id_, last_toast_chat_type_);
+      }
       return true;
     default:
       return false;

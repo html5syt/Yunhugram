@@ -33,8 +33,8 @@ pub async fn prepare(engine: &Engine, args: &Value) -> Result<(i32, MessageConte
         "image" => return Err(CoreError::new("request", "请选择 JPG、PNG 或 WebP 图片")),
         "video" if extension == "mp4" && bytes.get(4..8) == Some(b"ftyp") => "mp4",
         "video" => return Err(CoreError::new("request", "请选择 MP4 视频")),
-        "audio" if extension == "m4a" && bytes.get(4..8) == Some(b"ftyp") => "m4a",
-        "audio" => return Err(CoreError::new("request", "无法识别这段语音")),
+        "audio" => detect_audio_ext(&bytes, &extension)
+            .ok_or_else(|| CoreError::new("request", "无法识别这段语音"))?,
         _ if !extension.is_empty()
             && extension.len() <= 10
             && extension.bytes().all(|v| v.is_ascii_alphanumeric()) =>
@@ -100,4 +100,40 @@ fn read_local(path: &str) -> Result<(Vec<u8>, String)> {
         return Err(CoreError::new("request", "请选择非空文件"));
     }
     Ok((bytes, name.into()))
+}
+
+
+fn detect_audio_ext<'a>(bytes: &[u8], extension: &'a str) -> Option<&'a str> {
+    if bytes.get(4..8) == Some(b"ftyp") {
+        return Some("m4a");
+    }
+    if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WAVE") {
+        return Some("wav");
+    }
+    if bytes.starts_with(b"OggS") {
+        return Some("ogg");
+    }
+    if bytes.starts_with(b"ID3")
+        || (bytes.len() >= 2 && bytes[0] == 0xff && (bytes[1] & 0xe0) == 0xe0)
+    {
+        return Some(if extension == "aac" { "aac" } else { "mp3" });
+    }
+    match extension {
+        "m4a" | "wav" | "mp3" | "ogg" | "aac" if !bytes.is_empty() => Some(extension),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::detect_audio_ext;
+
+    #[test]
+    fn recognizes_common_recorded_audio_formats() {
+        assert_eq!(detect_audio_ext(b"\x00\x00\x00\x18ftypM4A ", "m4a"), Some("m4a"));
+        assert_eq!(detect_audio_ext(b"RIFF\x24\x00\x00\x00WAVEfmt ", "wav"), Some("wav"));
+        assert_eq!(detect_audio_ext(b"OggS\x00\x02", "ogg"), Some("ogg"));
+        assert_eq!(detect_audio_ext(b"ID3\x04\x00", "mp3"), Some("mp3"));
+        assert_eq!(detect_audio_ext(b"nope", "txt"), None);
+    }
 }

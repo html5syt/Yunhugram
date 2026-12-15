@@ -90,14 +90,24 @@ class _SelectionBarContent extends StatelessWidget {
         : palette.bar.surface.withValues(alpha: 0.96);
     final ink = palette.primaryText;
     final accent = palette.accentText;
-    return CallbackShortcuts(
-      bindings: {const SingleActivator(LogicalKeyboardKey.escape): onCancel},
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: bg,
-          border: Border(bottom: BorderSide(color: palette.divider, width: 0.5)),
-        ),
-        child: SizedBox(
+    final bar = DecoratedBox(
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: desktop ? null : BorderRadius.circular(18),
+        border: desktop
+            ? Border(bottom: BorderSide(color: palette.divider, width: 0.5))
+            : Border.all(color: palette.divider.withValues(alpha: 0.6), width: 0.5),
+        boxShadow: desktop
+            ? null
+            : const [
+                BoxShadow(
+                  color: Color(0x18000000),
+                  blurRadius: 10,
+                  offset: Offset(0, 2),
+                ),
+              ],
+      ),
+      child: SizedBox(
           height: ChatSelectionBar.height,
           child: Row(
             children: [
@@ -158,7 +168,18 @@ class _SelectionBarContent extends StatelessWidget {
             ],
           ),
         ),
-      ),
+      );
+    return CallbackShortcuts(
+      bindings: {const SingleActivator(LogicalKeyboardKey.escape): onCancel},
+      child: desktop
+          ? bar
+          : Padding(
+              padding: const EdgeInsets.fromLTRB(8, 4, 8, 2),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(18),
+                child: bar,
+              ),
+            ),
     );
   }
 }

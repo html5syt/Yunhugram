@@ -52,7 +52,7 @@ void main() {
       await tester.pumpAndSettle();
       final row = tester.widget<TgDesktopActionRow>(rows.last);
       expect(row.ink, const Color(0xfff5f5f5));
-      expect(row.icon, const AssetImage('assets/telegram/bot_add.png'));
+      expect(row.glyph, TgMenuGlyph.bot);
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await tester.pump();
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);

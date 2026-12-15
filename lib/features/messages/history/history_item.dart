@@ -1,6 +1,6 @@
 part of 'history.dart';
 
-/// 构建单条聊天历史行（日期分隔、翻页按钮、语音/普通气泡与手势菜单）。
+/// 组装单条聊天历史行（日期分隔、翻页按钮、语音/普通气泡与手势菜单）。
 extension _MessageHistoryItem on _MessageHistoryState {
   Widget _buildHistoryRow(
     BuildContext context,
@@ -80,15 +80,29 @@ extension _MessageHistoryItem on _MessageHistoryState {
                                       message,
                                       action,
                                     ),
-                              onMedia: message.recalled || uri == null
+                              onMedia:
+                                  (message.recalled &&
+                                          !TgPreferences.readOf(
+                                            context,
+                                          ).antiRecall) ||
+                                      (uri == null && message.a2ui == null)
                                   ? null
                                   : (origin) async {
+                                      if (uri == null && message.a2ui != null) {
+                                        await openA2ui(
+                                          context,
+                                          strings,
+                                          model,
+                                          message,
+                                        );
+                                        return;
+                                      }
                                       if (media!.kind ==
                                           ChatAttachmentKind.audio) {
                                         try {
                                           await model.voice.toggle(
                                             message.id,
-                                            uri,
+                                            uri!,
                                             fallbackSeconds: media.seconds,
                                           );
                                         } on Exception {
@@ -109,6 +123,31 @@ extension _MessageHistoryItem on _MessageHistoryState {
                                           strings,
                                           media,
                                         );
+                                        return;
+                                      }
+                                      if (media.kind ==
+                                          ChatAttachmentKind.file) {
+                                        final prevPhase = ChatFileDownloads
+                                            .instance
+                                            .stateOf(uri!)
+                                            .phase;
+                                        final localPath =
+                                            await ChatFileDownloads.instance
+                                                .activate(media);
+                                        if (prevPhase ==
+                                                ChatFileDownloadPhase.done &&
+                                            localPath != null &&
+                                            context.mounted) {
+                                          await openChatMedia(
+                                            context,
+                                            strings,
+                                            media,
+                                            details: (
+                                              sender: message.sender,
+                                              sentAt: message.sentAt,
+                                            ),
+                                          );
+                                        }
                                         return;
                                       }
                                       final gallery = media.kind ==
@@ -155,11 +194,15 @@ extension _MessageHistoryItem on _MessageHistoryState {
                                   ? null
                                   : () => widget.onToggleSelect!(message),
                               onQuoteTap:
-                                  message.recalled ||
-                                      message.quoteId.isEmpty ||
+                                  (message.recalled &&
+                                          !TgPreferences.readOf(
+                                            context,
+                                          ).antiRecall) ||
+                                      (message.quoteId.isEmpty &&
+                                          message.quoteText.isEmpty) ||
                                       widget.onQuoteJump == null
                                   ? null
-                                  : () => widget.onQuoteJump!(message.quoteId),
+                                  : () => widget.onQuoteJump!(message),
                               highlightPulse:
                                   widget.highlightedMessage?.value?.id ==
                                       message.id
@@ -185,6 +228,10 @@ extension _MessageHistoryItem on _MessageHistoryState {
                                       onReply: widget.onReply!,
                                       onEdit: widget.onEdit!,
                                       onSelect: widget.onToggleSelect,
+                                      onSelectRange:
+                                          widget.selectedIds.isNotEmpty
+                                          ? widget.onSelectRange
+                                          : null,
                                       canRecall:
                                           group &&
                                           widget.selfId.isNotEmpty &&
@@ -251,18 +298,32 @@ extension _MessageHistoryItem on _MessageHistoryState {
                           }
 
                           if (message.media?.kind == ChatAttachmentKind.audio &&
-                              !message.recalled) {
-                            return ValueListenableBuilder<VoicePlaybackState>(
+                              (!message.recalled ||
+                                  TgPreferences.readOf(context).antiRecall)) {
+                            return KeyedSubtree(
                               key: row.key,
-                              valueListenable: model.voice,
-                              builder: (_, state, _) => bubble(
-                                voiceState: state.id == message.id
-                                    ? state
-                                    : null,
+                              child: KeyedSubtree(
+                                key: _keyForMessage(message.id),
+                                child: ValueListenableBuilder<VoicePlaybackState>(
+                                  valueListenable: model.voice,
+                                  builder: (_, state, _) => withPortraitAvatar(
+                                    bubble(
+                                      voiceState: state.id == message.id
+                                          ? state
+                                          : null,
+                                    ),
+                                  ),
+                                ),
                               ),
                             );
                           }
-                          final built = withPortraitAvatar(bubble(key: row.key));
+                          final built = KeyedSubtree(
+                            key: row.key,
+                            child: KeyedSubtree(
+                              key: _keyForMessage(message.id),
+                              child: withPortraitAvatar(bubble()),
+                            ),
+                          );
                           if (_freshMessageIds.contains(message.id)) {
                             return _MessageEntryMotion(
                               key: ValueKey('entry_${message.id}'),

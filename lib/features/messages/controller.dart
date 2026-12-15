@@ -7,6 +7,7 @@ import 'bubbles/chat_markdown.dart';
 import 'info/group_roles.dart';
 import 'history/history_rows.dart';
 import 'message.dart';
+import '../../ui/composer/markdown_controller.dart';
 import 'attachment_kind.dart';
 import 'bots/bot_command.dart';
 import 'voice/voice_playback.dart';
@@ -15,7 +16,12 @@ part 'controller_actions.dart';
 
 /// 按消息编号合并历史记录。刷新时更新已有消息，不重复添加。
 class MessageController extends ChangeNotifier {
-  MessageController(this.client, this.peer, this.generation) {
+  MessageController(
+    this.client,
+    this.peer,
+    this.generation, {
+    this.antiRecall,
+  }) {
     _events = client.updates.listen((e) {
       if (e['@type'] == 'updateRefresh' && e['generation'] == generation) {
         _timer?.cancel();
@@ -26,6 +32,10 @@ class MessageController extends ChangeNotifier {
   final CoreClient client;
   final Peer peer;
   final int generation;
+  final bool Function()? antiRecall;
+  final ValueNotifier<List<String>> _liveRecalledIds =
+      ValueNotifier<List<String>>(const []);
+  ValueListenable<List<String>> get liveRecalledIds => _liveRecalledIds;
   List<ChatMessage> messages = const [];
   HistoryRows _historyRows = HistoryRows(const []);
   HistoryRows get historyRows => _historyRows;
@@ -82,9 +92,11 @@ class MessageController extends ChangeNotifier {
     final wasEmpty = messages.isEmpty;
     var changed = false;
     try {
+      final keepRecalled = antiRecall?.call() ?? false;
       final data = await client.request('getMessages', {
         'chatId': peer.id,
         'chatType': peer.type,
+        'antiRecall': keepRecalled,
         if (older && _loadedLatest && messages.isNotEmpty)
           'before': messages.last.id,
         if (!_loadedLatest) 'includeOffline': true,
@@ -115,13 +127,37 @@ class MessageController extends ChangeNotifier {
       ];
       final newMarkdown = <String, String>{};
       for (final (:row, local: _) in entries) {
-        if (row['contentType'] != 3 || (row['recallTimestamp'] as num) > 0) {
-          continue;
-        }
-        final text = (row['content'] as Map?)?['text'];
+        final recalledRow = ((row['recallTimestamp'] as num?) ?? 0) > 0;
+        if (recalledRow && !keepRecalled) continue;
+        final kind = row['contentType'];
+        final content = row['content'] as Map?;
+        final rawText = (content?['text'] as String?) ?? '';
+        final postTitle = ((content?['postTitle'] as String?) ?? '').trim();
+        final postBody = ((content?['postContent'] as String?) ?? '').trim();
+        final postType = ((content?['postContentType'] as String?) ?? '').trim();
+        final isPost = kind == 6;
+        final candidate = isPost
+            ? (postTitle.isNotEmpty && postBody.isNotEmpty
+                  ? '# $postTitle\n\n$postBody'
+                  : (postBody.isNotEmpty
+                        ? postBody
+                        : (postTitle.isNotEmpty ? postTitle : rawText)))
+            : rawText;
+        final isMd =
+            kind == 3 ||
+            (isPost &&
+                (postType == '2' ||
+                    postTitle.isNotEmpty ||
+                    looksLikeChatMarkdown(candidate))) ||
+            (kind != 1 &&
+                kind != 8 &&
+                kind != 14 &&
+                candidate.trim().isNotEmpty &&
+                looksLikeChatMarkdown(candidate));
+        if (!isMd || candidate.isEmpty) continue;
         final id = row['msgId'] as String;
-        if (text is String && byId[id]?.markdown != text) {
-          newMarkdown[id] = text;
+        if (byId[id]?.markdown != candidate) {
+          newMarkdown[id] = candidate;
         }
       }
       final previews = newMarkdown.isEmpty
@@ -131,21 +167,74 @@ class MessageController extends ChangeNotifier {
       final lastSequence = messages.firstOrNull?.sequence;
       final isLatestUpdate = !older && _loadedLatest;
       var animateWallpaper = false;
+      final newlyRecalled = <String>[];
       for (final (:row, :local) in entries) {
         final id = row['msgId'] as String;
         if (local && byId.containsKey(id)) continue;
-        final message = parseChatMessage(
+        final previous = byId[id];
+        var message = parseChatMessage(
           row,
           local: local,
-          markdownPreview: previews[id] ?? byId[id]?.text,
+          markdownPreview: previews[id] ?? previous?.text,
         );
+        if (message.recalled) {
+          if (!keepRecalled) {
+            if (previous != null && !previous.recalled) {
+              newlyRecalled.add(id);
+            }
+            byId.remove(id);
+            continue;
+          }
+          if (previous != null &&
+              message.text.trim().isEmpty &&
+              message.media == null &&
+              message.a2ui == null) {
+            message = (
+              id: message.id,
+              sequence: message.sequence,
+              sentAt: message.sentAt,
+              day: message.day,
+              time: message.time,
+              text: previous.text,
+              markdown: previous.markdown,
+              html: previous.html,
+              media: previous.media,
+              buttons: previous.buttons,
+              a2ui: previous.a2ui,
+              senderId: previous.senderId.isNotEmpty
+                  ? previous.senderId
+                  : message.senderId,
+              senderAvatar: previous.senderAvatar.isNotEmpty
+                  ? previous.senderAvatar
+                  : message.senderAvatar,
+              sender: previous.sender.isNotEmpty
+                  ? previous.sender
+                  : message.sender,
+              senderTags: previous.senderTags.isNotEmpty
+                  ? previous.senderTags
+                  : message.senderTags,
+              quoteId: previous.quoteId,
+              quoteText: previous.quoteText,
+              edited: previous.edited,
+              outgoing: previous.outgoing,
+              recalled: true,
+              supported: previous.supported,
+            );
+          }
+        }
         animateWallpaper |=
             isLatestUpdate &&
             !local &&
             message.outgoing &&
             (lastSequence == null || message.sequence > lastSequence) &&
-            !byId.containsKey(message.id);
+            previous == null;
         byId[message.id] = message;
+      }
+      if (!keepRecalled) {
+        byId.removeWhere((_, m) => m.recalled);
+      }
+      if (newlyRecalled.isNotEmpty) {
+        _liveRecalledIds.value = newlyRecalled;
       }
       final next = byId.values.toList()
         ..sort((a, b) => b.sequence.compareTo(a.sequence));
@@ -292,10 +381,13 @@ class MessageController extends ChangeNotifier {
       notifyListeners();
     }
     try {
+      final isMarkdown = commandForm == null && hasMarkdownFormatting(text);
       await client.request('sendMessage', {
         'chatId': peer.id,
         'chatType': peer.type,
         'text': text,
+        if (isMarkdown) 'contentType': 3,
+        if (isMarkdown) 'markdown': true,
         'commandId': ?commandId,
         'commandForm': ?commandForm,
         if (parentId != null && parentId.isNotEmpty) 'parentId': parentId,
@@ -318,6 +410,16 @@ class MessageController extends ChangeNotifier {
     }
   }
 
+  /// 清空当前会话列表中全部已标记撤回的消息（用于隐私设置中的一键清理）。
+  void purgeRecalledLocal() {
+    if (_disposed) return;
+    final next = messages.where((m) => !m.recalled).toList(growable: false);
+    if (next.length == messages.length) return;
+    messages = next;
+    _historyRows = HistoryRows(next);
+    notifyListeners();
+  }
+
   @override
   void dispose() {
     _disposed = true;
@@ -325,6 +427,7 @@ class MessageController extends ChangeNotifier {
     sending.dispose();
     voice.dispose();
     _wallpaperUpdates.dispose();
+    _liveRecalledIds.dispose();
     _timer?.cancel();
     super.dispose();
   }

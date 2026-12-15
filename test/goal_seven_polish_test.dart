@@ -377,14 +377,17 @@ void main() {
     await tester.pumpAndSettle();
     expect(app.preferences.reduceAnimations, isTrue);
 
+    // 高级设置不再重复显示发送快捷键，并提供网络连接超时选项。
+    expect(find.text('按 Ctrl+Enter 发送'), findsNothing);
     await tester.scrollUntilVisible(
-      find.text('按 Ctrl+Enter 发送'),
+      find.text('连接超时'),
       180,
       scrollable: find.byType(Scrollable).last,
     );
-    await tester.tap(find.text('按 Ctrl+Enter 发送'));
+    final beforeTimeout = app.preferences.connectTimeoutSec;
+    await tester.tap(find.text('连接超时'));
     await tester.pumpAndSettle();
-    expect(app.preferences.sendWithEnter, isFalse);
+    expect(app.preferences.connectTimeoutSec, isNot(beforeTimeout));
 
     await tester.tap(find.byKey(const ValueKey('settings_back')));
     await tester.pumpAndSettle();

@@ -37,6 +37,8 @@ class NotificationBridge(private val activity: Activity) {
     private var channel: MethodChannel? = null
     private var pendingNotifResult: MethodChannel.Result? = null
     private var pendingRuntimeResult: MethodChannel.Result? = null
+    private var pendingChatId: String? = null
+    private var pendingChatType: Int = 1
 
     fun register(engine: FlutterEngine) {
         ensureChannels()
@@ -66,6 +68,16 @@ class NotificationBridge(private val activity: Activity) {
                     )
                     result.success(null)
                 }
+                "consumeInitialChat" -> {
+                    val id = pendingChatId
+                    val type = pendingChatType
+                    pendingChatId = null
+                    if (id.isNullOrEmpty()) {
+                        result.success(null)
+                    } else {
+                        result.success(mapOf("chatId" to id, "chatType" to type))
+                    }
+                }
                 "cancelChat" -> {
                     val chatId = call.argument<String>("chatId") ?: ""
                     if (chatId.isNotEmpty()) {
@@ -83,6 +95,8 @@ class NotificationBridge(private val activity: Activity) {
         val chatId = intent?.getStringExtra(EXTRA_CHAT_ID) ?: return
         if (chatId.isEmpty()) return
         val chatType = intent.getIntExtra(EXTRA_CHAT_TYPE, 1)
+        pendingChatId = chatId
+        pendingChatType = chatType
         channel?.invokeMethod("openChat", mapOf("chatId" to chatId, "chatType" to chatType))
     }
 

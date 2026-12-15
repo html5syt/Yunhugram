@@ -3,7 +3,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../bar.dart';
+import '../motion.dart';
 import '../platform.dart';
+import 'markdown_controller.dart';
 import 'composer_desktop.dart';
 import 'composer_hint.dart';
 import 'composer_send.dart';
@@ -66,55 +68,131 @@ class TgComposer extends StatefulWidget {
   State<TgComposer> createState() => _TgComposerState();
 }
 
-class _TgComposerState extends State<TgComposer> {
+class _TgComposerState extends State<TgComposer>
+    with TickerProviderStateMixin {
   final _defaultFocus = FocusNode();
   FocusNode get _focus => widget.focusNode ?? _defaultFocus;
   final _hintLayout = TgTextLayout();
   final _empty = ValueNotifier(true);
   final _hasDraft = ValueNotifier(false);
-  late Listenable _desktopHintChanges = Listenable.merge([_empty, _focus]);
+  late final AnimationController _hintVisible = AnimationController(
+    vsync: this,
+    value: widget.controller.text.isEmpty ? 1.0 : 0.0,
+    duration: const Duration(milliseconds: 160),
+  );
+  late final Animation<double> _hintCurve = CurvedAnimation(
+    parent: _hintVisible,
+    curve: TgMotion.desktopEaseOut,
+    reverseCurve: TgMotion.easeIn,
+  );
+  late final AnimationController _hintFocus = AnimationController(
+    vsync: this,
+    value: 0.0,
+    duration: const Duration(milliseconds: 130),
+  );
+  late final Animation<double> _hintFocusCurve = CurvedAnimation(
+    parent: _hintFocus,
+    curve: TgMotion.desktopEaseOut,
+  );
+  late final Listenable _hintChanges = Listenable.merge([
+    _hintVisible,
+    _hintFocus,
+  ]);
   String? _lastText;
 
   @override
   void initState() {
     super.initState();
     widget.controller.addListener(_updateDraft);
-    _updateDraft();
+    _focus.addListener(_updateFocus);
+    _updateDraft(animate: false);
+    _updateFocus(animate: false);
   }
 
   @override
   void didUpdateWidget(TgComposer oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.focusNode != oldWidget.focusNode) {
-      _desktopHintChanges = Listenable.merge([_empty, _focus]);
+      (oldWidget.focusNode ?? _defaultFocus).removeListener(_updateFocus);
+      _focus.addListener(_updateFocus);
+      _updateFocus(animate: false);
     }
     if (widget.controller != oldWidget.controller) {
       oldWidget.controller.removeListener(_updateDraft);
       widget.controller.addListener(_updateDraft);
-      _updateDraft();
+      _updateDraft(animate: false);
     }
   }
 
-  // 光标和选区变化时不检查空白内容，也不重绘提示。
-  void _updateDraft() {
+  void _updateFocus({bool animate = true}) {
+    final target = _focus.hasFocus ? 1.0 : 0.0;
+    if (!animate || (mounted && MediaQuery.disableAnimationsOf(context))) {
+      _hintFocus.value = target;
+    } else {
+      _hintFocus.animateTo(target);
+    }
+  }
+
+  // 根据输入框文本更新草稿状态与提示词显示动画。
+  void _updateDraft({bool animate = true}) {
     final text = widget.controller.text;
     if (text == _lastText) return;
     _lastText = text;
-    _empty.value = text.isEmpty;
+    final isEmpty = text.isEmpty;
+    _empty.value = isEmpty;
     _hasDraft.value = text.trim().isNotEmpty;
+    final target = isEmpty ? 1.0 : 0.0;
+    if (!animate || (mounted && MediaQuery.disableAnimationsOf(context))) {
+      _hintVisible.value = target;
+    } else {
+      _hintVisible.animateTo(target);
+    }
   }
 
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent ||
-        (event.logicalKey != LogicalKeyboardKey.enter &&
-            event.logicalKey != LogicalKeyboardKey.numpadEnter) ||
         !widget.controller.value.composing.isCollapsed) {
       return KeyEventResult.ignored;
     }
     final keyboard = HardwareKeyboard.instance;
+    final ctrlOrMeta = keyboard.isControlPressed || keyboard.isMetaPressed;
+    if (ctrlOrMeta && !keyboard.isAltPressed) {
+      final controller = widget.controller;
+      if (controller is MarkdownTextEditingController) {
+        if (event.logicalKey == LogicalKeyboardKey.keyB &&
+            !keyboard.isShiftPressed) {
+          controller.toggleWrap('**');
+          return KeyEventResult.handled;
+        }
+        if (event.logicalKey == LogicalKeyboardKey.keyI &&
+            !keyboard.isShiftPressed) {
+          controller.toggleWrap('*');
+          return KeyEventResult.handled;
+        }
+        if (event.logicalKey == LogicalKeyboardKey.keyX &&
+            keyboard.isShiftPressed) {
+          controller.toggleWrap('~~');
+          return KeyEventResult.handled;
+        }
+        if (event.logicalKey == LogicalKeyboardKey.keyM &&
+            keyboard.isShiftPressed) {
+          controller.toggleWrap('`');
+          return KeyEventResult.handled;
+        }
+        if (event.logicalKey == LogicalKeyboardKey.keyK &&
+            !keyboard.isShiftPressed) {
+          controller.insertLink();
+          return KeyEventResult.handled;
+        }
+      }
+    }
+    if (event.logicalKey != LogicalKeyboardKey.enter &&
+        event.logicalKey != LogicalKeyboardKey.numpadEnter) {
+      return KeyEventResult.ignored;
+    }
     final desktop = tgIsDesktopLayout(context);
     final enterSends = desktop && TgPreferences.of(context).sendWithEnter;
-    // 桌面按用户设置用 Enter 或 Ctrl+Enter 发送；移动端外接键盘用 Ctrl+Enter。
+    // 桌面端按设置区分 Enter 与 Ctrl+Enter 发送；移动端仅支持 Ctrl+Enter 发送。
     if (keyboard.isShiftPressed ||
         keyboard.isAltPressed ||
         keyboard.isMetaPressed ||
@@ -128,6 +206,9 @@ class _TgComposerState extends State<TgComposer> {
   @override
   void dispose() {
     widget.controller.removeListener(_updateDraft);
+    _focus.removeListener(_updateFocus);
+    _hintVisible.dispose();
+    _hintFocus.dispose();
     _empty.dispose();
     _hasDraft.dispose();
     _hintLayout.dispose();
@@ -148,7 +229,8 @@ class _TgComposerState extends State<TgComposer> {
     child: CustomPaint(
       painter: TgComposerHint(
         hint: widget.hint,
-        empty: _empty,
+        visibility: _hintCurve,
+        focusShift: _hintFocusCurve,
         layout: _hintLayout,
         environment: (
           scale: MediaQuery.textScalerOf(context),
@@ -159,8 +241,7 @@ class _TgComposerState extends State<TgComposer> {
         padding: padding,
         color: hint,
         focusedColor: focusedHint,
-        focus: _focus,
-        changes: focusedHint == null ? _empty : _desktopHintChanges,
+        changes: _hintChanges,
       ),
       child: Padding(
         padding: padding,

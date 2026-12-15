@@ -11,9 +11,11 @@ import '../../../ui/controls/detail_row.dart';
 import '../../../ui/dialogs.dart';
 import '../../../ui/load_state.dart';
 import '../../../ui/desktop/desktop_box.dart';
+import '../../../ui/motion.dart';
 import '../../../ui/platform.dart';
 import '../../../ui/theme/theme.dart';
 import '../../home/models.dart';
+import '../../profile/desktop_profile_modal.dart';
 import '../../profile/heading.dart';
 import '../../profile/scroll_heading.dart';
 import '../../profile/subpage.dart';
@@ -41,20 +43,47 @@ Future<void> openChatInfo(
   ChatBoard? board,
   List<ChatMessage> messages = const [],
 }) async {
-  await pushTgAdaptivePage<void>(
-    context,
-    (_) => _ChatInfoPage(
-      client: client,
-      peer: peer,
-      strings: strings,
-      selfId: selfId,
-      onChanged: onChanged,
-      onSearch: onSearch,
-      onDismissed: onDismissed,
-      board: board,
-      messages: messages,
-    ),
+  Widget buildPage() => _ChatInfoPage(
+    client: client,
+    peer: peer,
+    strings: strings,
+    selfId: selfId,
+    onChanged: onChanged,
+    onSearch: onSearch,
+    onDismissed: onDismissed,
+    board: board,
+    messages: messages,
   );
+  if (tgIsDesktopLayout(context)) {
+    await showGeneralDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: strings(peer.type == 2 ? 'groupInfo' : 'chatProfile'),
+      barrierColor: const Color(0x66000000),
+      transitionDuration: TgMotion.of(context, TgMotion.modal),
+      pageBuilder: (dialogContext, _, _) => DesktopFloatingModalFrame(
+        closeLabel: strings('close'),
+        onClose: () => Navigator.pop(dialogContext),
+        child: buildPage(),
+      ),
+      transitionBuilder: (_, animation, _, child) {
+        final curve = CurvedAnimation(
+          parent: animation,
+          curve: TgMotion.desktopEaseOut,
+          reverseCurve: TgMotion.easeIn,
+        );
+        return FadeTransition(
+          opacity: curve,
+          child: ScaleTransition(
+            scale: Tween<double>(begin: 0.96, end: 1.0).animate(curve),
+            child: child,
+          ),
+        );
+      },
+    );
+    return;
+  }
+  await pushTgAdaptivePage<void>(context, (_) => buildPage());
 }
 
 class _ChatInfoPage extends StatefulWidget {

@@ -52,7 +52,7 @@ abstract final class TgMotion {
   static Duration of(BuildContext context, Duration base) =>
       MediaQuery.disableAnimationsOf(context) ? Duration.zero : base;
 
-  /// 构建 Telegram 风格居中弹层缩放淡入过渡（0.94 -> 1.0）。
+  /// 生成 Telegram 风格居中弹层缩放淡入过渡（0.94 -> 1.0）。
   static Widget boxTransition(
     Animation<double> animation,
     Widget child, {
@@ -91,22 +91,28 @@ class TgSlideSwitcher extends StatelessWidget {
     final effective = TgMotion.of(context, duration);
     if (effective == Duration.zero) return child;
     final dir = Directionality.of(context) == TextDirection.rtl ? -1.0 : 1.0;
-    final enterOffset = Offset((forward ? 0.14 : -0.14) * dir, 0);
+    final incomingKey = child.key;
+    final enterOffset = Offset((forward ? 0.16 : -0.16) * dir, 0);
+    final exitOffset = Offset((forward ? -0.12 : 0.12) * dir, 0);
     return AnimatedSwitcher(
       duration: effective,
       reverseDuration: effective,
       switchInCurve: TgMotion.desktopEaseOut,
       switchOutCurve: TgMotion.easeIn,
-      transitionBuilder: (child, animation) => FadeTransition(
-        opacity: animation,
-        child: SlideTransition(
-          position: Tween<Offset>(
-            begin: enterOffset,
-            end: Offset.zero,
-          ).animate(animation),
-          child: child,
-        ),
-      ),
+      transitionBuilder: (item, animation) {
+        final isIncoming = item.key == incomingKey;
+        final begin = isIncoming ? enterOffset : exitOffset;
+        return FadeTransition(
+          opacity: animation,
+          child: SlideTransition(
+            position: Tween<Offset>(
+              begin: begin,
+              end: Offset.zero,
+            ).animate(animation),
+            child: item,
+          ),
+        );
+      },
       child: child,
     );
   }

@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../../ui/painting/text_layout.dart';
 import '../../../ui/controls/row_interaction.dart';
+import '../../../ui/platform.dart';
 import '../../../ui/theme/theme.dart';
 import 'bot_command.dart';
 
@@ -49,18 +50,24 @@ Future<ChatBotCommand?> showBotCommands(
               available,
               24 + commands.length * rowHeight,
             );
+            final desktop = tgIsDesktopLayout(context);
+            final sideMargin = desktop ? 0.0 : 8.0;
+            final bottomGap = desktop ? 0.0 : 6.0;
             return Stack(
               children: [
                 Positioned(
-                  left: bounds.left.clamp(0, width).toDouble(),
-                  right: (width - bounds.right).clamp(0, width).toDouble(),
-                  bottom: bottom,
-                  height: listHeight,
+                  left: (bounds.left + sideMargin).clamp(0, width).toDouble(),
+                  right: (width - bounds.right + sideMargin)
+                      .clamp(0, width)
+                      .toDouble(),
+                  bottom: bottom + bottomGap,
+                  height: math.max(24.0, listHeight - bottomGap),
                   child: AnimatedBuilder(
                     animation: animation,
                     child: _CommandSurface(
                       commands: commands,
                       rowHeight: rowHeight,
+                      desktop: desktop,
                       onSelect: (command) => Navigator.pop(route, command),
                     ),
                     builder: (_, child) {
@@ -90,19 +97,35 @@ class _CommandSurface extends StatelessWidget {
   const _CommandSurface({
     required this.commands,
     required this.rowHeight,
+    required this.desktop,
     required this.onSelect,
   });
   final List<ChatBotCommand> commands;
   final double rowHeight;
+  final bool desktop;
   final ValueChanged<ChatBotCommand> onSelect;
 
   @override
   Widget build(BuildContext context) {
     final p = TgTheme.of(context);
-    return ClipRRect(
-      borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
-      child: ColoredBox(
-        color: p.panel.surface,
+    final radius = desktop
+        ? const BorderRadius.vertical(top: Radius.circular(14))
+        : BorderRadius.circular(18);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: radius,
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x24000000),
+            blurRadius: 14,
+            offset: Offset(0, 3),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: radius,
+        child: ColoredBox(
+          color: p.panel.surface,
         child: Column(
           children: [
             SizedBox(
@@ -130,6 +153,7 @@ class _CommandSurface extends StatelessWidget {
             ),
           ],
         ),
+      ),
       ),
     );
   }

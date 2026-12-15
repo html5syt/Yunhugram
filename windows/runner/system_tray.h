@@ -33,6 +33,7 @@ class SystemTrayManager {
     std::function<void()> on_toggle_notifications;
     std::function<void()> on_open_settings;
     std::function<void()> on_quit;
+    std::function<void(const std::string&, int)> on_toast_click;
   };
 
   SystemTrayManager() = default;
@@ -47,7 +48,8 @@ class SystemTrayManager {
   void ToggleMainWindow();
   void ShowNativeToast(const std::wstring& title, const std::wstring& body,
                        bool sound, const std::wstring& avatar_path = L"",
-                       uint32_t accent_rgb = 0x229AF0);
+                       uint32_t accent_rgb = 0x229AF0,
+                       const std::string& chat_id = "", int chat_type = 1);
 
   bool HandleTrayMessage(WPARAM wparam, LPARAM lparam);
   bool HandleCommand(UINT command_id);
@@ -72,6 +74,8 @@ class SystemTrayManager {
   HICON badge_icon_ = nullptr;
   HICON toast_icon_ = nullptr;
   int last_badge_count_ = -1;
+  std::string last_toast_chat_id_;
+  int last_toast_chat_type_ = 1;
 };
 
 #endif  // RUNNER_SYSTEM_TRAY_H_

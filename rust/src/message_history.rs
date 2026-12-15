@@ -58,36 +58,47 @@ impl History {
         }
     }
 
-    fn merge(&self, mut incoming: ChatHistory, from_server: bool) -> Result<()> {
+    fn merge(&self, mut incoming: ChatHistory, from_server: bool, anti_recall: bool) -> Result<()> {
         if incoming.messages.is_empty() {
             return Ok(());
         }
-        if let Some(existing) = self.read(incoming.kind, &incoming.id)? {
-            let matches = {
-                let known: HashMap<_, _> = existing
-                    .messages
-                    .iter()
-                    .map(|m| (m.msg_id.as_str(), m))
-                    .collect();
-                incoming.messages.iter().all(|m| {
-                    known
-                        .get(m.msg_id.as_str())
-                        .is_some_and(|old| !from_server || *old == m)
-                })
-            };
-            if matches {
-                return Ok(());
-            }
-            let (old, new) = if from_server {
-                (existing.messages, incoming.messages)
+        let existing = self.read(incoming.kind, &incoming.id)?;
+        if let Some(existing) = existing {
+            let mut by_id: HashMap<String, MessageData> =
+                HashMap::with_capacity(existing.messages.len() + incoming.messages.len());
+            if from_server {
+                for message in existing.messages {
+                    if anti_recall || message.recall_timestamp == 0 {
+                        by_id.insert(message.msg_id.clone(), message);
+                    }
+                }
+                for mut message in incoming.messages {
+                    if message.recall_timestamp > 0 {
+                        if !anti_recall {
+                            by_id.remove(&message.msg_id);
+                            continue;
+                        }
+                        if let Some(prev) = by_id.get(&message.msg_id) {
+                            preserve_recalled_content(&mut message, prev);
+                        }
+                    }
+                    by_id.insert(message.msg_id.clone(), message);
+                }
             } else {
-                (incoming.messages, existing.messages)
-            };
-            let mut by_id = HashMap::with_capacity(old.len() + new.len());
-            for message in old.into_iter().chain(new) {
-                by_id.insert(message.msg_id.clone(), message);
+                for message in incoming.messages {
+                    if anti_recall || message.recall_timestamp == 0 {
+                        by_id.insert(message.msg_id.clone(), message);
+                    }
+                }
+                for message in existing.messages {
+                    if anti_recall || message.recall_timestamp == 0 {
+                        by_id.insert(message.msg_id.clone(), message);
+                    }
+                }
             }
             incoming.messages = by_id.into_values().collect();
+        } else if !anti_recall {
+            incoming.messages.retain(|m| m.recall_timestamp == 0);
         }
         sort_messages(&mut incoming.messages);
         incoming.messages.truncate(CHAT_MESSAGES);
@@ -103,6 +114,59 @@ impl History {
         let temp = path.with_extension("tmp");
         fs::write(&temp, bytes).map_err(storage)?;
         fs::rename(temp, path).map_err(storage)
+    }
+
+
+    fn enrich_recalled(&self, kind: i32, id: &str, messages: &mut [MessageData]) -> Result<()> {
+        let Some(existing) = self.read(kind, id)? else {
+            return Ok(());
+        };
+        let known: HashMap<&str, &MessageData> = existing
+            .messages
+            .iter()
+            .map(|m| (m.msg_id.as_str(), m))
+            .collect();
+        for message in messages.iter_mut() {
+            if message.recall_timestamp > 0 {
+                if let Some(prev) = known.get(message.msg_id.as_str()) {
+                    preserve_recalled_content(message, prev);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn purge_recalled(&self) -> Result<u64> {
+        let entries = match fs::read_dir(&self.root) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(0),
+            Err(e) => return Err(storage(e)),
+        };
+        let mut removed = 0u64;
+        for entry in entries {
+            let entry = entry.map_err(storage)?;
+            let path = entry.path();
+            if !is_archive(&path) {
+                continue;
+            }
+            let Ok(bytes) = fs::read(&path) else {
+                continue;
+            };
+            let Ok(mut chat) = serde_json::from_slice::<ChatHistory>(&bytes) else {
+                continue;
+            };
+            let before = chat.messages.len();
+            chat.messages.retain(|m| m.recall_timestamp == 0);
+            let diff = before.saturating_sub(chat.messages.len());
+            if diff > 0 {
+                removed += diff as u64;
+                let out = serde_json::to_vec(&chat).map_err(storage)?;
+                let temp = path.with_extension("tmp");
+                fs::write(&temp, out).map_err(storage)?;
+                fs::rename(temp, &path).map_err(storage)?;
+            }
+        }
+        Ok(removed)
     }
 
     fn export(&self) -> Result<Value> {
@@ -178,6 +242,36 @@ fn hash(id: &str) -> String {
         .collect()
 }
 
+
+fn has_visible_content(content: &crate::protocol::MessageContent) -> bool {
+    !content.text.is_empty()
+        || !content.image_url.is_empty()
+        || !content.image.is_empty()
+        || !content.file_url.is_empty()
+        || !content.video_url.is_empty()
+        || !content.audio_url.is_empty()
+        || !content.form.is_empty()
+        || !content.post_content.is_empty()
+        || !content.post_title.is_empty()
+}
+
+fn preserve_recalled_content(incoming: &mut MessageData, previous: &MessageData) {
+    let incoming_empty = incoming
+        .content
+        .as_ref()
+        .is_none_or(|c| !has_visible_content(c));
+    let previous_has = previous.content.as_ref().is_some_and(has_visible_content);
+    if incoming_empty && previous_has {
+        incoming.content = previous.content.clone();
+        if previous.content_type != 0 {
+            incoming.content_type = previous.content_type;
+        }
+    }
+    if incoming.sender.is_none() && previous.sender.is_some() {
+        incoming.sender = previous.sender.clone();
+    }
+}
+
 fn is_archive(path: &Path) -> bool {
     path.extension().is_some_and(|ext| ext == "json")
 }
@@ -198,9 +292,15 @@ impl Engine {
         History { root, owner }
     }
 
-    pub async fn remember_messages(&self, kind: i32, id: String, messages: Vec<MessageData>) {
+    pub async fn remember_messages(
+        &self,
+        kind: i32,
+        id: String,
+        messages: Vec<MessageData>,
+        anti_recall: bool,
+    ) {
         let history = self.history();
-        if spawn(move || history.merge(ChatHistory { kind, id, messages }, true))
+        if spawn(move || history.merge(ChatHistory { kind, id, messages }, true, anti_recall))
             .await
             .is_err()
         {
@@ -225,6 +325,28 @@ impl Engine {
         .await
     }
 
+
+    pub async fn enrich_recalled_messages(
+        &self,
+        kind: i32,
+        id: String,
+        mut messages: Vec<MessageData>,
+    ) -> Vec<MessageData> {
+        let history = self.history();
+        spawn(move || {
+            let _ = history.enrich_recalled(kind, &id, &mut messages);
+            Ok(messages)
+        })
+        .await
+        .unwrap_or_default()
+    }
+
+    pub async fn purge_recalled_messages(&self) -> Result<Value> {
+        let history = self.history();
+        let removed = spawn(move || history.purge_recalled()).await?;
+        Ok(json!({"removed": removed}))
+    }
+
     pub async fn history_backup(&self, kind: &str, args: &Value) -> Result<Value> {
         let history = self.history();
         if kind == "exportMessageHistory" {
@@ -236,7 +358,7 @@ impl Engine {
             let snapshot = history.validate(value)?;
             if apply {
                 for chat in snapshot.chats {
-                    history.merge(chat, false)?;
+                    history.merge(chat, false, true)?;
                 }
             }
             Ok(json!({}))
@@ -284,7 +406,7 @@ mod tests {
             .flatten()
             .collect(),
         };
-        history.merge(chat(123, false), true).unwrap();
+        history.merge(chat(123, false), true, true).unwrap();
         let snapshot = history.export().unwrap();
         let different = History {
             root: root.clone(),
@@ -293,7 +415,7 @@ mod tests {
         assert!(
             matches!(different.validate(snapshot["history"].clone()), Err(e) if e.kind == "backupOwner")
         );
-        history.merge(chat(0, true), false).unwrap();
+        history.merge(chat(0, true), false, true).unwrap();
         let saved = history.read(2, "../same-id").unwrap().unwrap();
         assert_eq!(saved.messages.len(), 2);
         assert_eq!(saved.messages[1].recall_timestamp, 123);

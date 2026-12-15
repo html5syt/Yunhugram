@@ -57,6 +57,9 @@ class _ChatVoiceButtonState extends State<ChatVoiceButton>
   Timer? _limit;
   bool _holding = false, _cancelled = false;
   bool _active = false, _closing = false, _interrupted = false;
+  bool _pendingLock = false;
+  int? _pointerId;
+  Offset? _pointerDownPos;
   ChatVoiceDraft? _draft;
   Duration get _elapsed => _sealedTime + _clock.elapsed;
   int get _minimumMilliseconds => ChatVoiceSegments.isWindows ? 200 : 400;
@@ -141,8 +144,11 @@ class _ChatVoiceButtonState extends State<ChatVoiceButton>
       _sealedLevels = 0;
       _levels.clear();
       widget.onStart();
+      final lockedNow = !_holding || _pendingLock;
+      _pendingLock = false;
+      if (lockedNow) _holding = false;
       widget.recording.begin(
-        handsFree: !_holding,
+        handsFree: lockedNow,
         onCancel: () => _finish(send: false),
       );
       _portal.show();
@@ -159,6 +165,7 @@ class _ChatVoiceButtonState extends State<ChatVoiceButton>
     if (_task != null || _active) return;
     _holding = holding;
     _cancelled = false;
+    _pendingLock = false;
     _task = _start();
   }
 
@@ -263,18 +270,62 @@ class _ChatVoiceButtonState extends State<ChatVoiceButton>
     if (!_holding) return;
     final slide = (delta.dx * sign / _cancelDistance).clamp(0.0, 1.0);
     final lift = (-delta.dy / _lockDistance).clamp(0.0, 1.0);
-    if (slide == 1) {
+    if (slide >= 1) {
+      _pointerId = null;
+      _pointerDownPos = null;
       _finish(send: false);
-    } else if (lift == 1 && slide < .3) {
+    } else if (lift >= 1 && slide < .35) {
       _holding = false;
+      _pointerId = null;
+      _pointerDownPos = null;
       if (_active) {
         setState(() => widget.recording.locked = true);
         widget.recording.slide = widget.recording.lift = 0;
+      } else {
+        _pendingLock = true;
       }
     } else if (_active) {
       widget.recording.slide = slide;
       widget.recording.lift = lift;
     }
+  }
+
+  void _onPointerDown(PointerDownEvent event) {
+    if (event.buttons != 0 && (event.buttons & 1) == 0) return;
+    if (_active) {
+      if (widget.recording.locked || _draft != null) {
+        _finish(send: true);
+      }
+      return;
+    }
+    _pointerId = event.pointer;
+    _pointerDownPos = event.position;
+    _begin(holding: true);
+  }
+
+  void _onPointerMove(PointerMoveEvent event, int sign) {
+    if (_pointerId != event.pointer || _pointerDownPos == null) return;
+    _drag(event.position - _pointerDownPos!, sign);
+  }
+
+  void _onPointerUp(PointerUpEvent event) {
+    if (_pointerId != event.pointer) return;
+    _pointerId = null;
+    _pointerDownPos = null;
+    if (!_holding) return;
+    if (!_active) {
+      _holding = false;
+      _cancelled = true;
+      return;
+    }
+    _finish(send: _elapsed.inMilliseconds >= _minimumMilliseconds);
+  }
+
+  void _onPointerCancel(PointerCancelEvent event) {
+    if (_pointerId != event.pointer) return;
+    _pointerId = null;
+    _pointerDownPos = null;
+    if (_holding) _finish(send: false);
   }
 
   @override
@@ -309,23 +360,12 @@ class _ChatVoiceButtonState extends State<ChatVoiceButton>
               ),
             },
             child: Listener(
-              onPointerCancel: (_) {
-                if (_holding) _finish(send: false);
-              },
-              child: GestureDetector(
-                excludeFromSemantics: true,
-                behavior: HitTestBehavior.opaque,
-                onTap: _toggle,
-                onLongPressStart: (_) => _begin(holding: true),
-                onLongPressMoveUpdate: (event) =>
-                    _drag(event.offsetFromOrigin, sign),
-                onLongPressEnd: (_) {
-                  if (_holding) _finish(send: true);
-                },
-                onLongPressCancel: () {
-                  if (_holding) _finish(send: false);
-                },
-                child: SizedBox(
+              behavior: HitTestBehavior.opaque,
+              onPointerDown: _onPointerDown,
+              onPointerMove: (event) => _onPointerMove(event, sign),
+              onPointerUp: _onPointerUp,
+              onPointerCancel: _onPointerCancel,
+              child: SizedBox(
                   width: tgIsDesktopLayout(context) ? 40 : 44,
                   height: tgIsDesktopLayout(context) ? 46 : 44,
                   child: Center(
@@ -347,7 +387,6 @@ class _ChatVoiceButtonState extends State<ChatVoiceButton>
                   ),
                 ),
               ),
-            ),
           ),
         ),
       ),

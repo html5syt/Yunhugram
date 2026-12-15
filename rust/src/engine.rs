@@ -24,6 +24,7 @@ pub struct Engine {
     pub updates: Updates,
     pub socket: Option<socket::Connection>,
     pub retry: RetryControl,
+    pub timeouts: socket::Timeouts,
     pub generation: u64,
 }
 impl Engine {
@@ -41,6 +42,7 @@ impl Engine {
             updates,
             socket: None,
             retry,
+            timeouts: socket::Timeouts::default(),
             generation: 0,
         })
     }
@@ -84,6 +86,15 @@ impl Engine {
                 .await
                 .map_err(|_| CoreError::new("backupEncryption", "无法处理备份，请重试"))??;
                 Ok(json!({"data": result}))
+            }
+            "setNetworkTimeouts" => {
+                let connect = args["connectTimeoutSec"].as_u64().unwrap_or(20);
+                let keepalive = args["keepaliveTimeoutSec"].as_u64().unwrap_or(90);
+                self.timeouts.update(connect, keepalive);
+                Ok(json!({
+                    "connectTimeoutSec": self.timeouts.connect().as_secs(),
+                    "keepaliveTimeoutSec": self.timeouts.keepalive().as_secs(),
+                }))
             }
             "forgetSession" => Ok(json!({"generation": self.clear_session()})),
             _ => {

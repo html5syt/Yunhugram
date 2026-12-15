@@ -96,6 +96,8 @@ extension _MessagePageComposer on _MessagePageState {
     highlightedMessage: _highlighted,
     selectedIds: _selectedIds,
     onToggleSelect: _toggleSelect,
+    onSelectRange: _selectRangeTo,
+    onMarqueeSelect: _applyMarqueeSelection,
     onQuoteJump: _jumpToQuote,
     onReply: _startReply,
     onEdit: _startEdit,

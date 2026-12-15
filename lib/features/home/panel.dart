@@ -27,6 +27,7 @@ import '../contacts/page.dart';
 import '../contacts/add_panel.dart';
 import '../../ui/dialogs.dart';
 import '../contacts/invitations.dart';
+import '../profile/desktop_profile_modal.dart';
 import '../profile/page.dart';
 import '../profile/qr_page.dart';
 
@@ -120,7 +121,13 @@ class HomePanel extends StatelessWidget {
               app: app,
               strings: strings,
               activeTab: tab,
-              onSelectTab: onTab,
+              onSelectTab: (nextTab) {
+                if (nextTab == 4) {
+                  showDesktopProfileModal(context, app, home, strings, onSettings: onSettings, onAddContact: () => _addContact(context));
+                  return;
+                }
+                onTab(nextTab);
+              },
               onOpenSettings: onSettings,
               onOpenQr: () => openProfileQr(
                 context,

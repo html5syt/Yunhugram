@@ -365,13 +365,18 @@ class _MobileMenuRow extends StatelessWidget {
             child: Row(
               children: [
                 item.leading ??
-                    (item.glyph != null
-                        ? TgMenuGlyphIcon(
-                            item.glyph!,
-                            size: 22,
-                            color: iconColor,
-                          )
-                        : TgIcon(item.icon, size: 22, color: iconColor)),
+                    (() {
+                      final resolved =
+                          item.glyph ??
+                          tgMenuGlyphForIcon(item.icon, key: item.key);
+                      return resolved != null
+                          ? TgMenuGlyphIcon(
+                              resolved,
+                              size: 22,
+                              color: iconColor,
+                            )
+                          : TgIcon(item.icon, size: 22, color: iconColor);
+                    })(),
                 SizedBox(width: item.leading == null ? 14 : 12),
                 Expanded(
                   child: Text(

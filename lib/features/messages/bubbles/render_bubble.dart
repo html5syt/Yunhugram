@@ -44,8 +44,12 @@ class RenderMessageBubble extends RenderBox {
   VoicePlaybackState? _voicePlayback;
   ValueChanged<double>? _onVoiceSeek;
   bool _dark = false;
+  bool _reduceMotion = false;
+  bool _recalledMarked = false;
+  Color _recalledBorder = const Color(0xffe53935);
   BubbleMediaContent? _mediaContent;
   ChatMedia? _media;
+  A2uiBubbleCard? _a2uiCard;
   Color? _mediaAccent;
   ImageConfiguration? _imageConfiguration;
   ValueChanged<MediaOriginReader?>? _openMedia;
@@ -184,39 +188,58 @@ class RenderMessageBubble extends RenderBox {
       ..reduceMotion = reduceMotion;
   }
 
+  void configureRecalledMark({
+    required bool marked,
+    required Color borderColor,
+  }) {
+    if (_recalledMarked == marked && _recalledBorder == borderColor) return;
+    _recalledMarked = marked;
+    _recalledBorder = borderColor;
+    markNeedsPaint();
+  }
+
   void configureMedia(
     ChatMedia? media,
     Color accent,
     ValueChanged<MediaOriginReader?>? onTap,
     ImageConfiguration imageConfiguration, {
     bool dark = false,
+    bool reduceMotion = false,
+    A2uiBubbleCard? a2uiCard,
     VoicePlaybackState? voicePlayback,
     ValueChanged<double>? onVoiceSeek,
   }) {
-    final tap = media == null ? null : onTap;
+    final hasInteractive = media != null || a2uiCard != null;
+    final tap = hasInteractive ? onTap : null;
     if ((_openMedia == null) != (tap == null)) markNeedsSemanticsUpdate();
     _openMedia = tap;
     _onVoiceSeek = onVoiceSeek;
     final mediaChanged =
         _media != media ||
+        _a2uiCard != a2uiCard ||
         _mediaAccent != accent ||
-        _imageConfiguration != imageConfiguration;
+        _imageConfiguration != imageConfiguration ||
+        _reduceMotion != reduceMotion;
     final voiceChanged = _dark != dark || _voicePlayback != voicePlayback;
     if (!mediaChanged && !voiceChanged) return;
     _media = media;
+    _a2uiCard = a2uiCard;
     _mediaAccent = accent;
     _imageConfiguration = imageConfiguration;
     _dark = dark;
+    _reduceMotion = reduceMotion;
     _voicePlayback = voicePlayback;
     if (mediaChanged && attached) _bindMedia();
     markNeedsPaint();
   }
 
   void _bindMedia() {
-    if (_media case final media?) {
-      (_mediaContent ??= BubbleMediaContent(
-        markNeedsPaint,
-      )).bind(media, _imageConfiguration!);
+    if (_media != null || _a2uiCard != null) {
+      (_mediaContent ??= BubbleMediaContent(markNeedsPaint)).bind(
+        _media,
+        _imageConfiguration ?? const ImageConfiguration(),
+        reduceMotion: _reduceMotion,
+      );
     } else {
       _mediaContent?.dispose();
       _mediaContent = null;

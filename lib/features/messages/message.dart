@@ -38,9 +38,27 @@ ChatMessage parseChatMessage(
   String two(int value) => value.toString().padLeft(2, '0');
   final sender = data['sender'] as Map<String, dynamic>?;
   final content = data['content'] as Map<String, dynamic>?;
-  final text = (content?['text'] as String?) ?? '';
+  final rawText = (content?['text'] as String?) ?? '';
+  final postTitle = ((content?['postTitle'] as String?) ?? '').trim();
+  final postBody = ((content?['postContent'] as String?) ?? '').trim();
+  final postType = ((content?['postContentType'] as String?) ?? '').trim();
   final kind = data['contentType'];
-  final markdown = kind == 3 ? text : null;
+  final isPost = kind == 6;
+  final postCombined = postTitle.isNotEmpty && postBody.isNotEmpty
+      ? '# $postTitle\n\n$postBody'
+      : (postBody.isNotEmpty ? postBody : (postTitle.isNotEmpty ? postTitle : rawText));
+  final text = isPost ? postCombined : rawText;
+  final postIsMarkdown =
+      isPost && (postType == '2' || postTitle.isNotEmpty || looksLikeChatMarkdown(text));
+  final unknownTextIsMarkdown =
+      kind != 1 &&
+      kind != 8 &&
+      kind != 14 &&
+      text.trim().isNotEmpty &&
+      looksLikeChatMarkdown(text);
+  final markdown = (kind == 3 || postIsMarkdown || unknownTextIsMarkdown)
+      ? text
+      : null;
   final html = kind == 8 ? text : null;
   final htmlPreview = html == null
       ? null
@@ -125,7 +143,7 @@ ChatMessage parseChatMessage(
     edited: ((data['editTimestamp'] as num?) ?? 0) > 0,
     outgoing: data['direction'] == 'right',
     recalled: (data['recallTimestamp'] as num) > 0,
-    supported: kind == 1 || markdown != null || html != null || a2ui != null || media != null,
+    supported: kind == 1 || isPost || kind == 9 || markdown != null || html != null || a2ui != null || media != null || text.trim().isNotEmpty,
   );
 }
 
@@ -187,4 +205,13 @@ bool joinsMessage(
   return desktop
       ? gap < const Duration(minutes: 15)
       : gap <= const Duration(minutes: 5);
+}
+
+
+bool looksLikeChatMarkdown(String text) {
+  if (text.isEmpty) return false;
+  return text.contains('**') ||
+      text.contains('```') ||
+      text.contains('](') ||
+      RegExp(r'(^|\n)#{1,6}\s+').hasMatch(text);
 }

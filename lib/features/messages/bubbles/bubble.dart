@@ -5,6 +5,7 @@ import '../../../ui/theme/preferences.dart';
 import '../../../ui/theme/theme.dart';
 import '../attachment_kind.dart';
 import '../media/viewer_transition.dart';
+import '../media/bubble_content.dart';
 import '../media/voice_bubble.dart';
 import '../message.dart';
 import '../voice/voice_playback.dart';
@@ -105,8 +106,22 @@ class MessageBubble extends LeafRenderObjectWidget {
         wallpaper: desktop ? null : ChatWallpaper.gradientOf(context),
       );
     }
+    final prefs = TgPreferences.of(context);
+    final preserveRecalled = data.recalled && prefs.antiRecall;
+    final hideRecalledBody = data.recalled && !preserveRecalled;
     final media = data.media;
-    final card = !data.recalled && media?.uri != null ? media : null;
+    final card = !hideRecalledBody && media?.uri != null ? media : null;
+    final A2uiBubbleCard? a2uiCard =
+        !hideRecalledBody && card == null && data.a2ui != null
+        ? (
+            title: _a2uiTitle(data, strings),
+            subtitle: strings('a2uiTapToOpen'),
+          )
+        : null;
+    box.configureRecalledMark(
+      marked: preserveRecalled,
+      borderColor: palette.errorText,
+    );
     box.configureMedia(
       card,
       palette.accentText,
@@ -115,26 +130,35 @@ class MessageBubble extends LeafRenderObjectWidget {
           ? const ImageConfiguration()
           : createLocalImageConfiguration(context),
       dark: palette.brightness == Brightness.dark,
+      reduceMotion: reduced,
+      a2uiCard: a2uiCard,
       voicePlayback: card?.kind == ChatAttachmentKind.audio
           ? voicePlayback
           : null,
       onVoiceSeek: card?.kind == ChatAttachmentKind.audio ? onVoiceSeek : null,
     );
+    final baseTime = desktopTime ?? data.time;
+    final timeLabel = preserveRecalled
+        ? '${strings('recalledTag')} $baseTime'
+        : data.edited && !data.recalled
+        ? '${strings('edited')} $baseTime'
+        : baseTime;
     box.configure(
       (
-        body: data.recalled
+        body: hideRecalledBody
             ? strings('recalled')
-            : data.a2ui != null
-            ? strings('chatBotCard')
+            : a2uiCard != null
+            ? a2uiCard.title
             : media != null
             ? (media.name.isNotEmpty ? media.name : strings(media.kind.label))
             : !data.supported
             ? strings('messageUnsupported')
-            : data.text,
-        markdown: data.recalled ? null : data.markdown,
-        media: card == null
-            ? null
-            : (
+            : (data.text.isEmpty && preserveRecalled
+                  ? strings('recalled')
+                  : data.text),
+        markdown: hideRecalledBody ? null : data.markdown,
+        media: card != null
+            ? (
                 frame:
                     card.kind == ChatAttachmentKind.image ||
                     card.kind == ChatAttachmentKind.video,
@@ -142,16 +166,17 @@ class MessageBubble extends LeafRenderObjectWidget {
                 fixedWidth: card.kind == ChatAttachmentKind.audio
                     ? BubbleVoicePainter.preferredWidth(card.seconds, 238)
                     : null,
-              ),
+              )
+            : a2uiCard != null
+            ? (frame: false, aspect: null, fixedWidth: 232.0)
+            : null,
         sender: group && !data.outgoing && !joinAbove ? data.sender : '',
         role: joinAbove ? '' : senderRole,
-        quote: data.recalled ? '' : data.quoteText,
-        time: data.edited && !data.recalled
-            ? '${strings('edited')} ${desktopTime ?? data.time}'
-            : (desktopTime ?? data.time),
+        quote: hideRecalledBody ? '' : data.quoteText,
+        time: timeLabel,
         group: group,
         outgoing: data.outgoing,
-        dimmed: data.recalled || !data.supported,
+        dimmed: hideRecalledBody || !data.supported,
         joinAbove: joinAbove,
         joinBelow: joinBelow,
       ),
@@ -193,4 +218,17 @@ class MessageBubble extends LeafRenderObjectWidget {
     BuildContext context,
     RenderMessageBubble renderObject,
   ) => _configure(context, renderObject);
+}
+
+String _a2uiTitle(ChatMessage data, Strings strings) {
+  final raw = (data.a2ui?.$2 ?? '').trim();
+  if (raw.isNotEmpty) {
+    final first = raw.split(RegExp(r'\r?\n')).first.trim();
+    if (first.isNotEmpty) {
+      return first.length > 36 ? '${first.substring(0, 36)}…' : first;
+    }
+  }
+  return data.sender.isNotEmpty
+      ? '${data.sender} ${strings('chatBotCard')}'
+      : strings('chatBotCard');
 }

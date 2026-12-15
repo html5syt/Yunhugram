@@ -29,6 +29,7 @@ typedef PeerCellData = ({
   bool selected,
   bool muted,
   bool mentioned,
+  bool pinned,
   DesktopDialogKind desktopKind,
 });
 

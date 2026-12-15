@@ -152,10 +152,62 @@ extension _BubbleInteraction on RenderMessageBubble {
         right: layout.right,
         joinedBelow: data.joinBelow,
       );
+      if (_recalledMarked) {
+        final rr = RRect.fromRectAndRadius(
+          outline.outerRect,
+          Radius.circular(_cornerRadius.clamp(4, 18)),
+        );
+        canvas.drawRRect(
+          rr,
+          Paint()
+            ..isAntiAlias = true
+            ..color = _recalledBorder.withValues(alpha: _dark ? 0.14 : 0.08),
+        );
+        canvas.drawRRect(
+          rr,
+          Paint()
+            ..isAntiAlias = true
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.35
+            ..color = _recalledBorder.withValues(alpha: 0.72),
+        );
+      }
     } else if (_surface case final surface?) {
       surface.paintBubble(canvas, this, layout.android!, colors.gradient!);
+      if (_recalledMarked) {
+        canvas.drawPath(
+          layout.android!,
+          Paint()
+            ..isAntiAlias = true
+            ..color = _recalledBorder.withValues(alpha: _dark ? 0.16 : 0.09),
+        );
+        canvas.drawPath(
+          layout.android!,
+          Paint()
+            ..isAntiAlias = true
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.35
+            ..color = _recalledBorder.withValues(alpha: 0.72),
+        );
+      }
     } else {
       canvas.drawPath(layout.android!, _paint..color = colors.fill);
+      if (_recalledMarked) {
+        canvas.drawPath(
+          layout.android!,
+          Paint()
+            ..isAntiAlias = true
+            ..color = _recalledBorder.withValues(alpha: _dark ? 0.16 : 0.09),
+        );
+        canvas.drawPath(
+          layout.android!,
+          Paint()
+            ..isAntiAlias = true
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.35
+            ..color = _recalledBorder.withValues(alpha: 0.72),
+        );
+      }
     }
     if (data.sender.isNotEmpty) {
       _sender.paint(canvas, layout.sender, color: _senderColor);
@@ -166,12 +218,12 @@ extension _BubbleInteraction on RenderMessageBubble {
     if (layout.quote case final quoteRect?) {
       _paintQuoteBlock(canvas, quoteRect, data.outgoing, colors);
     }
-    if (layout.media case final bounds? when _media != null) {
-      if (_hiddenPhoto != _media) {
+    if (layout.media case final bounds? when _media != null || _a2uiCard != null) {
+      if (_media == null || _hiddenPhoto != _media) {
         _mediaContent?.paint(
           canvas,
           bounds,
-          _media!,
+          _media,
           data.body,
           layout.time,
           _time,
@@ -182,10 +234,14 @@ extension _BubbleInteraction on RenderMessageBubble {
           outgoing: data.outgoing,
           dark: _dark,
           voicePlayback: _voicePlayback,
+          a2uiCard: _a2uiCard,
         );
       }
-      if (_media!.kind != ChatAttachmentKind.image &&
-          _media!.kind != ChatAttachmentKind.video) {
+      final isFrameMedia =
+          _media != null &&
+          (_media!.kind == ChatAttachmentKind.image ||
+              _media!.kind == ChatAttachmentKind.video);
+      if (!isFrameMedia) {
         _time.paint(canvas, layout.time, color: colors.time);
         if (data.outgoing && !data.dimmed) {
           _paintSentCheck(canvas, layout.time, colors.time);
@@ -270,10 +326,24 @@ extension _BubbleInteraction on RenderMessageBubble {
 
   void _handleBubbleEvent(PointerEvent event, BoxHitTestEntry entry) {
     if (_selectionMode) {
-      if (event is PointerDownEvent && _onToggleSelect != null) {
-        (_selectTap ??= TapGestureRecognizer()
-              ..onTap = () => _onToggleSelect?.call())
-            .addPointer(event);
+      if (event is PointerDownEvent) {
+        if (_onContextMenu != null &&
+            (event.buttons & kSecondaryMouseButton) != 0 &&
+            _bubbleContains(event.localPosition)) {
+          _onContextMenu!(event.position);
+          return;
+        }
+        if (_onContextMenu != null && _bubbleContains(event.localPosition)) {
+          (_longPress ??= LongPressGestureRecognizer()
+                ..onLongPressStart = (details) =>
+                    _onContextMenu?.call(details.globalPosition))
+              .addPointer(event);
+        }
+        if (_onToggleSelect != null) {
+          (_selectTap ??= TapGestureRecognizer()
+                ..onTap = () => _onToggleSelect?.call())
+              .addPointer(event);
+        }
       }
       return;
     }

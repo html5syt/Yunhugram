@@ -12,7 +12,8 @@ struct MediaOverlayItem {
   std::wstring subtitle;
 };
 
-/// 复刻 Telegram Desktop 全屏半透明媒体悬浮查看窗（进程内原生窗口，毫秒级弹出，Esc 或点击半透明背景退出）。
+/// 复刻 Telegram Desktop 全屏半透明媒体悬浮查看窗：
+/// 使用每像素透明度的分层窗口绘制，仅背景半透明，图片本体与控制按钮完全不透明。
 class DesktopMediaOverlay {
  public:
   DesktopMediaOverlay() = default;
@@ -30,10 +31,11 @@ class DesktopMediaOverlay {
   void Step(int delta);
   void ResetTransform();
   RECT ComputeImageRect(const RECT& client) const;
-  void Paint(HDC hdc, const RECT& client);
+  void Render();
 
   bool class_registered_ = false;
   HWND hwnd_ = nullptr;
+  RECT window_rect_{};
   std::vector<MediaOverlayItem> items_;
   int index_ = 0;
   HBITMAP current_bmp_ = nullptr;

@@ -174,6 +174,10 @@ class TgTheme extends InheritedTheme {
           ? night
           : day);
 
+  /// 仅读取当前主题而不建立依赖关系，适合在回调与监听函数中使用。
+  static TgPalette readOf(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<TgTheme>()?.palette ?? day;
+
   /// 系统栏与页面同色，图标使用对比更明显的深色或浅色。
   static SystemUiOverlayStyle barsOn(Color surface) {
     final light = surface.computeLuminance() > .179;

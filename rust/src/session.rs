@@ -39,6 +39,7 @@ impl Engine {
             self.config.platform.clone(),
             self.generation,
             self.retry.register(self.generation),
+            self.timeouts.clone(),
         ));
         Ok(json!({"user":user,"token":self.token,"generation":self.generation}))
     }

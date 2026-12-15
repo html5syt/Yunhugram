@@ -457,7 +457,8 @@ void main() {
         find.byKey(const ValueKey('profile_qr')).hitTestable(),
         findsOneWidget,
       );
-      expect(toolbar, findsNothing);
+      // 桌面端从菜单打开个人资料时应以居中浮窗显示并保留标题。
+      expect(find.text('个人资料'), findsWidgets);
       await tester.pumpWidget(const SizedBox());
       c.dispose();
     },

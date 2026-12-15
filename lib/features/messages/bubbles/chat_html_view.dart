@@ -433,10 +433,12 @@ class ChatHtmlRichView extends StatelessWidget {
       );
     }
     if (maxW != null && maxW > 40) {
+      final viewportW = MediaQuery.sizeOf(context).width;
+      final expandedMaxW = viewportW >= 600 ? math.max(maxW, 820.0) : maxW;
       content = Center(
         child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: maxW),
-          child: content,
+          constraints: BoxConstraints(maxWidth: expandedMaxW),
+          child: SizedBox(width: double.infinity, child: content),
         ),
       );
     }

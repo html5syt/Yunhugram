@@ -1,11 +1,14 @@
-//! 云湖 WebSocket 登录、检测与重连；更新通过共享队列返回 Dart。
+//! 云湖 WebSocket 登录、连接保活与自动重连；更新通过共享队列返回 Dart。
 use crate::{network::WS_URL, protocol::WsWrapper};
 use futures_util::{SinkExt, StreamExt};
 use prost::Message;
 use serde_json::{Value, json};
 use std::{
     collections::VecDeque,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU64, Ordering},
+    },
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tokio::{sync::Notify, task::JoinHandle};
@@ -18,6 +21,40 @@ pub fn publish(queue: &Updates, value: Value) {
         q.push_back(value);
     }
 }
+
+/// 可在设置中动态调整的连接与保活超时（秒）。
+#[derive(Clone)]
+pub struct Timeouts {
+    connect_secs: Arc<AtomicU64>,
+    keepalive_secs: Arc<AtomicU64>,
+}
+
+impl Default for Timeouts {
+    fn default() -> Self {
+        Self {
+            connect_secs: Arc::new(AtomicU64::new(20)),
+            keepalive_secs: Arc::new(AtomicU64::new(90)),
+        }
+    }
+}
+
+impl Timeouts {
+    pub fn update(&self, connect_secs: u64, keepalive_secs: u64) {
+        self.connect_secs
+            .store(connect_secs.clamp(5, 60), Ordering::Relaxed);
+        self.keepalive_secs
+            .store(keepalive_secs.clamp(30, 300), Ordering::Relaxed);
+    }
+
+    pub fn connect(&self) -> Duration {
+        Duration::from_secs(self.connect_secs.load(Ordering::Relaxed).clamp(5, 60))
+    }
+
+    pub fn keepalive(&self) -> Duration {
+        Duration::from_secs(self.keepalive_secs.load(Ordering::Relaxed).clamp(30, 300))
+    }
+}
+
 /// 连接控制不进入 HTTP 队列，且只作用于发起请求的会话。
 #[derive(Clone, Default)]
 pub struct RetryControl {
@@ -64,9 +101,10 @@ pub fn start(
     platform: String,
     generation: u64,
     retry: Arc<Notify>,
+    timeouts: Timeouts,
 ) -> Connection {
     let task = tokio::spawn(run(
-        queue, user_id, token, device, platform, generation, retry,
+        queue, user_id, token, device, platform, generation, retry, timeouts,
     ));
     Connection { task }
 }
@@ -79,15 +117,21 @@ async fn run(
     platform: String,
     generation: u64,
     retry: Arc<Notify>,
+    timeouts: Timeouts,
 ) {
     let mut delay = 1u64;
+    let mut silent_reconnecting = false;
     loop {
-        publish(
-            &queue,
-            json!({"@type":"updateConnection","state":"connecting","generation":generation}),
-        );
+        if !silent_reconnecting {
+            publish(
+                &queue,
+                json!({"@type":"updateConnection","state":"connecting","generation":generation}),
+            );
+        }
+        let mut was_online = false;
+        let connect_timeout = timeouts.connect();
         if let Ok(Ok((mut socket, _))) =
-            tokio::time::timeout(Duration::from_secs(20), connect_async(WS_URL)).await
+            tokio::time::timeout(connect_timeout, connect_async(WS_URL)).await
         {
             let auth = json!({"seq":uuid::Uuid::new_v4().simple().to_string(),"cmd":"login","data":{"userId":user_id,"token":token,"deviceId":device,"platform":platform}});
             if socket
@@ -95,37 +139,60 @@ async fn run(
                 .await
                 .is_ok()
             {
-                let mut interval = tokio::time::interval_at(tokio::time::Instant::now() + Duration::from_millis(400), Duration::from_secs(25));
+                let mut interval = tokio::time::interval_at(
+                    tokio::time::Instant::now() + Duration::from_millis(400),
+                    Duration::from_secs(25),
+                );
                 let mut last = tokio::time::Instant::now();
                 let mut online = false;
                 loop {
                     tokio::select! {
                         _=interval.tick()=> {
-                            if last.elapsed()>Duration::from_secs(70) {break;}
+                            if last.elapsed() > timeouts.keepalive() {
+                                break;
+                            }
                             let frame=json!({"seq":uuid::Uuid::new_v4().simple().to_string(),"cmd":"heartbeat","data":{}});
                             if socket.send(Frame::Text(frame.to_string().into())).await.is_err() {break;}
                         }
                         message=socket.next()=> {
                             let command=match message {
-                                Some(Ok(Frame::Binary(bytes)))=>WsWrapper::decode(bytes.as_ref()).ok().and_then(|w|w.info).map(|i|i.cmd),
+                                Some(Ok(Frame::Binary(bytes)))=> {
+                                    last = tokio::time::Instant::now();
+                                    WsWrapper::decode(bytes.as_ref()).ok().and_then(|w|w.info).map(|i|i.cmd)
+                                }
                                 Some(Ok(Frame::Text(text)))=> {
                                     if text.contains("数据不合法") {break;}
+                                    last = tokio::time::Instant::now();
                                     serde_json::from_str::<Value>(&text).ok().and_then(|v|v["cmd"].as_str().map(str::to_owned))
                                 }
-                                Some(Ok(Frame::Ping(bytes)))=> {if socket.send(Frame::Pong(bytes)).await.is_err(){break;}continue;}
-                                Some(Ok(Frame::Pong(_)))=>continue,
+                                Some(Ok(Frame::Ping(bytes)))=> {
+                                    last = tokio::time::Instant::now();
+                                    if socket.send(Frame::Pong(bytes)).await.is_err(){break;}
+                                    continue;
+                                }
+                                Some(Ok(Frame::Pong(_)))=> {
+                                    last = tokio::time::Instant::now();
+                                    continue;
+                                }
                                 Some(Ok(Frame::Close(_)))|None|Some(Err(_))=>break,
                                 _=>continue,
                             };
                             if let Some(cmd)=command {
-                                last=tokio::time::Instant::now();
-                                // 只有收到已登录账号可获得的确认／推送，才显示已连接。
+                                // 只有收到已登录账号可获得的确认或推送，才显示已连接。
                                 if cmd == "bot_board_message" {
                                     publish(&queue, json!({"@type":"updateChatBoard","generation":generation}));
                                 }
                                 if matches!(cmd.as_str(),"login_ack"|"heartbeat_ack"|"push_message"|"invite_apply"|"edit_message"|"recall_message"|"file_send_message"|"bot_board_message") {
-                                    if !online {online=true;delay=1;publish(&queue,json!({"@type":"updateConnection","state":"online","generation":generation}));}
-                                    if cmd!="heartbeat_ack" && cmd!="login_ack" {publish(&queue,json!({"@type":"updateRefresh","generation":generation,"reason":cmd}));}
+                                    if !online {
+                                        online = true;
+                                        was_online = true;
+                                        silent_reconnecting = false;
+                                        delay = 1;
+                                        publish(&queue,json!({"@type":"updateConnection","state":"online","generation":generation}));
+                                    }
+                                    if cmd!="heartbeat_ack" && cmd!="login_ack" {
+                                        publish(&queue,json!({"@type":"updateRefresh","generation":generation,"reason":cmd}));
+                                    }
                                 }
                             }
                         }
@@ -133,6 +200,13 @@ async fn run(
                 }
             }
         }
+        // 在线期间偶发闪断时先静默快速重连一次，避免界面频繁闪现“连接中”。
+        if was_online && !silent_reconnecting {
+            silent_reconnecting = true;
+            tokio::time::sleep(Duration::from_millis(350)).await;
+            continue;
+        }
+        silent_reconnecting = false;
         wait_for_retry(&retry, Duration::from_secs(delay), || {
             let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
             let retry_at_ms = (now + Duration::from_secs(delay)).as_millis() as u64;
@@ -180,5 +254,18 @@ mod tests {
         )
         .await
         .unwrap();
+    }
+
+    #[test]
+    fn timeouts_clamp_to_safe_bounds() {
+        let timeouts = Timeouts::default();
+        assert_eq!(timeouts.connect(), Duration::from_secs(20));
+        assert_eq!(timeouts.keepalive(), Duration::from_secs(90));
+        timeouts.update(2, 10);
+        assert_eq!(timeouts.connect(), Duration::from_secs(5));
+        assert_eq!(timeouts.keepalive(), Duration::from_secs(30));
+        timeouts.update(120, 600);
+        assert_eq!(timeouts.connect(), Duration::from_secs(60));
+        assert_eq!(timeouts.keepalive(), Duration::from_secs(300));
     }
 }

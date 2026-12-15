@@ -38,28 +38,132 @@ extension _MessagePageSelection on _MessagePageState {
 
   void _focusMessageIndex(int index) {
     if (index < 0 || index >= _model.messages.length) return;
-    _jumpToIndex.value = index;
+    final pulse = ++_pulseCounter;
+    _jumpToIndex.value = (index: index, pulse: pulse);
     _highlighted.value = (
       id: _model.messages[index].id,
-      pulse: ++_pulseCounter,
+      pulse: pulse,
     );
   }
 
-  void _jumpToQuote(String quoteId) {
-    final idx = _model.messages.indexWhere((m) => m.id == quoteId);
-    if (idx >= 0) _focusMessageIndex(idx);
+  int _findQuotedIndex(ChatMessage source) {
+    final list = _model.messages;
+    if (source.quoteId.isNotEmpty) {
+      final exact = list.indexWhere((m) => m.id == source.quoteId);
+      if (exact >= 0) return exact;
+    }
+    final raw = source.quoteText.trim();
+    if (raw.isEmpty) return -1;
+    String senderHint = '';
+    String snippet = raw;
+    for (final sep in const [': ', '：']) {
+      final i = raw.indexOf(sep);
+      if (i > 0 && i < 40) {
+        senderHint = raw.substring(0, i).trim();
+        snippet = raw.substring(i + sep.length).trim();
+        break;
+      }
+    }
+    final normSnippet = snippet
+        .replaceAll('…', '')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim()
+        .toLowerCase();
+    if (normSnippet.isEmpty) return -1;
+    final probe = normSnippet.length > 36
+        ? normSnippet.substring(0, 36)
+        : normSnippet;
+    for (var i = 0; i < list.length; i++) {
+      final m = list[i];
+      if (m.id == source.id || m.sequence >= source.sequence) continue;
+      if (senderHint.isNotEmpty &&
+          m.sender.isNotEmpty &&
+          m.sender.trim() != senderHint) {
+        continue;
+      }
+      final body = (m.markdown ?? m.text)
+          .replaceAll(RegExp(r'\s+'), ' ')
+          .trim()
+          .toLowerCase();
+      if (body.isNotEmpty && (body.contains(probe) || normSnippet.contains(body))) {
+        return i;
+      }
+    }
+    return -1;
+  }
+
+  Future<void> _jumpToQuote(ChatMessage source) async {
+    var idx = _findQuotedIndex(source);
+    var pages = 0;
+    while (idx < 0 && _model.hasMore && pages < 6 && mounted) {
+      pages++;
+      await _model.load(older: true);
+      if (!mounted) return;
+      idx = _findQuotedIndex(source);
+    }
+    if (idx >= 0 && mounted) {
+      _focusMessageIndex(idx);
+    }
   }
 
   void _toggleSelect(ChatMessage message) {
     _update(() {
       if (!_selectedIds.remove(message.id)) {
         _selectedIds.add(message.id);
+        _selectionAnchorId = message.id;
+      } else if (_selectedIds.isEmpty) {
+        _selectionAnchorId = null;
+      } else if (_selectionAnchorId == message.id) {
+        _selectionAnchorId = _selectedIds.last;
+      }
+    });
+  }
+
+  /// 从上一个锚点消息连续选中到目标消息，并跳过已撤回消息。
+  void _selectRangeTo(ChatMessage target) {
+    final list = _model.messages;
+    final targetIdx = list.indexWhere((m) => m.id == target.id);
+    if (targetIdx < 0) return;
+    final anchorId =
+        _selectionAnchorId ?? (_selectedIds.isNotEmpty ? _selectedIds.first : null);
+    final anchorIdx =
+        anchorId == null ? -1 : list.indexWhere((m) => m.id == anchorId);
+    _update(() {
+      if (anchorIdx < 0) {
+        _selectedIds.add(target.id);
+        _selectionAnchorId = target.id;
+        return;
+      }
+      final lo = anchorIdx < targetIdx ? anchorIdx : targetIdx;
+      final hi = anchorIdx < targetIdx ? targetIdx : anchorIdx;
+      for (var i = lo; i <= hi; i++) {
+        final m = list[i];
+        if (!m.recalled) _selectedIds.add(m.id);
+      }
+      _selectionAnchorId = target.id;
+    });
+  }
+
+  /// 应用桌面端鼠标拖拽框选得到的消息编号集合。
+  void _applyMarqueeSelection(Set<String> ids, {bool additive = false}) {
+    _update(() {
+      if (!additive) _selectedIds.clear();
+      _selectedIds.addAll(ids);
+      if (_selectedIds.isNotEmpty) {
+        _selectionAnchorId = _selectedIds.last;
+      } else {
+        _selectionAnchorId = null;
       }
     });
   }
 
   void _clearSelection() {
-    if (_selectedIds.isNotEmpty) _update(() => _selectedIds.clear());
+    if (_selectedIds.isNotEmpty) {
+      _update(() {
+        _selectedIds.clear();
+        _selectionAnchorId = null;
+      });
+    }
   }
 
   List<ChatMessage> _selectedMessages() => [

@@ -75,6 +75,9 @@ Future<void> openMessageFullscreen({
   } else if (message.html != null) {
     format = ChatDocumentFormat.html;
     source = message.html!;
+  } else if (looksLikeChatMarkdown(message.text)) {
+    format = ChatDocumentFormat.markdown;
+    source = message.text;
   } else {
     format = ChatDocumentFormat.text;
     source = message.text.isNotEmpty
@@ -104,6 +107,7 @@ Future<void> showMessageContextMenu({
   required ValueChanged<ChatMessage> onReply,
   required ValueChanged<ChatMessage> onEdit,
   ValueChanged<ChatMessage>? onSelect,
+  ValueChanged<ChatMessage>? onSelectRange,
   bool canRecall = false,
 }) async {
   if (message.recalled) return;
@@ -161,6 +165,13 @@ Future<void> showMessageContextMenu({
         glyph: TgMenuGlyph.select,
         groupStart: true,
       ),
+    if (onSelectRange != null)
+      TgMenuItem(
+        'selectRange',
+        strings('selectUpToHere'),
+        'ic_ab_done',
+        glyph: TgMenuGlyph.selectRange,
+      ),
     if (canRecall || message.outgoing)
       TgMenuItem(
         'recall',
@@ -196,6 +207,8 @@ Future<void> showMessageContextMenu({
       );
     case 'select':
       onSelect?.call(message);
+    case 'selectRange':
+      onSelectRange?.call(message);
     case 'forward':
       await showForwardSheet(
         context: context,

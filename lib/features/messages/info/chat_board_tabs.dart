@@ -118,10 +118,11 @@ class ChatBoardTopicStrip extends StatelessWidget {
         child: Row(
           children: [
             const SizedBox(width: 8),
-            SizedBox.square(
-              dimension: 36,
-              child: TgButton(
-                key: const ValueKey('board_layout_toggle'),
+            if (desktop)
+              SizedBox.square(
+                dimension: 36,
+                child: TgButton(
+                  key: const ValueKey('board_layout_toggle'),
                 label: strings('switchTopicsLayout'),
                 radius: 18,
                 padding: EdgeInsets.zero,

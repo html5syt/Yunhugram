@@ -210,6 +210,18 @@ void FlutterWindow::RegisterTrayAndNotificationChannels() {
     HWND h = GetHandle();
     if (h) DestroyWindow(h);
   };
+  tray_callbacks.on_toast_click = [this](const std::string& chat_id,
+                                         int chat_type) {
+    if (notification_channel_ && !chat_id.empty()) {
+      flutter::EncodableMap args;
+      args[flutter::EncodableValue("chatId")] =
+          flutter::EncodableValue(chat_id);
+      args[flutter::EncodableValue("chatType")] =
+          flutter::EncodableValue(chat_type);
+      notification_channel_->InvokeMethod(
+          "openChat", std::make_unique<flutter::EncodableValue>(args));
+    }
+  };
   tray_.Initialize(hwnd, std::move(tray_callbacks));
 
   notifications_.Initialize(
@@ -314,7 +326,9 @@ void FlutterWindow::RegisterTrayAndNotificationChannels() {
               }
             }
             if (use_native) {
-              tray_.ShowNativeToast(title, body, sound, avatar_path, accent_rgb);
+              tray_.ShowNativeToast(title, body, sound, avatar_path, accent_rgb,
+                                    ReadStringArg(*map, "chatId", ""),
+                                    ReadIntArg(*map, "chatType", 1));
             } else {
               DesktopNotificationPayload p;
               p.chat_id = ReadStringArg(*map, "chatId", "");

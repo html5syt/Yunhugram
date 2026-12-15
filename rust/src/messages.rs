@@ -64,9 +64,16 @@ impl Engine {
                     }
                     Err(error) => return Err(error),
                 };
+                let anti_recall = args["antiRecall"] == true;
                 let has_more = response.data.len() >= 30;
-                let mut result = json!({"list":response.data,"hasMore":has_more});
-                self.remember_messages(chat_type, chat_id.clone(), response.data)
+                let data = if anti_recall {
+                    self.enrich_recalled_messages(chat_type, chat_id.clone(), response.data)
+                        .await
+                } else {
+                    response.data
+                };
+                let mut result = json!({"list":data,"hasMore":has_more});
+                self.remember_messages(chat_type, chat_id.clone(), data, anti_recall)
                     .await;
                 if !has_more && args["includeArchive"] == true {
                     result["archive"] = json!(
@@ -156,8 +163,15 @@ impl Engine {
                         },
                     )
                 } else {
+                    let text_kind = if args["contentType"].as_i64() == Some(3)
+                        || args["markdown"] == true
+                    {
+                        3
+                    } else {
+                        1
+                    };
                     (
-                        1,
+                        text_kind,
                         MessageContent {
                             text: required(args, "text")?.into(),
                             parent: args["parentText"].as_str().unwrap_or_default().into(),
@@ -209,7 +223,13 @@ impl Engine {
                         parent: args["parentText"].as_str().unwrap_or_default().into(),
                         ..Default::default()
                     }),
-                    content_type: 1,
+                    content_type: if args["contentType"].as_i64() == Some(3)
+                        || args["markdown"] == true
+                    {
+                        3
+                    } else {
+                        1
+                    },
                     command_id: 0,
                     parent_id: args["parentId"].as_str().unwrap_or_default().into(),
                 };

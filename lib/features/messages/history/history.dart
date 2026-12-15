@@ -13,7 +13,13 @@ import '../../../ui/motion.dart';
 import '../../../ui/theme/theme.dart';
 import '../bubbles/bubble.dart';
 import '../attachment_kind.dart';
+import 'package:flutter/gestures.dart' show kPrimaryMouseButton;
+import 'package:flutter/services.dart' show HardwareKeyboard;
+import '../a2ui/page.dart';
+import '../media/file_downloads.dart';
 import '../media/page.dart';
+import '../../../ui/theme/preferences.dart';
+import 'recall_particles.dart';
 import '../video/viewer.dart';
 import '../voice/voice_playback.dart';
 import '../../../ui/dialogs.dart';
@@ -48,6 +54,8 @@ class MessageHistory extends StatefulWidget {
     this.highlightedMessage,
     this.selectedIds = const {},
     this.onToggleSelect,
+    this.onSelectRange,
+    this.onMarqueeSelect,
     this.onQuoteJump,
     this.onReply,
     this.onEdit,
@@ -60,11 +68,13 @@ class MessageHistory extends StatefulWidget {
   final double topObstruction;
   final bool desktop;
   final String selfId;
-  final ValueListenable<int?>? jumpToMessageIndex;
+  final ValueListenable<({int index, int pulse})?>? jumpToMessageIndex;
   final ValueListenable<({String id, int pulse})?>? highlightedMessage;
   final Set<String> selectedIds;
   final ValueChanged<ChatMessage>? onToggleSelect;
-  final ValueChanged<String>? onQuoteJump;
+  final ValueChanged<ChatMessage>? onSelectRange;
+  final void Function(Set<String> ids, {bool additive})? onMarqueeSelect;
+  final ValueChanged<ChatMessage>? onQuoteJump;
   final ValueChanged<ChatMessage>? onReply;
   final ValueChanged<ChatMessage>? onEdit;
 
@@ -85,18 +95,158 @@ class _MessageHistoryState extends State<MessageHistory>
   int? _lastTopSeq;
 
   bool _warmedOlder = false;
+  final _stackKey = GlobalKey();
+  final _itemKeys = <String, GlobalKey>{};
+  final _itemBounds = <String, Rect>{};
+  final _particles = RecallParticleController();
+  Offset? _marqueeOrigin;
+  Offset? _marqueeCurrent;
+  bool _marqueeActive = false;
+  bool _marqueeAdditive = false;
+  Set<String> _marqueeBase = const {};
+  int? _marqueePointer;
+
+  GlobalKey _keyForMessage(String id) =>
+      _itemKeys.putIfAbsent(id, () => GlobalKey());
+
+  void _captureItemBounds() {
+    final stackBox =
+        _stackKey.currentContext?.findRenderObject() as RenderBox?;
+    if (stackBox == null || !stackBox.attached) return;
+    final activeIds = <String>{};
+    for (final entry in _itemKeys.entries) {
+      final ctx = entry.value.currentContext;
+      if (ctx == null) continue;
+      final ro = ctx.findRenderObject();
+      if (ro is RenderBox && ro.attached && ro.hasSize) {
+        final topLeft = ro.localToGlobal(Offset.zero, ancestor: stackBox);
+        _itemBounds[entry.key] = topLeft & ro.size;
+        activeIds.add(entry.key);
+      }
+    }
+    if (_itemKeys.length > 160) {
+      _itemKeys.removeWhere((k, _) => !activeIds.contains(k));
+    }
+  }
+
+  void _onLiveRecalled() {
+    if (!mounted) return;
+    final ids = widget.model.liveRecalledIds.value;
+    if (ids.isEmpty) return;
+    final palette = TgTheme.readOf(context);
+    final reduced = MediaQuery.disableAnimationsOf(context);
+    for (final id in ids) {
+      final rect = _itemBounds.remove(id);
+      if (rect != null && !rect.isEmpty) {
+        _particles.spawn(
+          rect.deflate(6),
+          primary: palette.accentText,
+          secondary: palette.secondaryText,
+          reduceMotion: reduced,
+        );
+      }
+    }
+  }
+
+  Rect? get _marqueeRect {
+    if (!_marqueeActive || _marqueeOrigin == null || _marqueeCurrent == null) {
+      return null;
+    }
+    return Rect.fromPoints(_marqueeOrigin!, _marqueeCurrent!);
+  }
+
+  void _onMarqueeDown(PointerDownEvent event) {
+    if (!widget.desktop ||
+        widget.onMarqueeSelect == null ||
+        (event.buttons & kPrimaryMouseButton) == 0) {
+      return;
+    }
+    final stackBox =
+        _stackKey.currentContext?.findRenderObject() as RenderBox?;
+    if (stackBox == null || !stackBox.attached) return;
+    final local = stackBox.globalToLocal(event.position);
+    // 忽略底部输入区范围内的按下事件。
+    if (local.dy > stackBox.size.height - (widget.input != null ? 68 : 12)) {
+      return;
+    }
+    _captureItemBounds();
+    final kb = HardwareKeyboard.instance;
+    _marqueePointer = event.pointer;
+    _marqueeOrigin = local;
+    _marqueeCurrent = local;
+    _marqueeActive = false;
+    _marqueeAdditive = kb.isControlPressed || kb.isShiftPressed;
+    _marqueeBase = _marqueeAdditive ? Set<String>.from(widget.selectedIds) : {};
+  }
+
+  void _onMarqueeMove(PointerMoveEvent event) {
+    if (_marqueePointer != event.pointer || _marqueeOrigin == null) return;
+    final stackBox =
+        _stackKey.currentContext?.findRenderObject() as RenderBox?;
+    if (stackBox == null || !stackBox.attached) return;
+    final local = stackBox.globalToLocal(event.position);
+    final dist = (local - _marqueeOrigin!).distance;
+    if (!_marqueeActive) {
+      if (dist < 14) return;
+      // 未进入多选时，若起点在气泡内部，留给文字选择和原有拖动；贴边起点可直接框选。
+      final inSelection = widget.selectedIds.isNotEmpty || _marqueeAdditive;
+      if (!inSelection) {
+        final nearEdge =
+            _marqueeOrigin!.dx < 48 ||
+            _marqueeOrigin!.dx > stackBox.size.width - 48;
+        final hitBubble = _itemBounds.values.any(
+          (r) => r.deflate(24).contains(_marqueeOrigin!),
+        );
+        if (!nearEdge && hitBubble) {
+          _marqueePointer = null;
+          _marqueeOrigin = null;
+          return;
+        }
+      }
+      _marqueeActive = true;
+    }
+    setState(() => _marqueeCurrent = local);
+    _captureItemBounds();
+    final box = _marqueeRect!;
+    final hit = <String>{..._marqueeBase};
+    for (final m in widget.model.messages) {
+      if (m.recalled) continue;
+      final r = _itemBounds[m.id];
+      if (r != null && r.overlaps(box)) {
+        hit.add(m.id);
+      }
+    }
+    widget.onMarqueeSelect?.call(hit, additive: false);
+  }
+
+  void _endMarquee(int pointer) {
+    if (_marqueePointer != pointer) return;
+    _marqueePointer = null;
+    _marqueeOrigin = null;
+    _marqueeCurrent = null;
+    if (_marqueeActive) {
+      setState(() => _marqueeActive = false);
+    }
+  }
 
   @override
   void initState() {
     super.initState();
     widget.jumpToMessageIndex?.addListener(_onJumpRequest);
     widget.model.addListener(_onModelChanged);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _maybeWarmOlder());
+    widget.model.liveRecalledIds.addListener(_onLiveRecalled);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _maybeWarmOlder();
+      _captureItemBounds();
+    });
   }
 
   void _onModelChanged() {
     _trackIncomingUnread();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _maybeWarmOlder());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _maybeWarmOlder();
+      _captureItemBounds();
+    });
   }
 
   /// 首屏加载满一页后静默预取一页历史消息，避免用户刚开始上滑就撞到边界。
@@ -132,13 +282,26 @@ class _MessageHistoryState extends State<MessageHistory>
   }
 
   void _onJumpRequest() {
-    final msgIndex = widget.jumpToMessageIndex?.value;
-    if (msgIndex == null || !_scroll.hasClients) return;
-    final total = widget.model.messages.length;
-    if (total == 0) return;
-    final ratio = (msgIndex / total).clamp(0.0, 1.0);
+    final req = widget.jumpToMessageIndex?.value;
+    if (req == null || !_scroll.hasClients) return;
+    final messages = widget.model.messages;
+    final total = messages.length;
+    if (total == 0 || req.index < 0 || req.index >= total) return;
+    final targetId = messages[req.index].id;
+    final reduced = MediaQuery.disableAnimationsOf(context);
+    final existingCtx = _itemKeys[targetId]?.currentContext;
+    if (existingCtx != null) {
+      Scrollable.ensureVisible(
+        existingCtx,
+        alignment: 0.45,
+        duration: reduced ? Duration.zero : const Duration(milliseconds: 220),
+        curve: Curves.easeOutCubic,
+      );
+      return;
+    }
+    final ratio = (req.index / math.max(1, total - 1)).clamp(0.0, 1.0);
     final target = _scroll.position.maxScrollExtent * ratio;
-    if (MediaQuery.disableAnimationsOf(context)) {
+    if (reduced) {
       _scroll.jumpTo(target);
     } else {
       _scroll.animateTo(
@@ -147,6 +310,18 @@ class _MessageHistoryState extends State<MessageHistory>
         curve: Curves.easeOutCubic,
       );
     }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final ctx = _itemKeys[targetId]?.currentContext;
+      if (ctx != null) {
+        Scrollable.ensureVisible(
+          ctx,
+          alignment: 0.45,
+          duration: reduced ? Duration.zero : const Duration(milliseconds: 160),
+          curve: Curves.easeOutCubic,
+        );
+      }
+    });
   }
   final _floatingDate = HistoryFloatingDate();
   late final _dateVisibility = HistoryDateVisibility(vsync: this);
@@ -168,7 +343,11 @@ class _MessageHistoryState extends State<MessageHistory>
     }
     if (widget.model != oldWidget.model) {
       oldWidget.model.removeListener(_onModelChanged);
+      oldWidget.model.liveRecalledIds.removeListener(_onLiveRecalled);
       widget.model.addListener(_onModelChanged);
+      widget.model.liveRecalledIds.addListener(_onLiveRecalled);
+      _itemKeys.clear();
+      _itemBounds.clear();
       _warmedOlder = false;
       _lastTopSeq = widget.model.messages.firstOrNull?.sequence;
       _pendingUnread.value = 0;
@@ -243,6 +422,8 @@ class _MessageHistoryState extends State<MessageHistory>
   void dispose() {
     widget.jumpToMessageIndex?.removeListener(_onJumpRequest);
     widget.model.removeListener(_onModelChanged);
+    widget.model.liveRecalledIds.removeListener(_onLiveRecalled);
+    _particles.dispose();
     _scroll.dispose();
     _showPageDown.dispose();
     _pendingUnread.dispose();
@@ -300,7 +481,14 @@ class _MessageHistoryState extends State<MessageHistory>
         emptyLabel: 'emptyMessages',
         isEmpty: false,
         onRetry: model.retry,
-        child: Stack(
+        child: Listener(
+          behavior: HitTestBehavior.translucent,
+          onPointerDown: _onMarqueeDown,
+          onPointerMove: _onMarqueeMove,
+          onPointerUp: (e) => _endMarquee(e.pointer),
+          onPointerCancel: (e) => _endMarquee(e.pointer),
+          child: Stack(
+          key: _stackKey,
           fit: StackFit.expand,
           children: [
             NotificationListener<ScrollNotification>(
@@ -390,9 +578,52 @@ class _MessageHistoryState extends State<MessageHistory>
                 ),
               ),
             ),
+            if (_marqueeRect case final rect?)
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: CustomPaint(
+                    painter: _MarqueeBoxPainter(
+                      rect,
+                      TgTheme.of(context).accentText,
+                    ),
+                  ),
+                ),
+              ),
+            Positioned.fill(
+              child: IgnorePointer(
+                child: CustomPaint(
+                  painter: RecallParticlePainter(_particles),
+                ),
+              ),
+            ),
           ],
+        ),
         ),
       );
     },
   );
+}
+
+class _MarqueeBoxPainter extends CustomPainter {
+  const _MarqueeBoxPainter(this.rect, this.accent);
+
+  final Rect rect;
+  final Color accent;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rr = RRect.fromRectAndRadius(rect, const Radius.circular(4));
+    canvas.drawRRect(rr, Paint()..color = accent.withValues(alpha: 0.14));
+    canvas.drawRRect(
+      rr,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.2
+        ..color = accent.withValues(alpha: 0.68),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_MarqueeBoxPainter old) =>
+      old.rect != rect || old.accent != accent;
 }

@@ -228,8 +228,16 @@ class _DesktopMenuSurfaceState extends State<_DesktopMenuSurface> {
                       ),
                     TgDesktopActionRow(
                       title: item.title,
-                      glyph: item.glyph,
-                      icon: item.glyph != null
+                      glyph:
+                          item.glyph ??
+                          tgMenuGlyphForIcon(item.icon, key: item.key),
+                      icon:
+                          (item.glyph ??
+                                  tgMenuGlyphForIcon(
+                                    item.icon,
+                                    key: item.key,
+                                  )) !=
+                              null
                           ? null
                           : AssetImage(
                               item.desktopIcon == null

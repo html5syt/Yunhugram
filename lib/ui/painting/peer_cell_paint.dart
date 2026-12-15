@@ -24,7 +24,7 @@ extension _PeerCellPaint on RenderPeerCell {
           ? tgDesktopText(style.subtitleSize, DesktopContactColors.day.status)
           : Tg.text(style.subtitleSize, color: Tg.muted),
       _env,
-      width - _badges.reservedWidth,
+      width - _badges.reservedWidth - (data.pinned ? 22 : 0),
     );
   }
 
@@ -42,7 +42,7 @@ extension _PeerCellPaint on RenderPeerCell {
       data.subtitle,
       tgDesktopText(style.subtitleSize, palette.detail),
       _env,
-      width - _badges.reservedWidth,
+      width - _badges.reservedWidth - (data.pinned ? 22 : 0),
     );
     _badges.alignToSubtitle(_subtitle.alphabeticBaseline);
     // 标题和日期共用基线。
@@ -73,11 +73,18 @@ extension _PeerCellPaint on RenderPeerCell {
     final highlighted = data.selected || _highlighted;
     final isDialog = style == PeerCellStyle.dialog;
     final dialog = _palette.dialogRow;
-    if (palette != null || contact != null || data.selected) {
+    final dark = _palette.brightness == Brightness.dark;
+    final pinnedFill = data.pinned && !data.selected && !_highlighted
+        ? (palette != null
+              ? (dark ? const Color(0xff1d2a38) : const Color(0xfff4f6f9))
+              : (dark ? const Color(0xff202a36) : const Color(0xfff7f8fa)))
+        : null;
+    if (palette != null || contact != null || data.selected || pinnedFill != null) {
       canvas.drawRect(
         Offset.zero & size,
         _paint
           ..color =
+              pinnedFill ??
               palette?.background ??
               contact?.row(highlighted) ??
               _palette.selectedRow,
@@ -156,6 +163,19 @@ extension _PeerCellPaint on RenderPeerCell {
       desktop: palette,
       dialog: dialog,
     );
+    if (data.pinned) {
+      final pinRight =
+          style.trailing +
+          (_badges.reservedWidth > 0 ? _badges.reservedWidth + 4 : 0);
+      final pinCenter = Offset(
+        _x(size.width - pinRight - 14, 14) + 7,
+        style.subtitleY + extra + 9,
+      );
+      final pinColor = data.selected
+          ? (palette?.date ?? const Color(0xd9ffffff))
+          : (palette?.date ?? dialog.muteIcon);
+      _paintPinnedGlyph(canvas, pinCenter, pinColor);
+    }
     if (style.dividerX != 0) {
       final pixel = 1 / (_configuration.devicePixelRatio ?? 1);
       final width = math.max(0.0, size.width - style.dividerX);
@@ -172,4 +192,31 @@ extension _PeerCellPaint on RenderPeerCell {
     canvas.restore();
   }
 
+
+  /// 按 Telegram 风格绘制会话列表右侧的倾斜置顶图钉图标。
+  void _paintPinnedGlyph(Canvas canvas, Offset center, Color color) {
+    final p = Paint()
+      ..isAntiAlias = true
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.45
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    canvas.save();
+    canvas.translate(center.dx, center.dy);
+    canvas.rotate(math.pi / 4);
+    canvas.drawLine(const Offset(-2.6, -4.6), const Offset(2.6, -4.6), p);
+    canvas.drawPath(
+      Path()
+        ..moveTo(-1.8, -4.6)
+        ..lineTo(-1.8, -0.5)
+        ..lineTo(-3.8, 1.8)
+        ..lineTo(3.8, 1.8)
+        ..lineTo(1.8, -0.5)
+        ..lineTo(1.8, -4.6),
+      p,
+    );
+    canvas.drawLine(const Offset(0, 1.8), const Offset(0, 5.4), p);
+    canvas.restore();
+  }
 }

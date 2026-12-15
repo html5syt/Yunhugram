@@ -109,18 +109,30 @@ class AdvancedSettingsPage extends StatelessWidget {
           ),
           const SizedBox(height: 12),
           SettingsSectionCard(
-            header: s('sendKeySetting'),
-            dividerIndent: 52,
+            header: s('connectionTimeoutsSection'),
+            dividerIndent: 18,
             children: [
               SettingsRow(
-                leading: TgRadioMark(selected: prefs.sendWithEnter),
-                title: s('sendWithEnter'),
-                onTap: () => app.updatePreferences(sendWithEnter: true),
+                title: s('connectTimeoutLabel'),
+                value: s('secondsShort')
+                    .replaceFirst('{value}', '${prefs.connectTimeoutSec}'),
+                onTap: () {
+                  const options = [10, 20, 30, 45];
+                  final idx = options.indexOf(prefs.connectTimeoutSec);
+                  final next = options[(idx + 1) % options.length];
+                  app.updatePreferences(connectTimeoutSec: next);
+                },
               ),
               SettingsRow(
-                leading: TgRadioMark(selected: !prefs.sendWithEnter),
-                title: s('sendWithCtrlEnter'),
-                onTap: () => app.updatePreferences(sendWithEnter: false),
+                title: s('keepaliveTimeoutLabel'),
+                value: s('secondsShort')
+                    .replaceFirst('{value}', '${prefs.keepaliveTimeoutSec}'),
+                onTap: () {
+                  const options = [45, 90, 120, 180];
+                  final idx = options.indexOf(prefs.keepaliveTimeoutSec);
+                  final next = options[(idx + 1) % options.length];
+                  app.updatePreferences(keepaliveTimeoutSec: next);
+                },
               ),
             ],
           ),

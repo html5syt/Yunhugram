@@ -153,6 +153,7 @@ class _ChatsViewState extends State<ChatsView> with WidgetsBindingObserver {
                       )
                     : _otherPlatformTime(c.sentAt, now),
                 selected: widget.selected == c.peer.key,
+                pinned: controller.isPinned(c.peer.key),
                 onTap: () => widget.onOpen(c.peer),
                 onLongPress: widget.onMenu == null && widget.onDelete != null
                     ? () => widget.onDelete!(c)

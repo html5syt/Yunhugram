@@ -97,6 +97,7 @@ class AppController extends ChangeNotifier {
           });
         }
         _vault ??= await credentials.readAccounts();
+        unawaited(_syncNetworkTimeouts(preferences));
         await _restoreSaved();
       } on ClientError catch (e) {
         phase = AppPhase.error;
@@ -233,8 +234,12 @@ class AppController extends ChangeNotifier {
   /// 保存新的界面与交互偏好对象，立即刷新界面并写入本地安全存储。
   Future<void> applyPreferences(TgPreferencesData next) async {
     if (next == preferences) return;
+    final timeoutsChanged =
+        next.connectTimeoutSec != preferences.connectTimeoutSec ||
+        next.keepaliveTimeoutSec != preferences.keepaliveTimeoutSec;
     preferences = next;
     _notify();
+    if (timeoutsChanged) unawaited(_syncNetworkTimeouts(next));
     try {
       await credentials.savePreferences(jsonEncode(exportPreferencesJson()));
     } catch (_) {
@@ -268,6 +273,7 @@ class AppController extends ChangeNotifier {
     bool? countMutedUnread,
     bool? countUnreadChats,
     bool? confirmBeforeOpenLinks,
+    bool? antiRecall,
     bool? autoDownloadPhotos,
     bool? autoDownloadVideos,
     bool? autoDownloadFiles,
@@ -278,6 +284,8 @@ class AppController extends ChangeNotifier {
     double? interfaceScale,
     bool? reduceAnimations,
     bool? powerSavingMode,
+    int? connectTimeoutSec,
+    int? keepaliveTimeoutSec,
   }) => applyPreferences(
     preferences.copyWith(
       messageTextSize: messageTextSize,
@@ -305,6 +313,7 @@ class AppController extends ChangeNotifier {
       countMutedUnread: countMutedUnread,
       countUnreadChats: countUnreadChats,
       confirmBeforeOpenLinks: confirmBeforeOpenLinks,
+      antiRecall: antiRecall,
       autoDownloadPhotos: autoDownloadPhotos,
       autoDownloadVideos: autoDownloadVideos,
       autoDownloadFiles: autoDownloadFiles,
@@ -315,8 +324,34 @@ class AppController extends ChangeNotifier {
       interfaceScale: interfaceScale,
       reduceAnimations: reduceAnimations,
       powerSavingMode: powerSavingMode,
+      connectTimeoutSec: connectTimeoutSec,
+      keepaliveTimeoutSec: keepaliveTimeoutSec,
     ),
   );
+
+  Future<void> _syncNetworkTimeouts(TgPreferencesData prefs) async {
+    final active = client;
+    if (active == null) return;
+    try {
+      await active.request('setNetworkTimeouts', {
+        'connectTimeoutSec': prefs.connectTimeoutSec,
+        'keepaliveTimeoutSec': prefs.keepaliveTimeoutSec,
+      });
+    } catch (_) {
+      // 尚未登录或测试替身不支持时跳过。
+    }
+  }
+
+  /// 清空本机聊天记录中全部已撤回消息，并返回清理条数。
+  static final ValueNotifier<int> recalledPurgeVersion = ValueNotifier<int>(0);
+
+  Future<int> purgeRecalledMessages() async {
+    final active = client;
+    if (active == null) return 0;
+    final result = await active.request('purgeRecalledMessages', const {});
+    recalledPurgeVersion.value++;
+    return (result['removed'] as num?)?.toInt() ?? 0;
+  }
 
   /// 将全部本地设置恢复为 Telegram 默认值。
   Future<void> resetPreferences() =>

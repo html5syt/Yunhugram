@@ -25,9 +25,27 @@ class NotificationService {
 
   void bind({void Function(String chatId, int chatType)? onOpenChat}) {
     this.onOpenChat = onOpenChat;
-    if (_bound) return;
-    _bound = true;
-    _channel.setMethodCallHandler(_handleNativeCall);
+    if (!_bound) {
+      _bound = true;
+      _channel.setMethodCallHandler(_handleNativeCall);
+    }
+    if (onOpenChat != null && !kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      unawaited(_consumeInitialChat());
+    }
+  }
+
+  Future<void> _consumeInitialChat() async {
+    try {
+      final raw = await _channel.invokeMethod<dynamic>('consumeInitialChat');
+      if (raw is Map) {
+        final map = Map<String, dynamic>.from(raw);
+        final chatId = (map['chatId'] as String?) ?? '';
+        final chatType = (map['chatType'] as num?)?.toInt() ?? 1;
+        if (chatId.isNotEmpty) {
+          onOpenChat?.call(chatId, chatType);
+        }
+      }
+    } catch (_) {}
   }
 
   Future<dynamic> _handleNativeCall(MethodCall call) async {

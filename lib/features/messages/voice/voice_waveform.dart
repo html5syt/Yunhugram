@@ -5,15 +5,16 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 
-/// 从 MP4/M4A 音频的 `stsz` 帧大小表提取真实语音包络波形并按地址缓存。
-///
-/// 变码率 AAC 每帧字节数直接反映语音能量起伏，无需平台解码即可在全平台快速生成真实波形。
+import '../attachment_kind.dart';
+import '../media/transfer.dart';
+
+/// 从语音文件提取真实语音包络波形并按地址缓存（支持 MP4/M4A `stsz`、WAV PCM 与通用能量估算）。
 class VoiceWaveformCache {
   VoiceWaveformCache._();
 
   static final instance = VoiceWaveformCache._();
   static const int barCount = 48;
-  static const int _maxDownloadBytes = 4 * 1024 * 1024;
+  static const int _maxDownloadBytes = 6 * 1024 * 1024;
 
   final _cache = <Uri, List<double>>{};
   final _pending = <Uri, Future<void>>{};
@@ -41,7 +42,7 @@ class VoiceWaveformCache {
     try {
       final bytes = await _fetchBytes(uri);
       if (bytes == null || bytes.isEmpty) return;
-      final bars = extractFromMp4Bytes(bytes);
+      final bars = extractFromAudioBytes(bytes);
       if (bars != null) {
         _cache[uri] = bars;
         final callbacks = _listeners.remove(uri)?.toList(growable: false);
@@ -65,9 +66,18 @@ class VoiceWaveformCache {
       return file.readAsBytes();
     }
     if (uri.scheme != 'http' && uri.scheme != 'https') return null;
+    if (validChatMediaUri(uri)) {
+      final transfer = ChatMediaTransfer();
+      try {
+        return await transfer.bytes(uri, limit: _maxDownloadBytes);
+      } finally {
+        transfer.close();
+      }
+    }
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
     try {
       final req = await client.getUrl(uri);
+      chatMediaHeaders.forEach(req.headers.set);
       final res = await req.close().timeout(const Duration(seconds: 12));
       if (res.statusCode != 200) return null;
       final builder = BytesBuilder(copy: false);
@@ -81,6 +91,101 @@ class VoiceWaveformCache {
     } finally {
       client.close(force: true);
     }
+  }
+
+  /// 按格式自动提取波形：优先解析 WAV PCM 与 MP4 `stsz`，其他编码使用字节能量包络。
+  static List<double>? extractFromAudioBytes(
+    Uint8List bytes, {
+    int bars = barCount,
+  }) {
+    final wav = extractFromWavBytes(bytes, bars: bars);
+    if (wav != null) return wav;
+    final mp4 = extractFromMp4Bytes(bytes, bars: bars);
+    if (mp4 != null) return mp4;
+    if (bytes.length < 64) return null;
+    final step = math.max(1, (bytes.length - 32) ~/ (bars * 4));
+    final energy = <int>[];
+    for (var i = 32; i < bytes.length; i += step) {
+      final end = math.min(bytes.length, i + step);
+      var acc = 0;
+      for (var j = i; j < end; j++) {
+        acc += (bytes[j] - 128).abs();
+      }
+      energy.add(acc ~/ math.max(1, end - i));
+    }
+    return energy.isEmpty ? null : bucketWaveform(energy, bars: bars);
+  }
+
+  /// 解析 WAV 16 位 PCM 音频数据块，按分段均方根计算真实响度波形。
+  static List<double>? extractFromWavBytes(
+    Uint8List bytes, {
+    int bars = barCount,
+  }) {
+    if (bytes.length < 44) return null;
+    if (bytes[0] != 0x52 ||
+        bytes[1] != 0x49 ||
+        bytes[2] != 0x46 ||
+        bytes[3] != 0x46 ||
+        bytes[8] != 0x57 ||
+        bytes[9] != 0x41 ||
+        bytes[10] != 0x56 ||
+        bytes[11] != 0x45) {
+      return null;
+    }
+    final data = ByteData.sublistView(bytes);
+    var offset = 12;
+    var audioFormat = 1;
+    var bitsPerSample = 16;
+    int? dataStart;
+    int dataLen = 0;
+    while (offset + 8 <= bytes.length) {
+      final id = String.fromCharCodes(bytes.sublist(offset, offset + 4));
+      final size = data.getUint32(offset + 4, Endian.little);
+      final body = offset + 8;
+      if (id == 'fmt ' && body + 16 <= bytes.length) {
+        audioFormat = data.getUint16(body, Endian.little);
+        bitsPerSample = data.getUint16(body + 14, Endian.little);
+      } else if (id == 'data') {
+        dataStart = body;
+        dataLen = (size == 0 || size == 0xFFFFFFFF)
+            ? (bytes.length - body)
+            : math.min(size, bytes.length - body);
+        break;
+      }
+      offset = body + size + (size.isOdd ? 1 : 0);
+    }
+    final isPcm16 = audioFormat == 1 && bitsPerSample == 16;
+    final isFloat32 = audioFormat == 3 && bitsPerSample == 32;
+    if (dataStart == null || dataLen < 4 || (!isPcm16 && !isFloat32)) {
+      return null;
+    }
+    final sampleBytes = isFloat32 ? 4 : 2;
+    final sampleCount = dataLen ~/ sampleBytes;
+    if (sampleCount < 2) return null;
+    final out = List<double>.filled(bars, 0);
+    var maxRms = 0.0;
+    for (var i = 0; i < bars; i++) {
+      final s0 = (i * sampleCount) ~/ bars;
+      final s1 = math.max(s0 + 1, ((i + 1) * sampleCount) ~/ bars);
+      final stride = math.max(1, (s1 - s0) ~/ 128);
+      var sumSq = 0.0;
+      var count = 0;
+      for (var s = s0; s < s1 && s < sampleCount; s += stride) {
+        final v = isFloat32
+            ? data.getFloat32(dataStart + s * 4, Endian.little).clamp(-1.0, 1.0)
+            : data.getInt16(dataStart + s * 2, Endian.little) / 32768.0;
+        sumSq += v * v;
+        count++;
+      }
+      final rms = count == 0 ? 0.0 : math.sqrt(sumSq / count);
+      out[i] = rms;
+      if (rms > maxRms) maxRms = rms;
+    }
+    if (maxRms <= 1e-5) return List<double>.filled(bars, 0.12);
+    for (var i = 0; i < bars; i++) {
+      out[i] = math.pow((out[i] / maxRms).clamp(0.0, 1.0), 0.7).toDouble();
+    }
+    return out;
   }
 
   /// 解析 MP4/M4A 字节流中的 `stsz` 原子，采样为固定数量的归一化柱状高度（0..1）。
@@ -115,65 +220,35 @@ class VoiceWaveformCache {
       return List<double>.filled(bars, maxVal > 0 ? 0.35 : 0.0);
     }
     for (var i = 0; i < bars; i++) {
-      // 轻度抬升语音中低段细节，使视觉起伏贴近 Telegram 原版。
       final normalized = ((out[i] - minVal) / span).clamp(0.0, 1.0);
-      out[i] = math.pow(normalized, 0.78).toDouble();
+      out[i] = math.pow(normalized, 0.72).toDouble();
     }
     return out;
   }
 
   static List<int>? _readStszSizes(Uint8List bytes) {
     final data = ByteData.sublistView(bytes);
-    return _scanBoxes(data, 0, bytes.length);
-  }
-
-  static const _containers = {'moov', 'trak', 'mdia', 'minf', 'stbl'};
-
-  static List<int>? _scanBoxes(ByteData data, int start, int end) {
-    var offset = start;
-    while (offset + 8 <= end) {
-      var size = data.getUint32(offset);
-      final type = String.fromCharCodes([
-        data.getUint8(offset + 4),
-        data.getUint8(offset + 5),
-        data.getUint8(offset + 6),
-        data.getUint8(offset + 7),
-      ]);
-      var header = 8;
-      if (size == 1) {
-        if (offset + 16 > end) return null;
-        size = data.getUint64(offset + 8);
-        header = 16;
-      } else if (size == 0) {
-        size = end - offset;
-      }
-      if (size < header || offset + size > end) return null;
-      final bodyStart = offset + header;
-      final boxEnd = offset + size;
-      if (type == 'stsz') {
-        // version(1) + flags(3) + sampleSize(4) + sampleCount(4)
-        if (bodyStart + 12 > boxEnd) return null;
-        final fixedSize = data.getUint32(bodyStart + 4);
-        final count = data.getUint32(bodyStart + 8);
-        if (count == 0) return null;
-        if (fixedSize > 0) {
-          return List<int>.filled(math.min(count, 4096), fixedSize);
+    for (var i = 4; i + 16 <= bytes.length; i++) {
+      if (bytes[i] == 0x73 &&
+          bytes[i + 1] == 0x74 &&
+          bytes[i + 2] == 0x73 &&
+          bytes[i + 3] == 0x7a) {
+        final boxSize = data.getUint32(i - 4, Endian.big);
+        if (boxSize < 20 || i - 4 + boxSize > bytes.length) continue;
+        final uniformSize = data.getUint32(i + 8, Endian.big);
+        final count = data.getUint32(i + 12, Endian.big);
+        if (count == 0 || count > 200000) continue;
+        if (uniformSize > 0) {
+          return List<int>.filled(math.min(count, barCount), uniformSize);
         }
-        final tableStart = bodyStart + 12;
-        final available = (boxEnd - tableStart) ~/ 4;
-        final actual = math.min(count, available);
-        if (actual <= 0) return null;
-        return List<int>.generate(
-          actual,
-          (i) => data.getUint32(tableStart + i * 4),
-          growable: false,
-        );
+        final tableStart = i + 16;
+        if (tableStart + count * 4 > i - 4 + boxSize) continue;
+        final sizes = List<int>.filled(count, 0);
+        for (var k = 0; k < count; k++) {
+          sizes[k] = data.getUint32(tableStart + k * 4, Endian.big);
+        }
+        return sizes;
       }
-      if (_containers.contains(type)) {
-        final found = _scanBoxes(data, bodyStart, boxEnd);
-        if (found != null) return found;
-      }
-      offset = boxEnd;
     }
     return null;
   }

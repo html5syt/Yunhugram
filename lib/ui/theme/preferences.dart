@@ -28,6 +28,7 @@ class TgPreferencesData {
     this.countMutedUnread = false,
     this.countUnreadChats = false,
     this.confirmBeforeOpenLinks = true,
+    this.antiRecall = false,
     this.autoDownloadPhotos = true,
     this.autoDownloadVideos = true,
     this.autoDownloadFiles = false,
@@ -38,6 +39,8 @@ class TgPreferencesData {
     this.interfaceScale = 1.0,
     this.reduceAnimations = false,
     this.powerSavingMode = false,
+    this.connectTimeoutSec = 20,
+    this.keepaliveTimeoutSec = 90,
   });
 
   final double messageTextSize;
@@ -67,6 +70,7 @@ class TgPreferencesData {
   final bool countUnreadChats;
 
   final bool confirmBeforeOpenLinks;
+  final bool antiRecall;
 
   final bool autoDownloadPhotos;
   final bool autoDownloadVideos;
@@ -79,6 +83,8 @@ class TgPreferencesData {
   final double interfaceScale;
   final bool reduceAnimations;
   final bool powerSavingMode;
+  final int connectTimeoutSec;
+  final int keepaliveTimeoutSec;
 
   bool get animationsDisabled => reduceAnimations || powerSavingMode;
 
@@ -108,6 +114,7 @@ class TgPreferencesData {
     bool? countMutedUnread,
     bool? countUnreadChats,
     bool? confirmBeforeOpenLinks,
+    bool? antiRecall,
     bool? autoDownloadPhotos,
     bool? autoDownloadVideos,
     bool? autoDownloadFiles,
@@ -118,6 +125,8 @@ class TgPreferencesData {
     double? interfaceScale,
     bool? reduceAnimations,
     bool? powerSavingMode,
+    int? connectTimeoutSec,
+    int? keepaliveTimeoutSec,
   }) => TgPreferencesData(
     messageTextSize: (messageTextSize ?? this.messageTextSize).clamp(12.0, 22.0),
     bubbleRadius: (bubbleRadius ?? this.bubbleRadius).clamp(4.0, 20.0),
@@ -147,6 +156,7 @@ class TgPreferencesData {
     countUnreadChats: countUnreadChats ?? this.countUnreadChats,
     confirmBeforeOpenLinks:
         confirmBeforeOpenLinks ?? this.confirmBeforeOpenLinks,
+    antiRecall: antiRecall ?? this.antiRecall,
     autoDownloadPhotos: autoDownloadPhotos ?? this.autoDownloadPhotos,
     autoDownloadVideos: autoDownloadVideos ?? this.autoDownloadVideos,
     autoDownloadFiles: autoDownloadFiles ?? this.autoDownloadFiles,
@@ -157,6 +167,10 @@ class TgPreferencesData {
     interfaceScale: (interfaceScale ?? this.interfaceScale).clamp(0.85, 1.25),
     reduceAnimations: reduceAnimations ?? this.reduceAnimations,
     powerSavingMode: powerSavingMode ?? this.powerSavingMode,
+    connectTimeoutSec:
+        (connectTimeoutSec ?? this.connectTimeoutSec).clamp(5, 60),
+    keepaliveTimeoutSec:
+        (keepaliveTimeoutSec ?? this.keepaliveTimeoutSec).clamp(30, 300),
   );
 
   Map<String, dynamic> toJson() => {
@@ -185,6 +199,7 @@ class TgPreferencesData {
     'countMutedUnread': countMutedUnread,
     'countUnreadChats': countUnreadChats,
     'confirmBeforeOpenLinks': confirmBeforeOpenLinks,
+    'antiRecall': antiRecall,
     'autoDownloadPhotos': autoDownloadPhotos,
     'autoDownloadVideos': autoDownloadVideos,
     'autoDownloadFiles': autoDownloadFiles,
@@ -195,6 +210,8 @@ class TgPreferencesData {
     'interfaceScale': interfaceScale,
     'reduceAnimations': reduceAnimations,
     'powerSavingMode': powerSavingMode,
+    'connectTimeoutSec': connectTimeoutSec,
+    'keepaliveTimeoutSec': keepaliveTimeoutSec,
   };
 
   static TgPreferencesData fromJson(Map<String, dynamic> map) {
@@ -230,6 +247,7 @@ class TgPreferencesData {
       countMutedUnread: flag('countMutedUnread', false),
       countUnreadChats: flag('countUnreadChats', false),
       confirmBeforeOpenLinks: flag('confirmBeforeOpenLinks', true),
+      antiRecall: flag('antiRecall', false),
       autoDownloadPhotos: flag('autoDownloadPhotos', true),
       autoDownloadVideos: flag('autoDownloadVideos', true),
       autoDownloadFiles: flag('autoDownloadFiles', false),
@@ -241,6 +259,10 @@ class TgPreferencesData {
           ((map['interfaceScale'] as num?)?.toDouble() ?? 1.0).clamp(0.85, 1.25),
       reduceAnimations: flag('reduceAnimations', false),
       powerSavingMode: flag('powerSavingMode', false),
+      connectTimeoutSec:
+          ((map['connectTimeoutSec'] as num?)?.toInt() ?? 20).clamp(5, 60),
+      keepaliveTimeoutSec:
+          ((map['keepaliveTimeoutSec'] as num?)?.toInt() ?? 90).clamp(30, 300),
     );
   }
 
@@ -272,6 +294,7 @@ class TgPreferencesData {
       countMutedUnread == other.countMutedUnread &&
       countUnreadChats == other.countUnreadChats &&
       confirmBeforeOpenLinks == other.confirmBeforeOpenLinks &&
+      antiRecall == other.antiRecall &&
       autoDownloadPhotos == other.autoDownloadPhotos &&
       autoDownloadVideos == other.autoDownloadVideos &&
       autoDownloadFiles == other.autoDownloadFiles &&
@@ -281,7 +304,9 @@ class TgPreferencesData {
       closeToTray == other.closeToTray &&
       interfaceScale == other.interfaceScale &&
       reduceAnimations == other.reduceAnimations &&
-      powerSavingMode == other.powerSavingMode;
+      powerSavingMode == other.powerSavingMode &&
+      connectTimeoutSec == other.connectTimeoutSec &&
+      keepaliveTimeoutSec == other.keepaliveTimeoutSec;
 
   @override
   int get hashCode => Object.hashAll([
@@ -310,6 +335,7 @@ class TgPreferencesData {
     countMutedUnread,
     countUnreadChats,
     confirmBeforeOpenLinks,
+    antiRecall,
     autoDownloadPhotos,
     autoDownloadVideos,
     autoDownloadFiles,
@@ -320,11 +346,13 @@ class TgPreferencesData {
     interfaceScale,
     reduceAnimations,
     powerSavingMode,
+    connectTimeoutSec,
+    keepaliveTimeoutSec,
   ]);
 }
 
 /// 向下共享聊天字号、气泡圆角与交互偏好；无祖先时回退到 Telegram 默认值。
-class TgPreferences extends InheritedWidget {
+class TgPreferences extends InheritedTheme {
   const TgPreferences({
     required this.data,
     required super.child,
@@ -336,6 +364,15 @@ class TgPreferences extends InheritedWidget {
   static TgPreferencesData of(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<TgPreferences>()?.data ??
       const TgPreferencesData();
+
+  /// 仅读取当前偏好而不建立依赖关系，避免在事件回调或监听函数中引起依赖释放异常。
+  static TgPreferencesData readOf(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<TgPreferences>()?.data ??
+      const TgPreferencesData();
+
+  @override
+  Widget wrap(BuildContext context, Widget child) =>
+      TgPreferences(data: data, child: child);
 
   @override
   bool updateShouldNotify(TgPreferences oldWidget) => data != oldWidget.data;

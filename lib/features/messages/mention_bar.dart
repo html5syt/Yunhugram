@@ -197,7 +197,7 @@ class _ChatMentionBarState extends State<ChatMentionBar> {
     return Padding(
       padding: const EdgeInsets.fromLTRB(8, 0, 8, 6),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(18),
         child: DecoratedBox(
           decoration: BoxDecoration(
             color: surface,

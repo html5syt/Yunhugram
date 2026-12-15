@@ -270,46 +270,81 @@ class ChatVoiceCirclePainter extends CustomPainter {
     canvas.drawCircle(Offset.zero, 41 + 25 * level, _paint..color = accent);
     canvas.restore();
 
-    if (recording.locked || recording.slide > .3) return;
-    final y = center.dy - 127 + 14 * recording.lift + (1 - animation) * 22;
+    if (recording.locked || recording.slide > .35) return;
+    final y = center.dy - 124 + 28 * recording.lift + (1 - animation) * 22;
+    final h = 62.0 - 16.0 * recording.lift;
     final bounds = Rect.fromCenter(
       center: Offset(center.dx, y),
-      width: 32,
-      height: 50,
+      width: 36,
+      height: h,
+    );
+    final pill = RRect.fromRectAndRadius(bounds, const Radius.circular(18));
+    canvas.drawShadow(
+      Path()..addRRect(pill),
+      const Color(0x33000000),
+      6,
+      false,
     );
     canvas.drawRRect(
-      RRect.fromRectAndRadius(bounds, const Radius.circular(16)),
-      _paint..color = surface.withValues(alpha: animation),
+      pill,
+      _paint
+        ..style = PaintingStyle.fill
+        ..color = surface.withValues(alpha: animation),
     );
     canvas.save();
     canvas.translate(center.dx, y);
-    _path
-      ..reset()
-      ..moveTo(-4, -8)
-      ..lineTo(0, -12)
-      ..lineTo(4, -8);
-    canvas.drawPath(
-      _path,
-      _paint
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.4
-        ..strokeCap = StrokeCap.round
-        ..color = ink.withValues(alpha: animation),
-    );
+    // 锁形图标仿照 Telegram 样式：上拉过程中锁梁下压并合拢。
+    final lockY = -8.0 + 4.0 * recording.lift;
+    final shackleLift = 2.5 * (1 - recording.lift);
     canvas.drawArc(
-      const Rect.fromLTWH(-4, 1, 8, 10),
+      Rect.fromLTWH(-4.2, lockY - 9.5 - shackleLift, 8.4, 9.5),
       math.pi,
       math.pi,
       false,
+      _paint
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.65
+        ..strokeCap = StrokeCap.round
+        ..color = ink.withValues(alpha: animation),
+    );
+    canvas.drawLine(
+      Offset(-4.2, lockY - 4.8 - shackleLift),
+      Offset(-4.2, lockY - 0.5),
       _paint,
     );
+    if (recording.lift > 0.35) {
+      canvas.drawLine(
+        Offset(4.2, lockY - 4.8 - shackleLift),
+        Offset(4.2, lockY - 0.5),
+        _paint,
+      );
+    }
     canvas.drawRRect(
       RRect.fromRectAndRadius(
-        const Rect.fromLTWH(-6, 7, 12, 9),
-        const Radius.circular(2),
+        Rect.fromLTWH(-6.2, lockY - 0.5, 12.4, 9.5),
+        const Radius.circular(2.4),
       ),
       _paint..style = PaintingStyle.fill,
     );
+    // 下方轻微跳动的上滑箭头。
+    final chevronAlpha = (animation * (1 - recording.lift * 1.4)).clamp(0.0, 1.0);
+    if (chevronAlpha > 0.02) {
+      final bob = reduce ? 0.0 : 1.5 * math.sin(ms * math.pi / 480);
+      _path
+        ..reset()
+        ..moveTo(-4.2, 16.5 + bob)
+        ..lineTo(0, 12.2 + bob)
+        ..lineTo(4.2, 16.5 + bob);
+      canvas.drawPath(
+        _path,
+        _paint
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.5
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round
+          ..color = ink.withValues(alpha: chevronAlpha * 0.72),
+      );
+    }
     canvas.restore();
   }
 

@@ -61,6 +61,10 @@ class _HomeNotificationOverlayState extends State<HomeNotificationOverlay> {
     NotificationService.instance.bind(
       onOpenChat: (chatId, chatType) {
         if (!mounted) return;
+        final nav = Navigator.maybeOf(context);
+        if (nav != null && nav.canPop()) {
+          nav.popUntil((route) => route.isFirst);
+        }
         for (final c in widget.home.conversations.value) {
           if (c.peer.id == chatId && c.peer.type == chatType) {
             widget.onOpen(c.peer);
@@ -149,7 +153,7 @@ class _HomeNotificationOverlayState extends State<HomeNotificationOverlay> {
   void _syncTray() {
     if (!mounted) return;
     final app = widget.app;
-    final prefs = app?.preferences ?? TgPreferences.of(context);
+    final prefs = app?.preferences ?? TgPreferences.readOf(context);
     final s = Strings(app?.locale ?? const Locale('zh'));
     final unread = _computeUnreadBadge(widget.home.conversations.value, prefs);
     final tooltip = unread > 0
@@ -186,8 +190,8 @@ class _HomeNotificationOverlayState extends State<HomeNotificationOverlay> {
       return;
     }
     final prefs = widget.app?.preferences ??
-        (mounted ? TgPreferences.of(context) : const TgPreferencesData());
-    final palette = mounted ? TgTheme.of(context) : null;
+        (mounted ? TgPreferences.readOf(context) : const TgPreferencesData());
+    final palette = mounted ? TgTheme.readOf(context) : null;
     final s = Strings(widget.app?.locale ?? const Locale('zh'));
 
     final newlyArrived = <Conversation>[];
