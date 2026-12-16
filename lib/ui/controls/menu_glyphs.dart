@@ -35,6 +35,7 @@ enum TgMenuGlyph {
   camera,
   file,
   sort,
+  favorite,
 }
 
 /// 按菜单图标名称与动作键映射到对应的矢量图标枚举。
@@ -44,6 +45,7 @@ TgMenuGlyph? tgMenuGlyphForIcon(String icon, {String key = ''}) {
   if (key == 'newWindow') return TgMenuGlyph.newWindow;
   if (key == 'copyLink') return TgMenuGlyph.copyLink;
   if (key == 'unpin') return TgMenuGlyph.unpin;
+  if (key == 'addExpression') return TgMenuGlyph.favorite;
   return switch (icon) {
     'menu_copy_s' || 'msg_copy' => TgMenuGlyph.copy,
     'bot_link' || 'msg_link' => TgMenuGlyph.copyLink,
@@ -73,6 +75,7 @@ TgMenuGlyph? tgMenuGlyphForIcon(String icon, {String key = ''}) {
     'msg_reply' => TgMenuGlyph.reply,
     'msg_select' => TgMenuGlyph.select,
     'msg_openin' => TgMenuGlyph.newWindow,
+    'msg_fave' || 'msg_fave_add' => TgMenuGlyph.favorite,
     _ => null,
   };
 }
@@ -541,6 +544,26 @@ void paintTgMenuGlyph(
       canvas.drawLine(const Offset(5.2, 7.2), const Offset(18.8, 7.2), stroke);
       canvas.drawLine(const Offset(5.2, 12.0), const Offset(15.2, 12.0), stroke);
       canvas.drawLine(const Offset(5.2, 16.8), const Offset(11.6, 16.8), stroke);
+    case TgMenuGlyph.favorite:
+      // 仿 Telegram 收藏星标轮廓，用于「添加到表情」等收藏类菜单项。
+      final star = Path();
+      const cx = 12.0;
+      const cy = 12.2;
+      const outer = 7.8;
+      const inner = 3.55;
+      for (var i = 0; i < 10; i++) {
+        final r = i.isEven ? outer : inner;
+        final angle = -math.pi / 2 + i * math.pi / 5;
+        final x = cx + r * math.cos(angle);
+        final y = cy + r * math.sin(angle);
+        if (i == 0) {
+          star.moveTo(x, y);
+        } else {
+          star.lineTo(x, y);
+        }
+      }
+      star.close();
+      canvas.drawPath(star, stroke);
   }
   canvas.restore();
 }

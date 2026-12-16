@@ -14,6 +14,7 @@ class TgListCell extends LeafRenderObjectWidget {
     required this.title,
     required this.subtitle,
     required this.onTap,
+    this.draftPrefix = '',
     this.avatar = '',
     this.time = '',
     this.unread = 0,
@@ -29,7 +30,7 @@ class TgListCell extends LeafRenderObjectWidget {
     super.key,
   });
 
-  final String id, title, subtitle, avatar, time;
+  final String id, title, subtitle, draftPrefix, avatar, time;
   final int unread;
   final bool selected, muted, mentioned, pinned, contact;
   final ValueListenable<String?>? keyboardSelection;
@@ -55,6 +56,7 @@ class TgListCell extends LeafRenderObjectWidget {
           id: id,
           title: title,
           subtitle: subtitle,
+          draftPrefix: draftPrefix,
           avatar: avatar,
           time: time,
           unread: unread,

@@ -41,6 +41,9 @@ class TgPreferencesData {
     this.powerSavingMode = false,
     this.connectTimeoutSec = 20,
     this.keepaliveTimeoutSec = 90,
+    this.preferredMicId = '',
+    this.alignMessagesLeftWide = false,
+    this.chatWallpaperUrl = '',
   });
 
   final double messageTextSize;
@@ -85,6 +88,9 @@ class TgPreferencesData {
   final bool powerSavingMode;
   final int connectTimeoutSec;
   final int keepaliveTimeoutSec;
+  final String preferredMicId;
+  final bool alignMessagesLeftWide;
+  final String chatWallpaperUrl;
 
   bool get animationsDisabled => reduceAnimations || powerSavingMode;
 
@@ -127,6 +133,9 @@ class TgPreferencesData {
     bool? powerSavingMode,
     int? connectTimeoutSec,
     int? keepaliveTimeoutSec,
+    String? preferredMicId,
+    bool? alignMessagesLeftWide,
+    String? chatWallpaperUrl,
   }) => TgPreferencesData(
     messageTextSize: (messageTextSize ?? this.messageTextSize).clamp(12.0, 22.0),
     bubbleRadius: (bubbleRadius ?? this.bubbleRadius).clamp(4.0, 20.0),
@@ -171,6 +180,10 @@ class TgPreferencesData {
         (connectTimeoutSec ?? this.connectTimeoutSec).clamp(5, 60),
     keepaliveTimeoutSec:
         (keepaliveTimeoutSec ?? this.keepaliveTimeoutSec).clamp(30, 300),
+    preferredMicId: preferredMicId ?? this.preferredMicId,
+    alignMessagesLeftWide:
+        alignMessagesLeftWide ?? this.alignMessagesLeftWide,
+    chatWallpaperUrl: chatWallpaperUrl ?? this.chatWallpaperUrl,
   );
 
   Map<String, dynamic> toJson() => {
@@ -212,6 +225,9 @@ class TgPreferencesData {
     'powerSavingMode': powerSavingMode,
     'connectTimeoutSec': connectTimeoutSec,
     'keepaliveTimeoutSec': keepaliveTimeoutSec,
+    'preferredMicId': preferredMicId,
+    'alignMessagesLeftWide': alignMessagesLeftWide,
+    'chatWallpaperUrl': chatWallpaperUrl,
   };
 
   static TgPreferencesData fromJson(Map<String, dynamic> map) {
@@ -263,6 +279,9 @@ class TgPreferencesData {
           ((map['connectTimeoutSec'] as num?)?.toInt() ?? 20).clamp(5, 60),
       keepaliveTimeoutSec:
           ((map['keepaliveTimeoutSec'] as num?)?.toInt() ?? 90).clamp(30, 300),
+      preferredMicId: (map['preferredMicId'] as String?) ?? '',
+      alignMessagesLeftWide: flag('alignMessagesLeftWide', false),
+      chatWallpaperUrl: (map['chatWallpaperUrl'] as String?) ?? '',
     );
   }
 
@@ -306,7 +325,10 @@ class TgPreferencesData {
       reduceAnimations == other.reduceAnimations &&
       powerSavingMode == other.powerSavingMode &&
       connectTimeoutSec == other.connectTimeoutSec &&
-      keepaliveTimeoutSec == other.keepaliveTimeoutSec;
+      keepaliveTimeoutSec == other.keepaliveTimeoutSec &&
+      preferredMicId == other.preferredMicId &&
+      alignMessagesLeftWide == other.alignMessagesLeftWide &&
+      chatWallpaperUrl == other.chatWallpaperUrl;
 
   @override
   int get hashCode => Object.hashAll([
@@ -348,6 +370,9 @@ class TgPreferencesData {
     powerSavingMode,
     connectTimeoutSec,
     keepaliveTimeoutSec,
+    preferredMicId,
+    alignMessagesLeftWide,
+    chatWallpaperUrl,
   ]);
 }
 

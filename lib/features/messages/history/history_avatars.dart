@@ -29,14 +29,15 @@ class DesktopHistoryAvatars {
     HistoryRows rows,
     bool group,
     ImageConfiguration configuration,
-    CellEnvironment environment,
-  ) {
+    CellEnvironment environment, {
+    bool alignLeftWide = false,
+  }) {
     if (_config != configuration) {
       clear();
       _config = configuration;
     }
     _visible.clear();
-    for (final slot in _slots(sliver, rows, group)) {
+    for (final slot in _slots(sliver, rows, group, alignLeftWide: alignLeftWide)) {
       final m = slot.message;
       final key = (id: m.senderId, name: m.sender, url: m.senderAvatar);
       final avatar = _senders.putIfAbsent(
@@ -75,11 +76,12 @@ class DesktopHistoryAvatars {
   Iterable<_AvatarSlot> _slots(
     RenderSliverList sliver,
     HistoryRows rows,
-    bool group,
-  ) sync* {
+    bool group, {
+    bool alignLeftWide = false,
+  }) sync* {
     final extent = sliver.geometry!.paintExtent;
     final width = sliver.constraints.crossAxisExtent;
-    if (extent <= 0 || (!group && width < TgDesktopChatMetrics.wideThreshold)) {
+    if (extent <= 0 || (!group && !(alignLeftWide && width >= TgDesktopChatMetrics.wideThreshold))) {
       return;
     }
     const size = TgDesktopChatMetrics.avatarSize;
@@ -101,6 +103,7 @@ class DesktopHistoryAvatars {
         width,
         group: group,
         outgoing: message.outgoing,
+        alignLeftWide: alignLeftWide,
       )) {
         continue;
       }

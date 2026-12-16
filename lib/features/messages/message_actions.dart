@@ -7,7 +7,6 @@ import '../../l10n/strings.dart';
 import '../../ui/dialogs.dart';
 import 'a2ui/page.dart';
 import 'attachment_kind.dart';
-import 'bubbles/bubble_markdown.dart';
 import 'bubbles/chat_markdown.dart';
 import 'controller.dart';
 import 'bubbles/inline_action.dart';
@@ -22,31 +21,8 @@ List<List<InlineAction>> messageActions(
   bool playing = false,
 }) {
   if (message.recalled) return const [];
-  final rows = parseInlineActions(message.buttons);
-  final card = message.a2ui != null;
-  if (message.media?.uri != null) {
-    return rows;
-  }
-  final isHtml = message.html != null;
-  final longMarkdown =
-      message.markdown != null && isLongMarkdownDocument(message.markdown!);
-  if (!card && !isHtml && !longMarkdown) return rows;
-  return [
-    [
-      (
-        label: s(
-          card || isHtml ? 'fullScreenView' : 'readChatDocument',
-        ),
-        kind: card
-            ? InlineActionKind.card
-            : isHtml
-            ? InlineActionKind.html
-            : InlineActionKind.markdown,
-        value: '',
-      ),
-    ],
-    ...rows,
-  ];
+  // A2UI 与 HTML 消息直接在气泡内部绘制「全屏查看」按钮，Markdown 消息直接展示正文，均不再追加外置按钮行。
+  return parseInlineActions(message.buttons);
 }
 
 Future<void> activateMessageAction(

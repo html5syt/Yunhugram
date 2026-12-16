@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatf
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
+import 'desktop_audio.dart';
 
 /// 续录与裁剪在隔离目录内完成。Windows 优先使用 WAV 录音以确保各类麦克风稳定输出音频。
 class ChatVoiceSegments {
@@ -81,16 +82,31 @@ class ChatVoiceSegments {
   String? _ready;
   String _ext = 'm4a';
   int _serial = 0;
+  bool _usingNativeWindows = false;
+  bool get usingNativeWindows => _usingNativeWindows;
 
   String? get ready => _ready;
 
   String _path(int id, [String? ext]) =>
       '${_directory!.path}${Platform.pathSeparator}$id.${ext ?? _ext}';
 
-  Future<void> start(AudioRecorder recorder) async {
+  Future<void> start(AudioRecorder recorder, {String deviceId = ''}) async {
     _directory ??= await (await getTemporaryDirectory()).createTemp(
       'yunhugram-voice-',
     );
+    if (isWindows) {
+      final out = _path(++_serial, 'wav');
+      final ok = await DesktopAudioCapture.startCapture(
+        deviceId: deviceId,
+        path: out,
+      );
+      if (ok) {
+        _usingNativeWindows = true;
+        _ext = 'wav';
+        return;
+      }
+      _usingNativeWindows = false;
+    }
     Object? lastError;
     for (final candidate in _candidates) {
       try {
@@ -105,8 +121,28 @@ class ChatVoiceSegments {
     throw lastError ?? const FileSystemException('无法启动语音录制');
   }
 
+  Future<void> cancelActive(AudioRecorder recorder) async {
+    if (_usingNativeWindows) {
+      _usingNativeWindows = false;
+      await DesktopAudioCapture.cancelCapture();
+      return;
+    }
+    if (await recorder.isRecording()) {
+      await recorder.cancel();
+    }
+  }
+
   Future<String> seal(AudioRecorder recorder) async {
-    final segment = await recorder.stop();
+    String? segment;
+    if (_usingNativeWindows) {
+      _usingNativeWindows = false;
+      final res = await DesktopAudioCapture.stopCapture();
+      if (res != null && res.path.isNotEmpty && res.bytes > 0) {
+        segment = res.path;
+      }
+    } else {
+      segment = await recorder.stop();
+    }
     if (segment == null) throw const FileSystemException('录音没有输出文件');
     final file = File(segment);
     final minBytes = _ext == 'wav' ? 44 : 0;

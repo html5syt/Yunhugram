@@ -37,6 +37,18 @@ std::wstring Utf8ToWide(const std::string& utf8) {
   return wide;
 }
 
+std::string WideToUtf8(const std::wstring& wide) {
+  if (wide.empty()) return {};
+  const int needed = WideCharToMultiByte(
+      CP_UTF8, 0, wide.data(), static_cast<int>(wide.size()), nullptr, 0,
+      nullptr, nullptr);
+  if (needed <= 0) return {};
+  std::string utf8(static_cast<size_t>(needed), '\0');
+  WideCharToMultiByte(CP_UTF8, 0, wide.data(), static_cast<int>(wide.size()),
+                      utf8.data(), needed, nullptr, nullptr);
+  return utf8;
+}
+
 UINT WindowDpi(HWND hwnd) {
   if (hwnd) {
     const UINT dpi = GetDpiForWindow(hwnd);
@@ -86,8 +98,11 @@ LRESULT CALLBACK ChildResizeHitTestProc(HWND hwnd, UINT message, WPARAM wparam,
 }  // namespace
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project,
-                             bool is_secondary_window)
-    : project_(project), is_secondary_window_(is_secondary_window) {}
+                             bool is_secondary_window,
+                             bool is_fullscreen_overlay)
+    : project_(project),
+      is_secondary_window_(is_secondary_window),
+      is_fullscreen_overlay_(is_fullscreen_overlay) {}
 
 FlutterWindow::~FlutterWindow() {}
 
@@ -187,6 +202,70 @@ void FlutterWindow::RegisterTrayAndNotificationChannels() {
       std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
           flutter_controller_->engine()->messenger(), "yunhugram/tray",
           &flutter::StandardMethodCodec::GetInstance());
+  audio_channel_ =
+      std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+          flutter_controller_->engine()->messenger(), "yunhugram/desktop_audio",
+          &flutter::StandardMethodCodec::GetInstance());
+  audio_channel_->SetMethodCallHandler(
+      [this](const flutter::MethodCall<flutter::EncodableValue>& call,
+             std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
+                 result) {
+        const auto& method = call.method_name();
+        if (method == "listInputs") {
+          flutter::EncodableList list;
+          for (const auto& dev : WindowsAudioCapture::ListInputs()) {
+            flutter::EncodableMap item;
+            item[flutter::EncodableValue("id")] =
+                flutter::EncodableValue(WideToUtf8(dev.id));
+            item[flutter::EncodableValue("name")] =
+                flutter::EncodableValue(WideToUtf8(dev.name));
+            item[flutter::EncodableValue("isDefault")] =
+                flutter::EncodableValue(dev.is_default);
+            list.emplace_back(std::move(item));
+          }
+          result->Success(flutter::EncodableValue(std::move(list)));
+          return;
+        }
+        if (method == "startCapture") {
+          std::wstring dev_id;
+          std::wstring out_path;
+          if (const auto* map =
+                  std::get_if<flutter::EncodableMap>(call.arguments())) {
+            dev_id = Utf8ToWide(ReadStringArg(*map, "deviceId", ""));
+            out_path = Utf8ToWide(ReadStringArg(*map, "path", ""));
+          }
+          const bool ok = audio_capture_.Start(dev_id, out_path);
+          result->Success(flutter::EncodableValue(ok));
+          return;
+        }
+        if (method == "getLevel") {
+          result->Success(
+              flutter::EncodableValue(static_cast<double>(audio_capture_.GetLevel())));
+          return;
+        }
+        if (method == "stopCapture") {
+          std::wstring path;
+          uint64_t bytes = 0;
+          uint64_t ms = 0;
+          audio_capture_.Stop(&path, &bytes, &ms);
+          flutter::EncodableMap res;
+          res[flutter::EncodableValue("path")] =
+              flutter::EncodableValue(WideToUtf8(path));
+          res[flutter::EncodableValue("bytes")] =
+              flutter::EncodableValue(static_cast<int64_t>(bytes));
+          res[flutter::EncodableValue("durationMs")] =
+              flutter::EncodableValue(static_cast<int64_t>(ms));
+          result->Success(flutter::EncodableValue(std::move(res)));
+          return;
+        }
+        if (method == "cancelCapture") {
+          audio_capture_.Cancel();
+          result->Success();
+          return;
+        }
+        result->NotImplemented();
+      });
+
   notification_channel_ =
       std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
           flutter_controller_->engine()->messenger(), "yunhugram/notifications",
@@ -366,13 +445,31 @@ bool FlutterWindow::OnCreate() {
 
   HWND hwnd = GetHandle();
   if (hwnd) {
-    // Extend 1px top frame for DWM shadow and rounded corners without standard caption.
-    const MARGINS margins = {0, 0, 1, 0};
-    DwmExtendFrameIntoClientArea(hwnd, &margins);
-    SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
-                 SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER |
-                     SWP_NOACTIVATE);
-    is_maximized_ = (IsZoomed(hwnd) != FALSE);
+    if (is_fullscreen_overlay_) {
+      // 无边框置顶全屏悬浮覆盖当前显示器，与原生图片查看器体验一致。
+      SetWindowLongPtrW(hwnd, GWL_STYLE, WS_POPUP | WS_VISIBLE);
+      SetWindowLongPtrW(hwnd, GWL_EXSTYLE, WS_EX_TOPMOST);
+      POINT cursor{};
+      GetCursorPos(&cursor);
+      HMONITOR mon = MonitorFromPoint(cursor, MONITOR_DEFAULTTONEAREST);
+      MONITORINFO mi{};
+      mi.cbSize = sizeof(mi);
+      RECT r{0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)};
+      if (mon && GetMonitorInfoW(mon, &mi)) {
+        r = mi.rcMonitor;
+      }
+      SetWindowPos(hwnd, HWND_TOPMOST, r.left, r.top, r.right - r.left,
+                   r.bottom - r.top, SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+      is_maximized_ = false;
+    } else {
+      // Extend 1px top frame for DWM shadow and rounded corners without standard caption.
+      const MARGINS margins = {0, 0, 1, 0};
+      DwmExtendFrameIntoClientArea(hwnd, &margins);
+      SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
+                   SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER |
+                       SWP_NOACTIVATE);
+      is_maximized_ = (IsZoomed(hwnd) != FALSE);
+    }
   }
 
   RECT frame = GetClientArea();
@@ -479,6 +576,15 @@ bool FlutterWindow::OnCreate() {
           result->Success(flutter::EncodableValue(ok));
           return;
         }
+        if (method == "openMediaWindow") {
+          bool ok = false;
+          if (const auto* payload =
+                  std::get_if<std::string>(call.arguments())) {
+            ok = SpawnSecondaryWindow(L"--media-viewer", *payload);
+          }
+          result->Success(flutter::EncodableValue(ok));
+          return;
+        }
         if (method == "openMediaOverlay") {
           bool ok = false;
           if (const auto* map =
@@ -555,6 +661,7 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  audio_capture_.Cancel();
   media_overlay_.Close();
   notifications_.CloseAll();
   tray_.Destroy();

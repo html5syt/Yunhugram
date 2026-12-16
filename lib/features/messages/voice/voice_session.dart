@@ -6,7 +6,7 @@ extension _VoiceDraftSession on _ChatVoiceButtonState {
     final recorder = _recorder!;
     // 续录后立即停止时，编码器可能还没有输出 AAC 帧。
     if (_sealed case final previous? when _clock.elapsedMilliseconds < 160) {
-      await recorder.cancel();
+      await _segments.cancelActive(recorder);
       _levels.length = _sealedLevels;
       _clock.reset();
       return previous;
@@ -90,7 +90,8 @@ extension _VoiceDraftSession on _ChatVoiceButtonState {
         if (_closing || _interrupted) return;
         try {
           if (_trimOnResume(draft)) await _trimDraft(draft);
-          await _segments.start(_recorder!);
+          final micId = mounted ? TgPreferences.readOf(context).preferredMicId : '';
+          await _segments.start(_recorder!, deviceId: micId);
         } on Exception {
           if (!_closing && !_interrupted) {
             final restored = _makeDraft(_sealed!);
@@ -102,7 +103,7 @@ extension _VoiceDraftSession on _ChatVoiceButtonState {
           return;
         }
         if (_closing || _interrupted) {
-          await _recorder!.cancel();
+          await _segments.cancelActive(_recorder!);
           return;
         }
         _update(_startSegmentClock);

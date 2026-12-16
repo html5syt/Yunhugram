@@ -7,6 +7,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../../core/client.dart';
 import '../../core/connection_status.dart';
+import 'draft_store.dart';
 import 'models.dart';
 import 'folders/store.dart';
 
@@ -21,10 +22,16 @@ class HomeController {
        folders = ChatFolderStore(accountId),
        connection = ValueNotifier(initialConnection) {
     unawaited(_loadLocalPins());
+    unawaited(ChatDraftStore.instance.bindAccount(accountId));
     _events = client.updates.listen((v) {
       if (v['generation'] != generation) return;
       if (v['@type'] == 'updateConnection') {
         connection.value = readConnectionStatus(v);
+      }
+      if (v['@type'] == 'updateDraft') {
+        final chatId = (v['chatId'] as String?) ?? '';
+        final input = (v['input'] as String?) ?? '';
+        ChatDraftStore.instance.applyRemote(chatId, input);
       }
       if (v['@type'] == 'updateRefresh') {
         _refreshTimer?.cancel();

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/widgets.dart';
 import 'package:path_provider/path_provider.dart';
 import '../core/account_vault.dart';
+import 'instance_lock.dart';
 import '../core/client.dart';
 import '../core/connection_status.dart';
 import '../core/credentials.dart';
@@ -12,14 +13,28 @@ import '../ui/theme/theme.dart';
 
 part 'account_sessions.dart';
 
-enum AppPhase { starting, login, home, error }
+enum AppPhase { starting, login, accountConflict, home, error }
 
 enum AppTheme { system, day, night }
 
 /// 保存应用设置，并把当前账号的会话交给对应页面。
 class AppController extends ChangeNotifier {
-  AppController({Credentials? credentials})
-    : credentials = credentials ?? Credentials();
+  AppController({
+    Credentials? credentials,
+    AccountInstanceLock? instanceLock,
+    this.enforceInstanceLock = true,
+  }) : credentials = credentials ?? Credentials(),
+       instanceLock = instanceLock ?? AccountInstanceLock();
+
+  final AccountInstanceLock instanceLock;
+  final bool enforceInstanceLock;
+  String? conflictAccountId;
+  Set<String> lockedAccountIds = const {};
+
+  bool get _shouldLockInstance =>
+      enforceInstanceLock &&
+      (Platform.isWindows || Platform.isMacOS || Platform.isLinux) &&
+      !WidgetsBinding.instance.runtimeType.toString().contains('Test');
 
   AppPhase phase = AppPhase.starting;
   Locale locale = const Locale('zh');
@@ -118,6 +133,9 @@ class AppController extends ChangeNotifier {
     await _changeAccount(() async {
       final session = _vault?.sessions[id];
       if (session == null) return;
+      if (_shouldLockInstance && !await instanceLock.tryAcquire(id)) {
+        throw const ClientError('accountInUse', '该账号已在另一个窗口中打开');
+      }
       try {
         await _restore(session.token, id);
       } on ClientError catch (e) {
@@ -128,6 +146,35 @@ class AppController extends ChangeNotifier {
         }
         rethrow;
       }
+    });
+  }
+
+  /// 从冲突引导页切换到另一个未在运行中的已保存账号。
+  Future<void> openAccountFromConflict(String id) async {
+    await _changeAccount(() async {
+      final session = _vault?.sessions[id];
+      if (session == null) return;
+      if (_shouldLockInstance && !await instanceLock.tryAcquire(id)) {
+        await _refreshLockedAccounts();
+        warning.value = '该账号已在另一个窗口中打开';
+        return;
+      }
+      conflictAccountId = null;
+      await _restore(session.token, id);
+    });
+  }
+
+  /// 从冲突引导页进入登录新账号流程。
+  void startLoginFromConflict() {
+    if (_disposed) return;
+    phase = AppPhase.login;
+    _notify();
+  }
+
+  /// 重新检测原账号是否已在其他窗口关闭。
+  Future<void> recheckAccountConflict() async {
+    await _changeAccount(() async {
+      await _restoreSaved();
     });
   }
 
@@ -286,6 +333,9 @@ class AppController extends ChangeNotifier {
     bool? powerSavingMode,
     int? connectTimeoutSec,
     int? keepaliveTimeoutSec,
+    String? preferredMicId,
+    bool? alignMessagesLeftWide,
+    String? chatWallpaperUrl,
   }) => applyPreferences(
     preferences.copyWith(
       messageTextSize: messageTextSize,
@@ -326,6 +376,9 @@ class AppController extends ChangeNotifier {
       powerSavingMode: powerSavingMode,
       connectTimeoutSec: connectTimeoutSec,
       keepaliveTimeoutSec: keepaliveTimeoutSec,
+      preferredMicId: preferredMicId,
+      alignMessagesLeftWide: alignMessagesLeftWide,
+      chatWallpaperUrl: chatWallpaperUrl,
     ),
   );
 
@@ -405,6 +458,7 @@ class AppController extends ChangeNotifier {
 
   @override
   void dispose() {
+    unawaited(instanceLock.release());
     _disposed = true;
     unawaited(_subscription?.cancel());
     _core?.dispose();

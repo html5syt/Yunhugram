@@ -52,14 +52,40 @@ extension _AccountSessions on AppController {
     await _acceptSession(response);
   }
 
+  Future<void> _refreshLockedAccounts() async {
+    final ids = _vault?.sessions.keys.toList() ?? const <String>[];
+    final locked = <String>{};
+    for (final id in ids) {
+      if (await instanceLock.isLockedByOther(id)) {
+        locked.add(id);
+      }
+    }
+    lockedAccountIds = locked;
+  }
+
   Future<void> _restoreSaved() async {
     while (!_disposed && _vault?.activeToken != null) {
+      final candidateId = _vault!.activeId;
+      if (_shouldLockInstance &&
+          candidateId != null &&
+          candidateId.isNotEmpty &&
+          !await instanceLock.tryAcquire(candidateId)) {
+        conflictAccountId = candidateId;
+        await _refreshLockedAccounts();
+        if (!_disposed) phase = AppPhase.accountConflict;
+        return;
+      }
       try {
-        await _restore(_vault!.activeToken!, _vault!.activeId);
+        await _restore(_vault!.activeToken!, candidateId);
         return;
       } on ClientError catch (e) {
         if (e.kind != 'sessionExpired') rethrow;
-        _vault = _vault!.remove(_vault!.activeId);
+        if (_shouldLockInstance &&
+            candidateId != null &&
+            instanceLock.heldAccountId == candidateId) {
+          await instanceLock.release();
+        }
+        _vault = _vault!.remove(candidateId);
         await _saveAccounts();
       }
     }
@@ -71,6 +97,13 @@ extension _AccountSessions on AppController {
     final next = response['generation'] as int;
     if (next <= generation) throw SessionClient.changed;
     final value = response['user'] as Map<String, dynamic>;
+    final nextId = (value['id'] as String?) ?? '';
+    if (_shouldLockInstance &&
+        nextId.isNotEmpty &&
+        !await instanceLock.tryAcquire(nextId)) {
+      throw const ClientError('accountInUse', '该账号已在另一个窗口中打开');
+    }
+    conflictAccountId = null;
     _vault = (_vault ?? const AccountVault()).activate(
       AccountProfile.fromJson(value),
       response['token'] as String,
@@ -82,6 +115,21 @@ extension _AccountSessions on AppController {
     phase = AppPhase.home;
     _notify();
     await _saveAccounts();
+    unawaited(_syncWallpaperFromCloud(next));
+  }
+
+  Future<void> _syncWallpaperFromCloud(int sourceGen) async {
+    if (_disposed || client == null) return;
+    try {
+      final data = await client!.request('getChatBackgrounds');
+      if (_disposed || generation != sourceGen) return;
+      final url = (data['globalUrl'] as String?) ?? '';
+      if (url.isNotEmpty && url != preferences.chatWallpaperUrl) {
+        await updatePreferences(chatWallpaperUrl: url);
+      }
+    } catch (_) {
+      // 拉取云端壁纸失败时保持本地已有壁纸。
+    }
   }
 
   Future<void> _leaveAccount(String command) async {
@@ -93,6 +141,9 @@ extension _AccountSessions on AppController {
   }
 
   void _detachSession(int next) {
+    if (_shouldLockInstance) {
+      unawaited(instanceLock.release());
+    }
     _vault = (_vault ?? const AccountVault()).remove(
       activeAccountId ?? _vault?.activeId,
     );

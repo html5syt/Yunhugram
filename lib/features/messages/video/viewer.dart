@@ -12,6 +12,7 @@ import '../../../ui/platform.dart';
 import '../../../ui/progress.dart';
 import '../../../ui/theme/theme.dart';
 import '../attachment_kind.dart';
+import '../media/desktop_media_window.dart';
 import '../media/export.dart';
 import '../media/page.dart';
 import '../media/transfer.dart';
@@ -37,6 +38,15 @@ Future<void> openChatVideo(
     await openChatMedia(context, s, media, details: details);
     return;
   }
+  if (desktop && Platform.isWindows) {
+    final launched = await openDesktopVideoOverlay(
+      media: media,
+      localeCode: s.locale.languageCode,
+      details: details,
+    );
+    if (launched) return;
+    if (!context.mounted) return;
+  }
   await navigator.push<void>(
     PageRouteBuilder(
       opaque: !desktop,
@@ -57,14 +67,28 @@ Widget buildChatVideoViewerPage(
   Strings s,
   ChatMedia media, {
   ({String sender, DateTime sentAt})? details,
-}) => _VideoPage(media, media.uri!, s, details: details);
+  VoidCallback? onRequestClose,
+}) => _VideoPage(
+  media,
+  media.uri!,
+  s,
+  details: details,
+  onRequestClose: onRequestClose,
+);
 
 class _VideoPage extends StatefulWidget {
-  const _VideoPage(this.media, this.uri, this.s, {this.details});
+  const _VideoPage(
+    this.media,
+    this.uri,
+    this.s, {
+    this.details,
+    this.onRequestClose,
+  });
   final ChatMedia media;
   final Uri uri;
   final Strings s;
   final ({String sender, DateTime sentAt})? details;
+  final VoidCallback? onRequestClose;
 
   @override
   State<_VideoPage> createState() => _VideoPageState();
@@ -220,7 +244,10 @@ class _VideoPageState extends State<_VideoPage> {
           subtitle: subtitle,
           controlsVisible: _controls,
           onDownload: _saving ? null : _download,
-          onBackdropTap: desktop ? () => Navigator.pop(context) : null,
+          onClose: widget.onRequestClose,
+          onBackdropTap: desktop
+              ? (widget.onRequestClose ?? () => Navigator.pop(context))
+              : null,
           footer: _ready && !_failed
               ? IgnorePointer(
                   ignoring: !_controls,

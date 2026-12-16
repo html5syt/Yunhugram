@@ -8,7 +8,6 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../../../l10n/strings.dart';
-import '../../../ui/desktop/window_title_bar.dart';
 import '../../../ui/theme/theme.dart';
 import '../attachment_kind.dart';
 import '../video/viewer.dart';
@@ -274,6 +273,44 @@ Future<bool> openNativeMediaViewer({
 }
 
 /// 独立桌面媒体查看器窗口应用根组件：拥有独立标题栏与画廊/缩放/视频播放能力，按 Esc 或关闭直接结束窗口。
+/// 在 Windows 桌面端启动无边框置顶全屏视频悬浮窗，与原生图片查看器保持一致的全屏悬浮体验。
+Future<bool> openDesktopVideoOverlay({
+  required ChatMedia media,
+  required String localeCode,
+  ({String sender, DateTime sentAt})? details,
+}) async {
+  if (kIsWeb ||
+      defaultTargetPlatform != TargetPlatform.windows ||
+      !Platform.isWindows) {
+    return false;
+  }
+  if (WidgetsBinding.instance.runtimeType.toString().contains('Test')) {
+    return false;
+  }
+  if (media.uri == null) return false;
+  try {
+    final payload = DesktopMediaWindowPayload(
+      media: media,
+      isVideo: true,
+      localeCode: localeCode,
+      sender: details?.sender ?? '',
+      sentAtMs: details?.sentAt.millisecondsSinceEpoch ?? 0,
+    );
+    final dir = await getTemporaryDirectory();
+    final file = File(
+      '${dir.path}${Platform.pathSeparator}yunhugram_media_${DateTime.now().microsecondsSinceEpoch}.json',
+    );
+    await file.writeAsString(jsonEncode(payload.toJson()));
+    return await _windowChannel.invokeMethod<bool>(
+          'openMediaWindow',
+          file.path,
+        ) ??
+        false;
+  } catch (_) {
+    return false;
+  }
+}
+
 class DesktopMediaViewerApp extends StatelessWidget {
   const DesktopMediaViewerApp({required this.payload, super.key});
 
@@ -319,17 +356,8 @@ class DesktopMediaViewerApp extends StatelessWidget {
         child: DefaultTextStyle(
           style: Tg.text(14, color: palette.primaryText),
           child: ColoredBox(
-            color: const Color(0xff000000),
-            child: Column(
-              children: [
-                DesktopWindowTitleBar(
-                  title: payload.media.name.isNotEmpty
-                      ? payload.media.name
-                      : 'Yunhugram',
-                ),
-                Expanded(child: child ?? const SizedBox.shrink()),
-              ],
-            ),
+            color: const Color(0xff0a0c10),
+            child: child ?? const SizedBox.shrink(),
           ),
         ),
       ),
@@ -347,7 +375,12 @@ class DesktopMediaViewerApp extends StatelessWidget {
             child: Focus(
               autofocus: true,
               child: payload.isVideo
-                  ? buildChatVideoViewerPage(s, payload.media)
+                  ? buildChatVideoViewerPage(
+                      s,
+                      payload.media,
+                      details: details,
+                      onRequestClose: _closeWindow,
+                    )
                   : ChatMediaViewerPage(
                       s,
                       payload.media,

@@ -10,7 +10,9 @@ import '../../../core/notifications.dart';
 import '../../../l10n/strings.dart';
 import '../../../ui/dialogs.dart';
 import '../../../ui/platform.dart';
+import '../../../ui/theme/preferences.dart';
 import '../../../ui/theme/theme.dart';
+import 'desktop_audio.dart';
 import 'voice_draft.dart';
 import 'voice_recording.dart';
 import 'voice_overlay.dart';
@@ -108,12 +110,20 @@ class _ChatVoiceButtonState extends State<ChatVoiceButton>
   Future<void> _sample() async {
     _sampling = true;
     try {
-      final db = (await _recorder!.getAmplitude()).current;
-      if (!_closing && _clock.isRunning && db.isFinite) {
-        _targetLevel = ((math.pow(10, db / 40) - .06) / .94)
-            .clamp(0, 1)
-            .toDouble();
-        if (ChatVoiceSegments.canPreview) _levels.add(_targetLevel);
+      if (_segments.usingNativeWindows) {
+        final level = await DesktopAudioCapture.getLevel();
+        if (!_closing && _clock.isRunning) {
+          _targetLevel = level;
+          if (ChatVoiceSegments.canPreview) _levels.add(_targetLevel);
+        }
+      } else {
+        final db = (await _recorder!.getAmplitude()).current;
+        if (!_closing && _clock.isRunning && db.isFinite) {
+          _targetLevel = ((math.pow(10, db / 40) - .06) / .94)
+              .clamp(0, 1)
+              .toDouble();
+          if (ChatVoiceSegments.canPreview) _levels.add(_targetLevel);
+        }
       }
     } on Exception {
       // 读不到响度时继续录音，不显示声波变化。
@@ -126,16 +136,19 @@ class _ChatVoiceButtonState extends State<ChatVoiceButton>
   Future<void> _start() async {
     final recorder = _recorder ??= AudioRecorder();
     try {
-      final runtimeOk = await NotificationService.instance
-          .requestRuntimePermission('microphone');
-      if (!runtimeOk || !await recorder.hasPermission()) {
-        _notice('voicePermission');
-        return;
+      if (!ChatVoiceSegments.isWindows) {
+        final runtimeOk = await NotificationService.instance
+            .requestRuntimePermission('microphone');
+        if (!runtimeOk || !await recorder.hasPermission()) {
+          _notice('voicePermission');
+          return;
+        }
       }
       if (!mounted || _cancelled) return;
-      await _segments.start(recorder);
+      final micId = TgPreferences.readOf(context).preferredMicId;
+      await _segments.start(recorder, deviceId: micId);
       if (!mounted || _cancelled) {
-        await recorder.cancel();
+        await _segments.cancelActive(recorder);
         return;
       }
       setState(() => _active = true);
@@ -210,7 +223,9 @@ class _ChatVoiceButtonState extends State<ChatVoiceButton>
       _draft = null;
       await draft?.close();
       if (!send || _elapsed.inMilliseconds < _minimumMilliseconds) {
-        if (live || await _recorder!.isRecording()) await _recorder!.cancel();
+        if (live || _segments.usingNativeWindows || await _recorder!.isRecording()) {
+          await _segments.cancelActive(_recorder!);
+        }
         return;
       }
       final path = live ? await _sealSegment() : await _trimDraft(draft!);

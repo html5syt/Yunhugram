@@ -1,9 +1,12 @@
+import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
 
 import '../../../ui/glass/glass_sampling.dart';
+import '../../../ui/theme/preferences.dart';
 import '../../../ui/theme/theme.dart';
+import '../attachment_kind.dart';
 import 'wallpaper_edge_fade.dart';
 import 'wallpaper_gradient.dart';
 import 'wallpaper_pattern.dart';
@@ -101,19 +104,44 @@ class _ChatWallpaperState extends State<ChatWallpaper>
   }
 
   @override
-  Widget build(BuildContext context) => Stack(
-    alignment: Alignment.topLeft,
-    fit: StackFit.expand,
-    children: [
-      TgGlassBoxSource(
-        child: CustomPaint(
-          painter: _WallpaperPainter(_gradient, _pattern),
-          isComplex: true,
-        ),
-      ),
-      _WallpaperScope(gradient: _gradient, child: widget.child),
-    ],
-  );
+  Widget build(BuildContext context) {
+    final custom = TgPreferences.of(context).chatWallpaperUrl;
+    final dark = TgTheme.of(context).brightness == Brightness.dark;
+    Widget background = CustomPaint(
+      painter: _WallpaperPainter(_gradient, _pattern),
+      isComplex: true,
+    );
+    if (custom.isNotEmpty) {
+      final img = custom.startsWith('http://') || custom.startsWith('https://')
+          ? Image.network(
+              custom,
+              headers: chatMediaHeaders,
+              fit: BoxFit.cover,
+              gaplessPlayback: true,
+              errorBuilder: (_, _, _) => background,
+            )
+          : Image.file(
+              File(custom),
+              fit: BoxFit.cover,
+              gaplessPlayback: true,
+              errorBuilder: (_, _, _) => background,
+            );
+      background = dark
+          ? Stack(
+              fit: StackFit.expand,
+              children: [img, const ColoredBox(color: Color(0x66000000))],
+            )
+          : img;
+    }
+    return Stack(
+      alignment: Alignment.topLeft,
+      fit: StackFit.expand,
+      children: [
+        TgGlassBoxSource(child: background),
+        _WallpaperScope(gradient: _gradient, child: widget.child),
+      ],
+    );
+  }
 }
 
 class _WallpaperScope extends InheritedWidget {

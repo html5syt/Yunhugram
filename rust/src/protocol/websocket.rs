@@ -21,3 +21,12 @@ pub struct WsWrapper {
     #[prost(message, optional, tag = "2")]
     pub data: Option<AnyData>,
 }
+
+/// 云湖 WebSocket 多端实时草稿同步负载（cmd = draft_input）。
+#[derive(Clone, PartialEq, Message)]
+pub struct MsgInput {
+    #[prost(string, tag = "1")]
+    pub chat_id: String,
+    #[prost(string, tag = "2")]
+    pub input: String,
+}

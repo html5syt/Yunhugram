@@ -12,6 +12,7 @@ import '../../ui/theme/theme_reveal.dart';
 import '../messages/wallpaper/wallpaper.dart';
 import '../profile/subpage.dart';
 import 'accent_picker.dart';
+import 'wallpaper_section.dart';
 import 'card.dart';
 import 'chat_messages_section.dart';
 import 'row.dart';
@@ -111,6 +112,8 @@ class _AppearancePageState extends State<AppearancePage> {
                     s,
                   ),
           ),
+          const SizedBox(height: 12),
+          ChatWallpaperSettingsSection(app: widget.app, strings: s),
           const SizedBox(height: 12),
           SettingsSectionCard(
             header: s('messageTextSize'),

@@ -5,6 +5,7 @@ import '../../core/client.dart';
 import '../../l10n/strings.dart';
 import '../../ui/controls/menu.dart';
 import '../../ui/dialogs.dart';
+import '../../ui/toast.dart';
 import 'a2ui/page.dart';
 import 'attachment_kind.dart';
 import 'bubbles/chat_markdown.dart';
@@ -220,7 +221,7 @@ Future<void> showMessageContextMenu({
     case 'copyLink':
       if (firstLink != null) {
         await Clipboard.setData(ClipboardData(text: firstLink));
-        if (context.mounted) await noticeTg(context, strings, strings('copied'));
+        if (context.mounted) showTgToast(context, strings('copied'));
       }
     case 'openMedia':
       if (media != null && media.uri != null) {
@@ -242,7 +243,7 @@ Future<void> showMessageContextMenu({
             'url': media.uri!.toString(),
           });
           if (context.mounted) {
-            await noticeTg(context, strings, strings('addedToExpressions'));
+            showTgToast(context, strings('addedToExpressions'));
           }
         } on ClientError catch (e) {
           if (context.mounted) await noticeTg(context, strings, e.message);

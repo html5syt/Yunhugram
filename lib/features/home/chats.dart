@@ -9,6 +9,7 @@ import '../../ui/painting/desktop_dialog_style.dart';
 import '../../ui/platform.dart';
 import '../../ui/theme/theme.dart';
 import 'controller.dart';
+import 'draft_store.dart';
 import 'folders/store.dart';
 import 'models.dart';
 import 'conversation_cell.dart';
@@ -100,6 +101,7 @@ class _ChatsViewState extends State<ChatsView> with WidgetsBindingObserver {
       animation: Listenable.merge([
         controller.chatLoading,
         controller.chatError,
+        ChatDraftStore.instance,
       ]),
       builder: (context, _) {
         final rows = widget.slice.rows;
@@ -134,8 +136,16 @@ class _ChatsViewState extends State<ChatsView> with WidgetsBindingObserver {
             itemCount: rows.length,
             itemBuilder: (context, i) {
               final c = rows[i];
+              final draftText = ChatDraftStore.instance
+                  .draftOf(c.peer.id)
+                  .replaceAll(RegExp(r'\s+'), ' ')
+                  .trim();
               return homeConversationCell(
                 c,
+                draftPrefix: draftText.isNotEmpty
+                    ? '${strings('draftPrefix')}: '
+                    : '',
+                draftPreview: draftText.isNotEmpty ? draftText : null,
                 time: mobile
                     ? androidDialogDateLabel(
                         strings,

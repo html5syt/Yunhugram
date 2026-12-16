@@ -39,8 +39,8 @@ class TgThemeRevealHost extends StatefulWidget {
 
 class _TgThemeRevealHostState extends State<TgThemeRevealHost>
     with SingleTickerProviderStateMixin {
-  static const _softEdge = 0.4;
-  static const _duration = Duration(milliseconds: 450);
+  static const _softEdge = 0.22;
+  static const _duration = Duration(milliseconds: 680);
 
   final _boundaryKey = GlobalKey();
   late final _controller = AnimationController(vsync: this, duration: _duration);
@@ -113,6 +113,9 @@ class _TgThemeRevealHostState extends State<TgThemeRevealHost>
       setState(() {});
       await apply();
       if (!mounted) return;
+      // 等新主题完成首帧绘制再启动圆形扩散，避免动画期间底层仍是旧主题或被首帧耗时吃掉。
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted || _snapshot == null) return;
       await _controller.forward(from: 0);
     } catch (_) {
       image?.dispose();
@@ -145,7 +148,7 @@ class _TgThemeRevealHostState extends State<TgThemeRevealHost>
               child: AnimatedBuilder(
                 animation: _controller,
                 builder: (context, _) {
-                  final t = Curves.easeInOutQuad.transform(_controller.value);
+                  final t = Curves.easeInOutCubic.transform(_controller.value);
                   return CustomPaint(
                     painter: _ThemeRevealPainter(
                       snapshot: snapshot,

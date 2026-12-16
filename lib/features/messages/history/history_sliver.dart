@@ -5,6 +5,7 @@ import '../../../l10n/strings.dart';
 import '../../../ui/desktop/desktop_chat_metrics.dart';
 import '../../../ui/painting/text_layout.dart';
 import '../../../ui/service_label.dart';
+import '../../../ui/theme/preferences.dart';
 import 'history_avatars.dart';
 import 'history_rows.dart';
 import 'history_top_layer.dart';
@@ -45,6 +46,7 @@ class HistorySliver extends SliverList {
           direction: Directionality.of(context),
           locale: Localizations.maybeLocaleOf(context),
         ),
+        alignLeftWide: TgPreferences.of(context).alignMessagesLeftWide,
       );
 
   @override
@@ -86,6 +88,7 @@ class RenderHistorySliver extends RenderSliverList {
   RenderBox? _coveredDate;
   bool _desktop = false;
   bool _group = false;
+  bool _alignLeftWide = false;
   ImageConfiguration? _avatarConfig;
   DesktopHistoryAvatars? _avatars;
 
@@ -111,8 +114,9 @@ class RenderHistorySliver extends RenderSliverList {
     double topObstruction,
     bool group,
     ImageConfiguration? avatarConfig,
-    CellEnvironment environment,
-  ) {
+    CellEnvironment environment, {
+    bool alignLeftWide = false,
+  }) {
     if (_environment == environment &&
         _rows == rows &&
         _avatarConfig == avatarConfig &&
@@ -125,6 +129,7 @@ class RenderHistorySliver extends RenderSliverList {
     _desktop = avatarConfig != null;
     _avatarConfig = avatarConfig;
     _group = group;
+    _alignLeftWide = alignLeftWide;
     if (!_desktop) {
       _avatars?.clear();
       _avatars = null;
@@ -181,7 +186,7 @@ class RenderHistorySliver extends RenderSliverList {
     if (_avatarConfig case final config?) {
       (_avatars ??= DesktopHistoryAvatars(
         markNeedsPaint,
-      )).layout(this, _rows, _group, config, _environment!);
+      )).layout(this, _rows, _group, config, _environment!, alignLeftWide: _alignLeftWide);
     }
   }
 

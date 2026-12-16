@@ -1,8 +1,11 @@
+import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
 
+import '../../../ui/theme/preferences.dart';
 import '../../../ui/theme/theme.dart';
+import '../attachment_kind.dart';
 import 'desktop_wallpaper_pattern.dart';
 
 /// 以整个聊天栏为壁纸坐标系，滚动和输入不重绘壁纸。
@@ -119,14 +122,41 @@ class _DesktopChatWallpaperState extends State<DesktopChatWallpaper>
     super.dispose();
   }
 
+  Widget _buildCustomWallpaper(String source) {
+    final Widget img = source.startsWith('http://') || source.startsWith('https://')
+        ? Image.network(
+            source,
+            headers: chatMediaHeaders,
+            fit: BoxFit.cover,
+            gaplessPlayback: true,
+            errorBuilder: (_, _, _) =>
+                ColoredBox(color: _dark ? _night : _dayFallback),
+          )
+        : Image.file(
+            File(source),
+            fit: BoxFit.cover,
+            gaplessPlayback: true,
+            errorBuilder: (_, _, _) =>
+                ColoredBox(color: _dark ? _night : _dayFallback),
+          );
+    if (!_dark) return img;
+    return Stack(
+      fit: StackFit.expand,
+      children: [img, const ColoredBox(color: Color(0x66000000))],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final custom = TgPreferences.of(context).chatWallpaperUrl;
     final drawing = _dark ? null : _drawing;
     return Stack(
       fit: StackFit.expand,
       children: [
         RepaintBoundary(
-          child: drawing == null
+          child: custom.isNotEmpty
+              ? _buildCustomWallpaper(custom)
+              : drawing == null
               ? ColoredBox(color: _dark ? _night : _dayFallback)
               : CustomPaint(
                   painter: _DesktopWallpaperPainter(

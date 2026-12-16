@@ -14,7 +14,7 @@ void main(List<String> args) {
     return;
   }
   final detachedPeer = parseDetachedChatArg(args);
-  final controller = AppController();
+  final controller = AppController(enforceInstanceLock: detachedPeer == null);
   runApp(YunhugramApp(controller: controller, detachedPeer: detachedPeer));
   unawaited(controller.initialize());
 }

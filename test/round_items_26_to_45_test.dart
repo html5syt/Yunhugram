@@ -14,7 +14,6 @@ import 'package:yunhugram/features/home/models.dart';
 import 'package:yunhugram/features/home/toolbar.dart';
 import 'package:yunhugram/features/messages/a2ui/document.dart';
 import 'package:yunhugram/features/messages/bubbles/bubble.dart';
-import 'package:yunhugram/features/messages/bubbles/inline_action.dart';
 import 'package:yunhugram/features/messages/controller.dart';
 import 'package:yunhugram/features/messages/emoji/data.dart';
 import 'package:yunhugram/features/messages/emoji/panel.dart';
@@ -97,7 +96,7 @@ void main() {
   const zh = Strings(Locale('zh'));
   const en = Strings(Locale('en'));
 
-  test('26: A2UI 与 HTML 消息直接生成全屏查看按钮', () {
+  test('26: A2UI 与 HTML 不追加外置按钮，Markdown 不显示展开全文按钮', () {
     final a2uiMsg = parseChatMessage({
       'msgId': 'a1',
       'msgSeq': 1,
@@ -116,16 +115,22 @@ void main() {
       'direction': 'left',
       'content': {'text': '<h1>公告</h1><p>正文</p>'},
     });
+    final longMd = parseChatMessage({
+      'msgId': 'md1',
+      'msgSeq': 3,
+      'sendTimestampMs': 3000,
+      'recallTimestamp': 0,
+      'contentType': 3,
+      'direction': 'left',
+      'content': {'text': List.filled(30, '**重要内容** 这是长 Markdown 文档').join('\n')},
+    });
 
-    final a2uiRows = messageActions(a2uiMsg, zh);
-    final htmlRows = messageActions(htmlMsg, zh);
-    expect(a2uiRows.first.first.kind, InlineActionKind.card);
-    expect(a2uiRows.first.first.label, zh('fullScreenView'));
-    expect(htmlRows.first.first.kind, InlineActionKind.html);
-    expect(htmlRows.first.first.label, zh('fullScreenView'));
+    expect(messageActions(a2uiMsg, zh), isEmpty);
+    expect(messageActions(htmlMsg, zh), isEmpty);
+    expect(messageActions(longMd, zh), isEmpty);
   });
 
-  testWidgets('26 & 29: 群看板全部视图点击全屏查看直接跳转到对应看板选项卡', (tester) async {
+  testWidgets('26 & 29: 群看板 A2UI 气泡内直接点击全屏查看跳转到对应选项卡', (tester) async {
     int? selectedTab;
     await tester.pumpWidget(
       _wrap(
@@ -155,14 +160,15 @@ void main() {
     await tester.pump();
 
     expect(find.text('全部'), findsOneWidget);
-    final bubbles = tester.widgetList<MessageBubble>(find.byType(MessageBubble)).toList();
-    expect(bubbles, isNotEmpty);
-    final firstAction = bubbles.first.actions.first.first;
-    expect(firstAction.label, zh('fullScreenView'));
-    final bubbleRect = tester.getRect(find.byType(MessageBubble).first);
-    await tester.tapAt(Offset(bubbleRect.left + 80, bubbleRect.bottom - 18));
+    final a2uiBubbleFinder = find.byKey(const ValueKey('board_bubble_1'));
+    expect(a2uiBubbleFinder, findsOneWidget);
+    final a2uiBubble = tester.widget<MessageBubble>(a2uiBubbleFinder);
+    expect(a2uiBubble.actions, isEmpty);
+    expect(a2uiBubble.onMedia, isNotNull);
+    final rect = tester.getRect(a2uiBubbleFinder);
+    await tester.tapAt(Offset(rect.left + 120, rect.center.dy));
     await tester.pump();
-    expect(selectedTab, isNotNull);
+    expect(selectedTab, 1);
   });
 
   testWidgets('27: 图片缩略图未加载完成时点击不触发全屏预览', (tester) async {

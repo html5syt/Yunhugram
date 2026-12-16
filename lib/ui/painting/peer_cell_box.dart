@@ -23,6 +23,7 @@ typedef PeerCellData = ({
   String id,
   String title,
   String subtitle,
+  String draftPrefix,
   String avatar,
   String time,
   int unread,
@@ -41,6 +42,7 @@ class RenderPeerCell extends TgCellBox implements MouseTrackerAnnotation {
   late CellEnvironment _env;
   late ImageConfiguration _configuration;
   final _title = TgTextLayout(),
+      _draftPrefix = TgTextLayout(),
       _subtitle = TgTextLayout(),
       _time = TgTextLayout();
   final _avatar = AvatarLayout();
@@ -242,6 +244,7 @@ class RenderPeerCell extends TgCellBox implements MouseTrackerAnnotation {
   void dispose() {
     _avatar.dispose();
     _title.dispose();
+    _draftPrefix.dispose();
     _subtitle.dispose();
     _time.dispose();
     _badges.dispose();

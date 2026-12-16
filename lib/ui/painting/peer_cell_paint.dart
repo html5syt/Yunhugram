@@ -18,14 +18,14 @@ extension _PeerCellPaint on RenderPeerCell {
       _env,
       width - (_time.width > 0 ? _time.width + 7 : 0) - (data.muted ? 18 : 0),
     );
-    _subtitle.layout(
-      data.subtitle,
-      _desktopPeer
-          ? tgDesktopText(style.subtitleSize, DesktopContactColors.day.status)
-          : Tg.text(style.subtitleSize, color: Tg.muted),
-      _env,
-      width - _badges.reservedWidth - (data.pinned ? 22 : 0),
-    );
+    final subAvail = width - _badges.reservedWidth - (data.pinned ? 22 : 0);
+    final subStyle = _desktopPeer
+        ? tgDesktopText(style.subtitleSize, DesktopContactColors.day.status)
+        : Tg.text(style.subtitleSize, color: Tg.muted);
+    final draftW = data.draftPrefix.isNotEmpty
+        ? (_draftPrefix..layout(data.draftPrefix, subStyle, _env, subAvail * 0.45)).width
+        : 0.0;
+    _subtitle.layout(data.subtitle, subStyle, _env, math.max(0.0, subAvail - draftW));
   }
 
   void _layoutDesktopDialog(PeerCellData data, double width) {
@@ -38,12 +38,12 @@ extension _PeerCellPaint on RenderPeerCell {
       _env,
       width - (_time.width > 0 ? _time.width + 5 : 0) - data.desktopKind.space,
     );
-    _subtitle.layout(
-      data.subtitle,
-      tgDesktopText(style.subtitleSize, palette.detail),
-      _env,
-      width - _badges.reservedWidth - (data.pinned ? 22 : 0),
-    );
+    final subAvail = width - _badges.reservedWidth - (data.pinned ? 22 : 0);
+    final subStyle = tgDesktopText(style.subtitleSize, palette.detail);
+    final draftW = data.draftPrefix.isNotEmpty
+        ? (_draftPrefix..layout(data.draftPrefix, subStyle, _env, subAvail * 0.45)).width
+        : 0.0;
+    _subtitle.layout(data.subtitle, subStyle, _env, math.max(0.0, subAvail - draftW));
     _badges.alignToSubtitle(_subtitle.alphabeticBaseline);
     // 标题和日期共用基线。
     _dateTop =
@@ -127,14 +127,36 @@ extension _PeerCellPaint on RenderPeerCell {
           contact?.title ??
           (isDialog ? dialog.title : _palette.primaryText),
     );
-    _subtitle.paint(
-      canvas,
-      Offset(_x(style.textX, _subtitle.width), style.subtitleY + extra),
-      color:
-          palette?.detail ??
-          contact?.detail(highlighted) ??
-          (isDialog ? dialog.preview : _palette.secondaryText),
-    );
+    final subColor =
+        palette?.detail ??
+        contact?.detail(highlighted) ??
+        (isDialog ? dialog.preview : _palette.secondaryText);
+    if (data.draftPrefix.isNotEmpty) {
+      final draftColor = data.selected && palette != null
+          ? palette.detail
+          : (_palette.brightness == Brightness.dark
+              ? const Color(0xffef5b5b)
+              : const Color(0xffdd4b39));
+      _draftPrefix.paint(
+        canvas,
+        Offset(_x(style.textX, _draftPrefix.width), style.subtitleY + extra),
+        color: draftColor,
+      );
+      _subtitle.paint(
+        canvas,
+        Offset(
+          _x(style.textX + _draftPrefix.width, _subtitle.width),
+          style.subtitleY + extra,
+        ),
+        color: subColor,
+      );
+    } else {
+      _subtitle.paint(
+        canvas,
+        Offset(_x(style.textX, _subtitle.width), style.subtitleY + extra),
+        color: subColor,
+      );
+    }
     _time.paint(
       canvas,
       Offset(

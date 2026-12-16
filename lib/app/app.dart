@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import '../features/auth/account_conflict_page.dart';
 import '../features/auth/page.dart';
 import '../features/home/models.dart';
 import '../features/home/page.dart';
@@ -144,6 +145,17 @@ class _Root extends StatelessWidget {
           strings: s,
           onAuthenticated: controller.authenticated,
           onLanguage: controller.toggleLanguage,
+        );
+      case AppPhase.accountConflict:
+        content = AccountConflictPage(
+          strings: s,
+          accounts: controller.accounts.toList(),
+          lockedIds: controller.lockedAccountIds,
+          busy: controller.changingAccount,
+          conflictAccountId: controller.conflictAccountId,
+          onSelectAccount: controller.openAccountFromConflict,
+          onLoginNew: controller.startLoginFromConflict,
+          onRecheck: controller.recheckAccountConflict,
         );
       case AppPhase.home:
         final detached = detachedPeer;

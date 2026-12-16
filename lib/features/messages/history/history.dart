@@ -18,6 +18,7 @@ import '../attachment_kind.dart';
 import 'package:flutter/gestures.dart' show kPrimaryMouseButton;
 import 'package:flutter/services.dart' show HardwareKeyboard;
 import '../a2ui/page.dart';
+import '../bubbles/chat_markdown.dart';
 import '../media/file_downloads.dart';
 import '../media/page.dart';
 import '../../../ui/theme/preferences.dart';

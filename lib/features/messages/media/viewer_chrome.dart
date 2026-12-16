@@ -20,6 +20,7 @@ class ChatMediaViewer extends StatelessWidget {
     this.controlsVisible = true,
     this.onDownload,
     this.onBackdropTap,
+    this.onClose,
     this.footer,
     super.key,
   });
@@ -31,6 +32,7 @@ class ChatMediaViewer extends StatelessWidget {
   final bool controlsVisible;
   final VoidCallback? onDownload;
   final VoidCallback? onBackdropTap;
+  final VoidCallback? onClose;
   final Widget? footer;
 
   static const white = Color(0xffffffff);
@@ -42,7 +44,7 @@ class ChatMediaViewer extends StatelessWidget {
     final duration = reduced
         ? Duration.zero
         : Duration(milliseconds: desktop && !controlsVisible ? 600 : 200);
-    void close() => Navigator.pop(context);
+    void close() => (onClose ?? () => Navigator.pop(context))();
     final flight = MediaViewerFlight.maybeOf(context);
     Widget fading(Widget child, Animation<double>? opacity) => FadeTransition(
       opacity: opacity ?? kAlwaysCompleteAnimation,

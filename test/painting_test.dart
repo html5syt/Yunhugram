@@ -13,6 +13,7 @@ import 'package:yunhugram/features/messages/message.dart';
 import 'package:yunhugram/features/messages/wallpaper/wallpaper.dart';
 import 'package:yunhugram/l10n/strings.dart';
 import 'package:yunhugram/ui/controls/list_cell.dart';
+import 'package:yunhugram/ui/theme/preferences.dart';
 import 'package:yunhugram/ui/theme/theme.dart';
 import 'package:yunhugram/ui/painting/text_layout.dart';
 
@@ -227,11 +228,18 @@ void main() {
       desktop: true,
       desktopTime: '12:00',
     );
-    Future<void> mount(double width, TgPalette palette) => tester.pumpWidget(
+    Future<void> mount(
+      double width,
+      TgPalette palette, {
+      bool alignLeftWide = false,
+    }) => tester.pumpWidget(
       _frame(
-        TgTheme(
-          palette: palette,
-          child: SizedBox(width: width, child: bubble),
+        TgPreferences(
+          data: TgPreferencesData(alignMessagesLeftWide: alignLeftWide),
+          child: TgTheme(
+            palette: palette,
+            child: SizedBox(width: width, child: bubble),
+          ),
         ),
       ),
     );
@@ -257,7 +265,9 @@ void main() {
     expect(tester.renderObject(row), same(box));
     expect(box.size.height, height);
     expect(shape(const Color(0xff2b5278)).right, 544);
-    await mount(900, TgTheme.night);
+    await mount(900, TgTheme.night, alignLeftWide: false);
+    expect(shape(const Color(0xff2b5278)).right, 844);
+    await mount(900, TgTheme.night, alignLeftWide: true);
     expect(shape(const Color(0xff2b5278)).left, 56);
   });
 

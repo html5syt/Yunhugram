@@ -112,10 +112,12 @@ class MessageBubble extends LeafRenderObjectWidget {
     final media = data.media;
     final card = !hideRecalledBody && media?.uri != null ? media : null;
     final A2uiBubbleCard? a2uiCard =
-        !hideRecalledBody && card == null && data.a2ui != null
+        !hideRecalledBody &&
+            card == null &&
+            (data.a2ui != null || data.html != null)
         ? (
-            title: _a2uiTitle(data, strings),
-            subtitle: strings('a2uiTapToOpen'),
+            title: strings('fullScreenView'),
+            subtitle: '',
           )
         : null;
     box.configureRecalledMark(
@@ -168,7 +170,7 @@ class MessageBubble extends LeafRenderObjectWidget {
                     : null,
               )
             : a2uiCard != null
-            ? (frame: false, aspect: null, fixedWidth: 232.0)
+            ? (frame: false, aspect: null, fixedWidth: 172.0)
             : null,
         sender: group && !data.outgoing && !joinAbove ? data.sender : '',
         role: joinAbove ? '' : senderRole,
@@ -186,8 +188,9 @@ class MessageBubble extends LeafRenderObjectWidget {
         locale: Localizations.maybeLocaleOf(context),
       ),
       desktop: desktop,
-      textSize: TgPreferences.of(context).messageTextSize,
-      cornerRadius: TgPreferences.of(context).bubbleRadius,
+      textSize: prefs.messageTextSize,
+      cornerRadius: prefs.bubbleRadius,
+      alignLeftWide: prefs.alignMessagesLeftWide,
       tail: joinBelow ? null : tail,
     );
   }
@@ -218,17 +221,4 @@ class MessageBubble extends LeafRenderObjectWidget {
     BuildContext context,
     RenderMessageBubble renderObject,
   ) => _configure(context, renderObject);
-}
-
-String _a2uiTitle(ChatMessage data, Strings strings) {
-  final raw = (data.a2ui?.$2 ?? '').trim();
-  if (raw.isNotEmpty) {
-    final first = raw.split(RegExp(r'\r?\n')).first.trim();
-    if (first.isNotEmpty) {
-      return first.length > 36 ? '${first.substring(0, 36)}…' : first;
-    }
-  }
-  return data.sender.isNotEmpty
-      ? '${data.sender} ${strings('chatBotCard')}'
-      : strings('chatBotCard');
 }

@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import 'desktop/desktop_chat_metrics.dart';
 import 'painting/desktop_text.dart';
 import 'painting/text_layout.dart';
+import 'theme/preferences.dart';
 import 'theme/theme.dart';
 
 /// 用同一个画布绘制聊天中的单行系统标签和圆角底色。
@@ -23,6 +24,7 @@ class TgServiceLabel extends LeafRenderObjectWidget {
   void _configure(BuildContext context, RenderServiceLabel box) {
     box.surface = surface;
     box.desktopBackground = desktopBackground;
+    box.alignLeftWide = TgPreferences.of(context).alignMessagesLeftWide;
     box.configure(label, heading, (
       scale: MediaQuery.textScalerOf(context),
       direction: Directionality.of(context),
@@ -53,6 +55,13 @@ class RenderServiceLabel extends RenderBox {
   bool _configured = false;
   TgServiceLabelSurface? _surface;
   Color? _desktopBackground;
+  bool _alignLeftWide = false;
+
+  set alignLeftWide(bool value) {
+    if (_alignLeftWide == value) return;
+    _alignLeftWide = value;
+    markNeedsLayout();
+  }
 
   set desktopBackground(Color? value) {
     if (_desktopBackground == value) return;
@@ -183,11 +192,13 @@ class TgServiceLabelLayout {
   Size _layoutDesktop(
     String label,
     CellEnvironment environment,
-    BoxConstraints constraints,
-  ) {
+    BoxConstraints constraints, {
+    bool alignLeftWide = false,
+  }) {
     // 宽栏模式下，日期居中于左侧消息区域，而不是整个聊天栏。
     final lane =
         constraints.hasBoundedWidth &&
+            alignLeftWide &&
             constraints.maxWidth >= TgDesktopChatMetrics.wideThreshold
         ? TgDesktopChatMetrics.wideLane
         : constraints.maxWidth;

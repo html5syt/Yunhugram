@@ -87,6 +87,116 @@ impl Engine {
                     )
                     .await
             }
+            "syncDraft" => {
+                let chat_id = required(args, "chatId")?;
+                let input = args["input"].as_str().unwrap_or_default();
+                let frame = json!({
+                    "seq": uuid::Uuid::new_v4().simple().to_string(),
+                    "cmd": "inputInfo",
+                    "data": {
+                        "chatId": chat_id,
+                        "input": input,
+                        "deviceId": self.config.device_id,
+                    }
+                });
+                let sent = self
+                    .socket
+                    .as_ref()
+                    .map(|conn| conn.send_text(frame.to_string()))
+                    .unwrap_or(false);
+                Ok(json!({"sent": sent}))
+            }
+            "getChatBackgrounds" => {
+                let data = self
+                    .net
+                    .json("v1/chat-background/list", &self.token, json!({}))
+                    .await?;
+                let mut global_url = String::new();
+                let list: Vec<Value> = data["list"]
+                    .as_array()
+                    .map(|arr| {
+                        arr.iter()
+                            .filter(|b| b["delFlag"].as_i64().unwrap_or(0) == 0)
+                            .map(|b| {
+                                let chat_id = b["chatId"].as_str().unwrap_or_default();
+                                let img_url = b["imgUrl"].as_str().unwrap_or_default();
+                                if chat_id == "all" && !img_url.is_empty() {
+                                    global_url = img_url.to_owned();
+                                }
+                                json!({
+                                    "id": b["id"].as_i64().unwrap_or(0),
+                                    "userId": b["userId"].as_str().unwrap_or_default(),
+                                    "chatId": chat_id,
+                                    "imgUrl": img_url,
+                                    "updateTime": b["updateTime"].as_i64().unwrap_or(0),
+                                })
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                Ok(json!({"list": list, "globalUrl": global_url}))
+            }
+            "setChatBackground" => {
+                let chat_id = args["chatId"]
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("all");
+                let key = if let Some(path) = args["path"].as_str().filter(|s| !s.is_empty()) {
+                    let bytes = std::fs::read(path)
+                        .map_err(|_| CoreError::new("request", "无法读取所选壁纸文件"))?;
+                    if bytes.len() > 20 * 1024 * 1024 {
+                        return Err(CoreError::new("request", "壁纸图片过大，请选择 20MB 以内的图片"));
+                    }
+                    let ext = if bytes.starts_with(b"\xff\xd8\xff") {
+                        "jpg"
+                    } else if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+                        "png"
+                    } else if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
+                        "webp"
+                    } else {
+                        return Err(CoreError::new("request", "请选择 JPG、PNG 或 WebP 图片"));
+                    };
+                    crate::uploads::upload(
+                        &self.net,
+                        &self.token,
+                        "v1/misc/qiniu-token",
+                        bytes,
+                        ext,
+                    )
+                    .await?
+                } else {
+                    let raw = args["url"].as_str().unwrap_or_default().trim();
+                    if raw.is_empty() {
+                        String::new()
+                    } else if let Some(stripped) = raw
+                        .strip_prefix("https://chat-img.jwznb.com/")
+                        .or_else(|| raw.strip_prefix("http://chat-img.jwznb.com/"))
+                    {
+                        stripped.split('?').next().unwrap_or(stripped).to_owned()
+                    } else {
+                        raw.to_owned()
+                    }
+                };
+                self.net
+                    .json(
+                        "v1/chat-background/edit",
+                        &self.token,
+                        json!({
+                            "userId": self.user.as_ref().map(|u| u.id.as_str()).unwrap_or_default(),
+                            "chatId": chat_id,
+                            "url": key,
+                        }),
+                    )
+                    .await?;
+                let full_url = if key.is_empty() {
+                    String::new()
+                } else if key.starts_with("http://") || key.starts_with("https://") {
+                    key.clone()
+                } else {
+                    format!("https://chat-img.jwznb.com/{key}")
+                };
+                Ok(json!({"url": full_url, "key": key}))
+            }
             "createBot" => {
                 let request = crate::protocol::CreateBot {
                     name: required(args, "name")?.into(),

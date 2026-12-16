@@ -1,5 +1,5 @@
 //! 云湖 WebSocket 登录、连接保活与自动重连；更新通过共享队列返回 Dart。
-use crate::{network::WS_URL, protocol::WsWrapper};
+use crate::{network::WS_URL, protocol::{MsgInput, WsWrapper}};
 use futures_util::{SinkExt, StreamExt};
 use prost::Message;
 use serde_json::{Value, json};
@@ -11,7 +11,7 @@ use std::{
     },
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
-use tokio::{sync::Notify, task::JoinHandle};
+use tokio::{sync::{Notify, mpsc}, task::JoinHandle};
 use tokio_tungstenite::{connect_async, tungstenite::Message as Frame};
 
 pub type Updates = Arc<Mutex<VecDeque<Value>>>;
@@ -82,9 +82,16 @@ impl RetryControl {
     }
 }
 
-/// 每个账号持有一个连接任务，销毁时断开。
+/// 每个账号持有一个连接任务与上行发送通道，销毁时断开。
 pub struct Connection {
     task: JoinHandle<()>,
+    outgoing: mpsc::UnboundedSender<String>,
+}
+
+impl Connection {
+    pub fn send_text(&self, payload: String) -> bool {
+        self.outgoing.send(payload).is_ok()
+    }
 }
 
 impl Drop for Connection {
@@ -103,10 +110,11 @@ pub fn start(
     retry: Arc<Notify>,
     timeouts: Timeouts,
 ) -> Connection {
+    let (outgoing, rx) = mpsc::unbounded_channel();
     let task = tokio::spawn(run(
-        queue, user_id, token, device, platform, generation, retry, timeouts,
+        queue, user_id, token, device, platform, generation, retry, timeouts, rx,
     ));
-    Connection { task }
+    Connection { task, outgoing }
 }
 
 async fn run(
@@ -118,6 +126,7 @@ async fn run(
     generation: u64,
     retry: Arc<Notify>,
     timeouts: Timeouts,
+    mut outgoing_rx: mpsc::UnboundedReceiver<String>,
 ) {
     let mut delay = 1u64;
     let mut silent_reconnecting = false;
@@ -147,6 +156,11 @@ async fn run(
                 let mut online = false;
                 loop {
                     tokio::select! {
+                        Some(payload) = outgoing_rx.recv() => {
+                            if socket.send(Frame::Text(payload.into())).await.is_err() {
+                                break;
+                            }
+                        }
                         _=interval.tick()=> {
                             if last.elapsed() > timeouts.keepalive() {
                                 break;
@@ -158,12 +172,51 @@ async fn run(
                             let command=match message {
                                 Some(Ok(Frame::Binary(bytes)))=> {
                                     last = tokio::time::Instant::now();
-                                    WsWrapper::decode(bytes.as_ref()).ok().and_then(|w|w.info).map(|i|i.cmd)
+                                    if let Ok(wrapper) = WsWrapper::decode(bytes.as_ref()) {
+                                        let cmd = wrapper.info.map(|i| i.cmd);
+                                        if cmd.as_deref() == Some("draft_input") {
+                                            if let Some(any) = wrapper.data {
+                                                if let Ok(draft) = MsgInput::decode(any.value.as_slice()) {
+                                                    publish(
+                                                        &queue,
+                                                        json!({
+                                                            "@type": "updateDraft",
+                                                            "chatId": draft.chat_id,
+                                                            "input": draft.input,
+                                                            "generation": generation,
+                                                        }),
+                                                    );
+                                                }
+                                            }
+                                        }
+                                        cmd
+                                    } else {
+                                        None
+                                    }
                                 }
                                 Some(Ok(Frame::Text(text)))=> {
                                     if text.contains("数据不合法") {break;}
                                     last = tokio::time::Instant::now();
-                                    serde_json::from_str::<Value>(&text).ok().and_then(|v|v["cmd"].as_str().map(str::to_owned))
+                                    if let Ok(v) = serde_json::from_str::<Value>(&text) {
+                                        let cmd = v["cmd"].as_str().map(str::to_owned);
+                                        if cmd.as_deref() == Some("draft_input") {
+                                            if let Some(chat_id) = v["data"]["chatId"].as_str() {
+                                                let input = v["data"]["input"].as_str().unwrap_or_default();
+                                                publish(
+                                                    &queue,
+                                                    json!({
+                                                        "@type": "updateDraft",
+                                                        "chatId": chat_id,
+                                                        "input": input,
+                                                        "generation": generation,
+                                                    }),
+                                                );
+                                            }
+                                        }
+                                        cmd
+                                    } else {
+                                        None
+                                    }
                                 }
                                 Some(Ok(Frame::Ping(bytes)))=> {
                                     last = tokio::time::Instant::now();
@@ -182,7 +235,7 @@ async fn run(
                                 if cmd == "bot_board_message" {
                                     publish(&queue, json!({"@type":"updateChatBoard","generation":generation}));
                                 }
-                                if matches!(cmd.as_str(),"login_ack"|"heartbeat_ack"|"push_message"|"invite_apply"|"edit_message"|"recall_message"|"file_send_message"|"bot_board_message") {
+                                if matches!(cmd.as_str(),"login_ack"|"heartbeat_ack"|"push_message"|"invite_apply"|"edit_message"|"recall_message"|"file_send_message"|"bot_board_message"|"draft_input") {
                                     if !online {
                                         online = true;
                                         was_online = true;
@@ -190,7 +243,7 @@ async fn run(
                                         delay = 1;
                                         publish(&queue,json!({"@type":"updateConnection","state":"online","generation":generation}));
                                     }
-                                    if cmd!="heartbeat_ack" && cmd!="login_ack" {
+                                    if cmd!="heartbeat_ack" && cmd!="login_ack" && cmd!="draft_input" {
                                         publish(&queue,json!({"@type":"updateRefresh","generation":generation,"reason":cmd}));
                                     }
                                 }

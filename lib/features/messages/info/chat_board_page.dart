@@ -10,6 +10,7 @@ import '../history/history_rows.dart';
 import '../history/history_sliver.dart';
 import '../history/history_top_layer.dart';
 import '../../../ui/dialogs.dart';
+import '../../../ui/toast.dart';
 import '../../../ui/motion.dart';
 import '../../../ui/page_route.dart';
 import '../../../ui/platform.dart';
@@ -20,7 +21,6 @@ import '../bubbles/chat_html.dart';
 import '../bubbles/chat_markdown.dart';
 import '../a2ui/document.dart';
 import '../bubbles/desktop_bubble_tail.dart';
-import '../bubbles/inline_action.dart';
 import '../message.dart';
 import '../wallpaper/desktop_wallpaper.dart';
 import '../wallpaper/wallpaper.dart';
@@ -219,7 +219,7 @@ class _ChatBoardsPageState extends State<ChatBoardsPage> {
       widget.onSelectBoard?.call(index);
     } else if (action == 'copy') {
       await Clipboard.setData(ClipboardData(text: raw));
-      if (context.mounted) await noticeTg(context, s, s('copied'));
+      if (context.mounted) showTgToast(context, s('copied'));
     }
   }
 
@@ -294,20 +294,7 @@ class _ChatBoardsPageState extends State<ChatBoardsPage> {
                   tail: desktop ? _tail : null,
                   joinAbove: joinAbove,
                   joinBelow: joinBelow,
-                  actions: [
-                    [
-                      (
-                        label: widget.strings('fullScreenView'),
-                        kind: InlineActionKind.card,
-                        value: '${meta.index}',
-                      ),
-                    ],
-                  ],
-                  onAction: (_) async {
-                    setState(() => _selectedIndex = meta.index);
-                    widget.onSelectBoard?.call(meta.index);
-                  },
-                  onMedia: message.a2ui == null
+                  onMedia: (message.a2ui == null && message.html == null)
                       ? null
                       : (_) {
                           setState(() => _selectedIndex = meta.index);

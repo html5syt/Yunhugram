@@ -13,7 +13,8 @@ abstract final class TgDesktopChatMetrics {
     double width, {
     required bool group,
     required bool outgoing,
-  }) => width >= wideThreshold || (group && !outgoing);
+    bool alignLeftWide = false,
+  }) => (alignLeftWide && width >= wideThreshold) || (group && !outgoing);
 
   static double messageTop(bool attached) => attached ? 0 : 6;
 }

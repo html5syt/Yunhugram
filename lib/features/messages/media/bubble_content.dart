@@ -439,56 +439,95 @@ class BubbleMediaContent {
     required bool outgoing,
     required bool dark,
   }) {
-    final rtl = env.direction == TextDirection.rtl;
-    final radius = desktop ? 21.0 : 22.0;
-    final center = Offset(
-      rtl ? bounds.right - radius : bounds.left + radius,
-      bounds.center.dy,
+    final btnRect = Rect.fromLTWH(
+      bounds.left,
+      bounds.center.dy - 19,
+      bounds.width,
+      38,
     );
-    final buttonTop = center.dy - radius;
-    final (buttonFill, glyphColor) = _circleColors(
-      outgoing: outgoing,
-      dark: dark,
-      accent: accent,
-      colors: colors,
-    );
-    canvas.drawCircle(
-      center,
-      radius,
+    final rrect = RRect.fromRectAndRadius(btnRect, const Radius.circular(10));
+    final fillColor = outgoing && !dark
+        ? accent.withValues(alpha: 0.16)
+        : accent.withValues(alpha: dark ? 0.22 : 0.12);
+    final fgColor = outgoing && dark ? white : accent;
+    canvas.drawRRect(
+      rrect,
       _paint
         ..style = PaintingStyle.fill
-        ..color = buttonFill,
+        ..color = fillColor,
     );
-    _paintCardGlyph(canvas, center, glyphColor);
+    canvas.drawRRect(
+      rrect,
+      Paint()
+        ..isAntiAlias = true
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.0
+        ..color = fgColor.withValues(alpha: 0.28),
+    );
 
-    final leading = desktop ? 54.0 : 54.0;
-    final width = bounds.width - leading;
-    if (width <= 0) return;
+    final maxLabelWidth = math.max(20.0, btnRect.width - 42);
     _name.layout(
       card.title,
-      Tg.text(desktop ? 14 : 15, color: colors.text, weight: FontWeight.w500),
+      Tg.text(desktop ? 13.5 : 14.5, color: fgColor, weight: FontWeight.w600),
       env,
-      width,
+      maxLabelWidth,
+    );
+    const iconSize = 15.0;
+    const gap = 7.0;
+    final totalW = iconSize + gap + _name.width;
+    final startX = btnRect.center.dx - totalW / 2;
+    _paintFullscreenGlyph(
+      canvas,
+      Offset(startX + iconSize / 2, btnRect.center.dy),
+      fgColor,
     );
     _name.paint(
       canvas,
       Offset(
-        rtl ? bounds.right - leading - _name.width : bounds.left + leading,
-        desktop ? bounds.top + 4 : buttonTop + 4,
+        startX + iconSize + gap,
+        btnRect.center.dy - _name.height / 2,
       ),
     );
-    _size.layout(
-      card.subtitle,
-      Tg.text(12, color: outgoing ? colors.time : accent),
-      env,
-      width,
+  }
+
+  void _paintFullscreenGlyph(Canvas canvas, Offset c, Color color) {
+    final p = Paint()
+      ..isAntiAlias = true
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.7
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    const arm = 5.5;
+    const leg = 3.2;
+    // 左上与右下对角展开箭头
+    canvas.drawPath(
+      Path()
+        ..moveTo(c.dx - arm, c.dy - arm + leg)
+        ..lineTo(c.dx - arm, c.dy - arm)
+        ..lineTo(c.dx - arm + leg, c.dy - arm),
+      p,
     );
-    _size.paint(
-      canvas,
-      Offset(
-        rtl ? bounds.right - leading - _size.width : bounds.left + leading,
-        desktop ? bounds.bottom - 5 - _size.height : buttonTop + 26,
-      ),
+    canvas.drawPath(
+      Path()
+        ..moveTo(c.dx + arm - leg, c.dy - arm)
+        ..lineTo(c.dx + arm, c.dy - arm)
+        ..lineTo(c.dx + arm, c.dy - arm + leg),
+      p,
+    );
+    canvas.drawPath(
+      Path()
+        ..moveTo(c.dx - arm, c.dy + arm - leg)
+        ..lineTo(c.dx - arm, c.dy + arm)
+        ..lineTo(c.dx - arm + leg, c.dy + arm),
+      p,
+    );
+    canvas.drawPath(
+      Path()
+        ..moveTo(c.dx + arm - leg, c.dy + arm)
+        ..lineTo(c.dx + arm, c.dy + arm)
+        ..lineTo(c.dx + arm, c.dy + arm - leg),
+      p,
     );
   }
 
@@ -546,32 +585,6 @@ class BubbleMediaContent {
     );
   }
 
-  void _paintCardGlyph(Canvas canvas, Offset c, Color color) {
-    final p = Paint()
-      ..isAntiAlias = true
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.85
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round;
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromCenter(center: c, width: 16, height: 13),
-        const Radius.circular(2.6),
-      ),
-      p,
-    );
-    canvas.drawLine(
-      Offset(c.dx - 8, c.dy - 2.2),
-      Offset(c.dx + 8, c.dy - 2.2),
-      p,
-    );
-    canvas.drawLine(
-      Offset(c.dx - 4.8, c.dy + 2.5),
-      Offset(c.dx + 1.2, c.dy + 2.5),
-      p,
-    );
-  }
 
   static String _fileExtension(String name) {
     final dot = name.lastIndexOf('.');

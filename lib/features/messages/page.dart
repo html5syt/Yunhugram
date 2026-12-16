@@ -14,6 +14,7 @@ import '../../ui/desktop/desktop_box.dart';
 import '../../ui/theme/preferences.dart';
 import '../../ui/theme/theme.dart';
 import '../../ui/theme/window_chrome.dart';
+import '../home/draft_store.dart';
 import '../home/models.dart';
 import 'attachment.dart';
 import 'attachment_kind.dart';
@@ -111,7 +112,7 @@ class _MessagePageState extends State<MessagePage> {
   int? _boardsInitialIndex;
   List<int> _searchMatches = const [];
   int _activeMatch = 0;
-  bool _commandMenuOpen = false, _commandLoadFailed = false;
+  bool _commandMenuOpen = false, _commandLoadFailed = false, _applyingRemoteDraft = false;
   Future<void>? _commandLoad;
   bool get _botChat => widget.peer.type == 3 || widget.peer.type == 2;
   void _update(VoidCallback fn) => setState(fn);
@@ -149,6 +150,24 @@ class _MessagePageState extends State<MessagePage> {
     return false;
   }
 
+  void _onComposerDraftChanged() {
+    if (_applyingRemoteDraft || _editing != null) return;
+    ChatDraftStore.instance.setLocal(widget.client, widget.peer.id, _input.text);
+  }
+
+  void _onRemoteDraftChanged() {
+    if (!mounted || _editing != null) return;
+    if (ChatDraftStore.instance.isRecentlyEditedLocally(widget.peer.id)) return;
+    final remote = ChatDraftStore.instance.draftOf(widget.peer.id, client: widget.client);
+    if (remote == _input.text) return;
+    _applyingRemoteDraft = true;
+    _input.value = TextEditingValue(
+      text: remote,
+      selection: TextSelection.collapsed(offset: remote.length),
+    );
+    _applyingRemoteDraft = false;
+  }
+
   void _onRecalledPurged() {
     _model.purgeRecalledLocal();
   }
@@ -159,6 +178,17 @@ class _MessagePageState extends State<MessagePage> {
     AppController.recalledPurgeVersion.addListener(_onRecalledPurged);
     HardwareKeyboard.instance.addHandler(_onHistoryKeyEvent);
     _inputFocus.addListener(_inputFocusChanged);
+    final savedDraft = ChatDraftStore.instance.draftOf(widget.peer.id, client: widget.client);
+    if (savedDraft.isNotEmpty && _input.text.isEmpty) {
+      _applyingRemoteDraft = true;
+      _input.value = TextEditingValue(
+        text: savedDraft,
+        selection: TextSelection.collapsed(offset: savedDraft.length),
+      );
+      _applyingRemoteDraft = false;
+    }
+    _input.addListener(_onComposerDraftChanged);
+    ChatDraftStore.instance.addListener(_onRemoteDraftChanged);
     _chatSearchInput.addListener(_updateChatSearch);
     final history = _model.load();
 
@@ -198,6 +228,9 @@ class _MessagePageState extends State<MessagePage> {
   );
   @override
   void dispose() {
+    ChatDraftStore.instance.removeListener(_onRemoteDraftChanged);
+    _input.removeListener(_onComposerDraftChanged);
+    ChatDraftStore.instance.flush(widget.client, widget.peer.id);
     _model.dispose();
     _input.dispose();
     AppController.recalledPurgeVersion.removeListener(_onRecalledPurged);
@@ -300,7 +333,12 @@ class _MessagePageState extends State<MessagePage> {
       // 请求期间输入的新草稿留给下一条消息。
       if (identical(command, _selectedCommand) && identical(reply, _replyTo)) {
         _mentions.clear();
-        if (_input.text == rawDraft) _input.clear();
+        if (_input.text == rawDraft) {
+          _applyingRemoteDraft = true;
+          _input.clear();
+          _applyingRemoteDraft = false;
+        }
+        ChatDraftStore.instance.clearAndSync(widget.client, widget.peer.id);
         if (command != null || reply != null) {
           setState(() {
             _selectedCommand = null;

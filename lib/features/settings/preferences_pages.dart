@@ -8,6 +8,7 @@ import '../../ui/controls/switch_mark.dart';
 import '../../ui/dialogs.dart';
 import '../../ui/theme/theme.dart';
 import '../profile/subpage.dart';
+import 'audio_input_section.dart';
 import 'card.dart';
 import 'row.dart';
 
@@ -80,6 +81,8 @@ class AdvancedSettingsPage extends StatelessWidget {
                   ),
               ],
             ),
+            const SizedBox(height: 12),
+            AudioInputSettingsSection(app: app, strings: s),
             const SizedBox(height: 12),
           ],
           SettingsSectionCard(

@@ -315,18 +315,20 @@ BubbleLayout measureDesktopBubble(
   required Color codeBg,
   double textSize = 16.0,
   double cornerRadius = 16.0,
+  bool alignLeftWide = false,
 }) {
   const pad = 11.0, vertical = 8.0, dateDx = 2.0, dateDy = 5.0;
   const maxWidth = TgDesktopChatMetrics.messageMaxWidth;
   const left = TgDesktopChatMetrics.messageLeft;
   const avatarSkip = TgDesktopChatMetrics.avatarSkip;
   const rightMargin = left + avatarSkip;
-  final wide = width >= TgDesktopChatMetrics.wideThreshold;
+  final wide = alignLeftWide && width >= TgDesktopChatMetrics.wideThreshold;
   final right = data.outgoing && !wide;
   final hasAvatar = TgDesktopChatMetrics.usesAvatar(
     width,
     group: data.group,
     outgoing: data.outgoing,
+    alignLeftWide: alignLeftWide,
   );
   final available = math.max(0.0, width - left - rightMargin);
   final maxText = math.max(0.0, math.min(available, maxWidth) - 2 * pad);

@@ -36,7 +36,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
 
   project.set_dart_entrypoint_arguments(std::move(command_line_arguments));
 
-  FlutterWindow window(project, is_secondary);
+  FlutterWindow window(project, is_secondary, media_viewer);
   Win32Window::Point origin(10, 10);
   Win32Window::Size size(1280, 720);
   std::wstring title = L"Yunhugram";
@@ -44,18 +44,19 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
     origin = Win32Window::Point(80, 60);
     size = Win32Window::Size(560, 720);
   } else if (media_viewer) {
-    RECT work{};
-    if (SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0)) {
-      const int ww = work.right - work.left;
-      const int wh = work.bottom - work.top;
-      const int w = std::max(720, (ww * 84) / 100);
-      const int h = std::max(540, (wh * 86) / 100);
-      origin = Win32Window::Point(work.left + (ww - w) / 2,
-                                  work.top + (wh - h) / 2);
-      size = Win32Window::Size(w, h);
+    POINT cursor{};
+    GetCursorPos(&cursor);
+    HMONITOR mon = MonitorFromPoint(cursor, MONITOR_DEFAULTTONEAREST);
+    MONITORINFO mi{};
+    mi.cbSize = sizeof(mi);
+    if (mon && GetMonitorInfoW(mon, &mi)) {
+      origin = Win32Window::Point(mi.rcMonitor.left, mi.rcMonitor.top);
+      size = Win32Window::Size(mi.rcMonitor.right - mi.rcMonitor.left,
+                               mi.rcMonitor.bottom - mi.rcMonitor.top);
     } else {
-      origin = Win32Window::Point(60, 40);
-      size = Win32Window::Size(1120, 760);
+      origin = Win32Window::Point(0, 0);
+      size = Win32Window::Size(GetSystemMetrics(SM_CXSCREEN),
+                               GetSystemMetrics(SM_CYSCREEN));
     }
     title = L"Yunhugram Media Viewer";
   }

@@ -85,7 +85,9 @@ extension _MessageHistoryItem on MessageHistoryState {
                                           !TgPreferences.readOf(
                                             context,
                                           ).antiRecall) ||
-                                      (uri == null && message.a2ui == null)
+                                      (uri == null &&
+                                          message.a2ui == null &&
+                                          message.html == null)
                                   ? null
                                   : (origin) async {
                                       if (uri == null && message.a2ui != null) {
@@ -94,6 +96,17 @@ extension _MessageHistoryItem on MessageHistoryState {
                                           strings,
                                           model,
                                           message,
+                                        );
+                                        return;
+                                      }
+                                      if (uri == null && message.html != null) {
+                                        await openChatDocument(
+                                          context,
+                                          strings,
+                                          strings('fullScreenView'),
+                                          message.html!,
+                                          author: message.sender,
+                                          format: ChatDocumentFormat.html,
                                         );
                                         return;
                                       }

@@ -69,6 +69,7 @@ class RenderMessageBubble extends RenderBox {
   WallpaperGradient? _surface;
   BubbleLayout? _layout;
   bool _desktop = false;
+  bool _alignLeftWide = false;
   double _textSize = 16.0;
   double _cornerRadius = 16.0;
   DesktopBubbleTail? _tail;
@@ -295,6 +296,7 @@ class RenderMessageBubble extends RenderBox {
     required bool desktop,
     double textSize = 16.0,
     double cornerRadius = 16.0,
+    bool alignLeftWide = false,
     DesktopBubbleTail? tail,
   }) {
     if (_tail != tail) {
@@ -306,11 +308,13 @@ class RenderMessageBubble extends RenderBox {
     if (_data == data &&
         _env == env &&
         _desktop == desktop &&
+        _alignLeftWide == alignLeftWide &&
         _textSize == textSize &&
         _cornerRadius == cornerRadius) {
       return;
     }
     _desktop = desktop;
+    _alignLeftWide = alignLeftWide;
     _textSize = textSize;
     _cornerRadius = cornerRadius;
     _data = data;
@@ -354,21 +358,18 @@ class RenderMessageBubble extends RenderBox {
         ? const Color(0xffffffff)
         : _senderColor;
     final codeBg = bodyColor.withValues(alpha: 0.10);
-    return (_desktop ? measureDesktopBubble : measureAndroidBubble)(
-      data,
-      _env,
-      width,
-      body,
-      sender,
-      time,
-      role,
-      quote,
-      bodyColor: bodyColor,
-      linkColor: linkColor,
-      codeBg: codeBg,
-      textSize: _textSize,
-      cornerRadius: _cornerRadius,
-    );
+    return _desktop
+        ? measureDesktopBubble(
+            data, _env, width, body, sender, time, role, quote,
+            bodyColor: bodyColor, linkColor: linkColor, codeBg: codeBg,
+            textSize: _textSize, cornerRadius: _cornerRadius,
+            alignLeftWide: _alignLeftWide,
+          )
+        : measureAndroidBubble(
+            data, _env, width, body, sender, time, role, quote,
+            bodyColor: bodyColor, linkColor: linkColor, codeBg: codeBg,
+            textSize: _textSize, cornerRadius: _cornerRadius,
+          );
   }
 
   @override
