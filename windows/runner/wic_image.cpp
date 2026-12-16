@@ -92,6 +92,184 @@ DecodedImage LoadWicImage32(const std::wstring& path) {
   return out;
 }
 
+namespace {
+uint32_t BlendPremulPixel(uint32_t dst, uint32_t src) {
+  const uint32_t sa = (src >> 24) & 0xff;
+  if (sa == 0) return dst;
+  if (sa == 255) return src;
+  const uint32_t inv = 255u - sa;
+  const uint32_t da = (dst >> 24) & 0xff;
+  const uint32_t dr = (dst >> 16) & 0xff;
+  const uint32_t dg = (dst >> 8) & 0xff;
+  const uint32_t db = dst & 0xff;
+  const uint32_t sr = (src >> 16) & 0xff;
+  const uint32_t sg = (src >> 8) & 0xff;
+  const uint32_t sb = src & 0xff;
+  const uint32_t oa = std::min(255u, sa + (da * inv + 127) / 255);
+  const uint32_t or_ = std::min(255u, sr + (dr * inv + 127) / 255);
+  const uint32_t og = std::min(255u, sg + (dg * inv + 127) / 255);
+  const uint32_t ob = std::min(255u, sb + (db * inv + 127) / 255);
+  return (oa << 24) | (or_ << 16) | (og << 8) | ob;
+}
+
+bool ReadMetaUInt(IWICMetadataQueryReader* reader, const wchar_t* name,
+                  UINT* out) {
+  if (!reader || !out) return false;
+  PROPVARIANT pv;
+  PropVariantInit(&pv);
+  bool ok = false;
+  if (SUCCEEDED(reader->GetMetadataByName(name, &pv))) {
+    if (pv.vt == VT_UI2) {
+      *out = pv.uiVal;
+      ok = true;
+    } else if (pv.vt == VT_UI1) {
+      *out = pv.bVal;
+      ok = true;
+    } else if (pv.vt == VT_UI4) {
+      *out = pv.ulVal;
+      ok = true;
+    }
+  }
+  PropVariantClear(&pv);
+  return ok;
+}
+}  // namespace
+
+std::vector<AnimatedImageFrame> LoadWicImageFrames32(const std::wstring& path) {
+  std::vector<AnimatedImageFrame> out;
+  if (path.empty()) return out;
+
+  ComPtr<IWICImagingFactory> factory;
+  if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr,
+                              CLSCTX_INPROC_SERVER,
+                              IID_PPV_ARGS(&factory)))) {
+    return out;
+  }
+
+  ComPtr<IWICBitmapDecoder> decoder;
+  if (FAILED(factory->CreateDecoderFromFilename(
+          path.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnLoad,
+          &decoder))) {
+    return out;
+  }
+
+  UINT frame_count = 0;
+  if (FAILED(decoder->GetFrameCount(&frame_count)) || frame_count == 0) {
+    return out;
+  }
+
+  if (frame_count == 1) {
+    DecodedImage single = LoadWicImage32(path);
+    if (single.bitmap) {
+      out.push_back({single.bitmap, single.width, single.height, 100});
+    }
+    return out;
+  }
+
+  UINT canvas_w = 0, canvas_h = 0;
+  ComPtr<IWICMetadataQueryReader> global_meta;
+  if (SUCCEEDED(decoder->GetMetadataQueryReader(&global_meta))) {
+    ReadMetaUInt(global_meta.Get(), L"/logscrdesc/Width", &canvas_w);
+    ReadMetaUInt(global_meta.Get(), L"/logscrdesc/Height", &canvas_h);
+  }
+  if (canvas_w == 0 || canvas_h == 0) {
+    ComPtr<IWICBitmapFrameDecode> f0;
+    if (SUCCEEDED(decoder->GetFrame(0, &f0))) {
+      f0->GetSize(&canvas_w, &canvas_h);
+    }
+  }
+  if (canvas_w == 0 || canvas_h == 0 || canvas_w > 4096 || canvas_h > 4096) {
+    DecodedImage single = LoadWicImage32(path);
+    if (single.bitmap) {
+      out.push_back({single.bitmap, single.width, single.height, 100});
+    }
+    return out;
+  }
+
+  const UINT max_frames = std::min<UINT>(frame_count, 360);
+  std::vector<uint32_t> canvas(static_cast<size_t>(canvas_w) * canvas_h, 0);
+  std::vector<uint32_t> backup;
+
+  for (UINT i = 0; i < max_frames; ++i) {
+    ComPtr<IWICBitmapFrameDecode> frame;
+    if (FAILED(decoder->GetFrame(i, &frame))) continue;
+
+    UINT fw = 0, fh = 0;
+    if (FAILED(frame->GetSize(&fw, &fh)) || fw == 0 || fh == 0) continue;
+
+    UINT left = 0, top = 0, delay_cs = 10, disposal = 0;
+    ComPtr<IWICMetadataQueryReader> meta;
+    if (SUCCEEDED(frame->GetMetadataQueryReader(&meta))) {
+      ReadMetaUInt(meta.Get(), L"/imgdesc/Left", &left);
+      ReadMetaUInt(meta.Get(), L"/imgdesc/Top", &top);
+      ReadMetaUInt(meta.Get(), L"/grctlext/Delay", &delay_cs);
+      ReadMetaUInt(meta.Get(), L"/grctlext/Disposal", &disposal);
+    }
+    int delay_ms = static_cast<int>(delay_cs) * 10;
+    if (delay_ms < 20) delay_ms = 100;
+
+    if (disposal == 3) {
+      backup = canvas;
+    }
+
+    ComPtr<IWICFormatConverter> converter;
+    if (FAILED(factory->CreateFormatConverter(&converter))) continue;
+    if (FAILED(converter->Initialize(
+            frame.Get(), GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone,
+            nullptr, 0.0, WICBitmapPaletteTypeCustom))) {
+      continue;
+    }
+
+    std::vector<uint32_t> frame_buf(static_cast<size_t>(fw) * fh);
+    const UINT stride = fw * 4;
+    if (FAILED(converter->CopyPixels(
+            nullptr, stride, stride * fh,
+            reinterpret_cast<BYTE*>(frame_buf.data())))) {
+      continue;
+    }
+
+    for (UINT y = 0; y < fh; ++y) {
+      const UINT dy = top + y;
+      if (dy >= canvas_h) break;
+      uint32_t* drow = canvas.data() + static_cast<size_t>(dy) * canvas_w;
+      const uint32_t* srow = frame_buf.data() + static_cast<size_t>(y) * fw;
+      for (UINT x = 0; x < fw; ++x) {
+        const UINT dx = left + x;
+        if (dx >= canvas_w) break;
+        drow[dx] = BlendPremulPixel(drow[dx], srow[x]);
+      }
+    }
+
+    void* bits = nullptr;
+    HBITMAP bmp = CreateEmptyDib32(static_cast<int>(canvas_w),
+                                   static_cast<int>(canvas_h), &bits);
+    if (bmp && bits) {
+      std::memcpy(bits, canvas.data(),
+                  static_cast<size_t>(canvas_w) * canvas_h * 4);
+      out.push_back({bmp, static_cast<int>(canvas_w),
+                     static_cast<int>(canvas_h), delay_ms});
+    } else if (bmp) {
+      DeleteObject(bmp);
+    }
+
+    if (disposal == 2) {
+      for (UINT y = 0; y < fh; ++y) {
+        const UINT dy = top + y;
+        if (dy >= canvas_h) break;
+        uint32_t* drow = canvas.data() + static_cast<size_t>(dy) * canvas_w;
+        for (UINT x = 0; x < fw; ++x) {
+          const UINT dx = left + x;
+          if (dx >= canvas_w) break;
+          drow[dx] = 0;
+        }
+      }
+    } else if (disposal == 3 && backup.size() == canvas.size()) {
+      canvas = backup;
+    }
+  }
+  return out;
+}
+
 HBITMAP CreateCircularAvatarBitmap(const std::wstring& path, int size,
                                    uint32_t accent_rgb,
                                    const std::wstring& fallback_initial) {

@@ -6,14 +6,17 @@
 #include <string>
 #include <vector>
 
+#include "wic_image.h"
+
 struct MediaOverlayItem {
   std::wstring file_path;
   std::wstring sender;
   std::wstring subtitle;
 };
 
-/// 复刻 Telegram Desktop 全屏半透明媒体悬浮查看窗：
-/// 使用每像素透明度的分层窗口绘制，仅背景半透明，图片本体与控制按钮完全不透明。
+// In-process full-screen translucent media overlay window (Telegram Desktop
+// style). Uses UpdateLayeredWindow so only the backdrop is translucent while
+// images, animated GIFs, and vector controls remain crisp and opaque.
 class DesktopMediaOverlay {
  public:
   DesktopMediaOverlay() = default;
@@ -28,17 +31,21 @@ class DesktopMediaOverlay {
                                   LPARAM lparam);
   void EnsureWindowClass();
   void LoadCurrentImage();
-  void Step(int delta);
+  void ClearFrames();
+  void ScheduleAnimTimer();
+  void AdvanceFrame();
   void ResetTransform();
-  RECT ComputeImageRect(const RECT& client) const;
+  void Step(int delta);
   void Render();
+  RECT ComputeImageRect(const RECT& client) const;
 
   bool class_registered_ = false;
   HWND hwnd_ = nullptr;
   RECT window_rect_{};
   std::vector<MediaOverlayItem> items_;
   int index_ = 0;
-  HBITMAP current_bmp_ = nullptr;
+  std::vector<AnimatedImageFrame> frames_;
+  size_t frame_index_ = 0;
   int img_w_ = 0;
   int img_h_ = 0;
   double zoom_ = 1.0;

@@ -1,52 +1,51 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:video_player/video_player.dart';
 
+import '../../../l10n/calendar.dart';
 import '../../../l10n/strings.dart';
+import '../../../ui/motion.dart';
+import '../../../ui/platform.dart';
 import '../../../ui/progress.dart';
 import '../../../ui/theme/theme.dart';
 import '../attachment_kind.dart';
-import '../../../ui/motion.dart';
-import '../../../ui/platform.dart';
-import '../media/desktop_media_window.dart';
+import '../media/export.dart';
 import '../media/page.dart';
+import '../media/transfer.dart';
 import '../media/viewer_chrome.dart';
 import 'controls.dart';
 
-/// 在应用内全屏播放；没有可用播放器的平台提供下载。
+/// 与图片查看器共用同一套 Telegram 风格全屏半透明预览（桌面端半透明遮罩、点击外部关闭、自动隐藏悬浮控制条）。
 Future<void> openChatVideo(
   BuildContext context,
   Strings s,
-  ChatMedia media,
-) async {
+  ChatMedia media, {
+  ({String sender, DateTime sentAt})? details,
+}) async {
   final uri = media.uri!;
+  final desktop = tgIsDesktopLayout(context);
   final duration = TgMotion.of(context, TgMotion.modal);
   final navigator = Navigator.of(context, rootNavigator: true);
   final theme = InheritedTheme.capture(from: context, to: navigator.context);
-  if (tgIsDesktopLayout(context)) {
-    final opened = await openNativeMediaViewer(
-      media: media,
-      strings: s,
-      isVideo: true,
-    );
-    if (opened || !context.mounted) return;
-  }
   if (!(Platform.isAndroid ||
       Platform.isIOS ||
       Platform.isWindows ||
       Platform.isMacOS)) {
-    await openChatMedia(context, s, media);
+    await openChatMedia(context, s, media, details: details);
     return;
   }
   await navigator.push<void>(
     PageRouteBuilder(
+      opaque: !desktop,
       transitionDuration: duration,
       reverseTransitionDuration: MediaQuery.disableAnimationsOf(context)
           ? Duration.zero
           : const Duration(milliseconds: 200),
-      pageBuilder: (_, _, _) => theme.wrap(_VideoPage(uri, s)),
+      pageBuilder: (_, _, _) =>
+          theme.wrap(_VideoPage(media, uri, s, details: details)),
       transitionsBuilder: (_, animation, _, child) =>
           FadeTransition(opacity: animation, child: child),
     ),
@@ -54,27 +53,38 @@ Future<void> openChatVideo(
 }
 
 /// 为桌面独立查看器窗口构建视频播放页。
-Widget buildChatVideoViewerPage(Strings s, ChatMedia media) => _VideoPage(media.uri!, s);
+Widget buildChatVideoViewerPage(
+  Strings s,
+  ChatMedia media, {
+  ({String sender, DateTime sentAt})? details,
+}) => _VideoPage(media, media.uri!, s, details: details);
 
 class _VideoPage extends StatefulWidget {
-  const _VideoPage(this.uri, this.s);
+  const _VideoPage(this.media, this.uri, this.s, {this.details});
+  final ChatMedia media;
   final Uri uri;
   final Strings s;
+  final ({String sender, DateTime sentAt})? details;
 
   @override
   State<_VideoPage> createState() => _VideoPageState();
 }
 
 class _VideoPageState extends State<_VideoPage> {
+  static const _autoHideDelay = Duration(milliseconds: 1100);
+
   late final _player = VideoPlayerController.networkUrl(
     widget.uri,
     httpHeaders: chatMediaHeaders,
   );
-  bool _ready = false, _failed = false, _controls = true;
+  bool _ready = false, _failed = false, _controls = true, _saving = false;
+  Timer? _hideTimer;
+  ChatMediaTransfer? _transfer;
 
   @override
   void initState() {
     super.initState();
+    _player.addListener(_onPlayerUpdate);
     unawaited(_start());
   }
 
@@ -84,15 +94,92 @@ class _VideoPageState extends State<_VideoPage> {
       if (!mounted) return;
       setState(() => _ready = true);
       await _player.play();
+      _scheduleAutoHide();
     } on Exception {
       if (mounted) setState(() => _failed = true);
     }
   }
 
-  void _toggleControls() => setState(() => _controls = !_controls);
+  void _onPlayerUpdate() {
+    if (!mounted || !_ready) return;
+    if (!_player.value.isPlaying && !_controls) {
+      _hideTimer?.cancel();
+      setState(() => _controls = true);
+    }
+  }
+
+  void _scheduleAutoHide() {
+    _hideTimer?.cancel();
+    if (!mounted || !_ready || !_player.value.isPlaying) return;
+    if (!tgIsDesktopLayout(context)) return;
+    _hideTimer = Timer(_autoHideDelay, () {
+      if (mounted && _player.value.isPlaying && _controls) {
+        setState(() => _controls = false);
+      }
+    });
+  }
+
+  void _revealControls() {
+    if (!_controls) setState(() => _controls = true);
+    _scheduleAutoHide();
+  }
+
+  Future<void> _togglePlay() async {
+    if (!_ready || _failed) return;
+    if (_player.value.isPlaying) {
+      await _player.pause();
+      _hideTimer?.cancel();
+      if (mounted && !_controls) setState(() => _controls = true);
+    } else {
+      if (_player.value.isCompleted) await _player.seekTo(Duration.zero);
+      await _player.play();
+      _scheduleAutoHide();
+    }
+  }
+
+  Future<void> _seekBy(int seconds) async {
+    if (!_ready || _failed) return;
+    final total = _player.value.duration;
+    if (total <= Duration.zero) return;
+    final target = _player.value.position + Duration(seconds: seconds);
+    final clamped = target < Duration.zero
+        ? Duration.zero
+        : (target > total ? total : target);
+    await _player.seekTo(clamped);
+    _revealControls();
+  }
+
+  Future<void> _toggleMute() async {
+    if (!_ready || _failed) return;
+    final muted = _player.value.volume <= 0.01;
+    await _player.setVolume(muted ? 1.0 : 0.0);
+    _revealControls();
+  }
+
+  Future<void> _download() async {
+    if (_saving) return;
+    setState(() => _saving = true);
+    final transfer = _transfer ??= ChatMediaTransfer();
+    try {
+      await exportChatMedia(
+        transfer,
+        widget.media,
+        const Rect.fromLTWH(0, 0, 1, 1),
+        (_) {},
+        toGallery: true,
+      );
+    } catch (_) {
+      // 忽略取消或保存失败，维持当前播放状态。
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
 
   @override
   void dispose() {
+    _hideTimer?.cancel();
+    _transfer?.close();
+    _player.removeListener(_onPlayerUpdate);
     unawaited(_player.dispose());
     super.dispose();
   }
@@ -101,41 +188,92 @@ class _VideoPageState extends State<_VideoPage> {
   Widget build(BuildContext context) {
     const white = Color(0xffffffff);
     final s = widget.s;
-    return ChatMediaViewer(
-      strings: s,
-      title: s('attachmentVideo'),
-      controlsVisible: _controls,
-      footer: _ready && !_failed
-          ? IgnorePointer(
-              ignoring: !_controls,
-              child: ExcludeSemantics(
-                excluding: !_controls,
-                child: AnimatedOpacity(
-                  opacity: _controls ? 1 : 0,
-                  duration: MediaQuery.disableAnimationsOf(context)
-                      ? Duration.zero
-                      : const Duration(milliseconds: 200),
-                  child: VideoControls(player: _player, strings: s),
+    final desktop = tgIsDesktopLayout(context);
+    final details = widget.details;
+    final title = details != null && details.sender.isNotEmpty
+        ? details.sender
+        : s('attachmentVideo');
+    final subtitle = details == null
+        ? null
+        : chatMediaDateLabel(
+            s,
+            details.sentAt,
+            DateTime.now(),
+            use24h: MediaQuery.alwaysUse24HourFormatOf(context),
+          );
+    final fadeDuration = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : Duration(milliseconds: desktop && !_controls ? 600 : 200);
+
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.space): _togglePlay,
+        const SingleActivator(LogicalKeyboardKey.arrowLeft): () => _seekBy(-5),
+        const SingleActivator(LogicalKeyboardKey.arrowRight): () => _seekBy(5),
+        const SingleActivator(LogicalKeyboardKey.keyM): _toggleMute,
+      },
+      child: MouseRegion(
+        onHover: desktop ? (_) => _revealControls() : null,
+        child: ChatMediaViewer(
+          strings: s,
+          title: title,
+          subtitle: subtitle,
+          controlsVisible: _controls,
+          onDownload: _saving ? null : _download,
+          onBackdropTap: desktop ? () => Navigator.pop(context) : null,
+          footer: _ready && !_failed
+              ? IgnorePointer(
+                  ignoring: !_controls,
+                  child: ExcludeSemantics(
+                    excluding: !_controls,
+                    child: AnimatedOpacity(
+                      opacity: _controls ? 1 : 0,
+                      duration: fadeDuration,
+                      child: Padding(
+                        padding: desktop
+                            ? const EdgeInsets.fromLTRB(24, 0, 24, 42)
+                            : EdgeInsets.zero,
+                        child: VideoControls(
+                          player: _player,
+                          strings: s,
+                          desktop: desktop,
+                          onInteraction: _revealControls,
+                        ),
+                      ),
+                    ),
+                  ),
+                )
+              : null,
+          child: Center(
+            child: switch ((_ready, _failed)) {
+              (_, true) => Text(
+                s('attachmentOpenFailed'),
+                style: Tg.text(16, color: white),
+              ),
+              (false, _) => const TgProgress(color: white),
+              _ => GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                excludeFromSemantics: true,
+                onTap: desktop
+                    ? _togglePlay
+                    : () => setState(() => _controls = !_controls),
+                child: Padding(
+                  padding: desktop
+                      ? const EdgeInsets.symmetric(horizontal: 64, vertical: 56)
+                      : EdgeInsets.zero,
+                  child: AspectRatio(
+                    aspectRatio: _player.value.aspectRatio > 0
+                        ? _player.value.aspectRatio
+                        : 16 / 9,
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(desktop ? 6 : 0),
+                      child: VideoPlayer(_player),
+                    ),
+                  ),
                 ),
               ),
-            )
-          : null,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        excludeFromSemantics: true,
-        onTap: _ready && !_failed ? _toggleControls : null,
-        child: Center(
-          child: switch ((_ready, _failed)) {
-            (_, true) => Text(
-              s('attachmentOpenFailed'),
-              style: Tg.text(16, color: white),
-            ),
-            (false, _) => const TgProgress(color: white),
-            _ => AspectRatio(
-              aspectRatio: _player.value.aspectRatio,
-              child: VideoPlayer(_player),
-            ),
-          },
+            },
+          ),
         ),
       ),
     );

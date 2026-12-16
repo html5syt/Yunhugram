@@ -13,7 +13,9 @@ import '../../../ui/painting/text_layout.dart';
 import '../../../ui/platform.dart';
 import '../../../ui/theme/theme.dart';
 import '../../home/models.dart';
+import '../bubbles/bubble_markdown.dart';
 import '../bubbles/chat_markdown.dart';
+import '../message.dart';
 import 'chat_board_page.dart';
 
 export 'chat_board_page.dart';
@@ -133,7 +135,9 @@ Future<void> openChatBoard(
     format: switch (kind) {
       2 => ChatDocumentFormat.markdown,
       3 => ChatDocumentFormat.html,
-      _ => ChatDocumentFormat.text,
+      _ => looksLikeChatMarkdown((board['content'] as String?) ?? '')
+          ? ChatDocumentFormat.markdown
+          : ChatDocumentFormat.text,
     },
   );
 }
@@ -173,7 +177,21 @@ Future<void> showChatBoardsSheet(
                   final b = boards[i];
                   final bot = (b['botName'] as String?) ?? '';
                   final raw = (b['content'] as String?) ?? '';
-                  final line = raw.split('\n').first.trim();
+                  final bKind = b['contentType'];
+                  final firstLine = raw
+                      .split('\n')
+                      .map((e) => e.trim())
+                      .firstWhere((e) => e.isNotEmpty, orElse: () => '');
+                  final isMd = bKind == 2 ||
+                      (bKind == 1 && looksLikeChatMarkdown(raw));
+                  final line = isMd
+                      ? buildInlineMarkdownSpan(
+                          firstLine,
+                          const TextStyle(),
+                          linkColor: const Color(0xff000000),
+                          codeBackground: const Color(0x00000000),
+                        ).toPlainText()
+                      : firstLine;
                   return TgDetailRow(
                     title: bot.isNotEmpty
                         ? bot
@@ -257,10 +275,13 @@ class _ChatBoardBarState extends State<ChatBoardBar> {
     final title = total > 1
         ? '${s('chatBoard')} ${widget.activeIndex + 1}/$total${botName.isNotEmpty ? '  $botName' : ''}'
         : (botName.isNotEmpty ? '${s('chatBoard')}  $botName' : s('chatBoard'));
-    final end = content.indexOf('\n');
-    final line = end < 0 ? content : content.substring(0, end);
+    final firstLine = content
+        .split(RegExp(r'\r?\n'))
+        .map((e) => e.trim())
+        .firstWhere((e) => e.isNotEmpty, orElse: () => '');
+    final isMarkdown = kind == 2 || (kind == 1 && looksLikeChatMarkdown(content));
     final preview = kind == 1 || kind == 2
-        ? String.fromCharCodes(line.trim().runes.take(256))
+        ? String.fromCharCodes(firstLine.runes.take(256))
         : s(kind == 3 ? 'chatBoardWebPreview' : 'chatBoardRichUnsupported');
     final env = (
       direction: Directionality.of(context),
@@ -296,6 +317,7 @@ class _ChatBoardBarState extends State<ChatBoardBar> {
             painter: _BoardPainter(
               title,
               preview,
+              isMarkdown,
               p,
               env,
               _title,
@@ -361,6 +383,7 @@ class _BoardPainter extends CustomPainter {
   _BoardPainter(
     this.title,
     this.preview,
+    this.isMarkdown,
     this.p,
     this.env,
     this.heading,
@@ -371,6 +394,7 @@ class _BoardPainter extends CustomPainter {
     this.activeIndex,
   ) : super(repaint: highlight);
   final String title, preview;
+  final bool isMarkdown;
   final TgPalette p;
   final CellEnvironment env;
   final TgTextLayout heading, summary;
@@ -418,12 +442,24 @@ class _BoardPainter extends CustomPainter {
       env,
       textWidth,
     );
-    summary.layout(
-      preview,
-      Tg.text(14, color: p.secondaryText),
-      env,
-      textWidth,
-    );
+    final summaryStyle = Tg.text(14, color: p.secondaryText);
+    if (isMarkdown && preview.isNotEmpty) {
+      summary.layoutRich(
+        'board_md:$preview',
+        buildInlineMarkdownSpan(
+          preview,
+          summaryStyle,
+          linkColor: p.accentText,
+          codeBackground: p.secondaryText.withValues(alpha: 0.12),
+          maxRunes: 256,
+        ),
+        summaryStyle,
+        env,
+        textWidth,
+      );
+    } else {
+      summary.layout(preview, summaryStyle, env, textWidth);
+    }
     heading.paint(
       canvas,
       Offset(
@@ -446,6 +482,7 @@ class _BoardPainter extends CustomPainter {
       _desktop != old._desktop ||
       title != old.title ||
       preview != old.preview ||
+      isMarkdown != old.isMarkdown ||
       total != old.total ||
       activeIndex != old.activeIndex ||
       p != old.p ||

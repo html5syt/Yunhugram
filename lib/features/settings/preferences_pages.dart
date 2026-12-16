@@ -5,6 +5,7 @@ import '../../app/controller.dart';
 import '../../l10n/strings.dart';
 import '../../ui/controls/selection_marks.dart';
 import '../../ui/controls/switch_mark.dart';
+import '../../ui/dialogs.dart';
 import '../../ui/theme/theme.dart';
 import '../profile/subpage.dart';
 import 'card.dart';
@@ -85,6 +86,52 @@ class AdvancedSettingsPage extends StatelessWidget {
             header: s('advancedSettings'),
             dividerIndent: 18,
             children: [
+              SettingsRow(
+                title: s('antiRecall'),
+                subtitle: s('antiRecallSubtitle'),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _QuickClearRecalledButton(
+                      label: s('clearRecalledMessages'),
+                      onTap: () async {
+                        if (!await confirmTg(
+                              context,
+                              s,
+                              s('clearRecalledMessages'),
+                              s('clearRecalledConfirm'),
+                              action: 'delete',
+                            ) ||
+                            !context.mounted) {
+                          return;
+                        }
+                        try {
+                          final removed = await app.purgeRecalledMessages();
+                          if (context.mounted) {
+                            await noticeTg(
+                              context,
+                              s,
+                              s('recalledMessagesCleared').replaceFirst(
+                                '{count}',
+                                '$removed',
+                              ),
+                            );
+                          }
+                        } catch (_) {
+                          if (context.mounted) {
+                            await noticeTg(context, s, s('failed'));
+                          }
+                        }
+                      },
+                    ),
+                    const SizedBox(width: 10),
+                    TgSwitchMark(checked: prefs.antiRecall),
+                  ],
+                ),
+                onTap: () => app.updatePreferences(
+                  antiRecall: !prefs.antiRecall,
+                ),
+              ),
               SettingsRow(
                 title: s('reduceAnimations'),
                 trailing: TgSwitchMark(checked: prefs.reduceAnimations),
@@ -262,4 +309,51 @@ class _SettingsBellPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_SettingsBellPainter old) => old.color != color;
+}
+
+class _QuickClearRecalledButton extends StatefulWidget {
+  const _QuickClearRecalledButton({required this.label, required this.onTap});
+
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  State<_QuickClearRecalledButton> createState() =>
+      _QuickClearRecalledButtonState();
+}
+
+class _QuickClearRecalledButtonState extends State<_QuickClearRecalledButton> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = TgTheme.of(context);
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        key: const ValueKey('anti_recall_clear_btn'),
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onTap,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: palette.errorText.withValues(alpha: _hovered ? 0.16 : 0.09),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            child: Text(
+              widget.label,
+              style: Tg.text(
+                12,
+                color: palette.errorText,
+                weight: FontWeight.w500,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

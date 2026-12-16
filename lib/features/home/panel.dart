@@ -274,6 +274,10 @@ class HomePanel extends StatelessWidget {
     searchFocus: focus,
     onQuery: search.change,
     onBack: onBack,
+    onRetryConnection: () {
+      home.retryConnection().catchError((_) {});
+      home.refresh(force: true);
+    },
   );
 
   /// 搜索期间隐藏但不销毁列表，保留折叠状态和当前滚动位置。
@@ -365,6 +369,7 @@ class HomePanel extends StatelessWidget {
                 onRetry: () async {
                   try {
                     await home.retryConnection();
+                    await home.refresh(force: true);
                   } on ClientError catch (error) {
                     if (context.mounted) app.warning.value = error.message;
                   }

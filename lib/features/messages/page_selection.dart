@@ -124,18 +124,26 @@ extension _MessagePageSelection on _MessagePageState {
     final list = _model.messages;
     final targetIdx = list.indexWhere((m) => m.id == target.id);
     if (targetIdx < 0) return;
-    final anchorId =
-        _selectionAnchorId ?? (_selectedIds.isNotEmpty ? _selectedIds.first : null);
-    final anchorIdx =
-        anchorId == null ? -1 : list.indexWhere((m) => m.id == anchorId);
-    _update(() {
-      if (anchorIdx < 0) {
-        _selectedIds.add(target.id);
-        _selectionAnchorId = target.id;
-        return;
+    var lo = targetIdx;
+    var hi = targetIdx;
+    if (_selectedIds.contains(target.id) && _selectedIds.length >= 2) {
+      for (var i = 0; i < list.length; i++) {
+        if (!list[i].recalled && _selectedIds.contains(list[i].id)) {
+          if (i < lo) lo = i;
+          if (i > hi) hi = i;
+        }
       }
-      final lo = anchorIdx < targetIdx ? anchorIdx : targetIdx;
-      final hi = anchorIdx < targetIdx ? targetIdx : anchorIdx;
+    } else {
+      final anchorId =
+          _selectionAnchorId ?? (_selectedIds.isNotEmpty ? _selectedIds.first : null);
+      final anchorIdx =
+          anchorId == null ? -1 : list.indexWhere((m) => m.id == anchorId);
+      if (anchorIdx >= 0) {
+        lo = anchorIdx < targetIdx ? anchorIdx : targetIdx;
+        hi = anchorIdx < targetIdx ? targetIdx : anchorIdx;
+      }
+    }
+    _update(() {
       for (var i = lo; i <= hi; i++) {
         final m = list[i];
         if (!m.recalled) _selectedIds.add(m.id);

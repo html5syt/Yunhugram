@@ -4,10 +4,57 @@ typedef TgDesktopBubbleColors = ({TgBubbleColors bubble, Color shadow});
 
 /// 桌面气泡按原版的收发色表取色，不采样聊天壁纸。
 extension TgDesktopBubblePalette on TgPalette {
-  TgDesktopBubbleColors desktopBubbles(bool outgoing) =>
-      brightness == Brightness.dark
-      ? (outgoing ? _outNight : _inNight)
-      : (outgoing ? _outDay : _inDay);
+  TgDesktopBubbleColors desktopBubbles(bool outgoing) {
+    if (!outgoing) {
+      return brightness == Brightness.dark ? _inNight : _inDay;
+    }
+    final isClassic = accentText ==
+        (brightness == Brightness.dark
+            ? TgTheme.night.accentText
+            : TgTheme.day.accentText);
+    if (isClassic) {
+      return brightness == Brightness.dark ? _outNight : _outDay;
+    }
+    final dark = brightness == Brightness.dark;
+    final accentHsl = HSLColor.fromColor(accentText);
+    final fill = dark
+        ? HSLColor.fromAHSL(
+            1.0,
+            accentHsl.hue,
+            accentHsl.saturation.clamp(0.35, 0.62),
+            0.30,
+          ).toColor()
+        : HSLColor.fromAHSL(
+            1.0,
+            accentHsl.hue,
+            accentHsl.saturation.clamp(0.45, 0.78),
+            0.91,
+          ).toColor();
+    final time = dark
+        ? HSLColor.fromAHSL(
+            1.0,
+            accentHsl.hue,
+            accentHsl.saturation.clamp(0.32, 0.58),
+            0.66,
+          ).toColor()
+        : HSLColor.fromAHSL(
+            1.0,
+            accentHsl.hue,
+            accentHsl.saturation.clamp(0.38, 0.65),
+            0.46,
+          ).toColor();
+    return (
+      bubble: (
+        fill: fill,
+        text: dark ? const Color(0xffe4ecf2) : const Color(0xff000000),
+        time: time,
+        gradient: null,
+      ),
+      shadow: dark
+          ? const Color(0x00000000)
+          : fill.withValues(alpha: 0.14),
+    );
+  }
 
   Color desktopSenderColor(String id) {
     final colors = brightness == Brightness.dark ? _senderNight : _senderDay;

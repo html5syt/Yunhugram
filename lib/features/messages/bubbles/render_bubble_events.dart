@@ -54,6 +54,10 @@ extension _BubbleInteraction on RenderMessageBubble {
 
   void _activateMedia() {
     final media = _media;
+    if (media?.kind == ChatAttachmentKind.image &&
+        _mediaContent?.thumbnail == null) {
+      return;
+    }
     final read = !_desktop && media?.kind == ChatAttachmentKind.image;
     _openMedia?.call(read ? () => _photoOrigin(media!) : null);
   }
@@ -123,8 +127,11 @@ extension _BubbleInteraction on RenderMessageBubble {
     );
   }
 
-  void _paintBubble(PaintingContext context, Offset offset) {
-    final canvas = context.canvas, layout = _layout!, data = _data!;
+  void _paintBubble(PaintingContext context, Offset offset) =>
+      _paintToCanvas(context.canvas, offset);
+
+  void _paintToCanvas(Canvas canvas, Offset offset) {
+    final layout = _layout!, data = _data!;
     canvas.save();
     canvas.translate(offset.dx, offset.dy);
     canvas.clipRect(Offset.zero & size);

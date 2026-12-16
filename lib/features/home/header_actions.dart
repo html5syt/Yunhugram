@@ -98,9 +98,14 @@ class _SortGlyph extends StatelessWidget {
 /// 竖屏会话主界面在线时显示 Yunhugram 标题，断线时显示连接状态。
 /// 竖屏聊天页顶栏标题：正常显示 Yunhugram，遇到短暂重连时静默宽限 3.5 秒，仅持续断网才显示连接状态。
 class _ChatListTitle extends StatefulWidget {
-  const _ChatListTitle({required this.title, this.connectionLabel});
+  const _ChatListTitle({
+    required this.title,
+    this.connectionLabel,
+    this.onRetryConnection,
+  });
   final String title;
   final String? connectionLabel;
+  final VoidCallback? onRetryConnection;
 
   @override
   State<_ChatListTitle> createState() => _ChatListTitleState();
@@ -151,7 +156,13 @@ class _ChatListTitleState extends State<_ChatListTitle> {
   Widget build(BuildContext context) {
     final palette = TgTheme.of(context);
     final status = _showStatus ? widget.connectionLabel : null;
-    if (status != null) return TgBarTitle(status);
+    if (status != null) {
+      return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onRetryConnection,
+        child: TgBarTitle(status),
+      );
+    }
     return Align(
       alignment: AlignmentDirectional.centerStart,
       child: Semantics(

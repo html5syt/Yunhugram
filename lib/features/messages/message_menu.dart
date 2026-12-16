@@ -49,7 +49,7 @@ Future<void> openMessageFullscreen({
   final media = message.media;
   if (media != null && media.uri != null) {
     if (media.kind == ChatAttachmentKind.video) {
-      await openChatVideo(context, strings, media);
+      await openChatVideo(context, strings, media, details: (sender: message.sender, sentAt: message.sentAt));
       return;
     }
     if (media.kind == ChatAttachmentKind.image ||
@@ -150,6 +150,12 @@ Future<void> showMessageContextMenu({
       TgMenuItem('copyLink', strings('copyLink'), 'bot_link'),
     if (hasMediaUri) ...[
       TgMenuItem('openMedia', strings('openMedia'), 'msg_gallery'),
+      if (media?.kind == ChatAttachmentKind.image)
+        TgMenuItem(
+          'addExpression',
+          strings('addToExpressions'),
+          'msg_fave',
+        ),
       TgMenuItem(
         'saveAs',
         strings('saveAs'),
@@ -164,13 +170,6 @@ Future<void> showMessageContextMenu({
         'ic_ab_done',
         glyph: TgMenuGlyph.select,
         groupStart: true,
-      ),
-    if (onSelectRange != null)
-      TgMenuItem(
-        'selectRange',
-        strings('selectUpToHere'),
-        'ic_ab_done',
-        glyph: TgMenuGlyph.selectRange,
       ),
     if (canRecall || message.outgoing)
       TgMenuItem(
@@ -226,7 +225,7 @@ Future<void> showMessageContextMenu({
     case 'openMedia':
       if (media != null && media.uri != null) {
         if (media.kind == ChatAttachmentKind.video) {
-          await openChatVideo(context, strings, media);
+          await openChatVideo(context, strings, media, details: (sender: message.sender, sentAt: message.sentAt));
         } else {
           await openChatMedia(
             context,
@@ -234,6 +233,19 @@ Future<void> showMessageContextMenu({
             media,
             details: (sender: message.sender, sentAt: message.sentAt),
           );
+        }
+      }
+    case 'addExpression':
+      if (media != null && media.uri != null) {
+        try {
+          await model.client.request('addExpression', {
+            'url': media.uri!.toString(),
+          });
+          if (context.mounted) {
+            await noticeTg(context, strings, strings('addedToExpressions'));
+          }
+        } on ClientError catch (e) {
+          if (context.mounted) await noticeTg(context, strings, e.message);
         }
       }
     case 'saveAs':

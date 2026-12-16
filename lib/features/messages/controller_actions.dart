@@ -98,12 +98,16 @@ extension MessageControllerActions on MessageController {
   /// 批量撤回选中的多条消息并刷新历史记录。
   Future<void> recallBatch(List<ChatMessage> items) async {
     if (_disposed || items.isEmpty) return;
+    final ids = [for (final item in items) item.id];
     await client.request('recallMessagesBatch', {
       'generation': generation,
       'chatId': peer.id,
       'chatType': peer.type,
-      'msgIds': [for (final item in items) item.id],
+      'msgIds': ids,
     });
+    if (!_disposed && !(antiRecall?.call() ?? false)) {
+      _liveRecalledIds.value = ids;
+    }
     await load();
   }
 
@@ -116,6 +120,9 @@ extension MessageControllerActions on MessageController {
       'chatType': peer.type,
       'msgId': message.id,
     });
+    if (!_disposed && !(antiRecall?.call() ?? false)) {
+      _liveRecalledIds.value = [message.id];
+    }
     await load();
   }
 
@@ -184,6 +191,7 @@ extension MessageControllerActions on MessageController {
       'msgId': message.id,
     });
     if (_disposed) return;
+    _liveRecalledIds.value = [message.id];
     final next = messages.where((m) => m.id != message.id).toList();
     if (next.length != messages.length) {
       messages = next;

@@ -27,14 +27,21 @@ List<List<InlineAction>> messageActions(
   if (message.media?.uri != null) {
     return rows;
   }
+  final isHtml = message.html != null;
   final longMarkdown =
       message.markdown != null && isLongMarkdownDocument(message.markdown!);
-  if (!card && !longMarkdown) return rows;
+  if (!card && !isHtml && !longMarkdown) return rows;
   return [
     [
       (
-        label: s(card ? 'openChatBotCard' : 'readChatDocument'),
-        kind: card ? InlineActionKind.card : InlineActionKind.markdown,
+        label: s(
+          card || isHtml ? 'fullScreenView' : 'readChatDocument',
+        ),
+        kind: card
+            ? InlineActionKind.card
+            : isHtml
+            ? InlineActionKind.html
+            : InlineActionKind.markdown,
         value: '',
       ),
     ],
@@ -61,7 +68,12 @@ Future<void> activateMessageAction(
           if (context.mounted) await noticeTg(context, s, s('voicePlayFailed'));
         }
       } else if (media.kind == ChatAttachmentKind.video) {
-        await openChatVideo(context, s, media);
+        await openChatVideo(
+          context,
+          s,
+          media,
+          details: (sender: message.sender, sentAt: message.sentAt),
+        );
       } else {
         await openChatMedia(
           context,
@@ -81,6 +93,16 @@ Future<void> activateMessageAction(
         action.label,
         message.markdown!,
         format: ChatDocumentFormat.markdown,
+      );
+      return;
+    case InlineActionKind.html:
+      await openChatDocument(
+        context,
+        s,
+        action.label,
+        message.html!,
+        author: message.sender,
+        format: ChatDocumentFormat.html,
       );
       return;
     case InlineActionKind.report:

@@ -35,8 +35,57 @@ impl Engine {
             | "setGroupAutoDelete"
             | "setGroupKeyword"
             | "setGroupStopUpload" => self.group_admin_command(kind, args).await,
-            "getStickers" | "getExpressions" | "addExpression" | "deleteExpression" | "sendSticker" => {
+            "getExpressions" | "addExpression" | "deleteExpression" | "toppingExpression" | "sendSticker" => {
                 self.sticker_command(kind, args).await
+            }
+            "getStickyChats" => {
+                let data = self.net.json("v1/sticky/list", &self.token, json!({})).await?;
+                let mut rows: Vec<Value> = data["sticky"]
+                    .as_array()
+                    .map(|arr| {
+                        arr.iter()
+                            .filter(|s| s["delFlag"].as_i64().unwrap_or(0) == 0)
+                            .map(|s| {
+                                json!({
+                                    "id": s["id"].as_i64().unwrap_or(0),
+                                    "chatId": s["chatId"].as_str().unwrap_or_default(),
+                                    "chatType": s["chatType"].as_i64().unwrap_or(0),
+                                    "sort": s["sort"].as_i64().unwrap_or(0),
+                                })
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                rows.sort_by_key(|s| std::cmp::Reverse(s["sort"].as_i64().unwrap_or(0)));
+                Ok(json!({"sticky": rows}))
+            }
+            "addStickyChat" => {
+                let chat_id = required(args, "chatId")?;
+                let chat_type = args["chatType"]
+                    .as_i64()
+                    .filter(|v| (1..=3).contains(v))
+                    .ok_or_else(|| CoreError::new("request", "聊天对象类别无效"))?;
+                self.net
+                    .json(
+                        "v1/sticky/add",
+                        &self.token,
+                        json!({"chatId": chat_id, "chatType": chat_type}),
+                    )
+                    .await
+            }
+            "deleteStickyChat" => {
+                let chat_id = required(args, "chatId")?;
+                let chat_type = args["chatType"]
+                    .as_i64()
+                    .filter(|v| (1..=3).contains(v))
+                    .ok_or_else(|| CoreError::new("request", "聊天对象类别无效"))?;
+                self.net
+                    .json(
+                        "v1/sticky/delete",
+                        &self.token,
+                        json!({"chatId": chat_id, "chatType": chat_type}),
+                    )
+                    .await
             }
             "createBot" => {
                 let request = crate::protocol::CreateBot {

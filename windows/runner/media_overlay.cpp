@@ -10,6 +10,7 @@
 
 namespace {
 constexpr const wchar_t kMediaOverlayClass[] = L"YunhugramMediaOverlay";
+constexpr UINT_PTR kAnimTimerId = 1;
 
 inline uint32_t PackPremul(uint8_t r, uint8_t g, uint8_t b, uint8_t a) {
   const uint32_t pr = (static_cast<uint32_t>(r) * a + 127) / 255;
@@ -57,6 +58,64 @@ void DrawCirclePill(uint32_t* pixels, int w, int h, const RECT& rc, uint8_t r,
       }
     }
   }
+}
+
+/// 绘制抗锯齿圆帽线段（用于左右切换箭头与关闭按钮，避免字体字形偏移或过小）。
+void DrawLineAA(uint32_t* pixels, int w, int h, double x1, double y1,
+                double x2, double y2, double half_width, uint8_t r, uint8_t g,
+                uint8_t b, uint8_t a) {
+  const double min_x = std::min(x1, x2) - half_width - 1.5;
+  const double max_x = std::max(x1, x2) + half_width + 1.5;
+  const double min_y = std::min(y1, y2) - half_width - 1.5;
+  const double max_y = std::max(y1, y2) + half_width + 1.5;
+  const int ix0 = std::max(0, static_cast<int>(std::floor(min_x)));
+  const int iy0 = std::max(0, static_cast<int>(std::floor(min_y)));
+  const int ix1 = std::min(w, static_cast<int>(std::ceil(max_x)));
+  const int iy1 = std::min(h, static_cast<int>(std::ceil(max_y)));
+  const double dx = x2 - x1;
+  const double dy = y2 - y1;
+  const double len2 = dx * dx + dy * dy;
+  for (int y = iy0; y < iy1; ++y) {
+    uint32_t* row = pixels + y * w;
+    for (int x = ix0; x < ix1; ++x) {
+      const double px = x + 0.5;
+      const double py = y + 0.5;
+      double t = 0.0;
+      if (len2 > 1e-6) {
+        t = std::clamp(((px - x1) * dx + (py - y1) * dy) / len2, 0.0, 1.0);
+      }
+      const double proj_x = x1 + t * dx;
+      const double proj_y = y1 + t * dy;
+      const double dist = std::hypot(px - proj_x, py - proj_y);
+      const double cov = std::clamp(half_width + 0.5 - dist, 0.0, 1.0);
+      const uint8_t eff_a = static_cast<uint8_t>(a * cov);
+      if (eff_a > 0) {
+        row[x] = BlendOver(row[x], r, g, b, eff_a);
+      }
+    }
+  }
+}
+
+void DrawChevron(uint32_t* pixels, int w, int h, const RECT& rc, bool next) {
+  const double cx = (rc.left + rc.right) * 0.5;
+  const double cy = (rc.top + rc.bottom) * 0.5;
+  const double arm_y = 9.0;
+  const double tip_x = next ? cx + 4.5 : cx - 4.5;
+  const double tail_x = next ? cx - 4.5 : cx + 4.5;
+  DrawLineAA(pixels, w, h, tail_x, cy - arm_y, tip_x, cy, 1.35, 255, 255, 255,
+             245);
+  DrawLineAA(pixels, w, h, tip_x, cy, tail_x, cy + arm_y, 1.35, 255, 255, 255,
+             245);
+}
+
+void DrawCloseCross(uint32_t* pixels, int w, int h, const RECT& rc) {
+  const double cx = (rc.left + rc.right) * 0.5;
+  const double cy = (rc.top + rc.bottom) * 0.5;
+  const double arm = 6.5;
+  DrawLineAA(pixels, w, h, cx - arm, cy - arm, cx + arm, cy + arm, 1.25, 255,
+             255, 255, 245);
+  DrawLineAA(pixels, w, h, cx + arm, cy - arm, cx - arm, cy + arm, 1.25, 255,
+             255, 255, 245);
 }
 
 /// 将白底黑字以外的透明文字渲染到纯黑临时位图，再按亮度作为覆盖度叠到 32 位透明画布上，避免 GDI 清零 alpha 字节。
@@ -136,25 +195,53 @@ void DesktopMediaOverlay::ResetTransform() {
   pan_y_ = 0.0;
 }
 
-void DesktopMediaOverlay::LoadCurrentImage() {
-  if (current_bmp_) {
-    DeleteObject(current_bmp_);
-    current_bmp_ = nullptr;
+void DesktopMediaOverlay::ClearFrames() {
+  if (hwnd_ && IsWindow(hwnd_)) {
+    KillTimer(hwnd_, kAnimTimerId);
   }
+  for (auto& f : frames_) {
+    if (f.bitmap) DeleteObject(f.bitmap);
+  }
+  frames_.clear();
+  frame_index_ = 0;
   img_w_ = 0;
   img_h_ = 0;
+}
+
+void DesktopMediaOverlay::ScheduleAnimTimer() {
+  if (!hwnd_ || !IsWindow(hwnd_)) return;
+  KillTimer(hwnd_, kAnimTimerId);
+  if (frames_.size() > 1 && frame_index_ < frames_.size()) {
+    const UINT delay =
+        static_cast<UINT>(std::clamp(frames_[frame_index_].delay_ms, 20, 5000));
+    SetTimer(hwnd_, kAnimTimerId, delay, nullptr);
+  }
+}
+
+void DesktopMediaOverlay::AdvanceFrame() {
+  if (frames_.size() <= 1) return;
+  frame_index_ = (frame_index_ + 1) % frames_.size();
+  ScheduleAnimTimer();
+  Render();
+}
+
+void DesktopMediaOverlay::LoadCurrentImage() {
+  ClearFrames();
   ResetTransform();
   if (index_ < 0 || index_ >= static_cast<int>(items_.size())) return;
-  DecodedImage img = LoadWicImage32(items_[index_].file_path);
-  current_bmp_ = img.bitmap;
-  img_w_ = img.width;
-  img_h_ = img.height;
+  frames_ = LoadWicImageFrames32(items_[index_].file_path);
+  if (!frames_.empty()) {
+    img_w_ = frames_[0].width;
+    img_h_ = frames_[0].height;
+  }
+  ScheduleAnimTimer();
 }
 
 void DesktopMediaOverlay::Step(int delta) {
   if (items_.size() <= 1) return;
-  const int count = static_cast<int>(items_.size());
-  index_ = (index_ + delta + count) % count;
+  const int next = index_ + delta;
+  if (next < 0 || next >= static_cast<int>(items_.size())) return;
+  index_ = next;
   LoadCurrentImage();
   Render();
 }
@@ -169,7 +256,6 @@ bool DesktopMediaOverlay::Show(HWND owner,
 
   items_ = items;
   index_ = std::clamp(initial_index, 0, static_cast<int>(items_.size()) - 1);
-  LoadCurrentImage();
 
   const HMONITOR monitor =
       owner ? MonitorFromWindow(owner, MONITOR_DEFAULTTONEAREST)
@@ -190,6 +276,7 @@ bool DesktopMediaOverlay::Show(HWND owner,
     return false;
   }
 
+  LoadCurrentImage();
   Render();
   ShowWindow(hwnd_, SW_SHOW);
   SetForegroundWindow(hwnd_);
@@ -198,17 +285,12 @@ bool DesktopMediaOverlay::Show(HWND owner,
 }
 
 void DesktopMediaOverlay::Close() {
+  ClearFrames();
   if (hwnd_ && IsWindow(hwnd_)) {
     SetWindowLongPtrW(hwnd_, GWLP_USERDATA, 0);
     DestroyWindow(hwnd_);
   }
   hwnd_ = nullptr;
-  if (current_bmp_) {
-    DeleteObject(current_bmp_);
-    current_bmp_ = nullptr;
-  }
-  img_w_ = 0;
-  img_h_ = 0;
   items_.clear();
   dragging_ = false;
 }
@@ -264,8 +346,12 @@ void DesktopMediaOverlay::Render() {
   const RECT client{0, 0, cw, ch};
   last_img_rc_ = ComputeImageRect(client);
 
-  // 图片本体完全不透明绘制（先在图片区域填充不透明底色，再以高质量缩放混合原图并确保 alpha=255）
-  if (current_bmp_ && img_w_ > 0 && img_h_ > 0) {
+  HBITMAP active_bmp =
+      (!frames_.empty() && frame_index_ < frames_.size())
+          ? frames_[frame_index_].bitmap
+          : nullptr;
+
+  if (active_bmp && img_w_ > 0 && img_h_ > 0) {
     const int x0 = std::max(0, static_cast<int>(last_img_rc_.left));
     const int y0 = std::max(0, static_cast<int>(last_img_rc_.top));
     const int x1 = std::min(cw, static_cast<int>(last_img_rc_.right));
@@ -278,7 +364,7 @@ void DesktopMediaOverlay::Render() {
       }
 
       HDC src_dc = CreateCompatibleDC(mem);
-      HGDIOBJ old_src = SelectObject(src_dc, current_bmp_);
+      HGDIOBJ old_src = SelectObject(src_dc, active_bmp);
       SetStretchBltMode(mem, HALFTONE);
       SetBrushOrgEx(mem, 0, 0, nullptr);
       BLENDFUNCTION bf{};
@@ -292,7 +378,6 @@ void DesktopMediaOverlay::Render() {
       SelectObject(src_dc, old_src);
       DeleteDC(src_dc);
 
-      // 确保图片矩形内所有像素完全不透明，不透出桌面背景。
       for (int y = y0; y < y1; ++y) {
         uint32_t* row = pixels + y * cw;
         for (int x = x0; x < x1; ++x) {
@@ -302,31 +387,29 @@ void DesktopMediaOverlay::Render() {
     }
   }
 
-  // 右上角关闭按钮与左右切换按钮（按钮本身清晰可见，不随背景变虚）
+  // 右上角关闭按钮与左右切换按钮（对照 Telegram Desktop OverlayWidget，使用矢量尖括号且按边界显隐）
   close_rc_ = RECT{cw - 56, 16, cw - 16, 56};
   prev_rc_ = RECT{0, 0, 0, 0};
   next_rc_ = RECT{0, 0, 0, 0};
-  if (items_.size() > 1) {
-    prev_rc_ = RECT{20, (ch - 52) / 2, 72, (ch + 52) / 2};
-    next_rc_ = RECT{cw - 72, (ch - 52) / 2, cw - 20, (ch + 52) / 2};
+  const bool has_prev = index_ > 0;
+  const bool has_next = index_ + 1 < static_cast<int>(items_.size());
+  if (has_prev) {
+    prev_rc_ = RECT{22, (ch - 48) / 2, 70, (ch + 48) / 2};
+  }
+  if (has_next) {
+    next_rc_ = RECT{cw - 70, (ch - 48) / 2, cw - 22, (ch + 48) / 2};
   }
 
-  HFONT icon_font = CreateFontW(
-      -22, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
-      OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY,
-      DEFAULT_PITCH, L"Segoe UI");
-  DrawCirclePill(pixels, cw, ch, close_rc_, 36, 40, 46, 224);
-  DrawAlphaText(pixels, cw, ch, L"×", close_rc_, icon_font, 255, 255, 255,
-                DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-  if (items_.size() > 1) {
-    DrawCirclePill(pixels, cw, ch, prev_rc_, 36, 40, 46, 224);
-    DrawCirclePill(pixels, cw, ch, next_rc_, 36, 40, 46, 224);
-    DrawAlphaText(pixels, cw, ch, L"‹", prev_rc_, icon_font, 255, 255, 255,
-                  DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-    DrawAlphaText(pixels, cw, ch, L"›", next_rc_, icon_font, 255, 255, 255,
-                  DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+  DrawCirclePill(pixels, cw, ch, close_rc_, 32, 36, 42, 224);
+  DrawCloseCross(pixels, cw, ch, close_rc_);
+  if (has_prev) {
+    DrawCirclePill(pixels, cw, ch, prev_rc_, 32, 36, 42, 224);
+    DrawChevron(pixels, cw, ch, prev_rc_, false);
   }
-  DeleteObject(icon_font);
+  if (has_next) {
+    DrawCirclePill(pixels, cw, ch, next_rc_, 32, 36, 42, 224);
+    DrawChevron(pixels, cw, ch, next_rc_, true);
+  }
 
   // 底部发送者与计数信息条
   if (index_ >= 0 && index_ < static_cast<int>(items_.size())) {
@@ -383,6 +466,13 @@ LRESULT CALLBACK DesktopMediaOverlay::WndProc(HWND hwnd, UINT msg,
   if (!self) return DefWindowProcW(hwnd, msg, wparam, lparam);
 
   switch (msg) {
+    case WM_TIMER:
+      if (wparam == kAnimTimerId) {
+        self->AdvanceFrame();
+        return 0;
+      }
+      return 0;
+
     case WM_KEYDOWN:
       switch (wparam) {
         case VK_ESCAPE:

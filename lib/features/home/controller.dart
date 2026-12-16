@@ -1,5 +1,10 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
+import 'package:path_provider/path_provider.dart';
+
 import '../../core/client.dart';
 import '../../core/connection_status.dart';
 import 'models.dart';
@@ -12,8 +17,10 @@ class HomeController {
     this.generation, {
     required String accountId,
     ConnectionStatus? initialConnection,
-  }) : folders = ChatFolderStore(accountId),
+  }) : _accountId = accountId,
+       folders = ChatFolderStore(accountId),
        connection = ValueNotifier(initialConnection) {
+    unawaited(_loadLocalPins());
     _events = client.updates.listen((v) {
       if (v['generation'] != generation) return;
       if (v['@type'] == 'updateConnection') {
@@ -25,24 +32,125 @@ class HomeController {
       }
     });
   }
+
   final CoreClient client;
   final int generation;
+  final String _accountId;
   final _conversations = ValueNotifier<List<Conversation>>(const []);
   ValueListenable<List<Conversation>> get conversations => _conversations;
+  final List<String> _pinnedOrder = <String>[];
   final Set<String> _pinned = <String>{};
   List<Conversation> _rawConversations = const [];
 
   bool isPinned(String peerKey) => _pinned.contains(peerKey);
 
   void togglePin(String peerKey) {
-    if (!_pinned.add(peerKey)) {
+    final added = _pinned.add(peerKey);
+    if (added) {
+      _pinnedOrder.remove(peerKey);
+      _pinnedOrder.insert(0, peerKey);
+    } else {
       _pinned.remove(peerKey);
+      _pinnedOrder.remove(peerKey);
     }
     _conversations.value = _applyPins(_rawConversations);
+    unawaited(_saveLocalPins());
+    unawaited(_syncPinCloud(peerKey, pin: added));
+  }
+
+  Future<File?> _pinsFile() async {
+    try {
+      final dir = await getApplicationSupportDirectory();
+      final safe = _accountId.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
+      return File('${dir.path}${Platform.pathSeparator}pinned_chats_$safe.json');
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _loadLocalPins() async {
+    final file = await _pinsFile();
+    if (file == null || _disposed) return;
+    try {
+      if (!await file.exists()) return;
+      final raw = jsonDecode(await file.readAsString());
+      if (raw is! List || _disposed) return;
+      final keys = raw.whereType<String>().where((k) => k.contains(':')).toList();
+      if (keys.isEmpty || _pinned.isNotEmpty) return;
+      _pinnedOrder
+        ..clear()
+        ..addAll(keys);
+      _pinned
+        ..clear()
+        ..addAll(keys);
+      if (_rawConversations.isNotEmpty) {
+        _conversations.value = _applyPins(_rawConversations);
+      }
+    } catch (_) {
+      // 忽略损坏的本地置顶缓存，下次云端同步会覆盖。
+    }
+  }
+
+  Future<void> _saveLocalPins() async {
+    final file = await _pinsFile();
+    if (file == null) return;
+    try {
+      await file.parent.create(recursive: true);
+      await file.writeAsString(jsonEncode(_pinnedOrder));
+    } catch (_) {
+      // 忽略无写权限或测试环境缺少目录的情况。
+    }
+  }
+
+  Future<void> _syncPinCloud(String peerKey, {required bool pin}) async {
+    final parts = peerKey.split(':');
+    if (parts.length != 2) return;
+    final chatType = int.tryParse(parts[0]);
+    final chatId = parts[1];
+    if (chatType == null || chatId.isEmpty) return;
+    try {
+      await client.request(
+        pin ? 'addStickyChat' : 'deleteStickyChat',
+        {'chatId': chatId, 'chatType': chatType},
+      );
+    } catch (_) {
+      // 离线或临时失败时保留本地置顶状态。
+    }
+  }
+
+  Future<void> _syncPinsFromCloud() async {
+    try {
+      final res = await client.request('getStickyChats');
+      if (_disposed) return;
+      final list = res['sticky'];
+      if (list is! List) return;
+      final keys = <String>[];
+      for (final item in list) {
+        if (item is! Map) continue;
+        final chatId = (item['chatId'] as String?) ?? '';
+        final chatType = (item['chatType'] as num?)?.toInt() ?? 0;
+        if (chatId.isNotEmpty && chatType > 0) {
+          final key = '$chatType:$chatId';
+          if (!keys.contains(key)) keys.add(key);
+        }
+      }
+      _pinnedOrder
+        ..clear()
+        ..addAll(keys);
+      _pinned
+        ..clear()
+        ..addAll(keys);
+      unawaited(_saveLocalPins());
+    } catch (_) {
+      // 云端置顶列表拉取失败时保留本地缓存的置顶状态。
+    }
   }
 
   List<Conversation> _applyPins(List<Conversation> rows) {
     if (_pinned.isEmpty) return rows;
+    final rank = <String, int>{
+      for (var i = 0; i < _pinnedOrder.length; i++) _pinnedOrder[i]: i,
+    };
     final pinned = <Conversation>[];
     final regular = <Conversation>[];
     for (final row in rows) {
@@ -52,8 +160,12 @@ class HomeController {
         regular.add(row);
       }
     }
+    pinned.sort(
+      (a, b) => (rank[a.peer.key] ?? 9999).compareTo(rank[b.peer.key] ?? 9999),
+    );
     return [...pinned, ...regular];
   }
+
   final ChatFolderStore folders;
   final contacts = ValueNotifier<List<ContactGroup>>(ContactGroup.parse([]));
   final chatError = ValueNotifier<String?>(null),
@@ -83,6 +195,7 @@ class HomeController {
     contactLoading.value = true;
     try {
       final data = await client.request('getConversations', {'force': force});
+      await _syncPinsFromCloud();
       if (!_disposed) {
         _rawConversations = (data['list'] as List<dynamic>)
             .cast<Map<String, dynamic>>()

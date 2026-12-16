@@ -107,8 +107,14 @@ class _ContactsViewState extends State<ContactsView>
   bool _onScroll(ScrollUpdateNotification event) {
     final delta = event.scrollDelta ?? 0;
     if (event.depth == 0 && event.metrics.axis == Axis.vertical) {
-      if (delta > 0) _addVisible.value = false;
-      if (delta < 0 && event.dragDetails != null) _addVisible.value = true;
+      final pixels = event.metrics.pixels;
+      if (pixels <= 4) {
+        _addVisible.value = true;
+      } else if (delta > 0.5 && pixels > 0) {
+        _addVisible.value = false;
+      } else if (delta < -0.5 && pixels <= event.metrics.maxScrollExtent) {
+        _addVisible.value = true;
+      }
     }
     return false;
   }

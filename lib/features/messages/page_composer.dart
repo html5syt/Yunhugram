@@ -85,6 +85,7 @@ extension _MessagePageComposer on _MessagePageState {
     double topObstruction = 0,
     bool desktop = false,
   }) => MessageHistory(
+    key: _historyKey,
     model: _model,
     strings: widget.strings,
     group: widget.peer.type == 2,

@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/rendering.dart';
@@ -424,6 +426,25 @@ class RenderMessageBubble extends RenderBox {
   void paint(PaintingContext context, Offset offset) =>
       _paintBubble(context, offset);
 
+  /// 将当前气泡离屏绘制为透明背景快照，供撤回与删除粒子动画按真实像素采样。
+  Future<ui.Image?> captureSnapshot() async {
+    if (!attached || !hasSize || _layout == null || _data == null || _colors == null) {
+      return null;
+    }
+    final width = size.width.ceil();
+    final height = size.height.ceil();
+    if (width <= 0 || height <= 0) return null;
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder);
+    _paintToCanvas(canvas, Offset.zero);
+    final picture = recorder.endRecording();
+    try {
+      return await picture.toImage(width, height);
+    } finally {
+      picture.dispose();
+    }
+  }
+
   @override
   bool hitTestSelf(Offset position) =>
       _selectionMode ||
@@ -434,8 +455,14 @@ class RenderMessageBubble extends RenderBox {
           (_layout?.role?.inflate(6).contains(position) ?? false)) ||
       (_onContextMenu != null && _bubbleContains(position));
 
-  bool _mediaAt(Offset position) =>
-      _openMedia != null && (_layout?.media?.contains(position) ?? false);
+  bool _mediaAt(Offset position) {
+    if (_openMedia == null) return false;
+    if (_media?.kind == ChatAttachmentKind.image &&
+        _mediaContent?.thumbnail == null) {
+      return false;
+    }
+    return _layout?.media?.contains(position) ?? false;
+  }
 
   @override
   void handleEvent(PointerEvent event, BoxHitTestEntry entry) =>
@@ -448,7 +475,10 @@ class RenderMessageBubble extends RenderBox {
     config.isSemanticBoundary = true;
     config.explicitChildNodes = _keyboard != null;
     config.textDirection = _env.direction;
-    if (_layout?.media != null && _openMedia != null) {
+    if (_layout?.media != null &&
+        _openMedia != null &&
+        (_media?.kind != ChatAttachmentKind.image ||
+            _mediaContent?.thumbnail != null)) {
       config.onTap = _activateMedia;
     } else if (_layout?.role != null && _openRole != null) {
       config.onTap = _activateRole;

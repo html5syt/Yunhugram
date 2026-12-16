@@ -4,7 +4,7 @@ import 'package:lottie/lottie.dart';
 import '../../../ui/button.dart';
 import '../../../ui/theme/theme.dart';
 
-/// 分类切换时播放 Telegram 对应的原版图标动画。
+/// 分类切换时播放 Telegram 对应的原版图标动画，静止态统一停在末帧以保持横竖屏图标对齐。
 class ChatEmojiTabs extends StatelessWidget {
   const ChatEmojiTabs({
     required this.labels,
@@ -51,9 +51,10 @@ class ChatEmojiTabs extends StatelessWidget {
           selected: active,
           child: SizedBox(
             width: 34,
+            height: 36,
             child: TgButton(
               label: labels[index],
-              padding: const EdgeInsets.all(3),
+              padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 4),
               onPressed: () => onTap(index),
               child: AnimatedContainer(
                 duration: MediaQuery.disableAnimationsOf(context)
@@ -69,25 +70,78 @@ class ChatEmojiTabs extends StatelessWidget {
                 ),
                 alignment: Alignment.center,
                 child: index == 0
-                    ? TgIcon(name, color: color, size: 18)
-                    : ColorFiltered(
-                        colorFilter: ColorFilter.mode(color, BlendMode.srcIn),
-                        child: Lottie.asset(
-                          'assets/telegram/$name.json',
-                          key: ValueKey(active),
-                          animate:
-                              active &&
-                              !MediaQuery.disableAnimationsOf(context),
-                          repeat: false,
-                          width: 30,
-                          height: 30,
-                          fit: BoxFit.contain,
-                        ),
+                    ? TgIcon(name, color: color, size: 19)
+                    : _EmojiLottieTabIcon(
+                        asset: 'assets/telegram/$name.json',
+                        color: color,
+                        active: active,
                       ),
               ),
             ),
           ),
         );
+      },
+    ),
+  );
+}
+
+class _EmojiLottieTabIcon extends StatefulWidget {
+  const _EmojiLottieTabIcon({
+    required this.asset,
+    required this.color,
+    required this.active,
+  });
+
+  final String asset;
+  final Color color;
+  final bool active;
+
+  @override
+  State<_EmojiLottieTabIcon> createState() => _EmojiLottieTabIconState();
+}
+
+class _EmojiLottieTabIconState extends State<_EmojiLottieTabIcon>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    value: 1.0,
+  );
+  bool _loaded = false;
+
+  @override
+  void didUpdateWidget(_EmojiLottieTabIcon oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.active && !oldWidget.active && _loaded) {
+      if (MediaQuery.disableAnimationsOf(context)) {
+        _controller.value = 1.0;
+      } else {
+        _controller.forward(from: 0.0);
+      }
+    } else if (!widget.active && _controller.isAnimating) {
+      _controller.value = 1.0;
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => ColorFiltered(
+    colorFilter: ColorFilter.mode(widget.color, BlendMode.srcIn),
+    child: Lottie.asset(
+      widget.asset,
+      controller: _controller,
+      repeat: false,
+      width: 24,
+      height: 24,
+      fit: BoxFit.contain,
+      onLoaded: (composition) {
+        _controller.duration = composition.duration;
+        _loaded = true;
+        _controller.value = 1.0;
       },
     ),
   );

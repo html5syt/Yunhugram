@@ -117,7 +117,7 @@ class _ChatsViewState extends State<ChatsView> with WidgetsBindingObserver {
           palette: palette,
           strings: strings,
           loading: controller.chatLoading.value,
-          error: controller.chatError.value,
+          error: rows.isEmpty ? controller.chatError.value : null,
           emptyLabel: 'emptyChats',
           isEmpty: rows.isEmpty,
           onRetry: () => controller.refresh(force: true),

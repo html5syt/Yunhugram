@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:math' as math;
+import '../bubbles/render_bubble.dart' show RenderMessageBubble;
 import 'package:flutter/foundation.dart' show ValueListenable, defaultTargetPlatform;
 import 'package:flutter/widgets.dart';
 import '../../../l10n/calendar.dart';
@@ -79,10 +81,10 @@ class MessageHistory extends StatefulWidget {
   final ValueChanged<ChatMessage>? onEdit;
 
   @override
-  State<MessageHistory> createState() => _MessageHistoryState();
+  State<MessageHistory> createState() => MessageHistoryState();
 }
 
-class _MessageHistoryState extends State<MessageHistory>
+class MessageHistoryState extends State<MessageHistory>
     with SingleTickerProviderStateMixin {
   final _knownMessageIds = <String>{};
   final _freshMessageIds = <String>{};
@@ -99,10 +101,13 @@ class _MessageHistoryState extends State<MessageHistory>
   final _itemKeys = <String, GlobalKey>{};
   final _itemBounds = <String, Rect>{};
   final _particles = RecallParticleController();
+  String? _rangeLineTargetId;
   Offset? _marqueeOrigin;
   Offset? _marqueeCurrent;
   bool _marqueeActive = false;
   bool _marqueeAdditive = false;
+  bool _marqueeDeselecting = false;
+  bool _marqueeSuppressTap = false;
   Set<String> _marqueeBase = const {};
   int? _marqueePointer;
 
@@ -129,23 +134,122 @@ class _MessageHistoryState extends State<MessageHistory>
     }
   }
 
+  RenderMessageBubble? _findRenderBubble(RenderObject? root) {
+    if (root is RenderMessageBubble) return root;
+    RenderMessageBubble? found;
+    root?.visitChildren((child) {
+      found ??= _findRenderBubble(child);
+    });
+    return found;
+  }
+
   void _onLiveRecalled() {
     if (!mounted) return;
     final ids = widget.model.liveRecalledIds.value;
     if (ids.isEmpty) return;
     final palette = TgTheme.readOf(context);
     final reduced = MediaQuery.disableAnimationsOf(context);
+    if (reduced) return;
+    final stackBox =
+        _stackKey.currentContext?.findRenderObject() as RenderBox?;
+    final isTest =
+        WidgetsBinding.instance.runtimeType.toString().contains('Test');
     for (final id in ids) {
-      final rect = _itemBounds.remove(id);
-      if (rect != null && !rect.isEmpty) {
+      final cachedRect = _itemBounds.remove(id);
+      final bubble = _findRenderBubble(
+        _itemKeys[id]?.currentContext?.findRenderObject(),
+      );
+      if (!isTest &&
+          stackBox != null &&
+          stackBox.attached &&
+          bubble != null &&
+          bubble.attached &&
+          bubble.hasSize &&
+          !bubble.size.isEmpty) {
+        final topLeft = bubble.localToGlobal(Offset.zero, ancestor: stackBox);
+        final rect = topLeft & bubble.size;
+        unawaited(
+          bubble.captureSnapshot().then(
+            (img) {
+              if (img != null) {
+                _particles.spawnFromImage(
+                  rect,
+                  img,
+                  fallbackPrimary: palette.accentText,
+                  fallbackSecondary: palette.secondaryText,
+                  reduceMotion: reduced,
+                );
+                return;
+              }
+              _particles.spawn(
+                rect.deflate(6),
+                primary: palette.accentText,
+                secondary: palette.secondaryText,
+                reduceMotion: reduced,
+              );
+            },
+            onError: (_, _) {
+              _particles.spawn(
+                rect.deflate(6),
+                primary: palette.accentText,
+                secondary: palette.secondaryText,
+                reduceMotion: reduced,
+              );
+            },
+          ),
+        );
+        continue;
+      }
+      if (cachedRect != null && !cachedRect.isEmpty) {
         _particles.spawn(
-          rect.deflate(6),
+          cachedRect.deflate(6),
           primary: palette.accentText,
           secondary: palette.secondaryText,
           reduceMotion: reduced,
         );
       }
     }
+  }
+
+  /// 计算当前应展示行内横线「选择到这里」的目标消息编号：
+  /// 1) 若长按指定了目标消息则优先展示在该消息下方；
+  /// 2) 否则若已选中两条及以上且首尾之间存在未选消息，则在区间边缘自动展示横线。
+  String? _resolveRangeLineTargetId(List<ChatMessage> messages) {
+    if (widget.selectedIds.isEmpty || widget.onSelectRange == null) {
+      _rangeLineTargetId = null;
+      return null;
+    }
+    if (_rangeLineTargetId != null) {
+      final exists = messages.any(
+        (m) => m.id == _rangeLineTargetId && !m.recalled,
+      );
+      if (exists && !widget.selectedIds.contains(_rangeLineTargetId)) {
+        return _rangeLineTargetId;
+      }
+      _rangeLineTargetId = null;
+    }
+    var lo = -1;
+    var hi = -1;
+    for (var i = 0; i < messages.length; i++) {
+      final m = messages[i];
+      if (!m.recalled && widget.selectedIds.contains(m.id)) {
+        if (lo < 0) lo = i;
+        hi = i;
+      }
+    }
+    if (lo < 0 || hi - lo <= 1) return null;
+    for (var i = lo + 1; i < hi; i++) {
+      final m = messages[i];
+      if (!m.recalled && !widget.selectedIds.contains(m.id)) {
+        return messages[lo].id;
+      }
+    }
+    return null;
+  }
+
+  void _setRangeLineTarget(String? id) {
+    if (_rangeLineTargetId == id) return;
+    setState(() => _rangeLineTargetId = id);
   }
 
   Rect? get _marqueeRect {
@@ -176,7 +280,18 @@ class _MessageHistoryState extends State<MessageHistory>
     _marqueeCurrent = local;
     _marqueeActive = false;
     _marqueeAdditive = kb.isControlPressed || kb.isShiftPressed;
-    _marqueeBase = _marqueeAdditive ? Set<String>.from(widget.selectedIds) : {};
+    final preserveExisting = widget.selectedIds.isNotEmpty || _marqueeAdditive;
+    _marqueeBase = preserveExisting ? Set<String>.from(widget.selectedIds) : {};
+    _marqueeDeselecting = false;
+    if (widget.selectedIds.isNotEmpty && !_marqueeAdditive) {
+      for (final entry in _itemBounds.entries) {
+        if (entry.value.contains(local) &&
+            widget.selectedIds.contains(entry.key)) {
+          _marqueeDeselecting = true;
+          break;
+        }
+      }
+    }
   }
 
   void _onMarqueeMove(PointerMoveEvent event) {
@@ -187,7 +302,7 @@ class _MessageHistoryState extends State<MessageHistory>
     final local = stackBox.globalToLocal(event.position);
     final dist = (local - _marqueeOrigin!).distance;
     if (!_marqueeActive) {
-      if (dist < 14) return;
+      if (dist < 18) return;
       // 未进入多选时，若起点在气泡内部，留给文字选择和原有拖动；贴边起点可直接框选。
       final inSelection = widget.selectedIds.isNotEmpty || _marqueeAdditive;
       if (!inSelection) {
@@ -213,7 +328,11 @@ class _MessageHistoryState extends State<MessageHistory>
       if (m.recalled) continue;
       final r = _itemBounds[m.id];
       if (r != null && r.overlaps(box)) {
-        hit.add(m.id);
+        if (_marqueeDeselecting) {
+          hit.remove(m.id);
+        } else {
+          hit.add(m.id);
+        }
       }
     }
     widget.onMarqueeSelect?.call(hit, additive: false);
@@ -225,6 +344,10 @@ class _MessageHistoryState extends State<MessageHistory>
     _marqueeOrigin = null;
     _marqueeCurrent = null;
     if (_marqueeActive) {
+      _marqueeSuppressTap = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _marqueeSuppressTap = false;
+      });
       setState(() => _marqueeActive = false);
     }
   }
@@ -405,18 +528,51 @@ class _MessageHistoryState extends State<MessageHistory>
     return false;
   }
 
-  void _scrollToBottom() {
+  void _scrollToOffset(double target) {
     if (!_scroll.hasClients) return;
+    final pos = _scroll.position;
+    final clamped = target.clamp(0.0, pos.maxScrollExtent);
     if (MediaQuery.disableAnimationsOf(context)) {
-      _scroll.jumpTo(0);
+      _scroll.jumpTo(clamped);
     } else {
       _scroll.animateTo(
-        0,
-        duration: const Duration(milliseconds: 240),
+        clamped,
+        duration: const Duration(milliseconds: 220),
         curve: Curves.easeOutCubic,
       );
     }
   }
+
+  /// 向上翻页（朝更早的历史消息滚动）。
+  void pageUp() {
+    if (!_scroll.hasClients) return;
+    final pos = _scroll.position;
+    final step = math.max(120.0, pos.viewportDimension * 0.85);
+    _scrollToOffset(pos.pixels + step);
+  }
+
+  /// 向下翻页（朝最新消息滚动）。
+  void pageDown() {
+    if (!_scroll.hasClients) return;
+    final pos = _scroll.position;
+    final step = math.max(120.0, pos.viewportDimension * 0.85);
+    _scrollToOffset(pos.pixels - step);
+  }
+
+  /// 滚动到已加载聊天记录的最早位置。
+  void scrollToOldest() {
+    if (!_scroll.hasClients) return;
+    _scrollToOffset(_scroll.position.maxScrollExtent);
+  }
+
+  /// 滚动到最新消息（聊天记录末尾）。
+  void scrollToLatest() {
+    if (!_scroll.hasClients) return;
+    if (_pendingUnread.value != 0) _pendingUnread.value = 0;
+    _scrollToOffset(0);
+  }
+
+  void _scrollToBottom() => scrollToLatest();
 
   @override
   void dispose() {
@@ -477,7 +633,7 @@ class _MessageHistoryState extends State<MessageHistory>
       return LoadState(
         strings: strings,
         loading: model.loading,
-        error: messages.isEmpty ? null : model.error,
+        error: null,
         emptyLabel: 'emptyMessages',
         isEmpty: false,
         onRetry: model.retry,

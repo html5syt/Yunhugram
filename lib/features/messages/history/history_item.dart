@@ -1,7 +1,7 @@
 part of 'history.dart';
 
 /// 组装单条聊天历史行（日期分隔、翻页按钮、语音/普通气泡与手势菜单）。
-extension _MessageHistoryItem on _MessageHistoryState {
+extension _MessageHistoryItem on MessageHistoryState {
   Widget _buildHistoryRow(
     BuildContext context,
     int index, {
@@ -122,6 +122,10 @@ extension _MessageHistoryItem on _MessageHistoryState {
                                           context,
                                           strings,
                                           media,
+                                          details: (
+                                            sender: message.sender,
+                                            sentAt: message.sentAt,
+                                          ),
                                         );
                                         return;
                                       }
@@ -192,7 +196,10 @@ extension _MessageHistoryItem on _MessageHistoryState {
                                   message.recalled ||
                                       widget.onToggleSelect == null
                                   ? null
-                                  : () => widget.onToggleSelect!(message),
+                                  : () {
+                                      if (_marqueeSuppressTap) return;
+                                      widget.onToggleSelect!(message);
+                                    },
                               onQuoteTap:
                                   (message.recalled &&
                                           !TgPreferences.readOf(
@@ -219,28 +226,32 @@ extension _MessageHistoryItem on _MessageHistoryState {
                                       widget.onReply == null ||
                                       widget.onEdit == null
                                   ? null
-                                  : (pos) => showMessageContextMenu(
-                                      context: context,
-                                      globalPosition: pos,
-                                      strings: strings,
-                                      model: model,
-                                      message: message,
-                                      onReply: widget.onReply!,
-                                      onEdit: widget.onEdit!,
-                                      onSelect: widget.onToggleSelect,
-                                      onSelectRange:
-                                          widget.selectedIds.isNotEmpty
-                                          ? widget.onSelectRange
-                                          : null,
-                                      canRecall:
-                                          group &&
-                                          widget.selfId.isNotEmpty &&
-                                          model.groupRoles?.title(
-                                                widget.selfId,
-                                                false,
-                                              ) !=
-                                              null,
-                                    ),
+                                  : (pos) {
+                                      if (!desktop &&
+                                          widget.selectedIds.isNotEmpty &&
+                                          widget.onSelectRange != null) {
+                                        _setRangeLineTarget(message.id);
+                                        return;
+                                      }
+                                      showMessageContextMenu(
+                                        context: context,
+                                        globalPosition: pos,
+                                        strings: strings,
+                                        model: model,
+                                        message: message,
+                                        onReply: widget.onReply!,
+                                        onEdit: widget.onEdit!,
+                                        onSelect: widget.onToggleSelect,
+                                        canRecall:
+                                            group &&
+                                            widget.selfId.isNotEmpty &&
+                                            model.groupRoles?.title(
+                                                  widget.selfId,
+                                                  false,
+                                                ) !=
+                                                null,
+                                      );
+                                    },
                               senderRole: role == null ? '' : strings(role),
                               onRole: role == null
                                   ? null
@@ -297,20 +308,46 @@ extension _MessageHistoryItem on _MessageHistoryState {
                             );
                           }
 
+                          Widget withRangeLine(Widget child) {
+                            final rangeTarget = _resolveRangeLineTargetId(
+                              model.messages,
+                            );
+                            if (rangeTarget != message.id ||
+                                widget.onSelectRange == null) {
+                              return child;
+                            }
+                            return Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                child,
+                                _SelectRangeLine(
+                                  label: strings('selectUpToHere'),
+                                  onTap: () {
+                                    _setRangeLineTarget(null);
+                                    widget.onSelectRange!(message);
+                                  },
+                                ),
+                              ],
+                            );
+                          }
+
                           if (message.media?.kind == ChatAttachmentKind.audio &&
                               (!message.recalled ||
                                   TgPreferences.readOf(context).antiRecall)) {
                             return KeyedSubtree(
                               key: row.key,
-                              child: KeyedSubtree(
-                                key: _keyForMessage(message.id),
-                                child: ValueListenableBuilder<VoicePlaybackState>(
-                                  valueListenable: model.voice,
-                                  builder: (_, state, _) => withPortraitAvatar(
-                                    bubble(
-                                      voiceState: state.id == message.id
-                                          ? state
-                                          : null,
+                              child: withRangeLine(
+                                KeyedSubtree(
+                                  key: _keyForMessage(message.id),
+                                  child: ValueListenableBuilder<VoicePlaybackState>(
+                                    valueListenable: model.voice,
+                                    builder: (_, state, _) => withPortraitAvatar(
+                                      bubble(
+                                        voiceState: state.id == message.id
+                                            ? state
+                                            : null,
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -319,9 +356,11 @@ extension _MessageHistoryItem on _MessageHistoryState {
                           }
                           final built = KeyedSubtree(
                             key: row.key,
-                            child: KeyedSubtree(
-                              key: _keyForMessage(message.id),
-                              child: withPortraitAvatar(bubble()),
+                            child: withRangeLine(
+                              KeyedSubtree(
+                                key: _keyForMessage(message.id),
+                                child: withPortraitAvatar(bubble()),
+                              ),
                             ),
                           );
                           if (_freshMessageIds.contains(message.id)) {
@@ -365,6 +404,71 @@ class _MessageEntryMotion extends StatelessWidget {
         child: Transform.translate(
           offset: Offset(0, 14 * (1 - t)),
           child: child,
+        ),
+      ),
+    );
+  }
+}
+
+/// 多选状态下以全宽横线与居中胶囊展示「选择到这里」，点击一次即可连选区间内的全部消息。
+class _SelectRangeLine extends StatelessWidget {
+  const _SelectRangeLine({required this.label, required this.onTap});
+
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = TgTheme.of(context);
+    final dark = palette.brightness == Brightness.dark;
+    final accent = palette.accentText;
+    final lineColor = accent.withValues(alpha: dark ? 0.55 : 0.48);
+    return GestureDetector(
+      key: const ValueKey('select_up_to_here_line'),
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+        child: Row(
+          children: [
+            Expanded(
+              child: ColoredBox(
+                color: lineColor,
+                child: const SizedBox(height: 1.5),
+              ),
+            ),
+            const SizedBox(width: 10),
+            DecoratedBox(
+              decoration: BoxDecoration(
+                color: accent.withValues(alpha: dark ? 0.22 : 0.14),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: accent.withValues(alpha: dark ? 0.45 : 0.36),
+                ),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 4,
+                ),
+                child: Text(
+                  label,
+                  style: Tg.text(
+                    12.5,
+                    color: accent,
+                    weight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: ColoredBox(
+                color: lineColor,
+                child: const SizedBox(height: 1.5),
+              ),
+            ),
+          ],
         ),
       ),
     );

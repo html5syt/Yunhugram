@@ -18,7 +18,9 @@ import '../../../ui/theme/theme.dart';
 import '../bubbles/bubble.dart';
 import '../bubbles/chat_html.dart';
 import '../bubbles/chat_markdown.dart';
+import '../a2ui/document.dart';
 import '../bubbles/desktop_bubble_tail.dart';
+import '../bubbles/inline_action.dart';
 import '../message.dart';
 import '../wallpaper/desktop_wallpaper.dart';
 import '../wallpaper/wallpaper.dart';
@@ -117,12 +119,17 @@ class _ChatBoardsPageState extends State<ChatBoardsPage> {
     return DateTime.fromMillisecondsSinceEpoch(ms);
   }
 
-  ChatDocumentFormat _boardFormat(Map<String, dynamic> board) =>
-      switch (board['contentType']) {
-        2 => ChatDocumentFormat.markdown,
-        3 => ChatDocumentFormat.html,
-        _ => ChatDocumentFormat.text,
-      };
+  ChatDocumentFormat _boardFormat(Map<String, dynamic> board) {
+    final kind = board['contentType'];
+    final raw = (board['content'] as String?) ?? '';
+    return switch (kind) {
+      2 => ChatDocumentFormat.markdown,
+      3 => ChatDocumentFormat.html,
+      _ => looksLikeChatMarkdown(raw)
+          ? ChatDocumentFormat.markdown
+          : ChatDocumentFormat.text,
+    };
+  }
 
   ChatMessage _toGroupMessage(Map<String, dynamic> board, int index) {
     final raw = (board['content'] as String?) ?? '';
@@ -131,9 +138,11 @@ class _ChatBoardsPageState extends State<ChatBoardsPage> {
     String two(int v) => v.toString().padLeft(2, '0');
     final name = _boardName(board, index);
     final botId = _boardBotId(board, index);
-    final isMarkdown = kind == 2;
-    final isHtml = kind == 3;
-    final isText = kind == 1;
+    final isA2ui = A2uiDocument.read(raw).isNotEmpty;
+    final isHtml = !isA2ui && kind == 3;
+    final isMarkdown =
+        !isA2ui && !isHtml && (kind == 2 || (kind == 1 && looksLikeChatMarkdown(raw)));
+    final isText = !isA2ui && !isHtml && !isMarkdown && kind == 1;
     final htmlPlain = isHtml
         ? readChatHtml(raw)
             .map((n) => n.textContent.trim())
@@ -148,6 +157,8 @@ class _ChatBoardsPageState extends State<ChatBoardsPage> {
         ? (htmlPlain.isNotEmpty
               ? htmlPlain
               : widget.strings('chatBoardWebPreview'))
+        : isA2ui
+        ? name
         : widget.strings('chatBoardRichUnsupported');
     return (
       id: 'board_${botId}_$index',
@@ -160,7 +171,7 @@ class _ChatBoardsPageState extends State<ChatBoardsPage> {
       html: isHtml ? raw : null,
       media: null,
       buttons: '',
-      a2ui: null,
+      a2ui: isA2ui ? (raw, name) : null,
       quoteId: '',
       quoteText: '',
       senderId: botId,
@@ -283,6 +294,25 @@ class _ChatBoardsPageState extends State<ChatBoardsPage> {
                   tail: desktop ? _tail : null,
                   joinAbove: joinAbove,
                   joinBelow: joinBelow,
+                  actions: [
+                    [
+                      (
+                        label: widget.strings('fullScreenView'),
+                        kind: InlineActionKind.card,
+                        value: '${meta.index}',
+                      ),
+                    ],
+                  ],
+                  onAction: (_) async {
+                    setState(() => _selectedIndex = meta.index);
+                    widget.onSelectBoard?.call(meta.index);
+                  },
+                  onMedia: message.a2ui == null
+                      ? null
+                      : (_) {
+                          setState(() => _selectedIndex = meta.index);
+                          widget.onSelectBoard?.call(meta.index);
+                        },
                   onContextMenu: (pos) => _showBoardBubbleMenu(
                     context,
                     pos,

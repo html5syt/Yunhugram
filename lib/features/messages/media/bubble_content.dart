@@ -88,7 +88,7 @@ class BubbleMediaContent {
   }
 
   void _syncSpinner() {
-    final photoLoading = _photoActive && _thumb.image == null;
+    final photoLoading = _photoActive && _thumb.image == null && !_thumb.failed;
     final fileLoading =
         _fileUri != null &&
         ChatFileDownloads.instance.stateOf(_fileUri!).phase ==
@@ -192,7 +192,7 @@ class BubbleMediaContent {
     );
     final loaded = _thumb.paint(canvas, bounds, fit: BoxFit.cover);
     _syncSpinner();
-    if (!loaded) {
+    if (!loaded && !_thumb.failed) {
       _paintRadialLoader(canvas, bounds.center, 22, white, backdrop: _shade);
     }
     _paintTimePill(canvas, timeOrigin, time);

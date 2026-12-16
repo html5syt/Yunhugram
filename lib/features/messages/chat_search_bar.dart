@@ -183,14 +183,14 @@ class _SearchBarContent extends StatelessWidget {
                   ),
                 ),
               _StepButton(
-                label: '上一条',
+                label: strings('prevMatch'),
                 up: true,
                 enabled: matchCount > 0,
                 color: muted,
                 onTap: onPrev,
               ),
               _StepButton(
-                label: '下一条',
+                label: strings('nextMatch'),
                 up: false,
                 enabled: matchCount > 0,
                 color: muted,

@@ -51,7 +51,7 @@ class ChatEmojiPanelState extends State<ChatEmojiPanel> {
   bool _searchActive = false;
   List<double> _starts = const [];
   int _selected = 0;
-  int _mode = 0; // 0=表情, 1=贴纸包, 2=收藏
+  int _mode = 0; // 0=表情, 1=收藏
 
   double get _searchHeight => ChatEmojiSearchField.height(widget.desktop);
 
@@ -327,7 +327,7 @@ class ChatEmojiPanelState extends State<ChatEmojiPanel> {
 
   Widget _desktopModeBar(TgPalette palette) {
     final s = widget.strings;
-    final labels = [s('emojiTab'), s('stickersTab'), s('favoritesTab')];
+    final labels = [s('emojiTab'), s('favoritesTab')];
     return DecoratedBox(
       decoration: BoxDecoration(
         border: Border(bottom: BorderSide(color: palette.divider, width: 0.5)),
@@ -381,7 +381,7 @@ class ChatEmojiPanelState extends State<ChatEmojiPanel> {
 
   Widget _mobileModeBar(TgPalette palette, bool dark) {
     final s = widget.strings;
-    final labels = [s('emojiTab'), s('stickersTab'), s('favoritesTab')];
+    final labels = [s('emojiTab'), s('favoritesTab')];
     final pillBg = dark ? const Color(0xff2c2c2e) : const Color(0xffe1e5ea);
     final activeBg = dark ? const Color(0xff3a3a3c) : const Color(0xffffffff);
     return Padding(
@@ -490,7 +490,6 @@ class ChatEmojiPanelState extends State<ChatEmojiPanel> {
                   child: ChatStickerGrid(
                     client: widget.client!,
                     strings: widget.strings,
-                    favorites: _mode == 2,
                     desktop: widget.desktop,
                     onPick: widget.onPickSticker!,
                   ),

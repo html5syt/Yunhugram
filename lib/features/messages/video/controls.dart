@@ -7,22 +7,34 @@ import '../../../l10n/strings.dart';
 import '../../../ui/button.dart';
 import '../../../ui/theme/theme.dart';
 
-const _white = Color(0xffffffff);
-
-/// 仅控制层随播放进度刷新，视频纹理不参与控件布局。
+/// 复刻 Telegram 媒体查看器视频控制条：桌面端悬浮深色圆角胶囊，移动端底边渐变条，
+/// 支持播放/暂停、缓冲与拖拽进度条、静音开关与倍速切换。
 class VideoControls extends StatefulWidget {
-  const VideoControls({required this.player, required this.strings, super.key});
+  const VideoControls({
+    required this.player,
+    required this.strings,
+    this.desktop = false,
+    this.onInteraction,
+    super.key,
+  });
+
   final VideoPlayerController player;
   final Strings strings;
+  final bool desktop;
+  final VoidCallback? onInteraction;
 
   @override
   State<VideoControls> createState() => _VideoControlsState();
 }
 
 class _VideoControlsState extends State<VideoControls> {
+  static const _white = Color(0xffffffff);
+  static const _speeds = [1.0, 1.5, 2.0, 0.5];
   double? _drag;
+  double _speed = 1.0;
 
   Future<void> _playPause() async {
+    widget.onInteraction?.call();
     final player = widget.player;
     if (player.value.isPlaying) {
       await player.pause();
@@ -32,25 +44,47 @@ class _VideoControlsState extends State<VideoControls> {
     }
   }
 
-  void _seek(double fraction) => unawaited(
-    widget.player.seekTo(
-      Duration(
-        milliseconds:
-            (fraction.clamp(0.0, 1.0) *
-                    widget.player.value.duration.inMilliseconds)
-                .round(),
+  Future<void> _toggleMute() async {
+    widget.onInteraction?.call();
+    final muted = widget.player.value.volume <= 0.01;
+    await widget.player.setVolume(muted ? 1.0 : 0.0);
+  }
+
+  Future<void> _cycleSpeed() async {
+    widget.onInteraction?.call();
+    final idx = _speeds.indexOf(_speed);
+    final next = _speeds[(idx + 1) % _speeds.length];
+    _speed = next;
+    await widget.player.setPlaybackSpeed(next);
+    if (mounted) setState(() {});
+  }
+
+  void _seek(double fraction) {
+    widget.onInteraction?.call();
+    unawaited(
+      widget.player.seekTo(
+        Duration(
+          milliseconds:
+              (fraction.clamp(0.0, 1.0) *
+                      widget.player.value.duration.inMilliseconds)
+                  .round(),
+        ),
       ),
-    ),
-  );
+    );
+  }
 
   String _clock(int seconds) {
-    final minutes = (seconds ~/ 60) % 60;
-    final hours = seconds ~/ 3600;
-    final tail = (seconds % 60).toString().padLeft(2, '0');
+    final safe = seconds < 0 ? 0 : seconds;
+    final minutes = (safe ~/ 60) % 60;
+    final hours = safe ~/ 3600;
+    final tail = (safe % 60).toString().padLeft(2, '0');
     return hours == 0
         ? '$minutes:$tail'
         : '$hours:${minutes.toString().padLeft(2, '0')}:$tail';
   }
+
+  String _speedLabel(double value) =>
+      value == value.roundToDouble() ? '${value.round()}x' : '${value}x';
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder(
@@ -79,6 +113,129 @@ class _VideoControlsState extends State<VideoControls> {
       );
       final time =
           '${_clock((total * progress) ~/ 1000)} / ${_clock(video.duration.inSeconds)}';
+      final muted = video.volume <= 0.01;
+      final row = SizedBox(
+        height: widget.desktop ? 48 : 50,
+        child: Row(
+          children: [
+            SizedBox.square(
+              dimension: 44,
+              child: TgButton(
+                label: label,
+                radius: 22,
+                padding: EdgeInsets.zero,
+                highlightColor: const Color(0x28ffffff),
+                onPressed: _playPause,
+                child: Center(
+                  child: CustomPaint(
+                    size: const Size.square(22),
+                    painter: _PlayIcon(video.isPlaying),
+                  ),
+                ),
+              ),
+            ),
+            Expanded(
+              child: LayoutBuilder(
+                builder: (context, bounds) {
+                  double fraction(Offset offset) =>
+                      ((offset.dx - 6) /
+                              (bounds.maxWidth - 12).clamp(
+                                1.0,
+                                double.infinity,
+                              ))
+                          .clamp(0.0, 1.0);
+                  return Semantics(
+                    slider: true,
+                    value: time,
+                    onIncrease: total <= 0
+                        ? null
+                        : () => _seek(progress + 5000 / total),
+                    onDecrease: total <= 0
+                        ? null
+                        : () => _seek(progress - 5000 / total),
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTapUp: (event) => _seek(fraction(event.localPosition)),
+                      onHorizontalDragStart: (event) {
+                        widget.onInteraction?.call();
+                        setState(() => _drag = fraction(event.localPosition));
+                      },
+                      onHorizontalDragUpdate: (event) =>
+                          setState(() => _drag = fraction(event.localPosition)),
+                      onHorizontalDragCancel: () =>
+                          setState(() => _drag = null),
+                      onHorizontalDragEnd: (_) {
+                        if (_drag case final position?) _seek(position);
+                        setState(() => _drag = null);
+                      },
+                      child: CustomPaint(
+                        painter: _TimelinePainter(progress, buffered),
+                        child: const SizedBox.expand(),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Text(
+                time,
+                style: Tg.text(12, color: const Color(0xffe6ebf2)),
+              ),
+            ),
+            SizedBox(
+              width: 38,
+              height: 36,
+              child: TgButton(
+                label: _speedLabel(_speed),
+                radius: 18,
+                padding: EdgeInsets.zero,
+                highlightColor: const Color(0x28ffffff),
+                onPressed: _cycleSpeed,
+                child: Center(
+                  child: Text(
+                    _speedLabel(_speed),
+                    style: Tg.text(12, color: _white, weight: FontWeight.w600),
+                  ),
+                ),
+              ),
+            ),
+            SizedBox.square(
+              dimension: 40,
+              child: TgButton(
+                label: muted ? 'Unmute' : 'Mute',
+                radius: 20,
+                padding: EdgeInsets.zero,
+                highlightColor: const Color(0x28ffffff),
+                onPressed: _toggleMute,
+                child: Center(
+                  child: CustomPaint(
+                    size: const Size.square(20),
+                    painter: _VolumeIcon(muted: muted),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+      if (widget.desktop) {
+        return ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 560),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: const Color(0xcc14181e),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: const Color(0x1fffffff)),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              child: row,
+            ),
+          ),
+        );
+      }
       return DecoratedBox(
         decoration: const BoxDecoration(
           gradient: LinearGradient(
@@ -87,107 +244,13 @@ class _VideoControlsState extends State<VideoControls> {
             colors: [Color(0x00000000), Color(0xcc000000)],
           ),
         ),
-        child: SizedBox(
-          height: 48,
-          child: Row(
-            children: [
-              SizedBox.square(
-                dimension: 48,
-                child: TgButton(
-                  label: label,
-                  padding: EdgeInsets.zero,
-                  onPressed: _playPause,
-                  child: Center(
-                    child: CustomPaint(
-                      size: const Size.square(24),
-                      painter: _PlayIcon(video.isPlaying),
-                    ),
-                  ),
-                ),
-              ),
-              Expanded(
-                child: LayoutBuilder(
-                  builder: (context, bounds) {
-                    double fraction(Offset offset) =>
-                        ((offset.dx - 6) /
-                                (bounds.maxWidth - 12).clamp(
-                                  1.0,
-                                  double.infinity,
-                                ))
-                            .clamp(0.0, 1.0);
-                    return Semantics(
-                      slider: true,
-                      value: time,
-                      onIncrease: total <= 0
-                          ? null
-                          : () => _seek(progress + 5000 / total),
-                      onDecrease: total <= 0
-                          ? null
-                          : () => _seek(progress - 5000 / total),
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTapUp: (event) =>
-                            _seek(fraction(event.localPosition)),
-                        onHorizontalDragStart: (event) => setState(
-                          () => _drag = fraction(event.localPosition),
-                        ),
-                        onHorizontalDragUpdate: (event) => setState(
-                          () => _drag = fraction(event.localPosition),
-                        ),
-                        onHorizontalDragCancel: () =>
-                            setState(() => _drag = null),
-                        onHorizontalDragEnd: (_) {
-                          if (_drag case final position?) _seek(position);
-                          setState(() => _drag = null);
-                        },
-                        child: RepaintBoundary(
-                          child: CustomPaint(
-                            painter: _Timeline(progress, buffered),
-                            child: const SizedBox.expand(),
-                          ),
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsetsDirectional.only(start: 8, end: 12),
-                child: Text(time, style: Tg.text(12, color: _white)),
-              ),
-            ],
-          ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: row,
         ),
       );
     },
   );
-}
-
-class _Timeline extends CustomPainter {
-  const _Timeline(this.progress, this.buffered);
-  final double progress, buffered;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final y = size.height / 2, width = (size.width - 12).clamp(0.0, size.width);
-    final start = Offset(6, y);
-    final paint = Paint()
-      ..strokeWidth = 3
-      ..strokeCap = StrokeCap.round;
-    Offset at(double fraction) => Offset(start.dx + width * fraction, y);
-    canvas.drawLine(start, at(1), paint..color = const Color(0x45ffffff));
-    canvas.drawLine(
-      start,
-      at(buffered),
-      paint..color = const Color(0x80ffffff),
-    );
-    canvas.drawLine(start, at(progress), paint..color = _white);
-    canvas.drawCircle(at(progress), 5, paint);
-  }
-
-  @override
-  bool shouldRepaint(_Timeline old) =>
-      old.progress != progress || old.buffered != buffered;
 }
 
 class _PlayIcon extends CustomPainter {
@@ -196,29 +259,125 @@ class _PlayIcon extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final paint = Paint()..color = _white;
+    final paint = Paint()
+      ..isAntiAlias = true
+      ..color = const Color(0xffffffff);
+    final c = size.center(Offset.zero);
     if (playing) {
-      for (final x in [6.0, 14.0]) {
-        canvas.drawRRect(
-          RRect.fromRectAndRadius(
-            Rect.fromLTWH(x, 4, 4, 16),
-            const Radius.circular(1),
-          ),
-          paint,
-        );
-      }
-    } else {
-      canvas.drawPath(
-        Path()
-          ..moveTo(7, 4)
-          ..lineTo(20, 12)
-          ..lineTo(7, 20)
-          ..close(),
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromCenter(center: c.translate(-4, 0), width: 3.4, height: 13),
+          const Radius.circular(1.4),
+        ),
         paint,
+      );
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromCenter(center: c.translate(4, 0), width: 3.4, height: 13),
+          const Radius.circular(1.4),
+        ),
+        paint,
+      );
+      return;
+    }
+    final path = Path()
+      ..moveTo(c.dx - 4.5, c.dy - 7)
+      ..lineTo(c.dx + 7, c.dy)
+      ..lineTo(c.dx - 4.5, c.dy + 7)
+      ..close();
+    canvas.drawPath(path, paint);
+  }
+
+  @override
+  bool shouldRepaint(_PlayIcon old) => old.playing != playing;
+}
+
+class _VolumeIcon extends CustomPainter {
+  const _VolumeIcon({required this.muted});
+  final bool muted;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final c = size.center(Offset.zero);
+    final fill = Paint()
+      ..isAntiAlias = true
+      ..color = const Color(0xffffffff);
+    final speaker = Path()
+      ..moveTo(c.dx - 7, c.dy - 2.6)
+      ..lineTo(c.dx - 3.2, c.dy - 2.6)
+      ..lineTo(c.dx + 1.2, c.dy - 6.2)
+      ..lineTo(c.dx + 1.2, c.dy + 6.2)
+      ..lineTo(c.dx - 3.2, c.dy + 2.6)
+      ..lineTo(c.dx - 7, c.dy + 2.6)
+      ..close();
+    canvas.drawPath(speaker, fill);
+    final stroke = Paint()
+      ..isAntiAlias = true
+      ..color = const Color(0xffffffff)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.8
+      ..strokeCap = StrokeCap.round;
+    if (muted) {
+      canvas.drawLine(
+        Offset(c.dx + 3.5, c.dy - 3.0),
+        Offset(c.dx + 8.0, c.dy + 3.0),
+        stroke,
+      );
+      canvas.drawLine(
+        Offset(c.dx + 8.0, c.dy - 3.0),
+        Offset(c.dx + 3.5, c.dy + 3.0),
+        stroke,
+      );
+    } else {
+      canvas.drawArc(
+        Rect.fromCircle(center: Offset(c.dx + 1.5, c.dy), radius: 4.5),
+        -0.75,
+        1.5,
+        false,
+        stroke,
+      );
+      canvas.drawArc(
+        Rect.fromCircle(center: Offset(c.dx + 1.5, c.dy), radius: 7.5),
+        -0.75,
+        1.5,
+        false,
+        stroke,
       );
     }
   }
 
   @override
-  bool shouldRepaint(_PlayIcon old) => old.playing != playing;
+  bool shouldRepaint(_VolumeIcon old) => old.muted != muted;
+}
+
+class _TimelinePainter extends CustomPainter {
+  const _TimelinePainter(this.progress, this.buffered);
+  final double progress, buffered;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final y = size.height / 2;
+    const pad = 6.0;
+    final width = (size.width - pad * 2).clamp(0.0, double.infinity);
+    final paint = Paint()..isAntiAlias = true;
+    void track(double fraction, Color color) => canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(pad, y - 1.5, width * fraction.clamp(0.0, 1.0), 3),
+        const Radius.circular(1.5),
+      ),
+      paint..color = color,
+    );
+    track(1, const Color(0x4dffffff));
+    track(buffered, const Color(0x88ffffff));
+    track(progress, const Color(0xffffffff));
+    canvas.drawCircle(
+      Offset(pad + width * progress.clamp(0.0, 1.0), y),
+      5.5,
+      paint..color = const Color(0xffffffff),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_TimelinePainter old) =>
+      old.progress != progress || old.buffered != buffered;
 }

@@ -19,6 +19,7 @@ class ChatMediaViewer extends StatelessWidget {
     this.photoMenu = false,
     this.controlsVisible = true,
     this.onDownload,
+    this.onBackdropTap,
     this.footer,
     super.key,
   });
@@ -29,6 +30,7 @@ class ChatMediaViewer extends StatelessWidget {
   final bool photoMenu;
   final bool controlsVisible;
   final VoidCallback? onDownload;
+  final VoidCallback? onBackdropTap;
   final Widget? footer;
 
   static const white = Color(0xffffffff);
@@ -74,34 +76,78 @@ class ChatMediaViewer extends StatelessWidget {
             color: flight != null
                 ? const Color(0x00000000)
                 : desktop
-                ? const Color(0xff222222)
+                ? const Color(0xdc0a0c10)
                 : const Color(0xff000000),
             child: Stack(
               fit: StackFit.expand,
               children: [
-                SafeArea(child: fading(child, flight?.reveal)),
-                if (desktop) ...[
-                  // 窗口内预览没有独立系统标题栏，关闭键保持可用。
-                  Align(
-                    alignment: Alignment.topRight,
-                    child: _desktopAction(
-                      'title_viewer_button_close',
-                      strings('attachmentClose'),
-                      close,
-                      width: 44,
-                      height: 32,
+                if (desktop && onBackdropTap != null)
+                  Positioned.fill(
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.translucent,
+                      onTap: onBackdropTap,
+                      onSecondaryTap: onBackdropTap,
                     ),
                   ),
+                SafeArea(child: fading(child, flight?.reveal)),
+                if (desktop) ...[
+                  PositionedDirectional(
+                    top: 16,
+                    end: 16,
+                    child: SizedBox.square(
+                      dimension: 40,
+                      child: DecoratedBox(
+                        decoration: const BoxDecoration(
+                          color: Color(0xe020242a),
+                          shape: BoxShape.circle,
+                        ),
+                        child: TgButton(
+                          label: strings('attachmentClose'),
+                          radius: 20,
+                          padding: EdgeInsets.zero,
+                          highlightColor: const Color(0x33ffffff),
+                          onPressed: close,
+                          child: const Center(
+                            child: CustomPaint(
+                              size: Size.square(18),
+                              painter: _DesktopCloseCrossPainter(),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  if ((title != null && title!.isNotEmpty) ||
+                      (subtitle != null && subtitle!.isNotEmpty))
+                    PositionedDirectional(
+                      start: 20,
+                      bottom: 14,
+                      child: chrome(
+                        IgnorePointer(
+                          child: Text(
+                            [
+                              if (title != null && title!.isNotEmpty) title!,
+                              if (subtitle != null && subtitle!.isNotEmpty)
+                                subtitle!,
+                            ].join('   '),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Tg.text(13, color: const Color(0xffeef2f8)),
+                          ),
+                        ),
+                      ),
+                    ),
                   if (onDownload != null)
-                    Align(
-                      alignment: Alignment.bottomRight,
+                    PositionedDirectional(
+                      end: 16,
+                      bottom: 12,
                       child: chrome(
                         _desktopAction(
                           'download',
                           strings('attachmentDownload'),
                           onDownload!,
-                          width: 46,
-                          height: 54,
+                          width: 44,
+                          height: 44,
                         ),
                       ),
                     ),
@@ -259,4 +305,25 @@ class _PhotoMenu extends StatelessWidget {
       if (context.mounted && result == 'save') onSave();
     },
   );
+}
+
+class _DesktopCloseCrossPainter extends CustomPainter {
+  const _DesktopCloseCrossPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final c = size.center(Offset.zero);
+    const arm = 6.2;
+    final p = Paint()
+      ..isAntiAlias = true
+      ..color = ChatMediaViewer.white
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.0
+      ..strokeCap = StrokeCap.round;
+    canvas.drawLine(Offset(c.dx - arm, c.dy - arm), Offset(c.dx + arm, c.dy + arm), p);
+    canvas.drawLine(Offset(c.dx + arm, c.dy - arm), Offset(c.dx - arm, c.dy + arm), p);
+  }
+
+  @override
+  bool shouldRepaint(_DesktopCloseCrossPainter old) => false;
 }

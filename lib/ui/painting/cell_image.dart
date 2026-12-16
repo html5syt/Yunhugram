@@ -9,11 +9,13 @@ class TgCellImage {
   final VoidCallback repaint;
   ImageStream? _stream;
   ImageInfo? _frame;
+  bool _failed = false;
 
   /// 借用当前帧。需要跨帧持有时，由调用方复制句柄。
   ui.Image? get image => _frame?.image;
+  bool get failed => _failed;
 
-  late final _listener = ImageStreamListener(_onImage, onError: (_, _) {});
+  late final _listener = ImageStreamListener(_onImage, onError: _onError);
 
   bool bind(ImageProvider? provider, ImageConfiguration configuration) {
     final stream = provider?.resolve(configuration);
@@ -25,9 +27,16 @@ class TgCellImage {
   }
 
   void _onImage(ImageInfo frame, bool synchronous) {
+    _failed = false;
     _frame?.dispose();
     _frame = frame;
     if (!synchronous) repaint();
+  }
+
+  void _onError(Object error, StackTrace? stackTrace) {
+    if (_failed) return;
+    _failed = true;
+    repaint();
   }
 
   bool paint(
@@ -64,5 +73,6 @@ class TgCellImage {
     _stream = null;
     _frame?.dispose();
     _frame = null;
+    _failed = false;
   }
 }

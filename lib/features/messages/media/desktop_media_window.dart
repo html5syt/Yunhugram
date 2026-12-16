@@ -156,6 +156,53 @@ Future<String?> _cacheImageFile(Uri uri) async {
   }
 }
 
+bool _isAnimatedWebpOrApng(String path) {
+  try {
+    final file = File(path);
+    if (!file.existsSync()) return false;
+    final raf = file.openSync();
+    try {
+      final len = raf.lengthSync();
+      final bytes = raf.readSync(len < 4096 ? len : 4096);
+      if (bytes.length >= 12 &&
+          bytes[0] == 0x52 &&
+          bytes[1] == 0x49 &&
+          bytes[2] == 0x46 &&
+          bytes[3] == 0x46 &&
+          bytes[8] == 0x57 &&
+          bytes[9] == 0x45 &&
+          bytes[10] == 0x42 &&
+          bytes[11] == 0x50) {
+        for (var i = 12; i + 3 < bytes.length; i++) {
+          if (bytes[i] == 0x41 &&
+              bytes[i + 1] == 0x4e &&
+              bytes[i + 2] == 0x49 &&
+              bytes[i + 3] == 0x4d) {
+            return true;
+          }
+        }
+      }
+      if (bytes.length >= 8 &&
+          bytes[0] == 0x89 &&
+          bytes[1] == 0x50 &&
+          bytes[2] == 0x4e &&
+          bytes[3] == 0x47) {
+        for (var i = 8; i + 3 < bytes.length; i++) {
+          if (bytes[i] == 0x61 &&
+              bytes[i + 1] == 0x63 &&
+              bytes[i + 2] == 0x54 &&
+              bytes[i + 3] == 0x4c) {
+            return true;
+          }
+        }
+      }
+    } finally {
+      raf.closeSync();
+    }
+  } catch (_) {}
+  return false;
+}
+
 String _formatMediaTime(DateTime date) {
   String two(int v) => v.toString().padLeft(2, '0');
   return '${date.year}-${two(date.month)}-${two(date.day)} '
@@ -213,6 +260,9 @@ Future<bool> openNativeMediaViewer({
       });
     }
     if (payloadItems.isEmpty) return false;
+    if (_isAnimatedWebpOrApng(payloadItems[mappedIndex]['path']!)) {
+      return false;
+    }
     return await _windowChannel.invokeMethod<bool>('openMediaOverlay', {
           'items': payloadItems,
           'initialIndex': mappedIndex,

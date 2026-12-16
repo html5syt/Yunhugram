@@ -138,12 +138,26 @@ class _MediaPageState extends State<ChatMediaViewerPage> {
   bool _saving = false, _controls = true;
   int _attempt = 0;
 
-  ImageProvider _imageFor(ChatMedia media) => ResizeImage(
-    ChatPhoto(media.uri!),
-    width: 2560,
-    height: 2560,
-    policy: ResizeImagePolicy.fit,
-  );
+  bool _mayAnimate(ChatMedia media) {
+    final path = media.uri?.path.toLowerCase() ?? '';
+    final name = media.name.toLowerCase();
+    return path.endsWith('.gif') ||
+        path.endsWith('.webp') ||
+        name.endsWith('.gif') ||
+        name.endsWith('.webp') ||
+        !path.contains('.');
+  }
+
+  ImageProvider _imageFor(ChatMedia media) {
+    final base = ChatPhoto(media.uri!);
+    if (_mayAnimate(media)) return base;
+    return ResizeImage(
+      base,
+      width: 2560,
+      height: 2560,
+      policy: ResizeImagePolicy.fit,
+    );
+  }
 
   Future<void> _retryPhoto() async {
     await _imageFor(_currentMedia).evict();
@@ -279,7 +293,7 @@ class _MediaPageState extends State<ChatMediaViewerPage> {
                     bottom: 0,
                     child: Center(
                       child: _GalleryArrowButton(
-                        icon: 'ic_ab_back',
+                        isNext: false,
                         label: s('back'),
                         onTap: () => _step(-1),
                       ),
@@ -292,7 +306,7 @@ class _MediaPageState extends State<ChatMediaViewerPage> {
                     bottom: 0,
                     child: Center(
                       child: _GalleryArrowButton(
-                        icon: 'msg_arrowright',
+                        isNext: true,
                         label: s('next'),
                         onTap: () => _step(1),
                       ),
@@ -408,6 +422,9 @@ class _MediaPageState extends State<ChatMediaViewerPage> {
       subtitle: subtitle,
       photoMenu: _androidPhoto,
       controlsVisible: _controls,
+      onBackdropTap: tgIsDesktopLayout(context)
+          ? () => Navigator.pop(context)
+          : null,
       onDownload:
           (_saving && !_androidPhoto) ||
               (tgIsDesktopLayout(context) &&
@@ -450,31 +467,66 @@ class _MediaPageState extends State<ChatMediaViewerPage> {
 
 class _GalleryArrowButton extends StatelessWidget {
   const _GalleryArrowButton({
-    required this.icon,
+    required this.isNext,
     required this.label,
     required this.onTap,
   });
 
-  final String icon, label;
+  final bool isNext;
+  final String label;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) => SizedBox.square(
-    dimension: 44,
+    dimension: 48,
     child: DecoratedBox(
       decoration: const BoxDecoration(
-        color: Color(0x66000000),
+        color: Color(0xe020242a),
         shape: BoxShape.circle,
       ),
       child: TgButton(
         label: label,
-        radius: 22,
+        radius: 24,
         padding: EdgeInsets.zero,
+        highlightColor: const Color(0x33ffffff),
         onPressed: onTap,
         child: Center(
-          child: TgIcon(icon, size: 22, color: const Color(0xffffffff)),
+          child: CustomPaint(
+            size: const Size.square(24),
+            painter: _ViewerChevronPainter(isNext: isNext),
+          ),
         ),
       ),
     ),
   );
+}
+
+class _ViewerChevronPainter extends CustomPainter {
+  const _ViewerChevronPainter({required this.isNext});
+
+  final bool isNext;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final c = size.center(Offset.zero);
+    final tipX = isNext ? c.dx + 4.5 : c.dx - 4.5;
+    final tailX = isNext ? c.dx - 4.5 : c.dx + 4.5;
+    final path = Path()
+      ..moveTo(tailX, c.dy - 8.5)
+      ..lineTo(tipX, c.dy)
+      ..lineTo(tailX, c.dy + 8.5);
+    canvas.drawPath(
+      path,
+      Paint()
+        ..isAntiAlias = true
+        ..color = const Color(0xffffffff)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.4
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_ViewerChevronPainter old) => old.isNext != isNext;
 }

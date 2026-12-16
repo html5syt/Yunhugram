@@ -1,4 +1,4 @@
-import 'package:flutter/services.dart' show Clipboard, ClipboardData, LogicalKeyboardKey, PlatformException;
+import 'package:flutter/services.dart' show Clipboard, ClipboardData, HardwareKeyboard, KeyDownEvent, KeyRepeatEvent, LogicalKeyboardKey, PlatformException;
 import 'dart:io';
 
 import '../../ui/platform.dart';
@@ -92,6 +92,7 @@ class _MessagePageState extends State<MessagePage> {
   final _inputFocus = FocusNode();
   final _recording = ChatVoiceRecording();
   final _emojiPanel = GlobalKey<ChatEmojiPanelState>();
+  final _historyKey = GlobalKey<MessageHistoryState>();
   bool _emojiOpen = false, _desktopEmojiOpen = false, _emojiSearching = false;
   double? _keyboardHeight;
   ChatBoard? _board;
@@ -115,6 +116,39 @@ class _MessagePageState extends State<MessagePage> {
   bool get _botChat => widget.peer.type == 3 || widget.peer.type == 2;
   void _update(VoidCallback fn) => setState(fn);
 
+  bool _onHistoryKeyEvent(KeyEvent event) {
+    if (!mounted || !TickerMode.valuesOf(context).enabled) return false;
+    final route = ModalRoute.of(context);
+    if (route != null && !route.isCurrent) return false;
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) return false;
+    final history = _historyKey.currentState;
+    if (history == null) return false;
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.pageUp) {
+      history.pageUp();
+      return true;
+    }
+    if (key == LogicalKeyboardKey.pageDown) {
+      history.pageDown();
+      return true;
+    }
+    final ctrl = HardwareKeyboard.instance.isControlPressed ||
+        HardwareKeyboard.instance.isMetaPressed;
+    final editingInput = _inputFocus.hasFocus && _input.text.isNotEmpty;
+    final editingSearch =
+        _chatSearchFocus.hasFocus && _chatSearchInput.text.isNotEmpty;
+    if (!ctrl && (editingInput || editingSearch)) return false;
+    if (key == LogicalKeyboardKey.home) {
+      history.scrollToOldest();
+      return true;
+    }
+    if (key == LogicalKeyboardKey.end) {
+      history.scrollToLatest();
+      return true;
+    }
+    return false;
+  }
+
   void _onRecalledPurged() {
     _model.purgeRecalledLocal();
   }
@@ -123,6 +157,7 @@ class _MessagePageState extends State<MessagePage> {
   void initState() {
     super.initState();
     AppController.recalledPurgeVersion.addListener(_onRecalledPurged);
+    HardwareKeyboard.instance.addHandler(_onHistoryKeyEvent);
     _inputFocus.addListener(_inputFocusChanged);
     _chatSearchInput.addListener(_updateChatSearch);
     final history = _model.load();
@@ -166,6 +201,7 @@ class _MessagePageState extends State<MessagePage> {
     _model.dispose();
     _input.dispose();
     AppController.recalledPurgeVersion.removeListener(_onRecalledPurged);
+    HardwareKeyboard.instance.removeHandler(_onHistoryKeyEvent);
     _inputFocus.removeListener(_inputFocusChanged);
     _inputFocus.dispose();
     _recording.dispose();

@@ -34,6 +34,7 @@ class HomeToolbar extends StatelessWidget {
     required this.searchFocus,
     required this.onQuery,
     required this.onBack,
+    this.onRetryConnection,
     this.profileIconColor,
     super.key,
   });
@@ -41,6 +42,7 @@ class HomeToolbar extends StatelessWidget {
   final Strings strings;
   final ValueListenable<ConnectionStatus?> connection;
   final VoidCallback onSearch, onBack, onSort, onSettings;
+  final VoidCallback? onRetryConnection;
   final ValueChanged<BuildContext> onMenu, onProfileQr;
   final bool searching, sortName;
   final Color? profileIconColor;
@@ -171,6 +173,7 @@ class HomeToolbar extends StatelessWidget {
                         connectionLabel: value?.state == 'online'
                             ? null
                             : strings(value?.state ?? 'connecting'),
+                        onRetryConnection: onRetryConnection,
                       ),
                     )
                   : TgBarTitle(tab == 4 ? '' : strings(homeTabs[tab])),

@@ -11,6 +11,7 @@ import '../../ui/dialogs.dart';
 import '../../ui/motion.dart';
 import '../../ui/painting/desktop_text.dart';
 import '../../ui/theme/theme.dart';
+import '../../ui/theme/theme_reveal.dart';
 import '../../ui/desktop/desktop_box.dart';
 import '../profile/subpage.dart';
 import '../settings/about.dart';
@@ -393,7 +394,12 @@ class _DesktopDrawerBodyState extends State<_DesktopDrawerBody> {
                                   );
                                   if (!ok) return;
                                 }
-                                await widget.app.setTheme(target);
+                                if (!context.mounted) return;
+                                await TgThemeRevealHost.run(
+                                  context,
+                                  () => widget.app.setTheme(target),
+                                  toDark: !dark,
+                                );
                               },
                             ),
                           ],

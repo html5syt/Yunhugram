@@ -8,6 +8,7 @@ import '../../ui/controls/slider.dart';
 import '../../ui/dialogs.dart';
 import '../../ui/platform.dart';
 import '../../ui/theme/theme.dart';
+import '../../ui/theme/theme_reveal.dart';
 import '../messages/wallpaper/wallpaper.dart';
 import '../profile/subpage.dart';
 import 'accent_picker.dart';
@@ -83,7 +84,17 @@ class _AppearancePageState extends State<AppearancePage> {
             embedded: widget.embedded,
             onSelect: _saving
                 ? null
-                : (style) => _save(() => widget.app.setThemeStyle(style), s),
+                : (style) => _save(
+                    () => TgThemeRevealHost.run(
+                      context,
+                      () => widget.app.setThemeStyle(style),
+                      toDark:
+                          style == TgThemeStyle.tinted ||
+                          style == TgThemeStyle.night ||
+                          palette.brightness == Brightness.light,
+                    ),
+                    s,
+                  ),
           ),
           const SizedBox(height: 12),
           AccentPicker(
@@ -91,7 +102,14 @@ class _AppearancePageState extends State<AppearancePage> {
             strings: s,
             onChanged: _saving
                 ? null
-                : (accent) => _save(() => widget.app.setAccent(accent), s),
+                : (accent) => _save(
+                    () => TgThemeRevealHost.run(
+                      context,
+                      () => widget.app.setAccent(accent),
+                      toDark: true,
+                    ),
+                    s,
+                  ),
           ),
           const SizedBox(height: 12),
           SettingsSectionCard(
@@ -138,7 +156,22 @@ class _AppearancePageState extends State<AppearancePage> {
                         : null,
                     onTap: _saving
                         ? null
-                        : () => _save(() => widget.app.setTheme(theme), s),
+                        : () => _save(
+                            () => TgThemeRevealHost.run(
+                              context,
+                              () => widget.app.setTheme(theme),
+                              toDark: switch (theme) {
+                                AppTheme.night => true,
+                                AppTheme.day =>
+                                  palette.brightness == Brightness.light,
+                                AppTheme.system =>
+                                  MediaQuery.platformBrightnessOf(context) ==
+                                          Brightness.dark ||
+                                      palette.brightness == Brightness.light,
+                              },
+                            ),
+                            s,
+                          ),
                   ),
                 ),
             ],

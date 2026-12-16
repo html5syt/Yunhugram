@@ -5,10 +5,9 @@ import 'dart:ui' as ui;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
-import '../motion.dart';
-
-/// 复刻 Telegram 日夜主题切换圆形扩散过渡动画（横竖屏通用）：
-/// 监听最近一次点击坐标作为圆心，在亮度切换时抓取旧主题快照，以圆形裁切平滑扩散揭示新主题。
+/// 复刻 Telegram `LaunchActivity` + `ThemeRevealView` 的日夜切换圆形扩散动画：
+/// 在切换主题前抓取旧主题截图并覆盖在新主题之上，以柔和渐变圆边（SOFT_EDGE = 0.4）
+/// 按 450ms easeInOutQuad 曲线扩散或收缩揭示新主题。
 class TgThemeRevealHost extends StatefulWidget {
   const TgThemeRevealHost({
     required this.brightness,
@@ -19,20 +18,36 @@ class TgThemeRevealHost extends StatefulWidget {
   final Brightness brightness;
   final Widget child;
 
+  /// 在捕获当前旧主题快照后再执行 `apply` 切换主题，播放全屏圆形扩散动画。
+  static Future<void> run(
+    BuildContext context,
+    FutureOr<void> Function() apply, {
+    bool? toDark,
+    Offset? origin,
+  }) async {
+    final state = context.findAncestorStateOfType<_TgThemeRevealHostState>();
+    if (state == null) {
+      await apply();
+      return;
+    }
+    await state._runReveal(apply, toDark: toDark, origin: origin);
+  }
+
   @override
   State<TgThemeRevealHost> createState() => _TgThemeRevealHostState();
 }
 
 class _TgThemeRevealHostState extends State<TgThemeRevealHost>
     with SingleTickerProviderStateMixin {
+  static const _softEdge = 0.4;
+  static const _duration = Duration(milliseconds: 450);
+
   final _boundaryKey = GlobalKey();
-  late final _controller = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 400),
-  );
+  late final _controller = AnimationController(vsync: this, duration: _duration);
   ui.Image? _snapshot;
   Offset? _lastTap;
   Offset _origin = Offset.zero;
+  bool _toDark = true;
   bool _capturing = false;
 
   @override
@@ -55,38 +70,54 @@ class _TgThemeRevealHostState extends State<TgThemeRevealHost>
     }
   }
 
-  @override
-  void didUpdateWidget(TgThemeRevealHost oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.brightness != widget.brightness) {
-      if (!MediaQuery.disableAnimationsOf(context) &&
-          !WidgetsBinding.instance.runtimeType.toString().contains('Test')) {
-        unawaited(_triggerReveal());
-      }
+  Future<void> _runReveal(
+    FutureOr<void> Function() apply, {
+    bool? toDark,
+    Offset? origin,
+  }) async {
+    final disableAnim =
+        !mounted ||
+        MediaQuery.disableAnimationsOf(context) ||
+        WidgetsBinding.instance.runtimeType.toString().contains('Test');
+    if (disableAnim || _capturing) {
+      await apply();
+      return;
     }
-  }
-
-  Future<void> _triggerReveal() async {
-    if (_capturing) return;
     final box =
         _boundaryKey.currentContext?.findRenderObject() as RenderRepaintBoundary?;
-    if (box == null || !box.hasSize || box.size.isEmpty) return;
+    if (box == null || !box.hasSize || box.size.isEmpty) {
+      await apply();
+      return;
+    }
     _capturing = true;
+    ui.Image? image;
     try {
       final dpr = MediaQuery.devicePixelRatioOf(context).clamp(1.0, 2.0);
-      final image = await box.toImage(pixelRatio: dpr);
+      image = await box.toImage(pixelRatio: dpr);
       if (!mounted) {
         image.dispose();
         return;
       }
+      final size = box.size;
+      final localOrigin = origin != null
+          ? box.globalToLocal(origin)
+          : (_lastTap != null
+              ? box.globalToLocal(_lastTap!)
+              : Offset(size.width * 0.5, size.height * 0.15));
       _snapshot?.dispose();
       _snapshot = image;
-      final size = box.size;
-      _origin = _lastTap ?? Offset(size.width * 0.5, size.height * 0.15);
-      _controller.forward(from: 0);
+      image = null;
+      _origin = localOrigin;
+      _toDark = toDark ?? (widget.brightness == Brightness.light);
+      _controller.value = 0;
       setState(() {});
+      await apply();
+      if (!mounted) return;
+      await _controller.forward(from: 0);
     } catch (_) {
-      // 截图不可用时回退到直接切换。
+      image?.dispose();
+      _clearSnapshot();
+      await apply();
     } finally {
       _capturing = false;
     }
@@ -114,15 +145,16 @@ class _TgThemeRevealHostState extends State<TgThemeRevealHost>
               child: AnimatedBuilder(
                 animation: _controller,
                 builder: (context, _) {
-                  final t = TgMotion.easeOutQuint.transform(_controller.value);
-                  return ClipPath(
-                    clipper: _InvertedCircleClipper(_origin, t),
-                    child: RawImage(
-                      image: snapshot,
-                      fit: BoxFit.fill,
-                      width: double.infinity,
-                      height: double.infinity,
+                  final t = Curves.easeInOutQuad.transform(_controller.value);
+                  return CustomPaint(
+                    painter: _ThemeRevealPainter(
+                      snapshot: snapshot,
+                      origin: _origin,
+                      progress: t,
+                      toDark: _toDark,
+                      softEdge: _softEdge,
                     ),
+                    child: const SizedBox.expand(),
                   );
                 },
               ),
@@ -133,26 +165,63 @@ class _TgThemeRevealHostState extends State<TgThemeRevealHost>
   }
 }
 
-/// 在旧主题快照上挖去不断扩大的圆形孔洞，从而由圆心向外扩散展示下方的新主题。
-class _InvertedCircleClipper extends CustomClipper<Path> {
-  const _InvertedCircleClipper(this.origin, this.progress);
+class _ThemeRevealPainter extends CustomPainter {
+  const _ThemeRevealPainter({
+    required this.snapshot,
+    required this.origin,
+    required this.progress,
+    required this.toDark,
+    required this.softEdge,
+  });
 
+  final ui.Image snapshot;
   final Offset origin;
   final double progress;
+  final bool toDark;
+  final double softEdge;
 
   @override
-  Path getClip(Size size) {
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
     final dx = math.max(origin.dx, size.width - origin.dx);
     final dy = math.max(origin.dy, size.height - origin.dy);
-    final maxRadius = math.sqrt(dx * dx + dy * dy);
-    final radius = maxRadius * progress;
-    return Path()
-      ..fillType = PathFillType.evenOdd
-      ..addRect(Offset.zero & size)
-      ..addOval(Rect.fromCircle(center: origin, radius: radius));
+    final farthest = math.sqrt(dx * dx + dy * dy);
+    final maxRadius = farthest / (1.0 - softEdge);
+    final radius = toDark
+        ? maxRadius * progress
+        : maxRadius * (1.0 - progress);
+
+    canvas.saveLayer(rect, Paint());
+    paintImage(
+      canvas: canvas,
+      rect: rect,
+      image: snapshot,
+      fit: BoxFit.fill,
+      filterQuality: FilterQuality.low,
+    );
+    if (radius > 0.5) {
+      final shader = ui.Gradient.radial(
+        origin,
+        radius,
+        const [Color(0xffffffff), Color(0xffffffff), Color(0x00ffffff)],
+        [0.0, 1.0 - softEdge, 1.0],
+      );
+      canvas.drawRect(
+        rect,
+        Paint()
+          ..shader = shader
+          ..blendMode = toDark ? BlendMode.dstOut : BlendMode.dstIn,
+      );
+    } else if (!toDark) {
+      canvas.drawRect(rect, Paint()..blendMode = BlendMode.clear);
+    }
+    canvas.restore();
   }
 
   @override
-  bool shouldReclip(_InvertedCircleClipper old) =>
-      old.progress != progress || old.origin != origin;
+  bool shouldRepaint(_ThemeRevealPainter old) =>
+      old.snapshot != snapshot ||
+      old.origin != origin ||
+      old.progress != progress ||
+      old.toDark != toDark;
 }
