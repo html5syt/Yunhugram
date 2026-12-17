@@ -240,6 +240,7 @@ extension _BubbleInteraction on RenderMessageBubble {
           desktop: _desktop,
           outgoing: data.outgoing,
           dark: _dark,
+          pending: data.outgoing && data.pending && !data.dimmed,
           voicePlayback: _voicePlayback,
           a2uiCard: _a2uiCard,
         );
@@ -250,11 +251,11 @@ extension _BubbleInteraction on RenderMessageBubble {
               _media!.kind == ChatAttachmentKind.video);
       if (!isFrameMedia) {
         _time.paint(canvas, layout.time, color: colors.time);
-        if (data.outgoing && !data.dimmed) {
-          _paintSentCheck(canvas, layout.time, colors.time);
+        if (data.outgoing && data.pending && !data.dimmed) {
+          _paintPendingClock(canvas, layout.time, colors.time);
         }
-      } else if (data.outgoing && !data.dimmed) {
-        _paintSentCheck(canvas, layout.time, BubbleMediaContent.white);
+      } else if (data.outgoing && data.pending && !data.dimmed) {
+        _paintPendingClock(canvas, layout.time, BubbleMediaContent.white);
       }
     } else {
       _body.paint(
@@ -263,8 +264,8 @@ extension _BubbleInteraction on RenderMessageBubble {
         color: data.dimmed ? _dimmedColor : colors.text,
       );
       _time.paint(canvas, layout.time, color: colors.time);
-      if (data.outgoing && !data.dimmed) {
-        _paintSentCheck(canvas, layout.time, colors.time);
+      if (data.outgoing && data.pending && !data.dimmed) {
+        _paintPendingClock(canvas, layout.time, colors.time);
       }
     }
     _keyboard?.paint(canvas);
@@ -275,21 +276,25 @@ extension _BubbleInteraction on RenderMessageBubble {
   }
 
 
-  void _paintSentCheck(Canvas canvas, Offset timeOrigin, Color color) {
-    final x = timeOrigin.dx + _time.width + 3;
-    final y = timeOrigin.dy + _time.height * 0.55;
+  /// 发送中或断网待发消息显示 Telegram 样式时钟图标；发送成功后不显示对勾。
+  void _paintPendingClock(Canvas canvas, Offset timeOrigin, Color color) {
+    final center = Offset(
+      timeOrigin.dx + _time.width + 8.5,
+      timeOrigin.dy + _time.height * 0.52,
+    );
     final stroke = Paint()
       ..isAntiAlias = true
       ..color = color
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.45
+      ..strokeWidth = 1.3
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round;
-    final path = Path()
-      ..moveTo(x, y)
-      ..lineTo(x + 3.2, y + 3.0)
-      ..lineTo(x + 9.6, y - 3.6);
-    canvas.drawPath(path, stroke);
+    canvas.drawCircle(center, 4.8, stroke);
+    final hands = Path()
+      ..moveTo(center.dx, center.dy - 2.6)
+      ..lineTo(center.dx, center.dy + 0.3)
+      ..lineTo(center.dx + 2.2, center.dy + 1.4);
+    canvas.drawPath(hands, stroke);
   }
 
   void _paintSelectionCheck(
@@ -392,6 +397,15 @@ extension _BubbleInteraction on RenderMessageBubble {
         (_mediaTap ??= TapGestureRecognizer()
               ..onTapUp = (details) {
                 if (_mediaAt(details.localPosition)) _activateMedia();
+              })
+            .addPointer(event);
+        return;
+      }
+      if (_onOpenLink != null && _linkAt(event.localPosition) != null) {
+        (_linkTap ??= TapGestureRecognizer()
+              ..onTapUp = (details) {
+                final href = _linkAt(details.localPosition);
+                if (href != null) _onOpenLink?.call(href);
               })
             .addPointer(event);
         return;

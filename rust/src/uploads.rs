@@ -43,6 +43,17 @@ pub async fn upload(
     bytes: Vec<u8>,
     ext: &str,
 ) -> Result<String> {
+    upload_with_progress(net, token, grant_path, bytes, ext, None).await
+}
+
+pub async fn upload_with_progress(
+    net: &Network,
+    token: &str,
+    grant_path: &str,
+    bytes: Vec<u8>,
+    ext: &str,
+    on_progress: Option<Box<dyn FnMut(u64, u64) + Send>>,
+) -> Result<String> {
     let config = net
         .json_with_method(grant_path, token, Method::GET, Value::Null)
         .await?;
@@ -91,10 +102,11 @@ pub async fn upload(
     body.extend(bytes);
     body.extend(tail.as_bytes());
     let uploaded = net
-        .upload_form(
+        .upload_form_with_progress(
             url,
             format!("multipart/form-data; boundary={boundary}"),
             body,
+            on_progress,
         )
         .await?;
     Ok(uploaded["key"]

@@ -27,6 +27,32 @@ class TgTextLayout {
       _painter.computeDistanceToActualBaseline(TextBaseline.alphabetic);
   List<LineMetrics> get lines => _painter.computeLineMetrics();
 
+  /// 将局部坐标换算为文字偏移量；若点击落在文字区域之外则返回空。
+  int? characterOffsetAt(Offset localPosition) {
+    if (_key == null) return null;
+    if (localPosition.dx < -2 ||
+        localPosition.dy < -2 ||
+        localPosition.dx > width + 2 ||
+        localPosition.dy > height + 2) {
+      return null;
+    }
+    final plain = _painter.text?.toPlainText() ?? '';
+    if (plain.isEmpty) return null;
+    final pos = _painter.getPositionForOffset(localPosition).offset;
+    for (final candidate in [pos, pos - 1]) {
+      if (candidate < 0 || candidate >= plain.length) continue;
+      final boxes = _painter.getBoxesForSelection(
+        TextSelection(baseOffset: candidate, extentOffset: candidate + 1),
+      );
+      for (final box in boxes) {
+        if (box.toRect().inflate(3).contains(localPosition)) {
+          return candidate;
+        }
+      }
+    }
+    return null;
+  }
+
   void layout(
     String text,
     TextStyle style,

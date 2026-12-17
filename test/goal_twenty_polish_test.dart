@@ -66,7 +66,7 @@ class _TwentyFakeClient implements CoreClient {
 
 void main() {
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
-  testWidgets('桌面标题栏默认不显示窗口标题，聊天设置不再出现无用铃铛图标', (tester) async {
+  testWidgets('桌面标题栏显示窗口标题与未读数量，聊天设置不再出现无用铃铛图标', (tester) async {
     final app = AppController();
     addTearDown(app.dispose);
 
@@ -97,7 +97,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Yunhugram'), findsNothing);
+    expect(find.text('Yunhugram'), findsOneWidget);
     expect(find.byType(SettingsBellIcon), findsNothing);
   });
 

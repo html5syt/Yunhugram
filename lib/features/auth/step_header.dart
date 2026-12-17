@@ -54,7 +54,7 @@ class AuthStepHeader extends StatelessWidget {
   }
 }
 
-/// 直接绘制原版动画文件。装饰插画不朗读，也不循环播放。
+/// 直接绘制原版动画文件。大型页面装饰插画不朗读，默认循环播放并遵循减弱动画设置。
 class AuthStepIllustration extends StatelessWidget {
   const AuthStepIllustration(
     this.asset,
@@ -74,7 +74,7 @@ class AuthStepIllustration extends StatelessWidget {
       width: size,
       height: size,
       delegates: delegates,
-      repeat: false,
+      repeat: true,
       animate: !MediaQuery.disableAnimationsOf(context),
     ),
   );

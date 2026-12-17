@@ -26,6 +26,8 @@ typedef ChatMessage = ({
   bool outgoing,
   bool recalled,
   bool supported,
+  bool pending,
+  String? uploadId,
 });
 
 ChatMessage parseChatMessage(
@@ -144,6 +146,8 @@ ChatMessage parseChatMessage(
     outgoing: data['direction'] == 'right',
     recalled: (data['recallTimestamp'] as num) > 0,
     supported: kind == 1 || isPost || kind == 9 || markdown != null || html != null || a2ui != null || media != null || text.trim().isNotEmpty,
+    pending: false,
+    uploadId: null,
   );
 }
 

@@ -1,4 +1,5 @@
 import 'package:flutter/services.dart' show Clipboard, ClipboardData, HardwareKeyboard, KeyDownEvent, KeyRepeatEvent, LogicalKeyboardKey, PlatformException;
+import 'dart:async';
 import 'dart:io';
 
 import '../../ui/platform.dart';
@@ -11,6 +12,7 @@ import '../../ui/composer/markdown_controller.dart';
 import '../../ui/controls/menu.dart';
 import '../../ui/dialogs.dart';
 import '../../ui/desktop/desktop_box.dart';
+import '../../ui/desktop/desktop_drop.dart';
 import '../../ui/theme/preferences.dart';
 import '../../ui/theme/theme.dart';
 import '../../ui/theme/window_chrome.dart';
@@ -36,6 +38,7 @@ import 'bots/bot_command_runner.dart';
 import 'bots/bot_menu_button.dart';
 import 'info/chat_board.dart';
 import 'info/chat_info.dart';
+import 'info/sender_profile_modal.dart';
 import 'info/chat_members.dart';
 import 'info/group_bots_page.dart';
 import 'info/group_invite_sheet.dart';
@@ -63,6 +66,9 @@ class MessagePage extends StatefulWidget {
     required this.generation,
     required this.strings,
     this.selfId,
+    this.selfName = '',
+    this.selfAvatar = '',
+    this.onOpenPeer,
     this.onBack,
     this.onSent,
     super.key,
@@ -71,6 +77,9 @@ class MessagePage extends StatefulWidget {
   final Peer peer;
   final int generation;
   final String? selfId;
+  final String selfName;
+  final String selfAvatar;
+  final ValueChanged<Peer>? onOpenPeer;
   final Strings strings;
   final VoidCallback? onBack, onSent;
 
@@ -114,6 +123,7 @@ class _MessagePageState extends State<MessagePage> {
   int _activeMatch = 0;
   bool _commandMenuOpen = false, _commandLoadFailed = false, _applyingRemoteDraft = false;
   Future<void>? _commandLoad;
+  StreamSubscription<List<String>>? _dropSub;
   bool get _botChat => widget.peer.type == 3 || widget.peer.type == 2;
   void _update(VoidCallback fn) => setState(fn);
 
@@ -177,6 +187,7 @@ class _MessagePageState extends State<MessagePage> {
     super.initState();
     AppController.recalledPurgeVersion.addListener(_onRecalledPurged);
     HardwareKeyboard.instance.addHandler(_onHistoryKeyEvent);
+    _dropSub = DesktopFileDrop.instance.onDropped.listen(_handleDroppedFiles);
     _inputFocus.addListener(_inputFocusChanged);
     final savedDraft = ChatDraftStore.instance.draftOf(widget.peer.id, client: widget.client);
     if (savedDraft.isNotEmpty && _input.text.isEmpty) {
@@ -208,6 +219,79 @@ class _MessagePageState extends State<MessagePage> {
     }
   }
 
+  void _openSenderProfile(ChatMessage message) {
+    final isSelf = message.outgoing;
+    final uid = message.senderId.isNotEmpty
+        ? message.senderId
+        : (isSelf ? (widget.selfId ?? '') : widget.peer.id);
+    final name = message.sender.isNotEmpty
+        ? message.sender
+        : (isSelf ? widget.selfName : widget.peer.title);
+    final avatar = message.senderAvatar.isNotEmpty
+        ? message.senderAvatar
+        : (isSelf ? widget.selfAvatar : widget.peer.avatar);
+    if (uid.isEmpty) return;
+    unawaited(
+      showSenderProfileModal(
+        context,
+        client: widget.client,
+        strings: widget.strings,
+        userId: uid,
+        initialName: name,
+        initialAvatar: avatar,
+        selfId: widget.selfId,
+        messages: _model.messages,
+        onOpenChat: widget.onOpenPeer,
+        onChanged: () {
+          _model.loadGroupRoles();
+          widget.onSent?.call();
+        },
+      ),
+    );
+  }
+
+  Future<void> _handleDroppedFiles(List<String> paths) async {
+    if (!mounted || paths.isEmpty || !TickerMode.valuesOf(context).enabled) {
+      return;
+    }
+    final route = ModalRoute.of(context);
+    if (route != null && !route.isCurrent) return;
+    final s = widget.strings;
+    final items = <ChatAttachment>[];
+    var skippedTooLarge = false;
+    for (final path in paths) {
+      final file = File(path);
+      if (!await file.exists()) continue;
+      final len = await file.length();
+      if (len <= 0 || len > maxChatAttachmentBytes) {
+        skippedTooLarge = true;
+        continue;
+      }
+      final dot = path.lastIndexOf('.');
+      final ext = dot >= 0 ? path.substring(dot + 1).toLowerCase() : '';
+      final kind = switch (ext) {
+        'jpg' || 'jpeg' || 'png' || 'webp' => ChatAttachmentKind.image,
+        'mp4' => ChatAttachmentKind.video,
+        _ => ChatAttachmentKind.file,
+      };
+      items.add((kind: kind, path: path, duration: null));
+    }
+    if (!mounted) return;
+    if (items.isEmpty) {
+      if (skippedTooLarge) {
+        await noticeTg(context, s, s('attachmentSizeLimit'));
+      }
+      return;
+    }
+    try {
+      if (await _model.sendAttachments(items) && mounted) {
+        widget.onSent?.call();
+      }
+    } on ClientError catch (e) {
+      if (mounted) await noticeTg(context, s, e.message);
+    }
+  }
+
   void _openInfo() => openChatInfo(
     context,
     widget.client,
@@ -235,6 +319,7 @@ class _MessagePageState extends State<MessagePage> {
     _input.dispose();
     AppController.recalledPurgeVersion.removeListener(_onRecalledPurged);
     HardwareKeyboard.instance.removeHandler(_onHistoryKeyEvent);
+    unawaited(_dropSub?.cancel());
     _inputFocus.removeListener(_inputFocusChanged);
     _inputFocus.dispose();
     _recording.dispose();
@@ -649,11 +734,36 @@ class _MessagePageState extends State<MessagePage> {
     }
 
     final board = _board;
-    return board == null
+    final base = board == null
         ? chat(context, null)
         : ValueListenableBuilder(
             valueListenable: board,
             builder: (context, value, _) => chat(context, value),
           );
+    if (!tgIsDesktopHost) return base;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        base,
+        ValueListenableBuilder<int>(
+          valueListenable: DesktopFileDrop.instance.hoveringCount,
+          builder: (context, count, _) {
+            if (count <= 0) return const SizedBox.shrink();
+            final s = widget.strings;
+            final subtitle = count > 1
+                ? s('dropFilesCount')
+                      .replaceFirst('{count}', '$count')
+                      .replaceFirst('{name}', widget.peer.title)
+                : s('dropFilesSubtitle');
+            return Positioned.fill(
+              child: DesktopFileDropOverlay(
+                title: s('dropFilesTitle'),
+                subtitle: subtitle,
+              ),
+            );
+          },
+        ),
+      ],
+    );
   }
 }

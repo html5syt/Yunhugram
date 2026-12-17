@@ -13,8 +13,16 @@ void main(List<String> args) {
     runApp(DesktopMediaViewerApp(payload: mediaPayload));
     return;
   }
-  final detachedPeer = parseDetachedChatArg(args);
-  final controller = AppController(enforceInstanceLock: detachedPeer == null);
+  final detachedLaunch = parseDetachedChatLaunchArg(args);
+  final detachedPeer = detachedLaunch?.peer;
+  final controller = AppController(
+    enforceInstanceLock: detachedPeer == null,
+    detachedWindow: detachedPeer != null,
+    initialLocale: detachedLaunch?.locale,
+    initialTheme: detachedLaunch?.theme,
+    initialThemeStyle: detachedLaunch?.themeStyle,
+    initialAccent: detachedLaunch?.accent,
+  );
   runApp(YunhugramApp(controller: controller, detachedPeer: detachedPeer));
   unawaited(controller.initialize());
 }

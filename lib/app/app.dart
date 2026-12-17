@@ -36,7 +36,7 @@ class YunhugramApp extends StatelessWidget {
     final windowTitle = detachedPeer?.title.isNotEmpty == true
         ? detachedPeer!.title
         : 'Yunhugram';
-    if (detachedPeer != null) {
+    if (detachedPeer != null && desktopWindowTitle.value != windowTitle) {
       setDesktopWindowTitle(windowTitle);
     }
     return AnimatedBuilder(
@@ -165,6 +165,8 @@ class _Root extends StatelessWidget {
                 client: controller.client!,
                 peer: detached,
                 selfId: controller.activeAccountId,
+                selfName: (controller.user?['name'] as String?) ?? '',
+                selfAvatar: (controller.user?['avatarUrl'] as String?) ?? '',
                 generation: controller.generation,
                 strings: s,
               )

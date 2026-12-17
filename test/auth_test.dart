@@ -313,7 +313,7 @@ void main() {
     final fields = find.byType(TgOutlineField);
     final illustration = tester.widget<LottieBuilder>(art);
     expect((illustration.lottie as AssetLottie).assetName, mailAsset);
-    expect(illustration.repeat, isFalse);
+    expect(illustration.repeat, isTrue);
     expect(illustration.animate, isFalse);
     expect(
       find.ancestor(
@@ -415,7 +415,8 @@ void main() {
       await tester.pump(const Duration(milliseconds: 150));
       expect(tester.getCenter(phone).dx, closeTo(0, .01));
       expect(tester.getCenter(email).dx, closeTo(360, .01));
-      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pump(const Duration(milliseconds: 500));
       expect(email, findsNothing);
       expect(find.semantics.byLabel(s('sendCode')), findsOneWidget);
       expect(
@@ -446,7 +447,8 @@ void main() {
       expect(tester.getSize(art), const Size.square(120));
       final origin = tester.getTopLeft(art);
       await tester.tap(find.text(s('useEmail')));
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
       expect(tester.widget<LottieBuilder>(art).animate, isTrue);
       expect(tester.getSize(art), const Size.square(120));
       expect(tester.getTopLeft(art), origin);
@@ -483,7 +485,8 @@ void main() {
     await tester.pump();
     expect(find.text('手机号登录'), findsOneWidget);
     await tester.tap(find.text('使用邮箱登录'));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
     expect(find.text('邮箱登录'), findsOneWidget);
     final email = find.byType(EditableText).first;
     await tester.enterText(email, 'draft@example.com');

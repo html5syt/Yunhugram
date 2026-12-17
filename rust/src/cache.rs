@@ -77,7 +77,7 @@ impl Cache {
             std::fs::create_dir_all(parent)?;
         }
         let bytes = serde_json::to_vec(self).map_err(std::io::Error::other)?;
-        let temporary = self.path.with_extension("tmp");
+        let temporary = self.path.with_extension(format!("{}.tmp", std::process::id()));
         std::fs::write(&temporary, bytes)?;
         std::fs::rename(temporary, &self.path)
     }

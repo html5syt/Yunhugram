@@ -97,6 +97,9 @@ class DesktopDetachedChatLayer extends StatelessWidget {
     required this.manager,
     required this.client,
     required this.selfId,
+    this.selfName = '',
+    this.selfAvatar = '',
+    this.onOpenPeer,
     required this.generation,
     required this.strings,
     required this.onSent,
@@ -107,6 +110,9 @@ class DesktopDetachedChatLayer extends StatelessWidget {
   final DetachedChatManager manager;
   final CoreClient client;
   final String? selfId;
+  final String selfName;
+  final String selfAvatar;
+  final ValueChanged<Peer>? onOpenPeer;
   final int generation;
   final Strings strings;
   final VoidCallback onSent;
@@ -131,6 +137,9 @@ class DesktopDetachedChatLayer extends StatelessWidget {
                 manager: manager,
                 client: client,
                 selfId: selfId,
+                selfName: selfName,
+                selfAvatar: selfAvatar,
+                onOpenPeer: onOpenPeer,
                 generation: generation,
                 strings: strings,
                 onSent: onSent,
@@ -149,6 +158,9 @@ class _FloatingChatWindow extends StatelessWidget {
     required this.manager,
     required this.client,
     required this.selfId,
+    required this.selfName,
+    required this.selfAvatar,
+    required this.onOpenPeer,
     required this.generation,
     required this.strings,
     required this.onSent,
@@ -160,6 +172,9 @@ class _FloatingChatWindow extends StatelessWidget {
   final DetachedChatManager manager;
   final CoreClient client;
   final String? selfId;
+  final String selfName;
+  final String selfAvatar;
+  final ValueChanged<Peer>? onOpenPeer;
   final int generation;
   final Strings strings;
   final VoidCallback onSent;
@@ -257,6 +272,9 @@ class _FloatingChatWindow extends StatelessWidget {
                         client: client,
                         peer: entry.peer,
                         selfId: selfId,
+                        selfName: selfName,
+                        selfAvatar: selfAvatar,
+                        onOpenPeer: onOpenPeer,
                         generation: generation,
                         strings: strings,
                         onSent: onSent,

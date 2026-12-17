@@ -15,6 +15,7 @@ typedef BubbleData = ({
   String quote,
   String time,
   bool outgoing,
+  bool pending,
   bool group,
   bool dimmed,
   bool joinAbove,
@@ -33,6 +34,7 @@ typedef BubbleLayout = ({
   Path? android,
   RRect? desktop,
   bool right,
+  List<BubbleLinkRange> links,
 });
 
 const _side = 11.0, _top = 7.0, _bottom = 5.0, _gap = 8.0;
@@ -131,7 +133,7 @@ void _layoutQuote(
   );
 }
 
-void _layoutBubbleBody(
+List<BubbleLinkRange> _layoutBubbleBody(
   BubbleData data,
   TextStyle baseStyle,
   CellEnvironment env,
@@ -142,26 +144,42 @@ void _layoutBubbleBody(
 }) {
   if (data.media != null) {
     body.layout('', baseStyle, env, maxText);
-    return;
+    return const [];
   }
   final mdSource = data.markdown;
   if (mdSource != null && mdSource.isNotEmpty) {
-    final span = buildBubbleMarkdownSpan(
+    final doc = buildBubbleMarkdownDocument(
       mdSource,
       baseStyle,
       linkColor: linkColor,
       codeBackground: codeBg,
     );
     body.layoutRich(
-      '$mdSource|${linkColor.toARGB32()}|${codeBg.toARGB32()}',
-      span,
+      'md|$mdSource|${linkColor.toARGB32()}|${codeBg.toARGB32()}',
+      doc.span,
       baseStyle,
       env,
       maxText,
     );
-    return;
+    return doc.links;
+  }
+  final doc = buildPlainTextLinksDocument(
+    data.body,
+    baseStyle,
+    linkColor: linkColor,
+  );
+  if (doc.links.isNotEmpty) {
+    body.layoutRich(
+      'txt|${data.body}|${linkColor.toARGB32()}',
+      doc.span,
+      baseStyle,
+      env,
+      maxText,
+    );
+    return doc.links;
   }
   body.layout(data.body, baseStyle, env, maxText);
+  return const [];
 }
 
 BubbleLayout measureAndroidBubble(
@@ -208,9 +226,9 @@ BubbleLayout measureAndroidBubble(
   final quoteHeight = hasQuote ? quote.height + 10.0 : 0.0;
   final quoteWidth = hasQuote ? math.min(maxText, quote.width + 16.0) : 0.0;
   time.layout(data.time, Tg.text(12), env, maxText);
-  final checkSpace = data.outgoing && !data.dimmed ? 16.0 : 0.0;
+  final checkSpace = data.outgoing && data.pending && !data.dimmed ? 16.0 : 0.0;
   final stampWidth = time.width + checkSpace;
-  _layoutBubbleBody(data, Tg.text(textSize, color: bodyColor), env, maxText, body, linkColor: linkColor, codeBg: codeBg);
+  final links = _layoutBubbleBody(data, Tg.text(textSize, color: bodyColor), env, maxText, body, linkColor: linkColor, codeBg: codeBg);
   final media = _mediaSize(data, maxText);
   final lines = media == null ? body.lines : const <LineMetrics>[];
   final lastLine = lines.isEmpty ? 0.0 : lines.last.width;
@@ -294,6 +312,7 @@ BubbleLayout measureAndroidBubble(
     ),
     desktop: null,
     right: false,
+    links: links,
   );
 }
 
@@ -321,7 +340,8 @@ BubbleLayout measureDesktopBubble(
   const maxWidth = TgDesktopChatMetrics.messageMaxWidth;
   const left = TgDesktopChatMetrics.messageLeft;
   const avatarSkip = TgDesktopChatMetrics.avatarSkip;
-  const rightMargin = left + avatarSkip;
+  // 遵循 Telegram Desktop 样式：右侧发出消息贴近右边距（16px），不再多留头像位宽。
+  const rightEdgeMargin = left;
   final wide = alignLeftWide && width >= TgDesktopChatMetrics.wideThreshold;
   final right = data.outgoing && !wide;
   final hasAvatar = TgDesktopChatMetrics.usesAvatar(
@@ -330,7 +350,7 @@ BubbleLayout measureDesktopBubble(
     outgoing: data.outgoing,
     alignLeftWide: alignLeftWide,
   );
-  final available = math.max(0.0, width - left - rightMargin);
+  final available = math.max(0.0, width - left - (left + avatarSkip));
   final maxText = math.max(0.0, math.min(available, maxWidth) - 2 * pad);
   final roleWidth = _roleWidth(data, env, role, maxText, 11);
   sender.layout(data.sender, _desktopName, env, maxText - roleWidth);
@@ -350,9 +370,9 @@ BubbleLayout measureDesktopBubble(
   final quoteHeight = hasQuote ? quote.height + 8.0 : 0.0;
   final quoteWidth = hasQuote ? math.min(maxText, quote.width + 16.0) : 0.0;
   time.layout(data.time, _desktopText, env, maxText);
-  final checkSpace = data.outgoing && !data.dimmed ? 16.0 : 0.0;
+  final checkSpace = data.outgoing && data.pending && !data.dimmed ? 16.0 : 0.0;
   final stampWidth = time.width + checkSpace;
-  _layoutBubbleBody(data, tgDesktopText(math.max(11.0, textSize - 3.0), bodyColor), env, maxText, body, linkColor: linkColor, codeBg: codeBg);
+  final links = _layoutBubbleBody(data, tgDesktopText(math.max(11.0, textSize - 3.0), bodyColor), env, maxText, body, linkColor: linkColor, codeBg: codeBg);
   final media = _mediaSize(data, maxText);
   final lines = media == null ? body.lines : const <LineMetrics>[];
   final lastLine = lines.isEmpty ? 0.0 : lines.last.width;
@@ -381,7 +401,7 @@ BubbleLayout measureDesktopBubble(
     ),
   );
   final x = right
-      ? width - rightMargin - bubbleWidth
+      ? math.max(left, width - rightEdgeMargin - bubbleWidth)
       : left + (hasAvatar ? avatarSkip : 0);
   final y = TgDesktopChatMetrics.messageTop(data.joinAbove);
   final quoteY = y + topPad + (data.sender.isEmpty ? 0.0 : sender.height + 4);
@@ -439,5 +459,6 @@ BubbleLayout measureDesktopBubble(
       bottomRight: right ? lower : large,
     ).scaleRadii(),
     right: right,
+    links: links,
   );
 }

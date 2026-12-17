@@ -82,6 +82,48 @@ impl RetryControl {
     }
 }
 
+/// 供实时草稿等低延迟控制消息直接写入 WebSocket 发送队列，避免被 HTTP 请求排队阻塞。
+#[derive(Clone, Default)]
+pub struct SocketSender {
+    active: Arc<Mutex<Option<(u64, String, mpsc::UnboundedSender<String>)>>>,
+}
+
+impl SocketSender {
+    pub fn register(
+        &self,
+        generation: u64,
+        device_id: String,
+        outgoing: mpsc::UnboundedSender<String>,
+    ) {
+        *self.active.lock().unwrap() = Some((generation, device_id, outgoing));
+    }
+
+    pub fn clear(&self) {
+        *self.active.lock().unwrap() = None;
+    }
+
+    /// 立即向当前活跃会话发送草稿同步帧；会话不匹配或尚未连接时返回 false。
+    pub fn send_draft(&self, generation: u64, chat_id: &str, input: &str) -> bool {
+        let guard = self.active.lock().unwrap();
+        let Some((current, device_id, outgoing)) = &*guard else {
+            return false;
+        };
+        if *current != generation {
+            return false;
+        }
+        let frame = json!({
+            "seq": uuid::Uuid::new_v4().simple().to_string(),
+            "cmd": "inputInfo",
+            "data": {
+                "chatId": chat_id,
+                "input": input,
+                "deviceId": device_id,
+            }
+        });
+        outgoing.send(frame.to_string()).is_ok()
+    }
+}
+
 /// 每个账号持有一个连接任务与上行发送通道，销毁时断开。
 pub struct Connection {
     task: JoinHandle<()>,
@@ -91,6 +133,10 @@ pub struct Connection {
 impl Connection {
     pub fn send_text(&self, payload: String) -> bool {
         self.outgoing.send(payload).is_ok()
+    }
+
+    pub fn sender(&self) -> mpsc::UnboundedSender<String> {
+        self.outgoing.clone()
     }
 }
 

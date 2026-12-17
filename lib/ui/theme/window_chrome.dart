@@ -2,24 +2,53 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
 import '../../features/home/models.dart';
+import '../desktop/desktop_drop.dart';
 import 'theme.dart';
 
 const _channel = MethodChannel('yunhugram/window');
 (bool, int, int)? _lastApplied;
+String? _lastWindowTitle;
 bool _handlerBound = false;
 
 /// 桌面主窗口是否处于最大化状态，供自绘标题栏切换最大化/还原图标。
 final ValueNotifier<bool> desktopWindowMaximized = ValueNotifier<bool>(false);
 
+/// 当前桌面窗口标题（含未读消息数），同步给自定义标题栏与系统任务栏标题。
+final ValueNotifier<String> desktopWindowTitle = ValueNotifier<String>(
+  'Yunhugram',
+);
+
+/// 独立会话窗口启动参数（含目标会话与非敏感外观快照，减少新窗口首帧闪烁）。
+typedef DetachedChatLaunch = ({
+  Peer peer,
+  String? locale,
+  String? theme,
+  String? themeStyle,
+  String? accent,
+});
+
 void _ensureChannelHandler() {
   if (_handlerBound || !Platform.isWindows) return;
   _handlerBound = true;
   _channel.setMethodCallHandler((call) async {
-    if (call.method == 'maximizedChanged' && call.arguments is bool) {
-      desktopWindowMaximized.value = call.arguments as bool;
+    switch (call.method) {
+      case 'maximizedChanged' when call.arguments is bool:
+        desktopWindowMaximized.value = call.arguments as bool;
+      case 'filesDragEnter':
+        final count = call.arguments is int ? call.arguments as int : 1;
+        DesktopFileDrop.instance.handleDragEnter(count);
+      case 'filesDragLeave':
+        DesktopFileDrop.instance.handleDragLeave();
+      case 'filesDropped' when call.arguments is List:
+        final paths = (call.arguments as List)
+            .whereType<String>()
+            .where((p) => p.isNotEmpty)
+            .toList(growable: false);
+        DesktopFileDrop.instance.handleDropped(paths);
     }
   });
   _channel
@@ -80,7 +109,21 @@ void syncDesktopWindowChrome(TgPalette palette) {
 }
 
 void setDesktopWindowTitle(String title) {
-  if (!Platform.isWindows) return;
+  if (desktopWindowTitle.value != title) {
+    final phase = SchedulerBinding.instance.schedulerPhase;
+    if (phase == SchedulerPhase.persistentCallbacks ||
+        phase == SchedulerPhase.midFrameMicrotasks) {
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        if (desktopWindowTitle.value != title) {
+          desktopWindowTitle.value = title;
+        }
+      });
+    } else {
+      desktopWindowTitle.value = title;
+    }
+  }
+  if (!Platform.isWindows || _lastWindowTitle == title) return;
+  _lastWindowTitle = title;
   _channel.invokeMethod<void>('setTitle', title).catchError((_) {});
 }
 
@@ -105,7 +148,13 @@ void closeDesktopWindow() {
 }
 
 /// 在 Windows 上拉起独立原生对话窗口；若平台不支持则返回 false 以回退到内置浮动窗口。
-Future<bool> openNativeChatWindow(Peer peer) async {
+Future<bool> openNativeChatWindow(
+  Peer peer, {
+  String? locale,
+  String? theme,
+  String? themeStyle,
+  String? accent,
+}) async {
   if (!Platform.isWindows) return false;
   try {
     final payload = base64Url.encode(
@@ -116,6 +165,10 @@ Future<bool> openNativeChatWindow(Peer peer) async {
           'name': peer.name,
           'remark': peer.remark,
           'avatar': peer.avatar,
+          'locale': ?locale,
+          'theme': ?theme,
+          'themeStyle': ?themeStyle,
+          'accent': ?accent,
         }),
       ),
     );
@@ -127,7 +180,7 @@ Future<bool> openNativeChatWindow(Peer peer) async {
 }
 
 /// 从启动参数解析 `--chat-window=<base64url>`，用于独立对话窗口启动直达聊天页。
-Peer? parseDetachedChatArg(List<String> args) {
+DetachedChatLaunch? parseDetachedChatLaunchArg(List<String> args) {
   const prefix = '--chat-window=';
   for (final arg in args) {
     if (!arg.startsWith(prefix)) continue;
@@ -138,12 +191,18 @@ Peer? parseDetachedChatArg(List<String> args) {
       final id = map['id']?.toString() ?? '';
       final type = (map['type'] as num?)?.toInt() ?? 1;
       if (id.isEmpty) continue;
-      return Peer(
-        id: id,
-        type: type,
-        name: map['name']?.toString() ?? '',
-        remark: map['remark']?.toString() ?? '',
-        avatar: map['avatar']?.toString() ?? '',
+      return (
+        peer: Peer(
+          id: id,
+          type: type,
+          name: map['name']?.toString() ?? '',
+          remark: map['remark']?.toString() ?? '',
+          avatar: map['avatar']?.toString() ?? '',
+        ),
+        locale: map['locale'] as String?,
+        theme: map['theme'] as String?,
+        themeStyle: map['themeStyle'] as String?,
+        accent: map['accent'] as String?,
       );
     } catch (_) {
       return null;
@@ -151,3 +210,6 @@ Peer? parseDetachedChatArg(List<String> args) {
   }
   return null;
 }
+
+Peer? parseDetachedChatArg(List<String> args) =>
+    parseDetachedChatLaunchArg(args)?.peer;

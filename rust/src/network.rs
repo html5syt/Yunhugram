@@ -132,24 +132,62 @@ impl Network {
     }
 
     /// 上传附件时不携带云湖登录凭据，不把存储服务的响应原文交给界面。
+    #[allow(dead_code)]
     pub async fn upload_form(
         &self,
         url: reqwest::Url,
         content_type: String,
         body: Vec<u8>,
     ) -> Result<Value> {
+        self.upload_form_with_progress(url, content_type, body, None)
+            .await
+    }
+
+    /// 按 32 KB 分块流式上传表单并在发送每块时上报已发字节数，供界面绘制圆形上传进度环。
+    pub async fn upload_form_with_progress(
+        &self,
+        url: reqwest::Url,
+        content_type: String,
+        body: Vec<u8>,
+        mut on_progress: Option<Box<dyn FnMut(u64, u64) + Send>>,
+    ) -> Result<Value> {
         let failed = || CoreError::new("upload", "上传失败，请稍后重试");
-        Client::builder()
-            .timeout(Duration::from_secs(60))
+        let total = body.len() as u64;
+        if let Some(cb) = on_progress.as_mut() {
+            cb(0, total);
+        }
+        let client = Client::builder()
+            .timeout(Duration::from_secs(120))
             .redirect(reqwest::redirect::Policy::none())
             .build()
-            .map_err(|_| failed())?
+            .map_err(|_| failed())?;
+        let request = client
             .post(url)
             .header("Content-Type", content_type)
-            .body(body)
-            .send()
-            .await
-            .map_err(|_| failed())?
+            .header("Content-Length", total.to_string());
+        let response = if let Some(cb) = on_progress {
+            const CHUNK: usize = 32 * 1024;
+            let stream = futures_util::stream::unfold(
+                (body, 0usize, cb),
+                move |(buf, offset, mut cb)| async move {
+                    if offset >= buf.len() {
+                        return None;
+                    }
+                    let end = (offset + CHUNK).min(buf.len());
+                    let slice = buf[offset..end].to_vec();
+                    cb(end as u64, total);
+                    Some((std::result::Result::<Vec<u8>, std::io::Error>::Ok(slice), (buf, end, cb)))
+                },
+            );
+            request
+                .body(reqwest::Body::wrap_stream(stream))
+                .send()
+                .await
+                .map_err(|_| failed())?
+        } else {
+            request.body(body).send().await.map_err(|_| failed())?
+        };
+        response
             .error_for_status()
             .map_err(|_| failed())?
             .json()

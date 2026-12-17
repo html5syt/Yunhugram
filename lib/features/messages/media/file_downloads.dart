@@ -1,10 +1,11 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui';
 
-import 'package:flutter/foundation.dart';
-import 'package:path_provider/path_provider.dart';
+import 'package:file_selector/file_selector.dart';
 
 import '../attachment_kind.dart';
+import 'export.dart';
 import 'transfer.dart';
 
 /// 文件气泡内嵌下载的当前阶段。
@@ -18,7 +19,8 @@ typedef ChatFileDownloadState = ({
   String? path,
 });
 
-/// 管理消息列表中各文件附件的下载进度与本地路径，供气泡内嵌进度按钮监听。
+/// 管理消息列表中各文件附件的下载进度与保存路径：
+/// 桌面端点击文件立即弹出系统保存位置选择框并直接写入目标文件，不经本地临时目录二次复制，也不弹额外预览框。
 class ChatFileDownloads {
   ChatFileDownloads._();
 
@@ -26,6 +28,7 @@ class ChatFileDownloads {
 
   final _states = <Uri, ChatFileDownloadState>{};
   final _transfers = <Uri, ChatMediaTransfer>{};
+  final _partialFiles = <Uri, File>{};
   final _listeners = <Uri, Set<VoidCallback>>{};
 
   ChatFileDownloadState stateOf(Uri uri) =>
@@ -57,10 +60,14 @@ class ChatFileDownloads {
     }
   }
 
-  /// 取消正在进行的文件下载并恢复初始状态。
+  /// 取消正在进行的文件下载，清理未完成的残留文件并恢复初始状态。
   void cancel(Uri uri) {
     final transfer = _transfers.remove(uri);
+    final partial = _partialFiles.remove(uri);
     transfer?.close();
+    if (partial != null) {
+      unawaited(_deleteQuietly(partial));
+    }
     _emit(uri, (
       phase: ChatFileDownloadPhase.idle,
       received: 0,
@@ -69,7 +76,10 @@ class ChatFileDownloads {
     ));
   }
 
-  /// 点击文件气泡按钮：空闲或失败时开始下载，下载中取消，已完成则返回本地路径。
+  /// 点击文件气泡按钮：
+  /// - 下载中点击：立即取消；
+  /// - 已完成且文件存在：直接在系统文件管理器定位，不弹出多余预览窗；
+  /// - 未下载或失败：桌面端直接询问保存路径并流式直写目标路径。
   Future<String?> activate(ChatMedia media) async {
     final uri = media.uri;
     if (uri == null) return null;
@@ -80,8 +90,17 @@ class ChatFileDownloads {
     }
     if (current.phase == ChatFileDownloadPhase.done && current.path != null) {
       if (await File(current.path!).exists()) {
+        await revealChatMedia(current.path!);
         return current.path;
       }
+    }
+    final mobile = Platform.isAndroid || Platform.isIOS;
+    final suggested = chatMediaFilename(media);
+    File? targetFile;
+    if (!mobile) {
+      final location = await getSaveLocation(suggestedName: suggested);
+      if (location == null || location.path.isEmpty) return null;
+      targetFile = File(location.path);
     }
     final transfer = ChatMediaTransfer();
     _transfers[uri] = transfer;
@@ -93,43 +112,78 @@ class ChatFileDownloads {
       path: null,
     ));
     try {
-      final dir = await getTemporaryDirectory();
-      final cacheDir = Directory('${dir.path}${Platform.pathSeparator}yh_files');
-      if (!await cacheDir.exists()) {
-        await cacheDir.create(recursive: true);
-      }
-      final safeName = _sanitizeFileName(
-        media.name.isNotEmpty
-            ? media.name
-            : (uri.pathSegments.isNotEmpty ? uri.pathSegments.last : 'file.bin'),
-      );
-      final target =
-          '${cacheDir.path}${Platform.pathSeparator}${uri.hashCode.abs()}_$safeName';
-      final file = File(target);
-      await transfer.save(uri, file, (fraction) {
-        if (_transfers[uri] != transfer) return;
-        final total = expectedTotal;
-        final received = fraction != null && total > 0
-            ? (fraction * total).round()
-            : 0;
+      if (targetFile != null) {
+        _partialFiles[uri] = targetFile;
+        await transfer.save(
+          uri,
+          targetFile,
+          (_) {},
+          onBytes: (received, total) {
+            if (_transfers[uri] != transfer) return;
+            final knownTotal = total > 0 ? total : expectedTotal;
+            _emit(uri, (
+              phase: ChatFileDownloadPhase.downloading,
+              received: received,
+              total: knownTotal,
+              path: null,
+            ));
+          },
+        );
+        if (_transfers[uri] != transfer) return null;
+        _transfers.remove(uri);
+        _partialFiles.remove(uri);
+        transfer.close();
+        final finalLen = await targetFile.length();
         _emit(uri, (
-          phase: ChatFileDownloadPhase.downloading,
-          received: received,
-          total: total,
-          path: null,
+          phase: ChatFileDownloadPhase.done,
+          received: finalLen,
+          total: finalLen,
+          path: targetFile.path,
         ));
-      });
+        return targetFile.path;
+      }
+
+      final saved = await exportChatMedia(
+        transfer,
+        media,
+        const Rect.fromLTWH(0, 0, 1, 1),
+        (fraction) {
+          if (_transfers[uri] != transfer) return;
+          final received = fraction != null && expectedTotal > 0
+              ? (fraction * expectedTotal).round()
+              : 0;
+          _emit(uri, (
+            phase: ChatFileDownloadPhase.downloading,
+            received: received,
+            total: expectedTotal,
+            path: null,
+          ));
+        },
+      );
       if (_transfers[uri] != transfer) return null;
       _transfers.remove(uri);
       transfer.close();
+      if (saved == null) {
+        _emit(uri, (
+          phase: ChatFileDownloadPhase.idle,
+          received: 0,
+          total: expectedTotal,
+          path: null,
+        ));
+        return null;
+      }
       _emit(uri, (
         phase: ChatFileDownloadPhase.done,
-        received: await file.length(),
-        total: await file.length(),
-        path: file.path,
+        received: expectedTotal,
+        total: expectedTotal,
+        path: saved.path,
       ));
-      return file.path;
+      return saved.path;
     } catch (_) {
+      final partial = _partialFiles.remove(uri);
+      if (partial != null) {
+        unawaited(_deleteQuietly(partial));
+      }
       if (_transfers[uri] == transfer) {
         _transfers.remove(uri);
         transfer.close();
@@ -144,8 +198,9 @@ class ChatFileDownloads {
     }
   }
 
-  static String _sanitizeFileName(String raw) {
-    final cleaned = raw.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_').trim();
-    return cleaned.isEmpty ? 'file.bin' : cleaned;
+  Future<void> _deleteQuietly(File file) async {
+    try {
+      if (await file.exists()) await file.delete();
+    } catch (_) {}
   }
 }

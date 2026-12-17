@@ -6,53 +6,138 @@ import 'dart:ui' as ui;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
-/// 复刻 Telegram `ThanosEffect`（`ThanosEffect.java` / `thanos_effect.cpp`）：
-/// 从被撤回或删除的气泡像素快照中采样微粒，按从左到右的水平波阵溶解，
-/// 粒子在波前保持静止，波过后向右上方飘散并按线性透明度衰减消散。
+/// 完整复刻 Telegram Desktop `Ui::ThanosEffect`（`gl_thanos_effect.cpp` / `thanos_update.comp`）：
+/// - 从被撤回或删除的气泡快照采样高密度微粒（每粒 1.6~2.2px）；
+/// - 初始向全方向 [0, 2π] 以 32..64 px/s 扩散，受 80 px/s² 向下重力牵引；
+/// - 从左向右的溶解波前（windowPos = -0.8 + 1.8 * uvX）依次激活微粒；
+/// - 使用扁平数组与单次 GPU `Canvas.drawVertices` 渲染数千微粒，保证 60fps 流畅度。
 class RecallParticleBurst {
-  RecallParticleBurst({
+  RecallParticleBurst._({
     required this.bounds,
-    required this.particles,
-  });
+    required this.count,
+    required this.x,
+    required this.y,
+    required this.vx,
+    required this.vy,
+    required this.uvX,
+    required this.lifetime,
+    required this.rgb,
+    required this.baseAlpha,
+    required this.halfSize,
+  }) : _positions = Float32List(count * 12),
+       _colors = Int32List(count * 6);
 
   final Rect bounds;
-  final List<RecallParticle> particles;
-  double progress = 0; // 0..1 对应约 1050ms 总时长
+  final int count;
+  final Float32List x;
+  final Float32List y;
+  final Float32List vx;
+  final Float32List vy;
+  final Float32List uvX;
+  final Float32List lifetime;
+  final Int32List rgb;
+  final Uint8List baseAlpha;
+  final double halfSize;
 
-  static RecallParticleBurst fromFallback({
-    required Rect bounds,
-    required Color primary,
-    required Color secondary,
-    required int seed,
-  }) {
-    final rng = math.Random(seed);
-    final cols = (bounds.width / 4.2).round().clamp(14, 48);
-    final rows = (bounds.height / 4.2).round().clamp(6, 26);
-    final stepX = bounds.width / cols;
-    final stepY = bounds.height / rows;
-    final particles = <RecallParticle>[];
-    for (var y = 0; y < rows; y++) {
-      final uvY = (y + 0.5) / rows;
-      for (var x = 0; x < cols; x++) {
-        final uvX = (x + 0.5) / cols;
-        // 近似圆角矩形边界，剔除四角空白区域。
-        final dx = (uvX - 0.5).abs() * 2;
-        final dy = (uvY - 0.5).abs() * 2;
-        if (dx > 0.86 && dy > 0.86 && (dx - 0.86) + (dy - 0.86) > 0.14) {
-          continue;
-        }
-        final tone = rng.nextDouble() < 0.28 ? secondary : primary;
-        particles.add(_makeParticle(
-          bounds.left + (x + 0.5) * stepX,
-          bounds.top + (y + 0.5) * stepY,
-          uvX,
-          tone,
-          2.2 + rng.nextDouble() * 1.1,
-          rng,
-        ));
-      }
+  final Float32List _positions;
+  final Int32List _colors;
+  double phase = 0.0;
+
+  static const _maxParticles = 10000;
+  static const _endPhase = 6.0;
+  static const _fadeStartPhase = 0.9;
+  static const _fadeSpanPhase = 5.1;
+
+  bool get finished => phase >= _endPhase;
+
+  static double _speedMult(double p) {
+    if (p <= 1.0) return 1.0;
+    if (p >= 3.5) return 2.2;
+    final t = (p - 1.0) / 2.5;
+    final smooth = t * t * (3.0 - 2.0 * t);
+    return 1.0 + 1.2 * smooth;
+  }
+
+  void advance(double dt) {
+    if (count == 0) {
+      phase = _endPhase;
+      return;
     }
-    return RecallParticleBurst(bounds: bounds, particles: particles);
+    final mult = _speedMult(phase) * 1.65;
+    final stepBase = dt * mult;
+    phase += stepBase;
+    final curPhase = phase;
+    for (var i = 0; i < count; i++) {
+      final life = lifetime[i];
+      if (life <= 0) continue;
+      final windowPos = -0.8 + 1.8 * uvX[i];
+      final active = ((curPhase - windowPos) / 0.8).clamp(0.0, 1.0);
+      if (active <= 0) continue;
+      final step = stepBase * active;
+      x[i] += vx[i] * step;
+      y[i] += vy[i] * step;
+      vy[i] += 80.0 * step;
+      final nextLife = life - 0.6 * step;
+      lifetime[i] = nextLife > 0 ? nextLife : 0.0;
+    }
+  }
+
+  void paint(Canvas canvas, Paint paint) {
+    if (count == 0 || finished) return;
+    final double disappear;
+    if (phase <= _fadeStartPhase) {
+      disappear = 1.0;
+    } else {
+      final t = ((phase - _fadeStartPhase) / _fadeSpanPhase).clamp(0.0, 1.0);
+      final inv = 1.0 - t;
+      disappear = inv * inv * inv;
+    }
+    if (disappear <= 0.004) return;
+
+    final hs = halfSize;
+    var vPos = 0;
+    var vCol = 0;
+    for (var i = 0; i < count; i++) {
+      final life = lifetime[i];
+      if (life <= 0) continue;
+      final lifeAlpha = life >= 0.6 ? 1.0 : (life / 0.6);
+      final a = (baseAlpha[i] * lifeAlpha * disappear).round();
+      if (a <= 2) continue;
+      final argb = (a << 24) | rgb[i];
+      final px = x[i];
+      final py = y[i];
+      final l = px - hs;
+      final t = py - hs;
+      final r = px + hs;
+      final b = py + hs;
+
+      _positions[vPos++] = l;
+      _positions[vPos++] = t;
+      _positions[vPos++] = r;
+      _positions[vPos++] = t;
+      _positions[vPos++] = l;
+      _positions[vPos++] = b;
+      _positions[vPos++] = r;
+      _positions[vPos++] = t;
+      _positions[vPos++] = r;
+      _positions[vPos++] = b;
+      _positions[vPos++] = l;
+      _positions[vPos++] = b;
+
+      _colors[vCol++] = argb;
+      _colors[vCol++] = argb;
+      _colors[vCol++] = argb;
+      _colors[vCol++] = argb;
+      _colors[vCol++] = argb;
+      _colors[vCol++] = argb;
+    }
+    if (vCol == 0) return;
+    final vertices = ui.Vertices.raw(
+      ui.VertexMode.triangles,
+      Float32List.sublistView(_positions, 0, vPos),
+      colors: Int32List.sublistView(_colors, 0, vCol),
+    );
+    canvas.drawVertices(vertices, ui.BlendMode.srcOver, paint);
   }
 
   static RecallParticleBurst fromRgba({
@@ -63,79 +148,125 @@ class RecallParticleBurst {
     required int seed,
   }) {
     final rng = math.Random(seed);
-    final particles = <RecallParticle>[];
-    // 根据像素尺寸自动计算采样步长，将粒子数控制在 560 以内兼顾细腻度与流畅度。
     final area = width * height;
-    final stride = math.max(2, math.sqrt(area / 560.0).ceil());
-    final scaleX = bounds.width / width;
-    final scaleY = bounds.height / height;
-    final tile = math.max(2.0, math.min(3.6, stride * scaleX * 0.92));
+    final stride = math.max(2, math.sqrt(area / _maxParticles).ceil());
+    final scaleX = bounds.width / math.max(1, width);
+    final scaleY = bounds.height / math.max(1, height);
+    final tile = (stride * scaleX).clamp(1.5, 2.6);
 
+    var n = 0;
+    for (var py = stride ~/ 2; py < height; py += stride) {
+      for (var px = stride ~/ 2; px < width; px += stride) {
+        final idx = (py * width + px) * 4;
+        if (idx + 3 < rgba.length && rgba[idx + 3] >= 28) n++;
+      }
+    }
+    final x = Float32List(n);
+    final y = Float32List(n);
+    final vx = Float32List(n);
+    final vy = Float32List(n);
+    final uvX = Float32List(n);
+    final lifetime = Float32List(n);
+    final rgb = Int32List(n);
+    final baseAlpha = Uint8List(n);
+
+    var i = 0;
+    final invW = 1.0 / math.max(1, width);
     for (var py = stride ~/ 2; py < height; py += stride) {
       for (var px = stride ~/ 2; px < width; px += stride) {
         final idx = (py * width + px) * 4;
         if (idx + 3 >= rgba.length) continue;
         final a = rgba[idx + 3];
-        if (a < 36) continue;
-        final r = rgba[idx];
-        final g = rgba[idx + 1];
-        final b = rgba[idx + 2];
-        final uvX = px / math.max(1, width);
-        particles.add(_makeParticle(
-          bounds.left + px * scaleX,
-          bounds.top + py * scaleY,
-          uvX,
-          Color.fromARGB(a, r, g, b),
-          tile,
-          rng,
-        ));
+        if (a < 28) continue;
+        x[i] = bounds.left + px * scaleX;
+        y[i] = bounds.top + py * scaleY;
+        final angle = rng.nextDouble() * math.pi * 2.0;
+        final speed = (0.1 + rng.nextDouble() * 0.1) * 320.0;
+        vx[i] = math.cos(angle) * speed;
+        vy[i] = math.sin(angle) * speed;
+        uvX[i] = (px * invW + (rng.nextDouble() - 0.5) * 0.12).clamp(0.0, 1.0);
+        lifetime[i] = 1.5 + rng.nextDouble() * 1.5;
+        rgb[i] = (rgba[idx] << 16) | (rgba[idx + 1] << 8) | rgba[idx + 2];
+        baseAlpha[i] = a;
+        i++;
       }
     }
-    return RecallParticleBurst(bounds: bounds, particles: particles);
-  }
-
-  static RecallParticle _makeParticle(
-    double x,
-    double y,
-    double uvX,
-    Color color,
-    double size,
-    math.Random rng,
-  ) {
-    // 对照 ThanosEffect：水平波扫过时间与轻微噪声偏移。
-    final waveDelay = (uvX * 0.46 + (rng.nextDouble() - 0.5) * 0.12).clamp(0.0, 0.56);
-    final lifetime = (0.38 + rng.nextDouble() * 0.24).clamp(0.32, 0.62);
-    final angle = -math.pi * 0.18 + (rng.nextDouble() - 0.5) * math.pi * 0.9;
-    final speed = 48.0 + rng.nextDouble() * 145.0;
-    return RecallParticle(
-      origin: Offset(x, y),
-      vx: math.cos(angle) * speed + 24.0,
-      vy: math.sin(angle) * speed - 22.0,
-      size: size,
-      delay: waveDelay,
+    return RecallParticleBurst._(
+      bounds: bounds,
+      count: i,
+      x: x,
+      y: y,
+      vx: vx,
+      vy: vy,
+      uvX: uvX,
       lifetime: lifetime,
-      color: color,
+      rgb: rgb,
+      baseAlpha: baseAlpha,
+      halfSize: tile * 0.52,
     );
   }
-}
 
-class RecallParticle {
-  const RecallParticle({
-    required this.origin,
-    required this.vx,
-    required this.vy,
-    required this.size,
-    required this.delay,
-    required this.lifetime,
-    required this.color,
-  });
+  static RecallParticleBurst fromFallback({
+    required Rect bounds,
+    required Color primary,
+    required Color secondary,
+    required int seed,
+  }) {
+    final rng = math.Random(seed);
+    final step = math.max(2.0, math.sqrt(bounds.width * bounds.height / 2400.0));
+    final cols = (bounds.width / step).round().clamp(16, 120);
+    final rows = (bounds.height / step).round().clamp(8, 60);
+    final stepX = bounds.width / cols;
+    final stepY = bounds.height / rows;
+    final maxN = cols * rows;
+    final x = Float32List(maxN);
+    final y = Float32List(maxN);
+    final vx = Float32List(maxN);
+    final vy = Float32List(maxN);
+    final uvX = Float32List(maxN);
+    final lifetime = Float32List(maxN);
+    final rgb = Int32List(maxN);
+    final baseAlpha = Uint8List(maxN);
+    final pRgb = primary.toARGB32() & 0x00ffffff;
+    final sRgb = secondary.toARGB32() & 0x00ffffff;
 
-  final Offset origin;
-  final double vx, vy;
-  final double size;
-  final double delay;
-  final double lifetime;
-  final Color color;
+    var i = 0;
+    for (var ry = 0; ry < rows; ry++) {
+      final ny = (ry + 0.5) / rows;
+      for (var rx = 0; rx < cols; rx++) {
+        final nx = (rx + 0.5) / cols;
+        final dx = (nx - 0.5).abs() * 2;
+        final dy = (ny - 0.5).abs() * 2;
+        if (dx > 0.88 && dy > 0.88 && (dx - 0.88) + (dy - 0.88) > 0.12) {
+          continue;
+        }
+        x[i] = bounds.left + (rx + 0.5) * stepX;
+        y[i] = bounds.top + (ry + 0.5) * stepY;
+        final angle = rng.nextDouble() * math.pi * 2.0;
+        final speed = (0.1 + rng.nextDouble() * 0.1) * 320.0;
+        vx[i] = math.cos(angle) * speed;
+        vy[i] = math.sin(angle) * speed;
+        uvX[i] = (nx + (rng.nextDouble() - 0.5) * 0.12).clamp(0.0, 1.0);
+        lifetime[i] = 1.5 + rng.nextDouble() * 1.5;
+        rgb[i] = rng.nextDouble() < 0.25 ? sRgb : pRgb;
+        baseAlpha[i] = 235;
+        i++;
+      }
+    }
+    return RecallParticleBurst._(
+      bounds: bounds,
+      count: i,
+      x: x,
+      y: y,
+      vx: vx,
+      vy: vy,
+      uvX: uvX,
+      lifetime: lifetime,
+      rgb: rgb,
+      baseAlpha: baseAlpha,
+      halfSize: (step * 0.52).clamp(0.9, 1.4),
+    );
+  }
 }
 
 /// 管理当前聊天中正在播放的撤回与删除消散粒子动画。
@@ -150,7 +281,7 @@ class RecallParticleController extends ChangeNotifier {
   List<RecallParticleBurst> get bursts => _bursts;
 
   void _addBurst(RecallParticleBurst burst) {
-    if (_disposed || burst.particles.isEmpty) return;
+    if (_disposed || burst.count == 0) return;
     _bursts.add(burst);
     _lastTick = null;
     final ticker = _ticker ??= Ticker(_onTick);
@@ -158,7 +289,7 @@ class RecallParticleController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// 基于真实气泡图像快照采样生成粒子；提取像素后自动释放快照句柄。
+  /// 基于真实气泡像素快照生成 Telegram `ThanosEffect` 溶解粒子。
   Future<void> spawnFromImage(
     Rect bounds,
     ui.Image snapshot, {
@@ -167,10 +298,12 @@ class RecallParticleController extends ChangeNotifier {
     bool reduceMotion = false,
   }) async {
     try {
-      if (reduceMotion || bounds.isEmpty || _disposed) return;
-      final data = await snapshot.toByteData(format: ui.ImageByteFormat.rawRgba);
+      if (_disposed || reduceMotion || bounds.isEmpty) return;
+      final byteData = await snapshot.toByteData(
+        format: ui.ImageByteFormat.rawRgba,
+      );
       if (_disposed) return;
-      if (data == null) {
+      if (byteData == null) {
         spawn(
           bounds,
           primary: fallbackPrimary,
@@ -181,53 +314,61 @@ class RecallParticleController extends ChangeNotifier {
       }
       final burst = RecallParticleBurst.fromRgba(
         bounds: bounds,
-        rgba: data.buffer.asUint8List(),
+        rgba: byteData.buffer.asUint8List(
+          byteData.offsetInBytes,
+          byteData.lengthInBytes,
+        ),
         width: snapshot.width,
         height: snapshot.height,
-        seed: ++_seed * 7919,
+        seed: _seed++,
       );
-      if (burst.particles.isEmpty) {
+      if (burst.count == 0) {
         spawn(
           bounds,
           primary: fallbackPrimary,
           secondary: fallbackSecondary,
           reduceMotion: reduceMotion,
         );
-      } else {
-        _addBurst(burst);
+        return;
       }
+      _addBurst(burst);
     } finally {
       snapshot.dispose();
     }
   }
 
+  /// 当无法获取离屏气泡快照时的退化粒子生成。
   void spawn(
     Rect bounds, {
     required Color primary,
     required Color secondary,
     bool reduceMotion = false,
   }) {
-    if (reduceMotion || bounds.isEmpty || _disposed) return;
+    if (_disposed || reduceMotion || bounds.isEmpty) return;
     _addBurst(
       RecallParticleBurst.fromFallback(
         bounds: bounds,
         primary: primary,
         secondary: secondary,
-        seed: ++_seed * 7919,
+        seed: _seed++,
       ),
     );
   }
 
   void _onTick(Duration elapsed) {
+    if (_disposed) return;
     final prev = _lastTick;
     _lastTick = elapsed;
-    if (prev == null) return;
-    final dt = (elapsed - prev).inMicroseconds / 1050000.0;
-    for (final b in _bursts) {
-      b.progress += dt;
+    final dt = prev == null
+        ? 0.016
+        : ((elapsed - prev).inMicroseconds / 1000000.0).clamp(0.001, 0.05);
+    for (final burst in _bursts) {
+      burst.advance(dt);
     }
-    _bursts.removeWhere((b) => b.progress >= 1.15);
-    if (_bursts.isEmpty) _ticker?.stop();
+    _bursts.removeWhere((b) => b.finished);
+    if (_bursts.isEmpty) {
+      _ticker?.stop();
+    }
     notifyListeners();
   }
 
@@ -240,54 +381,60 @@ class RecallParticleController extends ChangeNotifier {
   }
 }
 
-/// 在消息列表上层绘制 Telegram `ThanosEffect` 风格粒子消散效果。
+/// 叠放在聊天历史列表上方的透明消散粒子绘制层。
+class RecallParticlesOverlay extends StatelessWidget {
+  const RecallParticlesOverlay({required this.controller, super.key});
+
+  final RecallParticleController controller;
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+    child: AnimatedBuilder(
+      animation: controller,
+      builder: (context, _) {
+        if (!controller.isActive) return const SizedBox.shrink();
+        return CustomPaint(
+          painter: _RecallParticlesPainter(controller.bursts),
+          child: const SizedBox.expand(),
+        );
+      },
+    ),
+  );
+}
+
+/// 直接监听 `RecallParticleController` 的消散粒子绘制器。
 class RecallParticlePainter extends CustomPainter {
   RecallParticlePainter(this.controller) : super(repaint: controller);
 
   final RecallParticleController controller;
-  final _paint = Paint()..isAntiAlias = false;
 
   @override
   void paint(Canvas canvas, Size size) {
+    if (!controller.isActive) return;
+    final paint = Paint()..isAntiAlias = false;
     for (final burst in controller.bursts) {
-      final t = burst.progress;
-      for (final p in burst.particles) {
-        final age = t - p.delay;
-        if (age <= 0) {
-          // 波前尚未到达该微粒，维持气泡局部原位残留，形成从左向右的溶解波感。
-          final preFade = (1.0 - t * 0.25).clamp(0.0, 1.0);
-          _paint.color = p.color.withValues(alpha: p.color.a * preFade);
-          final half = p.size * 0.5;
-          canvas.drawRect(
-            Rect.fromLTWH(p.origin.dx - half, p.origin.dy - half, p.size, p.size),
-            _paint,
-          );
-          continue;
-        }
-        final norm = age / p.lifetime;
-        if (norm >= 1.0) continue;
-        // 对照 ThanosEffect：初速度 + 向右轻微加速 + 向上漂浮（-65dp）。
-        final sec = age * 1.05;
-        final dx = p.vx * sec + 22.0 * sec * sec;
-        final dy = p.vy * sec - 32.5 * sec * sec;
-        final remaining = 1.0 - norm;
-        final alpha = (math.min(0.55, remaining) / 0.55).clamp(0.0, 1.0);
-        final sz = p.size * (1.0 - norm * 0.45);
-        final half = sz * 0.5;
-        _paint.color = p.color.withValues(alpha: p.color.a * alpha);
-        canvas.drawRect(
-          Rect.fromLTWH(
-            p.origin.dx + dx - half,
-            p.origin.dy + dy - half,
-            sz,
-            sz,
-          ),
-          _paint,
-        );
-      }
+      burst.paint(canvas, paint);
     }
   }
 
   @override
-  bool shouldRepaint(RecallParticlePainter old) => old.controller != controller;
+  bool shouldRepaint(covariant RecallParticlePainter old) =>
+      old.controller != controller;
+}
+
+class _RecallParticlesPainter extends CustomPainter {
+  const _RecallParticlesPainter(this.bursts);
+
+  final List<RecallParticleBurst> bursts;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()..isAntiAlias = false;
+    for (final burst in bursts) {
+      burst.paint(canvas, paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _RecallParticlesPainter old) => true;
 }

@@ -3,9 +3,10 @@ use crate::{
     engine::{Engine, required},
     network::{CoreError, Result},
     protocol::MessageContent,
-    uploads::upload,
+    socket,
+    uploads::upload_with_progress,
 };
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::{io::Read, path::Path};
 
 const MAX_BYTES: u64 = 40 * 1024 * 1024;
@@ -52,7 +53,50 @@ pub async fn prepare(engine: &Engine, args: &Value) -> Result<(i32, MessageConte
         0
     };
     let file_size = bytes.len() as i64;
-    let key = upload(&engine.net, &engine.token, grant, bytes, ext).await?;
+    let progress_cb: Option<Box<dyn FnMut(u64, u64) + Send>> = args["uploadId"]
+        .as_str()
+        .filter(|id| !id.is_empty())
+        .map(|id| {
+            let upload_id = id.to_owned();
+            let updates = engine.updates.clone();
+            let generation = engine.generation;
+            let mut last_percent = u64::MAX;
+            let mut last_sent = 0u64;
+            Box::new(move |sent: u64, total: u64| {
+                let percent = if total == 0 {
+                    100
+                } else {
+                    (sent.saturating_mul(100) / total).min(100)
+                };
+                if sent == 0
+                    || sent >= total
+                    || percent != last_percent
+                    || sent.saturating_sub(last_sent) >= 64 * 1024
+                {
+                    last_percent = percent;
+                    last_sent = sent;
+                    socket::publish(
+                        &updates,
+                        json!({
+                            "@type": "updateUploadProgress",
+                            "generation": generation,
+                            "uploadId": upload_id,
+                            "sent": sent,
+                            "total": total,
+                        }),
+                    );
+                }
+            }) as Box<dyn FnMut(u64, u64) + Send>
+        });
+    let key = upload_with_progress(
+        &engine.net,
+        &engine.token,
+        grant,
+        bytes,
+        ext,
+        progress_cb,
+    )
+    .await?;
     let mut content = MessageContent::default();
     match kind {
         "image" => content.image_url = key,

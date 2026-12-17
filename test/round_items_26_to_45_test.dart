@@ -507,6 +507,6 @@ void main() {
       secondary: const Color(0xff8e9eaa),
     );
     expect(particles.isActive, isTrue);
-    expect(particles.bursts.single.particles.length, greaterThan(40));
+    expect(particles.bursts.single.count, greaterThan(40));
   });
 }

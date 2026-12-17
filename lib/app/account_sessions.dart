@@ -44,12 +44,25 @@ extension _AccountSessions on AppController {
     }
   }
 
-  Future<void> _restore(String token, String? id) async {
+  Future<void> _restore(
+    String token,
+    String? id, {
+    AccountProfile? cachedProfile,
+  }) async {
+    final fast =
+        detachedWindow && cachedProfile != null && cachedProfile.id.isNotEmpty;
     final response = await client!.request('restoreSession', {
       'token': token,
       'accountId': ?id,
+      if (fast) 'fast': true,
+      if (fast)
+        'cachedUser': {
+          'id': cachedProfile.id,
+          'name': cachedProfile.name,
+          'avatarUrl': cachedProfile.avatarUrl,
+        },
     });
-    await _acceptSession(response);
+    await _acceptSession(response, skipPersist: fast);
   }
 
   Future<void> _refreshLockedAccounts() async {
@@ -76,7 +89,14 @@ extension _AccountSessions on AppController {
         return;
       }
       try {
-        await _restore(_vault!.activeToken!, candidateId);
+        final activeProfile = candidateId == null
+            ? null
+            : _vault!.sessions[candidateId]?.profile;
+        await _restore(
+          _vault!.activeToken!,
+          candidateId,
+          cachedProfile: activeProfile,
+        );
         return;
       } on ClientError catch (e) {
         if (e.kind != 'sessionExpired') rethrow;
@@ -92,7 +112,10 @@ extension _AccountSessions on AppController {
     if (!_disposed) phase = AppPhase.login;
   }
 
-  Future<void> _acceptSession(Map<String, dynamic> response) async {
+  Future<void> _acceptSession(
+    Map<String, dynamic> response, {
+    bool skipPersist = false,
+  }) async {
     if (_disposed) return;
     final next = response['generation'] as int;
     if (next <= generation) throw SessionClient.changed;
@@ -114,8 +137,10 @@ extension _AccountSessions on AppController {
     user = value;
     phase = AppPhase.home;
     _notify();
-    await _saveAccounts();
-    unawaited(_syncWallpaperFromCloud(next));
+    if (!skipPersist && !detachedWindow) {
+      await _saveAccounts();
+      unawaited(_syncWallpaperFromCloud(next));
+    }
   }
 
   Future<void> _syncWallpaperFromCloud(int sourceGen) async {

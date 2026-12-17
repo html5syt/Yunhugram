@@ -260,13 +260,13 @@ void main() {
     await mount(600, TgTheme.day);
     final box = tester.renderObject<RenderBox>(row);
     final height = box.size.height;
-    expect(shape(const Color(0xffeffdde)).right, 544);
+    expect(shape(const Color(0xffeffdde)).right, 584);
     await mount(600, TgTheme.night);
     expect(tester.renderObject(row), same(box));
     expect(box.size.height, height);
-    expect(shape(const Color(0xff2b5278)).right, 544);
+    expect(shape(const Color(0xff2b5278)).right, 584);
     await mount(900, TgTheme.night, alignLeftWide: false);
-    expect(shape(const Color(0xff2b5278)).right, 844);
+    expect(shape(const Color(0xff2b5278)).right, 884);
     await mount(900, TgTheme.night, alignLeftWide: true);
     expect(shape(const Color(0xff2b5278)).left, 56);
   });

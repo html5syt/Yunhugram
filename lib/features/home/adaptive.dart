@@ -339,7 +339,7 @@ class _SingleColumnState extends State<_SingleColumn>
                         enabled: !covered,
                         child: Transform.translate(
                           offset: Offset(backShift, 0),
-                          child: widget.list,
+                          child: RepaintBoundary(child: widget.list),
                         ),
                       ),
                     ),
@@ -366,7 +366,7 @@ class _SingleColumnState extends State<_SingleColumn>
                                 excluding: widget.detail == null,
                                 child: ExcludeFocus(
                                   excluding: widget.detail == null,
-                                  child: _displayed!,
+                                  child: RepaintBoundary(child: _displayed!),
                                 ),
                               ),
                             ),

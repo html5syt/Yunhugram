@@ -26,7 +26,7 @@ class FolderIntro extends StatelessWidget {
               'assets/telegram/$asset.json',
               width: size,
               height: size,
-              repeat: false,
+              repeat: true,
               animate: !MediaQuery.disableAnimationsOf(context),
             ),
             const SizedBox(height: 12),

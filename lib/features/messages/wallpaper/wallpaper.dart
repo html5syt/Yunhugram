@@ -17,8 +17,31 @@ class ChatWallpaper extends StatefulWidget {
   final Listenable updates;
   final Widget child;
 
+  static Future<ui.FragmentProgram>? _fadeProgramFuture;
+  static ui.FragmentProgram? _cachedFadeProgram;
+
   static WallpaperGradient? gradientOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<_WallpaperScope>()?.gradient;
+
+  /// 主页首帧完成后在后台预热聊天壁纸着色器与矢量图案遮罩，避免首次点进会话时卡顿。
+  static Future<void> warmUp(int width) async {
+    try {
+      await Future.wait([
+        _loadFadeProgram(),
+        WallpaperPattern.warmUp(width),
+      ]);
+    } catch (_) {}
+  }
+
+  static Future<ui.FragmentProgram> _loadFadeProgram() =>
+      _cachedFadeProgram != null
+          ? Future.value(_cachedFadeProgram!)
+          : (_fadeProgramFuture ??= ui.FragmentProgram.fromAsset(
+              WallpaperEdgeFade.asset,
+            ).then((p) {
+              _cachedFadeProgram = p;
+              return p;
+            }));
 
   @override
   State<ChatWallpaper> createState() => _ChatWallpaperState();
@@ -37,7 +60,7 @@ class _ChatWallpaperState extends State<ChatWallpaper>
     () => context.findRenderObject()! as RenderBox,
   );
   ImageStream? _stream;
-  WallpaperPattern? _pattern;
+  WallpaperPattern? _pattern = WallpaperPattern.cached();
   late final _listener = ImageStreamListener(
     (image, _) => _gradient.setImage(image),
   );
@@ -46,11 +69,16 @@ class _ChatWallpaperState extends State<ChatWallpaper>
   void initState() {
     super.initState();
     widget.updates.addListener(_advance);
-    _loadFade();
+    final cachedFade = ChatWallpaper._cachedFadeProgram;
+    if (cachedFade != null) {
+      _gradient.setEdgeFadeProgram(cachedFade);
+    } else {
+      _loadFade();
+    }
   }
 
   Future<void> _loadFade() async {
-    final program = await ui.FragmentProgram.fromAsset(WallpaperEdgeFade.asset);
+    final program = await ChatWallpaper._loadFadeProgram();
     if (mounted) _gradient.setEdgeFadeProgram(program);
   }
 
@@ -58,7 +86,7 @@ class _ChatWallpaperState extends State<ChatWallpaper>
   void didChangeDependencies() {
     super.didChangeDependencies();
     // 键盘不改变壁纸大小，窗口缩放时复用已生成的图案遮罩。
-    if (_stream == null) {
+    if (_stream == null && _pattern == null) {
       final width = View.of(context).display.size.shortestSide.round();
       _loadPattern(width);
     }

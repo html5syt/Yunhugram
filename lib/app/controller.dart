@@ -23,11 +23,31 @@ class AppController extends ChangeNotifier {
     Credentials? credentials,
     AccountInstanceLock? instanceLock,
     this.enforceInstanceLock = true,
+    this.detachedWindow = false,
+    String? initialLocale,
+    String? initialTheme,
+    String? initialThemeStyle,
+    String? initialAccent,
   }) : credentials = credentials ?? Credentials(),
-       instanceLock = instanceLock ?? AccountInstanceLock();
+       instanceLock = instanceLock ?? AccountInstanceLock() {
+    if (initialLocale != null && initialLocale.isNotEmpty) {
+      locale = Locale(initialLocale);
+    }
+    if (initialTheme != null) {
+      theme = AppTheme.values.asNameMap()[initialTheme] ?? theme;
+    }
+    if (initialThemeStyle != null) {
+      themeStyle = TgThemeStyle.values.asNameMap()[initialThemeStyle];
+    }
+    if (initialAccent != null) {
+      accent = TgAccent.values.asNameMap()[initialAccent] ?? accent;
+    }
+  }
 
   final AccountInstanceLock instanceLock;
   final bool enforceInstanceLock;
+  final bool detachedWindow;
+  Directory? _detachedCacheDir;
   String? conflictAccountId;
   Set<String> lockedAccountIds = const {};
 
@@ -92,27 +112,50 @@ class AppController extends ChangeNotifier {
       error = null;
       _notify();
       try {
-        locale = Locale(await credentials.readLanguage() ?? 'zh');
-        final savedTheme = await credentials.readTheme();
-        theme = AppTheme.values.asNameMap()[savedTheme] ?? AppTheme.system;
-        final savedStyle = await credentials.readThemeStyle();
-        themeStyle = TgThemeStyle.values.asNameMap()[savedStyle];
-        final savedAccent = await credentials.readAccent();
-        accent = TgAccent.values.asNameMap()[savedAccent] ?? TgAccent.classic;
-        final savedPrefs = await credentials.readPreferences();
-        preferences = _decodePreferences(savedPrefs);
+        final results = await Future.wait<Object?>([
+          credentials.readLanguage(),
+          credentials.readTheme(),
+          credentials.readThemeStyle(),
+          credentials.readAccent(),
+          credentials.readPreferences(),
+          if (_core == null) getApplicationSupportDirectory() else Future.value(null),
+          if (_core == null) credentials.deviceId() else Future.value(null),
+          if (_vault == null) credentials.readAccounts() else Future.value(_vault),
+        ]);
+        if (_disposed) return;
+        locale = Locale((results[0] as String?) ?? locale.languageCode);
+        final savedTheme = results[1] as String?;
+        theme = AppTheme.values.asNameMap()[savedTheme] ?? theme;
+        final savedStyle = results[2] as String?;
+        themeStyle = TgThemeStyle.values.asNameMap()[savedStyle] ?? themeStyle;
+        final savedAccent = results[3] as String?;
+        accent = TgAccent.values.asNameMap()[savedAccent] ?? accent;
+        preferences = _decodePreferences(results[4] as String?);
         if (_core == null) {
-          final directory = await getApplicationSupportDirectory();
-          final device = await credentials.deviceId();
+          final directory = results[5]! as Directory;
+          final baseDevice = results[6]! as String;
+          var cacheDir = directory.path;
+          var device = baseDevice;
+          if (detachedWindow) {
+            device = '${baseDevice}_win_$pid';
+            final isolated = Directory(
+              '${directory.path}${Platform.pathSeparator}win_cache_$pid',
+            );
+            await isolated.create(recursive: true);
+            _detachedCacheDir = isolated;
+            cacheDir = isolated.path;
+          }
           if (_disposed) return;
           client = YhClient({
             'device_id': device,
             'platform': Platform.operatingSystem,
-            'cache_dir': directory.path,
+            'cache_dir': cacheDir,
           });
         }
-        _vault ??= await credentials.readAccounts();
-        unawaited(_syncNetworkTimeouts(preferences));
+        _vault ??= results[7] as AccountVault?;
+        if (!detachedWindow) {
+          unawaited(_syncNetworkTimeouts(preferences));
+        }
         await _restoreSaved();
       } on ClientError catch (e) {
         phase = AppPhase.error;
@@ -462,6 +505,11 @@ class AppController extends ChangeNotifier {
     _disposed = true;
     unawaited(_subscription?.cancel());
     _core?.dispose();
+    final isolated = _detachedCacheDir;
+    _detachedCacheDir = null;
+    if (isolated != null) {
+      unawaited(isolated.delete(recursive: true).catchError((Object _) => isolated));
+    }
     warning.dispose();
     super.dispose();
   }

@@ -11,15 +11,64 @@ final class WallpaperPattern {
   }
 
   static const asset = 'shaders/chat_wallpaper.frag';
+  static const _maxMaskWidth = 720;
+  static Future<ui.FragmentProgram>? _programFuture;
+  static ui.FragmentProgram? _cachedProgram;
+  static Future<ui.Image>? _maskFuture;
+  static ui.Image? _cachedMask;
+  static int? _cachedWidth;
+
   final ui.FragmentShader _shader;
   final ui.Image _mask;
   final _paint = Paint();
   Rect? _rect;
   ui.Image? _atlas;
 
-  /// 按屏幕短边把矢量图案画成透明度遮罩，换色时只更新渐变位置。
+  /// 返回已缓存的图案对象（若已预热完成则可直接同步复用，消除竖屏进入聊天时的首帧卡顿）。
+  static WallpaperPattern? cached() {
+    final program = _cachedProgram;
+    final mask = _cachedMask;
+    if (program == null || mask == null) return null;
+    return WallpaperPattern(program, mask);
+  }
+
+  /// 后台预热着色器与图案遮罩。
+  static Future<void> warmUp(int width) async {
+    try {
+      final pattern = await load(width);
+      pattern.dispose();
+    } catch (_) {}
+  }
+
+  /// 按屏幕短边把矢量图案画成透明度遮罩并全局复用，换色时只更新渐变位置。
   static Future<WallpaperPattern> load(int width) async {
-    final program = await ui.FragmentProgram.fromAsset(asset);
+    final targetWidth = width.clamp(240, _maxMaskWidth);
+    final program = _cachedProgram ??
+        await (_programFuture ??= ui.FragmentProgram.fromAsset(asset).then((p) {
+          _cachedProgram = p;
+          return p;
+        }));
+    ui.Image mask;
+    if (_cachedMask != null && _cachedWidth == targetWidth) {
+      mask = _cachedMask!;
+    } else {
+      final pending = _maskFuture;
+      if (pending != null && _cachedWidth == targetWidth) {
+        mask = await pending;
+      } else {
+        _cachedWidth = targetWidth;
+        final future = _rasterizeMask(targetWidth).then((img) {
+          _cachedMask = img;
+          return img;
+        });
+        _maskFuture = future;
+        mask = await future;
+      }
+    }
+    return WallpaperPattern(program, mask);
+  }
+
+  static Future<ui.Image> _rasterizeMask(int width) async {
     final artwork = await vg.loadPicture(
       const AssetBytesLoader('assets/telegram/default_pattern.vec'),
       null,
@@ -31,11 +80,10 @@ final class WallpaperPattern {
       ..drawPicture(artwork.picture);
     final picture = recorder.endRecording();
     try {
-      final mask = await picture.toImage(
+      return await picture.toImage(
         width,
-        (artwork.size.height * scale).floor(),
+        (artwork.size.height * scale).floor().clamp(1, 4096),
       );
-      return WallpaperPattern(program, mask);
     } finally {
       picture.dispose();
       artwork.picture.dispose();
@@ -86,6 +134,5 @@ final class WallpaperPattern {
 
   void dispose() {
     _shader.dispose();
-    _mask.dispose();
   }
 }

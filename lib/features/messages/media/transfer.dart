@@ -31,15 +31,33 @@ class ChatMediaTransfer {
     throw const HttpException('重定向次数过多');
   }
 
-  Future<Uint8List> bytes(Uri uri, {required int limit}) async {
+  Future<Uint8List> bytes(
+    Uri uri, {
+    required int limit,
+    void Function(int received, int total)? onBytes,
+  }) async {
     final response = await _open(uri);
-    if (response.contentLength > limit) throw const FormatException();
+    final total =
+        response.compressionState ==
+            HttpClientResponseCompressionState.decompressed
+        ? -1
+        : response.contentLength;
+    if (total > limit) throw const FormatException();
     final buffer = BytesBuilder(copy: false);
+    final clock = Stopwatch()..start();
+    var lastUpdate = -60;
+    onBytes?.call(0, total);
     await for (final chunk in response.timeout(_timeout)) {
       if (buffer.length + chunk.length > limit) throw const FormatException();
       buffer.add(chunk);
+      final now = clock.elapsedMilliseconds;
+      if (onBytes != null && now - lastUpdate >= 60) {
+        lastUpdate = now;
+        onBytes(buffer.length, total);
+      }
     }
     if (buffer.isEmpty) throw const FormatException();
+    onBytes?.call(buffer.length, total > 0 ? total : buffer.length);
     return buffer.takeBytes();
   }
 
@@ -47,8 +65,9 @@ class ChatMediaTransfer {
   Future<String?> save(
     Uri uri,
     File file,
-    void Function(double?) progress,
-  ) async {
+    void Function(double?) progress, {
+    void Function(int received, int total)? onBytes,
+  }) async {
     final response = await _open(uri);
     final total =
         response.compressionState ==
@@ -61,15 +80,17 @@ class ChatMediaTransfer {
     );
     var size = 0;
     final clock = Stopwatch()..start();
-    var lastUpdate = -100;
+    var lastUpdate = -60;
+    onBytes?.call(0, total);
     try {
       await sink.addStream(
         response.timeout(_timeout).map((chunk) {
           size += chunk.length;
           final now = clock.elapsedMilliseconds;
-          if (now - lastUpdate >= 100) {
+          if (now - lastUpdate >= 60) {
             lastUpdate = now;
             progress(total > 0 ? (size / total).clamp(0, 1) : null);
+            onBytes?.call(size, total);
           }
           return chunk;
         }),
@@ -79,6 +100,7 @@ class ChatMediaTransfer {
     }
     if (size == 0 || total >= 0 && total != size) throw const FormatException();
     progress(1);
+    onBytes?.call(size, total > 0 ? total : size);
     return response.headers.contentType?.mimeType;
   }
 

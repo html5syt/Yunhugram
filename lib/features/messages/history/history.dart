@@ -18,6 +18,8 @@ import '../attachment_kind.dart';
 import 'package:flutter/gestures.dart' show kPrimaryMouseButton;
 import 'package:flutter/services.dart' show HardwareKeyboard;
 import '../a2ui/page.dart';
+import 'package:url_launcher/url_launcher.dart';
+import '../bubbles/bubble_markdown.dart';
 import '../bubbles/chat_markdown.dart';
 import '../media/file_downloads.dart';
 import '../media/page.dart';
@@ -53,6 +55,9 @@ class MessageHistory extends StatefulWidget {
     this.topObstruction = 0,
     this.desktop = false,
     this.selfId = '',
+    this.selfName = '',
+    this.selfAvatar = '',
+    this.onTapAvatar,
     this.jumpToMessageIndex,
     this.highlightedMessage,
     this.selectedIds = const {},
@@ -71,6 +76,9 @@ class MessageHistory extends StatefulWidget {
   final double topObstruction;
   final bool desktop;
   final String selfId;
+  final String selfName;
+  final String selfAvatar;
+  final ValueChanged<ChatMessage>? onTapAvatar;
   final ValueListenable<({int index, int pulse})?>? jumpToMessageIndex;
   final ValueListenable<({String id, int pulse})?>? highlightedMessage;
   final Set<String> selectedIds;
@@ -687,6 +695,14 @@ class MessageHistoryState extends State<MessageHistory>
                       strings: strings,
                       now: now,
                       desktop: desktop,
+                      selfSender: widget.selfId.isEmpty
+                          ? null
+                          : (
+                              id: widget.selfId,
+                              name: widget.selfName,
+                              url: widget.selfAvatar,
+                            ),
+                      onTapAvatar: widget.onTapAvatar,
                       floatingDate: _floatingDate,
                       surface: surface,
                       topObstruction: widget.topObstruction,

@@ -32,7 +32,8 @@ class RenderMessageBubble extends RenderBox {
       _time = TgTextLayout(),
       _role = TgTextLayout(),
       _quote = TgTextLayout(singleLine: false);
-  TapGestureRecognizer? _roleTap, _mediaTap, _quoteTap, _selectTap;
+  TapGestureRecognizer? _roleTap, _mediaTap, _quoteTap, _selectTap, _linkTap;
+  ValueChanged<String>? _onOpenLink;
   LongPressGestureRecognizer? _longPress;
   HorizontalDragGestureRecognizer? _voiceDrag;
   ValueChanged<Offset>? _onContextMenu;
@@ -51,6 +52,7 @@ class RenderMessageBubble extends RenderBox {
   Color _recalledBorder = const Color(0xffe53935);
   BubbleMediaContent? _mediaContent;
   ChatMedia? _media;
+  String? _uploadId;
   A2uiBubbleCard? _a2uiCard;
   Color? _mediaAccent;
   ImageConfiguration? _imageConfiguration;
@@ -201,6 +203,10 @@ class RenderMessageBubble extends RenderBox {
     markNeedsPaint();
   }
 
+  void configureOpenLink(ValueChanged<String>? onOpenLink) {
+    _onOpenLink = onOpenLink;
+  }
+
   void configureMedia(
     ChatMedia? media,
     Color accent,
@@ -208,17 +214,19 @@ class RenderMessageBubble extends RenderBox {
     ImageConfiguration imageConfiguration, {
     bool dark = false,
     bool reduceMotion = false,
+    String? uploadId,
     A2uiBubbleCard? a2uiCard,
     VoicePlaybackState? voicePlayback,
     ValueChanged<double>? onVoiceSeek,
   }) {
-    final hasInteractive = media != null || a2uiCard != null;
+    final hasInteractive = media != null || a2uiCard != null || uploadId != null;
     final tap = hasInteractive ? onTap : null;
     if ((_openMedia == null) != (tap == null)) markNeedsSemanticsUpdate();
     _openMedia = tap;
     _onVoiceSeek = onVoiceSeek;
     final mediaChanged =
         _media != media ||
+        _uploadId != uploadId ||
         _a2uiCard != a2uiCard ||
         _mediaAccent != accent ||
         _imageConfiguration != imageConfiguration ||
@@ -226,6 +234,7 @@ class RenderMessageBubble extends RenderBox {
     final voiceChanged = _dark != dark || _voicePlayback != voicePlayback;
     if (!mediaChanged && !voiceChanged) return;
     _media = media;
+    _uploadId = uploadId;
     _a2uiCard = a2uiCard;
     _mediaAccent = accent;
     _imageConfiguration = imageConfiguration;
@@ -237,11 +246,12 @@ class RenderMessageBubble extends RenderBox {
   }
 
   void _bindMedia() {
-    if (_media != null || _a2uiCard != null) {
+    if (_media != null || _a2uiCard != null || _uploadId != null) {
       (_mediaContent ??= BubbleMediaContent(markNeedsPaint)).bind(
         _media,
         _imageConfiguration ?? const ImageConfiguration(),
         reduceMotion: _reduceMotion,
+        uploadId: _uploadId,
       );
     } else {
       _mediaContent?.dispose();
@@ -446,11 +456,27 @@ class RenderMessageBubble extends RenderBox {
     }
   }
 
+  String? _linkAt(Offset position) {
+    final layout = _layout;
+    if (layout == null || layout.links.isEmpty || layout.media != null) {
+      return null;
+    }
+    final offset = _body.characterOffsetAt(position - layout.text);
+    if (offset == null) return null;
+    for (final link in layout.links) {
+      if (offset >= link.start && offset < link.end) {
+        return link.href;
+      }
+    }
+    return null;
+  }
+
   @override
   bool hitTestSelf(Offset position) =>
       _selectionMode ||
       (_keyboard?.indexAt(position) ?? -1) >= 0 ||
       _mediaAt(position) ||
+      (_onOpenLink != null && _linkAt(position) != null) ||
       (_onQuoteTap != null && (_layout?.quote?.contains(position) ?? false)) ||
       (_openRole != null &&
           (_layout?.role?.inflate(6).contains(position) ?? false)) ||
@@ -513,6 +539,7 @@ class RenderMessageBubble extends RenderBox {
     _mediaTap?.dispose();
     _quoteTap?.dispose();
     _selectTap?.dispose();
+    _linkTap?.dispose();
     _longPress?.dispose();
     _highlightTicker?.dispose();
     _swipe?.dispose();

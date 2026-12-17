@@ -138,7 +138,7 @@ Future<void> showMessageContextMenu({
     ),
     TgMenuItem(
       'fullScreenView',
-      strings('fullScreenView'),
+      strings(message.a2ui != null ? 'fullScreenViewA2ui' : 'fullScreenView'),
       'msg_viewchats',
       glyph: TgMenuGlyph.fullscreen,
     ),

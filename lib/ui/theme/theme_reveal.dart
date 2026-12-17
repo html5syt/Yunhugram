@@ -54,8 +54,8 @@ class _TgThemeRevealHostState extends State<TgThemeRevealHost>
   void initState() {
     super.initState();
     _controller.addStatusListener((status) {
-      if (status == AnimationStatus.completed ||
-          status == AnimationStatus.dismissed) {
+      // 仅在正向扩散结束时清理旧帧快照；reset() 触发 dismissed 时不能误释放刚截取的快照。
+      if (status == AnimationStatus.completed) {
         _clearSnapshot();
       }
     });
@@ -104,12 +104,12 @@ class _TgThemeRevealHostState extends State<TgThemeRevealHost>
           : (_lastTap != null
               ? box.globalToLocal(_lastTap!)
               : Offset(size.width * 0.5, size.height * 0.15));
+      _controller.reset();
       _snapshot?.dispose();
       _snapshot = image;
       image = null;
       _origin = localOrigin;
       _toDark = toDark ?? (widget.brightness == Brightness.light);
-      _controller.value = 0;
       setState(() {});
       await apply();
       if (!mounted) return;
@@ -148,7 +148,7 @@ class _TgThemeRevealHostState extends State<TgThemeRevealHost>
               child: AnimatedBuilder(
                 animation: _controller,
                 builder: (context, _) {
-                  final t = Curves.easeInOutCubic.transform(_controller.value);
+                  final t = Curves.easeInOutQuad.transform(_controller.value);
                   return CustomPaint(
                     painter: _ThemeRevealPainter(
                       snapshot: snapshot,

@@ -72,7 +72,7 @@ class YhClient implements CoreClient {
     if (_handle == nullptr) {
       throw const ClientError('configuration', '无法启动应用，请检查安装文件后重试');
     }
-    _timer = Timer.periodic(const Duration(milliseconds: 40), (_) => _drain());
+    _timer = Timer.periodic(const Duration(milliseconds: 16), (_) => _drain());
   }
   late Pointer<Void> _handle;
   late final Timer _timer;

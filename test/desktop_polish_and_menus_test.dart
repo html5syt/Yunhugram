@@ -230,7 +230,8 @@ void main() {
       // 在同一居中弹窗内切换到多个子页面，再点击返回
       for (final label in ['我的账号', '聊天文件夹', '数据与存储', '语言']) {
         await tester.tap(find.text(label));
-        await tester.pumpAndSettle();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
         expect(find.text(label), findsWidgets);
         await tester.tap(find.bySemanticsLabel('返回').last);
         await tester.pumpAndSettle();

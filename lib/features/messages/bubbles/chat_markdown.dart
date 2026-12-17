@@ -14,6 +14,7 @@ import '../../../ui/desktop/desktop_box.dart';
 import '../../../ui/platform.dart';
 import '../../../ui/theme/theme.dart';
 import '../../profile/subpage.dart';
+import 'bubble_markdown.dart';
 import 'chat_html.dart';
 import 'chat_html_view.dart';
 
@@ -255,11 +256,8 @@ class _DocumentBlockState extends State<_DocumentBlock> {
   }
 
   TapGestureRecognizer? _link(String? value) {
-    final uri = Uri.tryParse(value ?? '');
-    if (uri == null ||
-        !const {'http', 'https'}.contains(uri.scheme) ||
-        uri.host.isEmpty ||
-        uri.userInfo.isNotEmpty) {
+    final uri = parseChatLinkHref(value);
+    if (uri == null) {
       return null;
     }
     return _links.putIfAbsent(
@@ -310,7 +308,7 @@ class _DocumentBlockState extends State<_DocumentBlock> {
       );
     }
     if (node.tag == 'br') return const TextSpan(text: '\n');
-    if (node.tag == 'img') return TextSpan(text: node.attributes['alt'] ?? '');
+    if (node.tag == 'img') return TextSpan(text: node.attributes['alt'] ?? '', recognizer: tap);
     if (node.tag == 'hr') {
       return TextSpan(
         text: '────────',

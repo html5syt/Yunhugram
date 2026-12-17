@@ -6,6 +6,8 @@
 #include <flutter/method_channel.h>
 #include <flutter/standard_method_codec.h>
 
+#include <oleidl.h>
+
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -36,7 +38,10 @@ class FlutterWindow : public Win32Window {
   void NotifyMaximizedState(HWND hwnd);
   bool SpawnSecondaryWindow(const std::wstring& flag,
                             const std::string& payload);
+  void RegisterAudioChannel();
   void RegisterTrayAndNotificationChannels();
+  void RegisterFileDropTarget();
+  void RevokeFileDropTarget();
 
   flutter::DartProject project_;
   bool is_secondary_window_ = false;
@@ -59,6 +64,9 @@ class FlutterWindow : public Win32Window {
   bool custom_theme_applied_ = false;
   HWND child_hwnd_ = nullptr;
   WNDPROC orig_child_proc_ = nullptr;
+  IDropTarget* drop_target_ = nullptr;
+  bool main_drop_registered_ = false;
+  bool child_drop_registered_ = false;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

@@ -10,19 +10,29 @@ import 'history_rows.dart';
 import '../message.dart';
 
 typedef _AvatarSlot = ({ChatMessage message, double top});
-typedef _Sender = ({String id, String name, String url});
+typedef HistoryAvatarSender = ({String id, String name, String url});
 
 /// 只保留可见发送者的头像。头像载入只触发重绘，不改变消息布局。
 class DesktopHistoryAvatars {
   DesktopHistoryAvatars(this._repaint);
 
   final VoidCallback _repaint;
-  final _senders = <_Sender, _HistoryAvatar>{};
-  final _visible = <(_HistoryAvatar, Rect)>[];
+  final _senders = <HistoryAvatarSender, _HistoryAvatar>{};
+  final _visible = <(_HistoryAvatar, Rect, ChatMessage)>[];
   final _paint = Paint();
   ImageConfiguration? _config;
 
   bool get isEmpty => _visible.isEmpty;
+
+  /// 根据列表可视区内的局部坐标查找命中的圆形头像及其对应消息。
+  ChatMessage? messageAt(Offset localPosition) {
+    for (final (_, rect, message) in _visible) {
+      if (rect.inflate(2).contains(localPosition)) {
+        return message;
+      }
+    }
+    return null;
+  }
 
   void layout(
     RenderSliverList sliver,
@@ -31,6 +41,7 @@ class DesktopHistoryAvatars {
     ImageConfiguration configuration,
     CellEnvironment environment, {
     bool alignLeftWide = false,
+    HistoryAvatarSender? selfSender,
   }) {
     if (_config != configuration) {
       clear();
@@ -39,7 +50,19 @@ class DesktopHistoryAvatars {
     _visible.clear();
     for (final slot in _slots(sliver, rows, group, alignLeftWide: alignLeftWide)) {
       final m = slot.message;
-      final key = (id: m.senderId, name: m.sender, url: m.senderAvatar);
+      // 左对齐展示本人头像时，若消息中未携带发送者头像或昵称，使用当前登录账号信息补齐。
+      final useSelf = m.outgoing && selfSender != null;
+      final key = (
+        id: m.senderId.isNotEmpty
+            ? m.senderId
+            : (useSelf ? selfSender.id : m.senderId),
+        name: m.sender.isNotEmpty
+            ? m.sender
+            : (useSelf ? selfSender.name : m.sender),
+        url: m.senderAvatar.isNotEmpty
+            ? m.senderAvatar
+            : (useSelf ? selfSender.url : m.senderAvatar),
+      );
       final avatar = _senders.putIfAbsent(
         key,
         () => _HistoryAvatar(_repaint, key, configuration),
@@ -60,6 +83,7 @@ class DesktopHistoryAvatars {
           TgDesktopChatMetrics.avatarSize,
           TgDesktopChatMetrics.avatarSize,
         ),
+        m,
       ));
     }
     _senders.removeWhere((_, avatar) {
@@ -144,7 +168,7 @@ class DesktopHistoryAvatars {
   }
 
   void paint(Canvas canvas, Offset offset) {
-    for (final (avatar, rect) in _visible) {
+    for (final (avatar, rect, _) in _visible) {
       final actual = rect.shift(offset);
       if (!avatar.image.paint(canvas, actual, oval: true)) {
         avatar.fallback.paint(canvas, actual, _paint);
@@ -164,7 +188,7 @@ class DesktopHistoryAvatars {
 class _HistoryAvatar {
   _HistoryAvatar(
     VoidCallback repaint,
-    _Sender sender,
+    HistoryAvatarSender sender,
     ImageConfiguration configuration,
   ) : image = TgCellImage(repaint) {
     image.bind(

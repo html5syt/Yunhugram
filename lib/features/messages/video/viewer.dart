@@ -12,7 +12,6 @@ import '../../../ui/platform.dart';
 import '../../../ui/progress.dart';
 import '../../../ui/theme/theme.dart';
 import '../attachment_kind.dart';
-import '../media/desktop_media_window.dart';
 import '../media/export.dart';
 import '../media/page.dart';
 import '../media/transfer.dart';
@@ -38,15 +37,7 @@ Future<void> openChatVideo(
     await openChatMedia(context, s, media, details: details);
     return;
   }
-  if (desktop && Platform.isWindows) {
-    final launched = await openDesktopVideoOverlay(
-      media: media,
-      localeCode: s.locale.languageCode,
-      details: details,
-    );
-    if (launched) return;
-    if (!context.mounted) return;
-  }
+  // 直接在当前进程内以半透明深色全屏层播放，避免拉起第二个 Flutter 进程导致的白屏转圈与启动卡顿。
   await navigator.push<void>(
     PageRouteBuilder(
       opaque: !desktop,

@@ -1,5 +1,6 @@
 #include <flutter/dart_project.h>
 #include <flutter/flutter_view_controller.h>
+#include <ole2.h>
 #include <windows.h>
 
 #include <algorithm>
@@ -15,7 +16,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
     CreateAndAttachConsole();
   }
 
-  ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+  ::OleInitialize(nullptr);
 
   flutter::DartProject project(L"data");
 
@@ -41,8 +42,8 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   Win32Window::Size size(1280, 720);
   std::wstring title = L"Yunhugram";
   if (detached_chat) {
-    origin = Win32Window::Point(80, 60);
-    size = Win32Window::Size(560, 720);
+    origin = Win32Window::Point(96, 72);
+    size = Win32Window::Size(720, 620);
   } else if (media_viewer) {
     POINT cursor{};
     GetCursorPos(&cursor);
@@ -72,6 +73,6 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
     ::DispatchMessage(&msg);
   }
 
-  ::CoUninitialize();
+  ::OleUninitialize();
   return EXIT_SUCCESS;
 }

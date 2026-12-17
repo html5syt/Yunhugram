@@ -55,9 +55,36 @@ class _HomePageState extends State<HomePage> {
   bool _settingsOpen = false;
   bool _sortName = false;
   Peer? _selected;
+  Timer? _markReadTimer;
   Strings get s => widget.strings;
+
+  @override
+  void initState() {
+    super.initState();
+    _home.conversations.addListener(_syncWindowTitle);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _syncWindowTitle();
+      final shortest = View.of(context).display.size.shortestSide.round();
+      unawaited(ChatWallpaper.warmUp(shortest));
+    });
+  }
+
+  void _syncWindowTitle() {
+    final base = _selected?.title.isNotEmpty == true
+        ? _selected!.title
+        : 'Yunhugram';
+    final totalUnread = _home.conversations.value.fold<int>(
+      0,
+      (sum, c) => sum + (c.unread > 0 ? c.unread : 0),
+    );
+    setDesktopWindowTitle(totalUnread > 0 ? '$base – ($totalUnread)' : base);
+  }
+
   @override
   void dispose() {
+    _markReadTimer?.cancel();
+    _home.conversations.removeListener(_syncWindowTitle);
     _home.dispose();
     _search.dispose();
     _input.dispose();
@@ -109,25 +136,36 @@ class _HomePageState extends State<HomePage> {
       setState(() => _settingsOpen = false);
     } else if (_selected != null && !_wide) {
       setState(() => _selected = null);
+      _syncWindowTitle();
     } else if (_searching) {
       _tabChanged(_tab);
     } else {
       setState(() => _selected = null);
+      _syncWindowTitle();
     }
   }
 
   void _open(Peer p) {
+    final hasUnread = _home.conversations.value.any(
+      (c) => c.peer.key == p.key && c.unread > 0,
+    );
     setState(() {
       _selected = p;
       _settingsOpen = false;
     });
-    unawaited(_markRead(p));
+    _syncWindowTitle();
+    _markReadTimer?.cancel();
+    // 延迟执行已读上报与列表刷新，避免竖屏进聊天转场期间抢占主线程与核心请求队列。
+    _markReadTimer = Timer(const Duration(milliseconds: 350), () {
+      if (!mounted || _selected?.key != p.key) return;
+      unawaited(_markRead(p, refreshList: hasUnread));
+    });
   }
 
-  Future<void> _markRead(Peer p) async {
+  Future<void> _markRead(Peer p, {required bool refreshList}) async {
     try {
       await _client.request('markRead', {'chatId': p.id});
-      if (mounted) {
+      if (mounted && refreshList) {
         await _home.refresh();
       }
     } on ClientError catch (e) {
@@ -138,7 +176,13 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _openInNewWindow(Peer peer) async {
-    final launched = await openNativeChatWindow(peer);
+    final launched = await openNativeChatWindow(
+      peer,
+      locale: widget.app.locale.languageCode,
+      theme: widget.app.theme.name,
+      themeStyle: widget.app.themeStyle?.name,
+      accent: widget.app.accent.name,
+    );
     if (!launched && mounted) {
       _detached.open(peer);
     }
@@ -213,7 +257,7 @@ class _HomePageState extends State<HomePage> {
       case 'newWindow':
         await _openInNewWindow(c.peer);
       case 'markRead':
-        await _markRead(c.peer);
+        await _markRead(c.peer, refreshList: true);
       case 'mute':
         try {
           await _client.request('setChatMuted', {
@@ -353,6 +397,9 @@ class _HomePageState extends State<HomePage> {
           client: _client,
           peer: _selected!,
           selfId: widget.app.activeAccountId,
+          selfName: (widget.app.user?['name'] as String?) ?? '',
+          selfAvatar: (widget.app.user?['avatarUrl'] as String?) ?? '',
+          onOpenPeer: _open,
           generation: widget.app.generation,
           strings: s,
           onBack: back ? _back : null,
@@ -372,6 +419,9 @@ class _HomePageState extends State<HomePage> {
         manager: _detached,
         client: _client,
         selfId: widget.app.activeAccountId,
+        selfName: (widget.app.user?['name'] as String?) ?? '',
+        selfAvatar: (widget.app.user?['avatarUrl'] as String?) ?? '',
+        onOpenPeer: _open,
         generation: widget.app.generation,
         strings: s,
         onSent: () => _home.refresh(),

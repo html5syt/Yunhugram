@@ -3,7 +3,7 @@ use crate::{
     cache::Cache,
     engine::Engine,
     network::{CoreError, Result},
-    protocol::UserResponse,
+    protocol::{User, UserResponse},
     socket,
 };
 use reqwest::Method;
@@ -25,13 +25,23 @@ impl Engine {
                 "登录信息与账号不匹配，请重新登录",
             ));
         }
+        Ok(self.activate_session(token, user))
+    }
+
+    /// 供独立对话窗口跳过重复的用户资料请求，直接使用主窗口已校验的本地账号资料快速建立会话。
+    pub fn open_fast_session(&mut self, token: String, user: User) -> Value {
+        self.activate_session(token, user)
+    }
+
+    fn activate_session(&mut self, token: String, user: User) -> Value {
         self.retry.clear();
+        self.socket_sender.clear();
         self.socket = None;
         self.generation += 1;
         self.token = token;
         self.user = Some(user.clone());
         self.cache = Cache::open_account(&self.config.cache_dir, &user.id);
-        self.socket = Some(socket::start(
+        let conn = socket::start(
             self.updates.clone(),
             user.id.clone(),
             self.token.clone(),
@@ -40,7 +50,13 @@ impl Engine {
             self.generation,
             self.retry.register(self.generation),
             self.timeouts.clone(),
-        ));
-        Ok(json!({"user":user,"token":self.token,"generation":self.generation}))
+        );
+        self.socket_sender.register(
+            self.generation,
+            self.config.device_id.clone(),
+            conn.sender(),
+        );
+        self.socket = Some(conn);
+        json!({"user":user,"token":self.token,"generation":self.generation})
     }
 }

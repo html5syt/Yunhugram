@@ -209,9 +209,11 @@ void main() {
     await tester.tap(find.bySemanticsLabel('返回').hitTestable());
     await tester.pumpAndSettle();
     await tester.tap(find.bySemanticsLabel('13800000000'));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
     await tester.tap(find.text('下一步'));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
     expect(find.text('获取验证码'), findsOneWidget);
     await tester.tap(find.bySemanticsLabel('返回').hitTestable());
     await tester.pumpAndSettle();

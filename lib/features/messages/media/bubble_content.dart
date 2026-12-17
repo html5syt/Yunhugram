@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -10,11 +11,20 @@ import '../../../ui/theme/theme.dart';
 import '../attachment_kind.dart';
 import '../voice/voice_playback.dart';
 import 'file_downloads.dart';
+import 'file_uploads.dart';
 import 'photo.dart';
 import 'voice_bubble.dart';
 
 /// A2UI 卡片在气泡内的展示标题与副标题。
 typedef A2uiBubbleCard = ({String title, String subtitle});
+
+/// 对照官方云湖客户端，为视频地址拼接七牛首帧截图参数。
+Uri chatVideoPosterUri(Uri videoUri) {
+  final q = videoUri.hasQuery
+      ? '${videoUri.query}&vframe/jpg/offset/0/w/420'
+      : 'vframe/jpg/offset/0/w/420';
+  return videoUri.replace(query: q);
+}
 
 /// 统一绘制图片、文件、语音与 A2UI 卡片等气泡媒体内容。
 class BubbleMediaContent {
@@ -29,6 +39,7 @@ class BubbleMediaContent {
   final _paint = Paint()..isAntiAlias = true;
 
   Uri? _fileUri;
+  String? _uploadId;
   bool _photoActive = false;
   bool _reduceMotion = false;
   Ticker? _spinner;
@@ -57,21 +68,52 @@ class BubbleMediaContent {
     ChatMedia? media,
     ImageConfiguration configuration, {
     bool reduceMotion = false,
+    String? uploadId,
   }) {
     _reduceMotion = reduceMotion;
+    if (_uploadId != uploadId) {
+      if (_uploadId != null) {
+        ChatFileUploads.instance.unsubscribe(_uploadId!, _repaint);
+      }
+      _uploadId = uploadId;
+      if (uploadId != null) {
+        ChatFileUploads.instance.subscribe(uploadId, _repaint);
+      }
+    }
+    final upload = ChatFileUploads.instance.stateOf(uploadId);
     final photo = media?.kind == ChatAttachmentKind.image && media?.uri != null;
+    final video = media?.kind == ChatAttachmentKind.video && media?.uri != null;
+    final localImage =
+        media?.kind == ChatAttachmentKind.image &&
+        upload != null &&
+        upload.localPath.isNotEmpty;
     _photoActive = photo;
-    _thumb.bind(
-      photo
-          ? ResizeImage(
-              ChatPhoto(media!.uri!),
-              width: 540,
-              height: 540,
-              policy: ResizeImagePolicy.fit,
-            )
-          : null,
-      configuration,
-    );
+    ImageProvider? provider;
+    if (localImage) {
+      provider = ResizeImage(
+        FileImage(File(upload.localPath)),
+        width: 540,
+        height: 540,
+        policy: ResizeImagePolicy.fit,
+      );
+    } else if (photo) {
+      provider = ResizeImage(
+        ChatPhoto(media!.uri!),
+        width: 540,
+        height: 540,
+        policy: ResizeImagePolicy.fit,
+      );
+    } else if (video) {
+      // 对照官方云湖客户端：通过七牛视频截帧参数拉取聊天内视频首帧预览图。
+      final posterUri = chatVideoPosterUri(media!.uri!);
+      provider = ResizeImage(
+        ChatPhoto(posterUri),
+        width: 420,
+        height: 420,
+        policy: ResizeImagePolicy.fit,
+      );
+    }
+    _thumb.bind(provider, configuration);
     _voice.bind(media?.kind == ChatAttachmentKind.audio ? media?.uri : null);
     final nextFileUri =
         media?.kind == ChatAttachmentKind.file ? media?.uri : null;
@@ -88,12 +130,14 @@ class BubbleMediaContent {
   }
 
   void _syncSpinner() {
+    final upload = ChatFileUploads.instance.stateOf(_uploadId);
+    final uploading = upload != null && !upload.failed;
     final photoLoading = _photoActive && _thumb.image == null && !_thumb.failed;
     final fileLoading =
         _fileUri != null &&
         ChatFileDownloads.instance.stateOf(_fileUri!).phase ==
             ChatFileDownloadPhase.downloading;
-    _ensureSpinner(photoLoading || fileLoading);
+    _ensureSpinner(uploading || photoLoading || fileLoading);
   }
 
   void paint(
@@ -109,6 +153,7 @@ class BubbleMediaContent {
     required bool desktop,
     required bool outgoing,
     required bool dark,
+    bool pending = false,
     VoicePlaybackState? voicePlayback,
     A2uiBubbleCard? a2uiCard,
   }) {
@@ -137,10 +182,19 @@ class BubbleMediaContent {
           time,
           accent,
           dark: dark,
+          pending: pending,
         );
       case ChatAttachmentKind.video:
-        _ensureSpinner(false);
-        _paintVideo(canvas, bounds, media, timeOrigin, time, env);
+        _syncSpinner();
+        _paintVideo(
+          canvas,
+          bounds,
+          media,
+          timeOrigin,
+          time,
+          env,
+          pending: pending,
+        );
       case ChatAttachmentKind.audio:
         _ensureSpinner(false);
         _voice.paint(
@@ -179,6 +233,7 @@ class BubbleMediaContent {
     TgTextLayout time,
     Color accent, {
     required bool dark,
+    bool pending = false,
   }) {
     canvas.save();
     canvas.clipRRect(RRect.fromRectAndRadius(bounds, photoRadius));
@@ -191,11 +246,29 @@ class BubbleMediaContent {
             : accent.withValues(alpha: .14),
     );
     final loaded = _thumb.paint(canvas, bounds, fit: BoxFit.cover);
+    final upload = ChatFileUploads.instance.stateOf(_uploadId);
     _syncSpinner();
-    if (!loaded && !_thumb.failed) {
-      _paintRadialLoader(canvas, bounds.center, 22, white, backdrop: _shade);
+    if (upload != null && !upload.failed) {
+      final frac = upload.total > 0 ? upload.sent / upload.total : null;
+      _paintRadialLoader(
+        canvas,
+        bounds.center,
+        22,
+        white,
+        backdrop: _shade,
+        fraction: frac,
+      );
+    } else if (!loaded && !_thumb.failed) {
+      _paintRadialLoader(
+        canvas,
+        bounds.center,
+        22,
+        white,
+        backdrop: _shade,
+        fraction: _thumb.progress,
+      );
     }
-    _paintTimePill(canvas, timeOrigin, time);
+    _paintTimePill(canvas, timeOrigin, time, pending: pending);
     canvas.restore();
   }
 
@@ -217,10 +290,20 @@ class BubbleMediaContent {
       );
     }
     final arcRadius = radius - 3.5;
-    final sweep = fraction != null && fraction > 0
-        ? math.max(0.22, fraction.clamp(0.0, 1.0)) * math.pi * 2
-        : math.pi * 1.18;
-    final start = -math.pi / 2 + _spinAngle;
+    final determinate = fraction != null && fraction > 0;
+    // 遵循 Telegram RadialProgress2 样式：底环淡色轨道 + 顶部顺时针实心进度弧 + 中央取消叉号。
+    canvas.drawCircle(
+      center,
+      arcRadius,
+      _paint
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.2
+        ..color = fg.withValues(alpha: 0.24),
+    );
+    final sweep = determinate
+        ? math.max(0.08, fraction.clamp(0.0, 1.0)) * math.pi * 2
+        : math.pi * 1.12;
+    final start = determinate ? -math.pi / 2 : (-math.pi / 2 + _spinAngle);
     canvas.drawArc(
       Rect.fromCircle(center: center, radius: arcRadius),
       start,
@@ -258,8 +341,9 @@ class BubbleMediaContent {
     ChatMedia media,
     Offset timeOrigin,
     TgTextLayout time,
-    CellEnvironment env,
-  ) {
+    CellEnvironment env, {
+    bool pending = false,
+  }) {
     canvas.save();
     canvas.clipRRect(RRect.fromRectAndRadius(bounds, photoRadius));
     canvas.drawRect(
@@ -268,14 +352,28 @@ class BubbleMediaContent {
         ..style = PaintingStyle.fill
         ..color = _videoFill,
     );
-    canvas.drawCircle(bounds.center, 22, _paint..color = _shade);
-    final c = bounds.center;
-    final play = Path()
-      ..moveTo(c.dx - 5, c.dy - 8.5)
-      ..lineTo(c.dx + 9, c.dy)
-      ..lineTo(c.dx - 5, c.dy + 8.5)
-      ..close();
-    canvas.drawPath(play, _paint..color = white);
+    _thumb.paint(canvas, bounds, fit: BoxFit.cover);
+    final upload = ChatFileUploads.instance.stateOf(_uploadId);
+    if (upload != null && !upload.failed) {
+      final frac = upload.total > 0 ? upload.sent / upload.total : null;
+      _paintRadialLoader(
+        canvas,
+        bounds.center,
+        22,
+        white,
+        backdrop: _shade,
+        fraction: frac,
+      );
+    } else {
+      canvas.drawCircle(bounds.center, 22, _paint..color = _shade);
+      final c = bounds.center;
+      final play = Path()
+        ..moveTo(c.dx - 5, c.dy - 8.5)
+        ..lineTo(c.dx + 9, c.dy)
+        ..lineTo(c.dx - 5, c.dy + 8.5)
+        ..close();
+      canvas.drawPath(play, _paint..color = white);
+    }
     if (media.seconds > 0) {
       final sec = math.max(0, media.seconds);
       final label = '${sec ~/ 60}:${(sec % 60).toString().padLeft(2, '0')}';
@@ -293,12 +391,18 @@ class BubbleMediaContent {
       );
       _size.paint(canvas, badge.topLeft + const Offset(6, 2), color: white);
     }
-    _paintTimePill(canvas, timeOrigin, time);
+    _paintTimePill(canvas, timeOrigin, time, pending: pending);
     canvas.restore();
   }
 
-  void _paintTimePill(Canvas canvas, Offset timeOrigin, TgTextLayout time) {
-    final stamp = (timeOrigin & Size(time.width, time.height)).inflate(3);
+  void _paintTimePill(
+    Canvas canvas,
+    Offset timeOrigin,
+    TgTextLayout time, {
+    bool pending = false,
+  }) {
+    final extra = pending ? 16.0 : 0.0;
+    final stamp = (timeOrigin & Size(time.width + extra, time.height)).inflate(3);
     canvas.drawRRect(
       RRect.fromRectAndRadius(stamp, const Radius.circular(8)),
       _paint
@@ -347,6 +451,7 @@ class BubbleMediaContent {
       accent: accent,
       colors: colors,
     );
+    final upload = ChatFileUploads.instance.stateOf(_uploadId);
     final dl = media.uri == null
         ? (
             phase: ChatFileDownloadPhase.idle,
@@ -364,7 +469,10 @@ class BubbleMediaContent {
         ..style = PaintingStyle.fill
         ..color = buttonFill,
     );
-    if (dl.phase == ChatFileDownloadPhase.downloading) {
+    if (upload != null && !upload.failed) {
+      final frac = upload.total > 0 ? upload.sent / upload.total : null;
+      _paintRadialLoader(canvas, center, radius, glyphColor, fraction: frac);
+    } else if (dl.phase == ChatFileDownloadPhase.downloading) {
       final frac = dl.total > 0 ? dl.received / dl.total : null;
       _paintRadialLoader(canvas, center, radius, glyphColor, fraction: frac);
     } else if (dl.phase == ChatFileDownloadPhase.done) {
@@ -378,25 +486,31 @@ class BubbleMediaContent {
     if (width <= 0) return;
 
     final ext = _fileExtension(name);
-    final subtitle = switch (dl.phase) {
-      ChatFileDownloadPhase.downloading =>
-        dl.total > 0
-            ? '${chatMediaSize(dl.received)} / ${chatMediaSize(dl.total)}'
-            : chatMediaSize(dl.received),
-      ChatFileDownloadPhase.done =>
-        media.bytes > 0
-            ? (ext.isNotEmpty
-                  ? '${chatMediaSize(media.bytes)}  $ext'
-                  : chatMediaSize(media.bytes))
-            : ext,
-      ChatFileDownloadPhase.failed => '下载失败，点击重试',
-      ChatFileDownloadPhase.idle =>
-        media.bytes > 0
-            ? (ext.isNotEmpty
-                  ? '${chatMediaSize(media.bytes)}  $ext'
-                  : chatMediaSize(media.bytes))
-            : ext,
-    };
+    final subtitle = upload != null
+        ? (upload.failed
+              ? '上传失败'
+              : upload.total > 0
+              ? '${chatMediaSize(upload.sent)} / ${chatMediaSize(upload.total)}'
+              : chatMediaSize(upload.sent))
+        : switch (dl.phase) {
+            ChatFileDownloadPhase.downloading =>
+              dl.total > 0
+                  ? '${chatMediaSize(dl.received)} / ${chatMediaSize(dl.total)}'
+                  : chatMediaSize(dl.received),
+            ChatFileDownloadPhase.done =>
+              media.bytes > 0
+                  ? (ext.isNotEmpty
+                        ? '${chatMediaSize(media.bytes)}  $ext'
+                        : chatMediaSize(media.bytes))
+                  : ext,
+            ChatFileDownloadPhase.failed => '下载失败，点击重试',
+            ChatFileDownloadPhase.idle =>
+              media.bytes > 0
+                  ? (ext.isNotEmpty
+                        ? '${chatMediaSize(media.bytes)}  $ext'
+                        : chatMediaSize(media.bytes))
+                  : ext,
+          };
 
     _name.layout(
       name,
@@ -601,6 +715,10 @@ class BubbleMediaContent {
     if (_fileUri != null) {
       ChatFileDownloads.instance.unsubscribe(_fileUri!, _repaint);
       _fileUri = null;
+    }
+    if (_uploadId != null) {
+      ChatFileUploads.instance.unsubscribe(_uploadId!, _repaint);
+      _uploadId = null;
     }
   }
 

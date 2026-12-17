@@ -33,6 +33,7 @@ class MessageBubble extends LeafRenderObjectWidget {
     this.onContextMenu,
     this.onQuickReply,
     this.onQuoteTap,
+    this.onOpenLink,
     this.selectionMode = false,
     this.selected = false,
     this.onToggleSelect,
@@ -53,6 +54,7 @@ class MessageBubble extends LeafRenderObjectWidget {
   final ValueChanged<double>? onVoiceSeek;
   final ValueChanged<Offset>? onContextMenu;
   final VoidCallback? onQuickReply, onQuoteTap, onToggleSelect;
+  final ValueChanged<String>? onOpenLink;
   final bool selectionMode, selected;
   final int highlightPulse;
   final List<List<InlineAction>> actions;
@@ -82,6 +84,7 @@ class MessageBubble extends LeafRenderObjectWidget {
     box.configureContextMenu(onContextMenu);
     final reduced = MediaQuery.disableAnimationsOf(context);
     box.configureQuoteTap(onQuoteTap);
+    box.configureOpenLink(onOpenLink);
     box.configureSelection(
       selectionMode: selectionMode,
       selected: selected,
@@ -110,13 +113,17 @@ class MessageBubble extends LeafRenderObjectWidget {
     final preserveRecalled = data.recalled && prefs.antiRecall;
     final hideRecalledBody = data.recalled && !preserveRecalled;
     final media = data.media;
-    final card = !hideRecalledBody && media?.uri != null ? media : null;
-    final A2uiBubbleCard? a2uiCard =
+    final card =
         !hideRecalledBody &&
-            card == null &&
-            (data.a2ui != null || data.html != null)
+            media != null &&
+            (media.uri != null || data.uploadId != null)
+        ? media
+        : null;
+    final isA2ui = data.a2ui != null;
+    final A2uiBubbleCard? a2uiCard =
+        !hideRecalledBody && card == null && (isA2ui || data.html != null)
         ? (
-            title: strings('fullScreenView'),
+            title: strings(isA2ui ? 'fullScreenViewA2ui' : 'fullScreenView'),
             subtitle: '',
           )
         : null;
@@ -133,6 +140,7 @@ class MessageBubble extends LeafRenderObjectWidget {
           : createLocalImageConfiguration(context),
       dark: palette.brightness == Brightness.dark,
       reduceMotion: reduced,
+      uploadId: hideRecalledBody ? null : data.uploadId,
       a2uiCard: a2uiCard,
       voicePlayback: card?.kind == ChatAttachmentKind.audio
           ? voicePlayback
@@ -170,7 +178,7 @@ class MessageBubble extends LeafRenderObjectWidget {
                     : null,
               )
             : a2uiCard != null
-            ? (frame: false, aspect: null, fixedWidth: 172.0)
+            ? (frame: false, aspect: null, fixedWidth: isA2ui ? 204.0 : 172.0)
             : null,
         sender: group && !data.outgoing && !joinAbove ? data.sender : '',
         role: joinAbove ? '' : senderRole,
@@ -178,6 +186,7 @@ class MessageBubble extends LeafRenderObjectWidget {
         time: timeLabel,
         group: group,
         outgoing: data.outgoing,
+        pending: data.pending,
         dimmed: hideRecalledBody || !data.supported,
         joinAbove: joinAbove,
         joinBelow: joinBelow,

@@ -3,6 +3,29 @@ import 'dart:convert';
 import 'package:flutter/painting.dart';
 import 'package:markdown/markdown.dart' as md;
 
+/// 气泡正文中一段可点击链接的字符区间与目标地址。
+typedef BubbleLinkRange = ({int start, int end, String href});
+
+final _bareUrlPattern = RegExp(r'https?://[^\s<>()\[\]"]+');
+
+/// 规范化 Markdown 链接地址，兼容 HTML 实体与含空格/中文的路径，并仅允许 http/https。
+Uri? parseChatLinkHref(String? raw) {
+  if (raw == null) return null;
+  var cleaned = raw.trim().replaceAll('&amp;', '&');
+  if (cleaned.startsWith('<') && cleaned.endsWith('>') && cleaned.length > 2) {
+    cleaned = cleaned.substring(1, cleaned.length - 1).trim();
+  }
+  if (cleaned.isEmpty) return null;
+  final uri = Uri.tryParse(cleaned) ?? Uri.tryParse(Uri.encodeFull(cleaned));
+  if (uri == null ||
+      !const {'http', 'https'}.contains(uri.scheme) ||
+      uri.host.isEmpty ||
+      uri.userInfo.isNotEmpty) {
+    return null;
+  }
+  return uri;
+}
+
 /// 判断 Markdown 消息是否属于长文或复杂块结构，决定是否展示「展开全文」入口。
 bool isLongMarkdownDocument(String source) {
   if (source.runes.length > 220) return true;
@@ -20,8 +43,8 @@ bool isLongMarkdownDocument(String source) {
   return false;
 }
 
-/// 将 Markdown 源文本转为自绘气泡使用的 `TextSpan`（支持粗体、斜体、删除线、代码与链接着色）。
-TextSpan buildBubbleMarkdownSpan(
+/// 将 Markdown 源文本转为自绘气泡使用的 `TextSpan` 并同步提取全部可点击链接区间。
+({TextSpan span, List<BubbleLinkRange> links}) buildBubbleMarkdownDocument(
   String source,
   TextStyle baseStyle, {
   required Color linkColor,
@@ -35,16 +58,84 @@ TextSpan buildBubbleMarkdownSpan(
     extensionSet: md.ExtensionSet.gitHubFlavored,
     encodeHtml: false,
   ).parseLines(const LineSplitter().convert(clipped));
+  final builder = _SpanCollector(linkColor: linkColor, codeBg: codeBackground);
   final children = <InlineSpan>[];
   for (var i = 0; i < nodes.length; i++) {
-    if (i > 0) children.add(const TextSpan(text: '\n'));
-    children.add(_nodeToSpan(nodes[i], linkColor, codeBackground, 0));
+    if (i > 0) children.add(builder.literal('\n'));
+    children.add(builder.node(nodes[i], 0));
   }
   if (children.isEmpty) {
-    return TextSpan(text: clipped, style: baseStyle);
+    return buildPlainTextLinksDocument(
+      clipped,
+      baseStyle,
+      linkColor: linkColor,
+    );
   }
-  return TextSpan(style: baseStyle, children: children);
+  return (
+    span: TextSpan(style: baseStyle, children: children),
+    links: builder.links,
+  );
 }
+
+/// 为普通文本消息提取裸链接并高亮，供气泡直接点击跳转。
+({TextSpan span, List<BubbleLinkRange> links}) buildPlainTextLinksDocument(
+  String text,
+  TextStyle baseStyle, {
+  required Color linkColor,
+}) {
+  if (!text.contains('http://') && !text.contains('https://')) {
+    return (span: TextSpan(text: text, style: baseStyle), links: const []);
+  }
+  final matches = _bareUrlPattern.allMatches(text).toList(growable: false);
+  if (matches.isEmpty) {
+    return (span: TextSpan(text: text, style: baseStyle), links: const []);
+  }
+  final links = <BubbleLinkRange>[];
+  final children = <InlineSpan>[];
+  var cursor = 0;
+  final linkStyle = TextStyle(
+    color: linkColor,
+    decoration: TextDecoration.underline,
+  );
+  for (final match in matches) {
+    var raw = match.group(0)!;
+    while (raw.isNotEmpty && const {'.', ',', ';', '!', '?', ')', '。', '，', '！', '？'}.contains(raw[raw.length - 1])) {
+      raw = raw.substring(0, raw.length - 1);
+    }
+    final uri = parseChatLinkHref(raw);
+    if (uri == null) continue;
+    final start = match.start;
+    final end = start + raw.length;
+    if (start > cursor) {
+      children.add(TextSpan(text: text.substring(cursor, start)));
+    }
+    children.add(TextSpan(text: raw, style: linkStyle));
+    links.add((start: start, end: end, href: uri.toString()));
+    cursor = end;
+  }
+  if (links.isEmpty) {
+    return (span: TextSpan(text: text, style: baseStyle), links: const []);
+  }
+  if (cursor < text.length) {
+    children.add(TextSpan(text: text.substring(cursor)));
+  }
+  return (span: TextSpan(style: baseStyle, children: children), links: links);
+}
+
+/// 将 Markdown 源文本转为自绘气泡使用的 `TextSpan`（支持粗体、斜体、删除线、代码与链接着色）。
+TextSpan buildBubbleMarkdownSpan(
+  String source,
+  TextStyle baseStyle, {
+  required Color linkColor,
+  required Color codeBackground,
+  int maxRunes = 420,
+}) => buildBubbleMarkdownDocument(
+  source,
+  baseStyle,
+  linkColor: linkColor,
+  codeBackground: codeBackground,
+  maxRunes: maxRunes,
+).span;
 
 /// 将引用消息或回复预览中的 Markdown 转为紧凑行内样式，折叠换行为空格并保留粗体、斜体、代码与链接。
 TextSpan buildInlineMarkdownSpan(
@@ -61,12 +152,15 @@ TextSpan buildInlineMarkdownSpan(
     extensionSet: md.ExtensionSet.gitHubFlavored,
     encodeHtml: false,
   ).parseLines(const LineSplitter().convert(clipped));
+  final builder = _SpanCollector(
+    linkColor: linkColor,
+    codeBg: codeBackground,
+    inline: true,
+  );
   final children = <InlineSpan>[];
   for (var i = 0; i < nodes.length; i++) {
-    if (i > 0) children.add(const TextSpan(text: ' '));
-    children.add(
-      _nodeToSpan(nodes[i], linkColor, codeBackground, 0, inline: true),
-    );
+    if (i > 0) children.add(builder.literal(' '));
+    children.add(builder.node(nodes[i], 0));
   }
   if (children.isEmpty) {
     return TextSpan(
@@ -77,54 +171,117 @@ TextSpan buildInlineMarkdownSpan(
   return TextSpan(style: baseStyle, children: children);
 }
 
-InlineSpan _nodeToSpan(
-  md.Node node,
-  Color linkColor,
-  Color codeBg,
-  int depth, {
-  bool inline = false,
-}) {
-  if (node is! md.Element || depth >= 20) {
-    final text = inline
-        ? node.textContent.replaceAll(RegExp(r'\s+'), ' ')
-        : node.textContent;
-    return TextSpan(text: text);
+class _SpanCollector {
+  _SpanCollector({
+    required this.linkColor,
+    required this.codeBg,
+    this.inline = false,
+  });
+
+  final Color linkColor;
+  final Color codeBg;
+  final bool inline;
+  final links = <BubbleLinkRange>[];
+  int _offset = 0;
+
+  TextSpan literal(String text, {TextStyle? style, String? href}) {
+    final start = _offset;
+    _offset += text.length;
+    if (href != null && text.isNotEmpty) {
+      links.add((start: start, end: _offset, href: href));
+    }
+    return TextSpan(text: text, style: style);
   }
-  final kids = node.children ?? const <md.Node>[];
-  if (node.tag == 'br') return TextSpan(text: inline ? ' ' : '\n');
-  if (node.tag == 'img') return TextSpan(text: node.attributes['alt'] ?? '');
-  if (node.tag == 'hr') return TextSpan(text: inline ? ' ' : '────────');
-  final style = switch (node.tag) {
-    'strong' || 'b' => const TextStyle(fontWeight: FontWeight.w700),
-    'em' || 'i' => const TextStyle(fontStyle: FontStyle.italic),
-    'del' || 's' => const TextStyle(decoration: TextDecoration.lineThrough),
-    'code' || 'pre' => TextStyle(
-      fontFamily: 'monospace',
-      backgroundColor: codeBg,
-    ),
-    'a' => TextStyle(
+
+  InlineSpan node(md.Node node, int depth, {String? activeHref}) {
+    if (node is! md.Element || depth >= 20) {
+      final raw = inline
+          ? node.textContent.replaceAll(RegExp(r'\s+'), ' ')
+          : node.textContent;
+      if (activeHref != null ||
+          inline ||
+          (!raw.contains('http://') && !raw.contains('https://'))) {
+        return literal(raw, href: activeHref);
+      }
+      return _splitBareUrls(raw);
+    }
+    final kids = node.children ?? const <md.Node>[];
+    if (node.tag == 'br') return literal(inline ? ' ' : '\n');
+    if (node.tag == 'img') {
+      final alt = node.attributes['alt'] ?? '';
+      return literal(alt, href: activeHref);
+    }
+    if (node.tag == 'hr') return literal(inline ? ' ' : '────────');
+    final parsedHref = node.tag == 'a'
+        ? parseChatLinkHref(node.attributes['href'])?.toString()
+        : null;
+    final nextHref = parsedHref ?? activeHref;
+    final style = switch (node.tag) {
+      'strong' || 'b' => const TextStyle(fontWeight: FontWeight.w700),
+      'em' || 'i' => const TextStyle(fontStyle: FontStyle.italic),
+      'del' || 's' => const TextStyle(decoration: TextDecoration.lineThrough),
+      'code' || 'pre' => TextStyle(
+        fontFamily: 'monospace',
+        backgroundColor: codeBg,
+      ),
+      'a' => TextStyle(
+        color: linkColor,
+        decoration: TextDecoration.underline,
+      ),
+      'h1' || 'h2' || 'h3' || 'h4' || 'h5' || 'h6' => const TextStyle(
+        fontWeight: FontWeight.w700,
+      ),
+      _ => null,
+    };
+    final isList = node.tag == 'ul' || node.tag == 'ol';
+    final startNum = int.tryParse(node.attributes['start'] ?? '') ?? 1;
+    final separate = isList || node.tag == 'blockquote';
+    final startOffset = _offset;
+    final built = <InlineSpan>[];
+    for (var i = 0; i < kids.length; i++) {
+      if (i > 0 && separate) built.add(literal(inline ? ' ' : '\n'));
+      if (isList && !inline) {
+        built.add(literal(node.tag == 'ol' ? '${startNum + i}. ' : '• '));
+      }
+      if (node.tag == 'blockquote' && i == 0 && !inline) {
+        built.add(literal('▎ '));
+      }
+      built.add(this.node(kids[i], depth + 1, activeHref: nextHref));
+    }
+    if (node.tag == 'a' && parsedHref != null && _offset == startOffset) {
+      final fallback = (node.attributes['title'] ?? parsedHref).trim();
+      if (fallback.isNotEmpty) {
+        built.add(literal(fallback, href: parsedHref));
+      }
+    }
+    return TextSpan(style: style, children: built);
+  }
+
+  InlineSpan _splitBareUrls(String text) {
+    final matches = _bareUrlPattern.allMatches(text).toList(growable: false);
+    if (matches.isEmpty) return literal(text);
+    final parts = <InlineSpan>[];
+    var cursor = 0;
+    final linkStyle = TextStyle(
       color: linkColor,
       decoration: TextDecoration.underline,
-    ),
-    'h1' || 'h2' || 'h3' || 'h4' || 'h5' || 'h6' => const TextStyle(
-      fontWeight: FontWeight.w700,
-    ),
-    _ => null,
-  };
-  final isList = node.tag == 'ul' || node.tag == 'ol';
-  final start = int.tryParse(node.attributes['start'] ?? '') ?? 1;
-  final separate = isList || node.tag == 'blockquote';
-  return TextSpan(
-    style: style,
-    children: [
-      for (var i = 0; i < kids.length; i++) ...[
-        if (i > 0 && separate) TextSpan(text: inline ? ' ' : '\n'),
-        if (isList && !inline)
-          TextSpan(text: node.tag == 'ol' ? '${start + i}. ' : '• '),
-        if (node.tag == 'blockquote' && i == 0 && !inline)
-          const TextSpan(text: '▎ '),
-        _nodeToSpan(kids[i], linkColor, codeBg, depth + 1, inline: inline),
-      ],
-    ],
-  );
+    );
+    for (final match in matches) {
+      var raw = match.group(0)!;
+      while (raw.isNotEmpty &&
+          const {'.', ',', ';', '!', '?', ')', '。', '，', '！', '？'}.contains(raw[raw.length - 1])) {
+        raw = raw.substring(0, raw.length - 1);
+      }
+      final uri = parseChatLinkHref(raw);
+      if (uri == null) continue;
+      if (match.start > cursor) {
+        parts.add(literal(text.substring(cursor, match.start)));
+      }
+      parts.add(literal(raw, style: linkStyle, href: uri.toString()));
+      cursor = match.start + raw.length;
+    }
+    if (cursor == 0) return literal(text);
+    if (cursor < text.length) parts.add(literal(text.substring(cursor)));
+    return TextSpan(children: parts);
+  }
 }

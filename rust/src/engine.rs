@@ -4,7 +4,7 @@ use crate::{
     cache::Cache,
     network::{CoreError, Network, Result},
     protocol::User,
-    socket::{self, RetryControl, Updates},
+    socket::{self, RetryControl, SocketSender, Updates},
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -23,12 +23,18 @@ pub struct Engine {
     pub cache: Cache,
     pub updates: Updates,
     pub socket: Option<socket::Connection>,
+    pub socket_sender: SocketSender,
     pub retry: RetryControl,
     pub timeouts: socket::Timeouts,
     pub generation: u64,
 }
 impl Engine {
-    pub fn new(config: Configuration, updates: Updates, retry: RetryControl) -> Result<Self> {
+    pub fn new(
+        config: Configuration,
+        updates: Updates,
+        retry: RetryControl,
+        socket_sender: SocketSender,
+    ) -> Result<Self> {
         if config.device_id.is_empty() || config.cache_dir.is_empty() {
             return Err(CoreError::new("configuration", "缺少设备或保存目录设置"));
         }
@@ -41,6 +47,7 @@ impl Engine {
             cache,
             updates,
             socket: None,
+            socket_sender,
             retry,
             timeouts: socket::Timeouts::default(),
             generation: 0,
@@ -65,11 +72,25 @@ impl Engine {
         }
         match kind {
             "restoreSession" => {
-                self.open_session(
-                    required(args, "token")?.to_owned(),
-                    args["accountId"].as_str(),
-                )
-                .await
+                let token = required(args, "token")?.to_owned();
+                if args["fast"] == true {
+                    if let Some(id) = args["cachedUser"]["id"].as_str().filter(|s| !s.is_empty()) {
+                        let user = User {
+                            id: id.to_owned(),
+                            name: args["cachedUser"]["name"]
+                                .as_str()
+                                .unwrap_or_default()
+                                .to_owned(),
+                            avatar_url: args["cachedUser"]["avatarUrl"]
+                                .as_str()
+                                .unwrap_or_default()
+                                .to_owned(),
+                            ..Default::default()
+                        };
+                        return Ok(self.open_fast_session(token, user));
+                    }
+                }
+                self.open_session(token, args["accountId"].as_str()).await
             }
             "sealBackup" | "openBackup" => {
                 self.require_session()?;
@@ -171,6 +192,7 @@ impl Engine {
     }
     fn clear_session(&mut self) -> u64 {
         self.retry.clear();
+        self.socket_sender.clear();
         self.socket = None;
         self.token.clear();
         self.user = None;

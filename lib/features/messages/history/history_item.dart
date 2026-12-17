@@ -144,27 +144,8 @@ extension _MessageHistoryItem on MessageHistoryState {
                                       }
                                       if (media.kind ==
                                           ChatAttachmentKind.file) {
-                                        final prevPhase = ChatFileDownloads
-                                            .instance
-                                            .stateOf(uri!)
-                                            .phase;
-                                        final localPath =
-                                            await ChatFileDownloads.instance
-                                                .activate(media);
-                                        if (prevPhase ==
-                                                ChatFileDownloadPhase.done &&
-                                            localPath != null &&
-                                            context.mounted) {
-                                          await openChatMedia(
-                                            context,
-                                            strings,
-                                            media,
-                                            details: (
-                                              sender: message.sender,
-                                              sentAt: message.sentAt,
-                                            ),
-                                          );
-                                        }
+                                        await ChatFileDownloads.instance
+                                            .activate(media);
                                         return;
                                       }
                                       final gallery = media.kind ==
@@ -223,6 +204,38 @@ extension _MessageHistoryItem on MessageHistoryState {
                                       widget.onQuoteJump == null
                                   ? null
                                   : () => widget.onQuoteJump!(message),
+                              onOpenLink:
+                                  message.recalled &&
+                                      !TgPreferences.readOf(context).antiRecall
+                                  ? null
+                                  : (href) async {
+                                      final link = parseChatLinkHref(href);
+                                      if (link == null) return;
+                                      final ask = TgPreferences.readOf(
+                                        context,
+                                      ).confirmBeforeOpenLinks;
+                                      if (ask) {
+                                        final ok = await confirmTg(
+                                          context,
+                                          strings,
+                                          strings('openChatLink'),
+                                          link.toString(),
+                                          action: 'openChatLink',
+                                        );
+                                        if (!ok || !context.mounted) return;
+                                      }
+                                      if (!await launchUrl(
+                                            link,
+                                            mode: LaunchMode.externalApplication,
+                                          ) &&
+                                          context.mounted) {
+                                        await noticeTg(
+                                          context,
+                                          strings,
+                                          strings('openChatLinkFailed'),
+                                        );
+                                      }
+                                    },
                               highlightPulse:
                                   widget.highlightedMessage?.value?.id ==
                                       message.id
@@ -310,11 +323,16 @@ extension _MessageHistoryItem on MessageHistoryState {
                                 PositionedDirectional(
                                   start: 6,
                                   bottom: 4,
-                                  child: TgAvatar(
-                                    id: message.senderId,
-                                    name: message.sender,
-                                    url: message.senderAvatar,
-                                    size: 36,
+                                  child: GestureDetector(
+                                    onTap: widget.onTapAvatar == null
+                                        ? null
+                                        : () => widget.onTapAvatar!(message),
+                                    child: TgAvatar(
+                                      id: message.senderId,
+                                      name: message.sender,
+                                      url: message.senderAvatar,
+                                      size: 36,
+                                    ),
                                   ),
                                 ),
                               ],

@@ -6,6 +6,7 @@ import '../../../ui/desktop/desktop_chat_metrics.dart';
 import '../../../ui/painting/text_layout.dart';
 import '../../../ui/service_label.dart';
 import '../../../ui/theme/preferences.dart';
+import '../message.dart';
 import 'history_avatars.dart';
 import 'history_rows.dart';
 import 'history_top_layer.dart';
@@ -21,6 +22,8 @@ class HistorySliver extends SliverList {
     required this.topObstruction,
     required this.desktop,
     required this.group,
+    this.selfSender,
+    this.onTapAvatar,
     required super.delegate,
     super.key,
   });
@@ -32,6 +35,8 @@ class HistorySliver extends SliverList {
   final TgServiceLabelSurface? surface;
   final double topObstruction;
   final bool desktop, group;
+  final HistoryAvatarSender? selfSender;
+  final ValueChanged<ChatMessage>? onTapAvatar;
 
   void _configure(BuildContext context, RenderHistorySliver sliver) =>
       sliver.configure(
@@ -47,6 +52,8 @@ class HistorySliver extends SliverList {
           locale: Localizations.maybeLocaleOf(context),
         ),
         alignLeftWide: TgPreferences.of(context).alignMessagesLeftWide,
+        selfSender: selfSender,
+        onTapAvatar: onTapAvatar,
       );
 
   @override
@@ -89,6 +96,10 @@ class RenderHistorySliver extends RenderSliverList {
   bool _desktop = false;
   bool _group = false;
   bool _alignLeftWide = false;
+  HistoryAvatarSender? _selfSender;
+  ValueChanged<ChatMessage>? _onTapAvatar;
+  ChatMessage? _pressedAvatarMessage;
+  Offset? _pressedAvatarGlobal;
   ImageConfiguration? _avatarConfig;
   DesktopHistoryAvatars? _avatars;
 
@@ -116,11 +127,16 @@ class RenderHistorySliver extends RenderSliverList {
     ImageConfiguration? avatarConfig,
     CellEnvironment environment, {
     bool alignLeftWide = false,
+    HistoryAvatarSender? selfSender,
+    ValueChanged<ChatMessage>? onTapAvatar,
   }) {
+    _onTapAvatar = onTapAvatar;
     if (_environment == environment &&
         _rows == rows &&
         _avatarConfig == avatarConfig &&
         _group == group &&
+        _alignLeftWide == alignLeftWide &&
+        _selfSender == selfSender &&
         _topObstruction == topObstruction &&
         _strings.locale == strings.locale) {
       return;
@@ -130,6 +146,7 @@ class RenderHistorySliver extends RenderSliverList {
     _avatarConfig = avatarConfig;
     _group = group;
     _alignLeftWide = alignLeftWide;
+    _selfSender = selfSender;
     if (!_desktop) {
       _avatars?.clear();
       _avatars = null;
@@ -184,9 +201,15 @@ class RenderHistorySliver extends RenderSliverList {
     _floatingDate.topDay = null;
     _floatingDate.value = _placeDate(extent);
     if (_avatarConfig case final config?) {
-      (_avatars ??= DesktopHistoryAvatars(
-        markNeedsPaint,
-      )).layout(this, _rows, _group, config, _environment!, alignLeftWide: _alignLeftWide);
+      (_avatars ??= DesktopHistoryAvatars(markNeedsPaint)).layout(
+        this,
+        _rows,
+        _group,
+        config,
+        _environment!,
+        alignLeftWide: _alignLeftWide,
+        selfSender: _selfSender,
+      );
     }
   }
 
@@ -255,6 +278,74 @@ class RenderHistorySliver extends RenderSliverList {
       shift: shift,
       replacesRow: row.isDate && anchor + shift < top + pillHeight,
     );
+  }
+
+  @override
+  bool hitTest(
+    SliverHitTestResult result, {
+    required double mainAxisPosition,
+    required double crossAxisPosition,
+  }) {
+    final avatars = _avatars;
+    if (_onTapAvatar != null &&
+        avatars != null &&
+        !avatars.isEmpty &&
+        geometry != null &&
+        mainAxisPosition >= 0 &&
+        mainAxisPosition <= geometry!.paintExtent &&
+        crossAxisPosition >= 0 &&
+        crossAxisPosition <= constraints.crossAxisExtent) {
+      final visual = Offset(
+        crossAxisPosition,
+        geometry!.paintExtent - mainAxisPosition,
+      );
+      final hit = avatars.messageAt(visual);
+      if (hit != null) {
+        _pressedAvatarMessage = hit;
+        result.add(
+          SliverHitTestEntry(
+            this,
+            mainAxisPosition: mainAxisPosition,
+            crossAxisPosition: crossAxisPosition,
+          ),
+        );
+        return true;
+      }
+    }
+    return super.hitTest(
+      result,
+      mainAxisPosition: mainAxisPosition,
+      crossAxisPosition: crossAxisPosition,
+    );
+  }
+
+  @override
+  void handleEvent(PointerEvent event, SliverHitTestEntry entry) {
+    if (_onTapAvatar == null) return;
+    if (event is PointerDownEvent) {
+      final avatars = _avatars;
+      if (avatars != null && geometry != null) {
+        final visual = Offset(
+          entry.crossAxisPosition,
+          geometry!.paintExtent - entry.mainAxisPosition,
+        );
+        _pressedAvatarMessage = avatars.messageAt(visual);
+        _pressedAvatarGlobal = event.position;
+      }
+    } else if (event is PointerUpEvent) {
+      final msg = _pressedAvatarMessage;
+      final start = _pressedAvatarGlobal;
+      _pressedAvatarMessage = null;
+      _pressedAvatarGlobal = null;
+      if (msg != null &&
+          start != null &&
+          (event.position - start).distance < 12) {
+        _onTapAvatar?.call(msg);
+      }
+    } else if (event is PointerCancelEvent) {
+      _pressedAvatarMessage = null;
+      _pressedAvatarGlobal = null;
+    }
   }
 
   @override

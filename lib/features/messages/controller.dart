@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'package:flutter/foundation.dart';
 import '../../core/client.dart';
 import '../home/models.dart';
@@ -10,6 +11,7 @@ import 'message.dart';
 import '../../ui/composer/markdown_controller.dart';
 import 'attachment_kind.dart';
 import 'bots/bot_command.dart';
+import 'media/file_uploads.dart';
 import 'voice/voice_playback.dart';
 
 part 'controller_actions.dart';
@@ -23,9 +25,18 @@ class MessageController extends ChangeNotifier {
     this.antiRecall,
   }) {
     _events = client.updates.listen((e) {
-      if (e['@type'] == 'updateRefresh' && e['generation'] == generation) {
+      if (e['generation'] != generation) return;
+      final type = e['@type'];
+      if (type == 'updateRefresh') {
         _timer?.cancel();
         _timer = Timer(const Duration(milliseconds: 350), load);
+      } else if (type == 'updateUploadProgress') {
+        final id = e['uploadId'] as String?;
+        final sent = (e['sent'] as num?)?.toInt() ?? 0;
+        final total = (e['total'] as num?)?.toInt() ?? 0;
+        if (id != null && id.isNotEmpty) {
+          ChatFileUploads.instance.update(id, sent, total);
+        }
       }
     });
   }
@@ -37,6 +48,8 @@ class MessageController extends ChangeNotifier {
       ValueNotifier<List<String>>(const []);
   ValueListenable<List<String>> get liveRecalledIds => _liveRecalledIds;
   List<ChatMessage> messages = const [];
+  final List<ChatMessage> _pending = <ChatMessage>[];
+  int _localSeq = 0;
   HistoryRows _historyRows = HistoryRows(const []);
   HistoryRows get historyRows => _historyRows;
   GroupRoles? groupRoles;
@@ -106,7 +119,8 @@ class MessageController extends ChangeNotifier {
       final offline = data['offline'] as String?;
       final byId = {
         if (_loadedLatest || offline != null)
-          for (final m in messages) m.id: m,
+          for (final m in messages)
+            if (!m.pending) m.id: m,
       };
       final rows = (data['list'] as List<dynamic>).cast<Map<String, dynamic>>();
       final archived = (data['archive'] as List?)?.cast<Map<String, dynamic>>();
@@ -160,8 +174,15 @@ class MessageController extends ChangeNotifier {
           newMarkdown[id] = candidate;
         }
       }
+      final totalMdChars = newMarkdown.values.fold<int>(
+        0,
+        (sum, v) => sum + v.length,
+      );
+      // 常规单页会话内小批 Markdown 直接同步提取预览，避免每次进聊天页都拉起后台隔离线程导致首帧卡顿。
       final previews = newMarkdown.isEmpty
           ? const <String, String>{}
+          : (newMarkdown.length <= 24 && totalMdChars <= 12000)
+          ? chatMarkdownPreviews(newMarkdown)
           : await compute(chatMarkdownPreviews, newMarkdown);
       if (_disposed) return;
       final lastSequence = messages.firstOrNull?.sequence;
@@ -219,6 +240,8 @@ class MessageController extends ChangeNotifier {
               outgoing: previous.outgoing,
               recalled: true,
               supported: previous.supported,
+              pending: false,
+              uploadId: null,
             );
           }
         }
@@ -236,8 +259,11 @@ class MessageController extends ChangeNotifier {
       if (newlyRecalled.isNotEmpty) {
         _liveRecalledIds.value = newlyRecalled;
       }
-      final next = byId.values.toList()
+      final sorted = byId.values.toList()
         ..sort((a, b) => b.sequence.compareTo(a.sequence));
+      final next = _pending.isEmpty
+          ? sorted
+          : <ChatMessage>[..._pending, ...sorted];
       if (!listEquals(next, messages)) {
         changed = true;
         messages = next;
@@ -289,29 +315,131 @@ class MessageController extends ChangeNotifier {
     (kind: ChatAttachmentKind.audio, path: path, duration: seconds),
   ]);
 
-  /// 云湖没有合并相册的发送格式，按选取顺序逐条发送，只刷新一次。
+  void _addPending(ChatMessage item) {
+    _pending.insert(0, item);
+    final server = messages.where((m) => !m.pending);
+    messages = <ChatMessage>[..._pending, ...server];
+    _historyRows = HistoryRows(messages);
+    notifyListeners();
+  }
+
+  void _removePending(String id) {
+    final before = _pending.length;
+    _pending.removeWhere((m) => m.id == id);
+    if (_pending.length == before) return;
+    final server = messages.where((m) => !m.pending);
+    messages = <ChatMessage>[..._pending, ...server];
+    _historyRows = HistoryRows(messages);
+    if (!_disposed) notifyListeners();
+  }
+
+  ChatMessage _buildPendingMessage({
+    required String id,
+    String text = '',
+    String? markdown,
+    ChatMedia? media,
+    String quoteId = '',
+    String quoteText = '',
+    String? uploadId,
+  }) {
+    final now = DateTime.now();
+    String two(int v) => v.toString().padLeft(2, '0');
+    final topSeq = messages.firstOrNull?.sequence ?? 0;
+    return (
+      id: id,
+      sequence: topSeq + 100000 + (++_localSeq),
+      sentAt: now,
+      day: now.year * 10000 + now.month * 100 + now.day,
+      time: '${two(now.hour)}:${two(now.minute)}',
+      text: text,
+      markdown: markdown,
+      html: null,
+      media: media,
+      buttons: '',
+      a2ui: null,
+      senderId: '',
+      senderAvatar: '',
+      sender: '',
+      senderTags: '',
+      quoteId: quoteId,
+      quoteText: quoteText,
+      edited: false,
+      outgoing: true,
+      recalled: false,
+      supported: true,
+      pending: true,
+      uploadId: uploadId,
+    );
+  }
+
+  /// 云湖没有合并相册的发送格式，按选取顺序逐条发送，同时在气泡内实时展示上传圆环进度。
   Future<bool> sendAttachments(List<ChatAttachment> items) async {
     if (_disposed || sending.value || items.isEmpty) return false;
     sending.value = true;
     var completed = 0;
+    final tracked = <(String pendingId, String uploadId)>[];
     try {
       for (final item in items) {
         if (_disposed) break;
-        await client.request('sendChatAttachment', {
-          'generation': generation,
-          'chatId': peer.id,
-          'chatType': peer.type,
-          'mediaKind': item.kind.name,
-          'path': item.path,
-          'duration': ?item.duration,
-        });
-        completed++;
+        final file = File(item.path);
+        final fileName = item.path
+            .split(RegExp(r'[/\\]'))
+            .where((p) => p.isNotEmpty)
+            .lastOrNull ?? '';
+        var fileBytes = 0;
+        try {
+          fileBytes = await file.length();
+        } catch (_) {}
+        final uploadId = 'up_${DateTime.now().microsecondsSinceEpoch}_${++_localSeq}';
+        final pendingId = 'local_$uploadId';
+        ChatFileUploads.instance.start(
+          id: uploadId,
+          kind: item.kind,
+          localPath: item.path,
+          name: fileName,
+          total: fileBytes,
+        );
+        tracked.add((pendingId, uploadId));
+        _addPending(
+          _buildPendingMessage(
+            id: pendingId,
+            text: fileName,
+            uploadId: uploadId,
+            media: (
+              kind: item.kind,
+              uri: null,
+              name: fileName,
+              seconds: item.duration ?? 0,
+              bytes: fileBytes,
+              aspect: item.kind == ChatAttachmentKind.image ? 1.35 : null,
+            ),
+          ),
+        );
+        try {
+          await client.request('sendChatAttachment', {
+            'generation': generation,
+            'chatId': peer.id,
+            'chatType': peer.type,
+            'mediaKind': item.kind.name,
+            'path': item.path,
+            'uploadId': uploadId,
+            'duration': ?item.duration,
+          });
+          completed++;
+        } catch (_) {
+          ChatFileUploads.instance.markFailed(uploadId);
+          rethrow;
+        }
       }
       return completed > 0;
     } finally {
       try {
         if (!_disposed && completed > 0) await load();
       } finally {
+        for (final (pendingId, uploadId) in tracked) {
+          ChatFileUploads.instance.finish(uploadId);
+          _removePending(pendingId);
+        }
         if (!_disposed) sending.value = false;
       }
     }
@@ -380,8 +508,22 @@ class MessageController extends ChangeNotifier {
       error = null;
       notifyListeners();
     }
+    final isMarkdown = commandForm == null && hasMarkdownFormatting(text);
+    final pendingId = commandForm == null
+        ? 'local_msg_${DateTime.now().microsecondsSinceEpoch}_${++_localSeq}'
+        : null;
+    if (pendingId != null) {
+      _addPending(
+        _buildPendingMessage(
+          id: pendingId,
+          text: text,
+          markdown: isMarkdown ? text : null,
+          quoteId: parentId ?? '',
+          quoteText: parentText ?? '',
+        ),
+      );
+    }
     try {
-      final isMarkdown = commandForm == null && hasMarkdownFormatting(text);
       await client.request('sendMessage', {
         'chatId': peer.id,
         'chatType': peer.type,
@@ -397,8 +539,10 @@ class MessageController extends ChangeNotifier {
         if (commandId != null) 'generation': generation,
       });
       await load();
+      if (pendingId != null) _removePending(pendingId);
       return true;
     } on ClientError catch (e) {
+      if (pendingId != null) _removePending(pendingId);
       if (!_disposed) {
         error = e.message;
         _failedOlder = false;
