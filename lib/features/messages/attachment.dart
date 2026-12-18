@@ -5,8 +5,9 @@ import 'package:flutter/widgets.dart';
 
 import '../../l10n/strings.dart';
 import '../../ui/button.dart';
-import '../../ui/dialogs.dart';
 import '../../ui/controls/menu.dart';
+import '../../ui/dialogs.dart';
+import '../../ui/platform.dart';
 import '../../ui/theme/theme.dart';
 
 import 'attachment_kind.dart';
@@ -40,19 +41,24 @@ extension on ChatAttachmentKind {
   };
 }
 
-/// 手机优先显示相册，桌面和发送文件继续使用系统选择器。
+/// 竖屏/移动端使用 Telegram 底部附件面板（含实时相机格、相册、视频与文件页签）；桌面横屏使用菜单与系统选择器。
 Future<List<ChatAttachment>> pickChatAttachments(
   BuildContext anchor,
   BuildContext context,
   Strings s,
   String recipient,
 ) async {
-  if (Platform.isAndroid || Platform.isIOS) {
+  if (!tgIsDesktopLayout(context)) {
     FocusManager.instance.primaryFocus?.unfocus();
     final gallery = await showChatGallery(context, s);
     if (gallery == null || !context.mounted) return const [];
     if (!gallery.browseFiles) return gallery.items;
-    return _pickFile(context, s, recipient, ChatAttachmentKind.file);
+    return _pickFile(
+      context,
+      s,
+      recipient,
+      gallery.browseKind ?? ChatAttachmentKind.file,
+    );
   }
   final selected = await showTgMenu(anchor, [
     for (final kind in ChatAttachmentKind.values)

@@ -11,7 +11,11 @@ import 'package:yunhugram/features/messages/edit_history_page.dart';
 import 'package:yunhugram/features/messages/info/group_roles.dart';
 import 'package:yunhugram/features/messages/info/mobile_sender_profile.dart';
 import 'package:yunhugram/features/messages/info/sender_profile_modal.dart';
+import 'package:yunhugram/features/messages/gallery/attach_bottom_bar.dart';
+import 'package:yunhugram/features/messages/gallery/camera_tile.dart';
+import 'package:yunhugram/features/messages/gallery/panel.dart';
 import 'package:yunhugram/features/messages/message.dart';
+import 'package:yunhugram/features/profile/scan_page.dart';
 import 'package:yunhugram/l10n/strings.dart';
 import 'package:yunhugram/ui/theme/theme.dart';
 
@@ -252,5 +256,75 @@ void main() {
     expect(find.text('消息'), findsOneWidget);
     expect(find.text('二维码'), findsOneWidget);
     expect(find.text('分享'), findsOneWidget);
+  });
+
+  testWidgets('扫码页以 Telegram 全屏取景框呈现并集成相册扫码按钮', (tester) async {
+    tester.view.physicalSize = const Size(412, 860);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final client = _StubClient();
+    addTearDown(client.dispose);
+
+    await tester.pumpWidget(
+      TgTheme(
+        palette: TgTheme.day,
+        child: WidgetsApp(
+          color: TgTheme.day.surface,
+          onGenerateRoute: (_) => PageRouteBuilder<void>(
+            pageBuilder: (_, _, _) => ProfileScanPage(
+              client: client,
+              strings: strings,
+              onAdded: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(find.text('扫描二维码'), findsOneWidget);
+    expect(find.bySemanticsLabel(strings('scanFromImage')), findsOneWidget);
+  });
+
+  testWidgets('竖屏附件发送面板采用 Telegram 底部悬浮胶囊栏、相机格与相册/视频/文件页签', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(412, 860);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      TgTheme(
+        palette: TgTheme.day,
+        child: WidgetsApp(
+          color: TgTheme.day.surface,
+          onGenerateRoute: (_) => PageRouteBuilder<void>(
+            pageBuilder: (ctx, _, _) => Builder(
+              builder: (inner) => GestureDetector(
+                onTap: () => showChatGallery(inner, strings),
+                child: const Text('打开附件'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('打开附件'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 450));
+
+    expect(find.byType(AttachBottomBar), findsOneWidget);
+    expect(find.text('相册'), findsOneWidget);
+    expect(find.text('视频'), findsOneWidget);
+    expect(find.text('文件'), findsOneWidget);
+    expect(find.byType(AttachCameraTile), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('attach_tab_file')));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('浏览系统文件'), findsOneWidget);
+    expect(find.text('发送原图或原视频文件'), findsOneWidget);
   });
 }

@@ -49,6 +49,15 @@ Future<String?> readShareQr(XFile file) async {
   }
 }
 
+/// 对实时摄像头采集的 RGBA 画面执行后台二维码识别。
+Future<String?> decodeQrFromRgba(int width, int height, Uint8List rgba) {
+  if (width <= 0 || height <= 0 || rgba.length < width * height * 4) {
+    return Future.value(null);
+  }
+  final data = ByteData.sublistView(rgba);
+  return compute(_decode, (width, height, data));
+}
+
 String? _decode((int, int, ByteData) image) {
   final (width, height, data) = image;
   final luminance = Int8List(width * height);

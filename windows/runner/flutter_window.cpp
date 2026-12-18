@@ -1,4 +1,5 @@
 #include "flutter_window.h"
+#include <flutter/plugin_registrar_windows.h>
 #include "clipboard_image.h"
 
 #include <dwmapi.h>
@@ -408,6 +409,89 @@ void FlutterWindow::RegisterAudioChannel() {
       });
 }
 
+void FlutterWindow::RegisterCameraChannel() {
+  if (is_fullscreen_overlay_) return;
+  camera_channel_ =
+      std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+          flutter_controller_->engine()->messenger(), "yunhugram/camera",
+          &flutter::StandardMethodCodec::GetInstance());
+  camera_channel_->SetMethodCallHandler(
+      [this](const flutter::MethodCall<flutter::EncodableValue>& call,
+             std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
+                 result) {
+        const auto& method = call.method_name();
+        if (method == "listDevices") {
+          flutter::EncodableList list;
+          for (const auto& dev : camera_capture_.ListDevices()) {
+            flutter::EncodableMap item;
+            item[flutter::EncodableValue("index")] =
+                flutter::EncodableValue(dev.index);
+            item[flutter::EncodableValue("name")] =
+                flutter::EncodableValue(dev.name);
+            list.emplace_back(std::move(item));
+          }
+          result->Success(flutter::EncodableValue(std::move(list)));
+          return;
+        }
+        if (method == "start") {
+          int index = 0;
+          if (const auto* map =
+                  std::get_if<flutter::EncodableMap>(call.arguments())) {
+            index = ReadIntArg(*map, "deviceIndex", 0);
+          }
+          auto raw_registrar =
+              flutter_controller_->engine()->GetRegistrarForPlugin(
+                  "YunhugramCamera");
+          auto* registrar = raw_registrar
+              ? flutter::PluginRegistrarManager::GetInstance()
+                    ->GetRegistrar<flutter::PluginRegistrarWindows>(
+                        raw_registrar)
+              : nullptr;
+          auto* textures = registrar ? registrar->texture_registrar() : nullptr;
+          const auto started = camera_capture_.Start(textures, index);
+          flutter::EncodableMap out;
+          out[flutter::EncodableValue("ok")] =
+              flutter::EncodableValue(started.ok);
+          out[flutter::EncodableValue("textureId")] =
+              flutter::EncodableValue(started.texture_id);
+          out[flutter::EncodableValue("width")] =
+              flutter::EncodableValue(started.width);
+          out[flutter::EncodableValue("height")] =
+              flutter::EncodableValue(started.height);
+          out[flutter::EncodableValue("deviceCount")] =
+              flutter::EncodableValue(started.device_count);
+          if (!started.error.empty()) {
+            out[flutter::EncodableValue("error")] =
+                flutter::EncodableValue(started.error);
+          }
+          result->Success(flutter::EncodableValue(std::move(out)));
+          return;
+        }
+        if (method == "captureFrame") {
+          auto frame = camera_capture_.CaptureLatestFrame();
+          if (!frame.ok) {
+            result->Success(flutter::EncodableValue());
+            return;
+          }
+          flutter::EncodableMap out;
+          out[flutter::EncodableValue("width")] =
+              flutter::EncodableValue(frame.width);
+          out[flutter::EncodableValue("height")] =
+              flutter::EncodableValue(frame.height);
+          out[flutter::EncodableValue("rgba")] =
+              flutter::EncodableValue(std::move(frame.rgba));
+          result->Success(flutter::EncodableValue(std::move(out)));
+          return;
+        }
+        if (method == "stop") {
+          camera_capture_.Stop();
+          result->Success();
+          return;
+        }
+        result->NotImplemented();
+      });
+}
+
 void FlutterWindow::RegisterTrayAndNotificationChannels() {
   if (is_secondary_window_) return;
   HWND hwnd = GetHandle();
@@ -805,6 +889,7 @@ bool FlutterWindow::OnCreate() {
       });
 
   RegisterAudioChannel();
+  RegisterCameraChannel();
   RegisterTrayAndNotificationChannels();
 
   child_hwnd_ = flutter_controller_->view()->GetNativeWindow();
@@ -901,6 +986,7 @@ void FlutterWindow::RevokeFileDropTarget() {
 
 void FlutterWindow::OnDestroy() {
   RevokeFileDropTarget();
+  camera_capture_.Stop();
   audio_capture_.Cancel();
   media_overlay_.Close();
   if (!is_secondary_window_) {

@@ -1,21 +1,22 @@
 import 'dart:io';
 
 import 'package:file_selector/file_selector.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../core/client.dart';
 import '../../l10n/strings.dart';
+import '../../ui/bar.dart';
 import '../../ui/button.dart';
-import '../../ui/controls/detail_row.dart';
 import '../../ui/dialogs.dart';
 import '../../ui/progress.dart';
 import '../../ui/theme/theme.dart';
 import '../contacts/add_panel.dart';
 import 'qr_image_reader.dart';
 import 'scan_camera.dart';
-import 'subpage.dart';
+import 'windows_camera.dart';
 
-/// 扫码只读取分享对象；联系人申请须在共用的添加页面里确认。
+/// 扫码页对照 Telegram `CameraScanActivity.java`：全屏实景取景框，底部集成相册图片扫描与闪光灯/切镜头。
 class ProfileScanPage extends StatefulWidget {
   const ProfileScanPage({
     required this.client,
@@ -33,7 +34,9 @@ class ProfileScanPage extends StatefulWidget {
 }
 
 class _ProfileScanPageState extends State<ProfileScanPage> {
-  final _hasCamera = Platform.isAndroid || Platform.isIOS || Platform.isMacOS;
+  final _useMobileScanner =
+      Platform.isAndroid || Platform.isIOS || Platform.isMacOS;
+  final _useWindowsCamera = Platform.isWindows;
   bool _busy = false, _paused = false;
   String? _message;
   Strings get s => widget.strings;
@@ -110,60 +113,174 @@ class _ProfileScanPageState extends State<ProfileScanPage> {
 
   @override
   Widget build(BuildContext context) {
-    final palette = TgTheme.of(context);
-    final controls = [
-      if (_busy)
-        const Padding(
-          padding: EdgeInsets.all(12),
-          child: Center(child: TgProgress()),
+    final active = !_busy && !_paused;
+    final Widget cameraView;
+    if (_useMobileScanner) {
+      cameraView = ShareScanCamera(
+        active: active,
+        strings: s,
+        onPick: _busy ? null : () => _scan(_choose),
+        onDetect: (value) => _scan(() async => value),
+      );
+    } else if (_useWindowsCamera) {
+      cameraView = WindowsScanCamera(
+        active: active,
+        strings: s,
+        onPick: _busy ? null : () => _scan(_choose),
+        onDetect: (value) => _scan(() async => value),
+      );
+    } else {
+      cameraView = Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              s('scanCameraUnavailable'),
+              style: Tg.text(15, color: const Color(0xccffffff)),
+            ),
+            const SizedBox(height: 20),
+            TgScanCircleButton(
+              icon: 'qr_gallery',
+              label: s('scanFromImage'),
+              onTap: _busy ? null : () => _scan(_choose),
+            ),
+          ],
         ),
-      if (_message case final text?)
-        Padding(
-          padding: const EdgeInsets.all(16),
-          child: Text(
-            text,
-            textAlign: TextAlign.center,
-            style: Tg.text(15, color: palette.primaryText),
-          ),
-        ),
-      if (!_hasCamera)
-        TgDetailRow(
-          title: s('scanFromImage'),
-          leading: TgIcon('qr_gallery', color: palette.bar.icon),
-          onTap: _busy ? null : () => _scan(_choose),
-        ),
-      if (_hasCamera && _paused)
-        TgTextButton(
-          s('scanAgain'),
-          onPressed: _busy
-              ? null
-              : () => setState(() {
-                  _paused = false;
-                  _message = null;
-                }),
-        ),
-    ];
-    return ProfileSubpage(
-      title: s('qr'),
-      strings: s,
-      body: _hasCamera
-          ? Column(
+      );
+    }
+
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.escape): () =>
+            Navigator.maybePop(context),
+      },
+      child: Focus(
+        autofocus: true,
+        child: AnnotatedRegion(
+          value: TgTheme.barsOn(const Color(0xff000000)),
+          child: ColoredBox(
+            color: const Color(0xff000000),
+            child: Stack(
+              fit: StackFit.expand,
               children: [
-                Expanded(
-                  child: ColoredBox(
-                    color: const Color(0xff000000),
-                    child: ShareScanCamera(
-                      active: !_busy && !_paused,
-                      strings: s,
-                      onPick: _busy ? null : () => _scan(_choose),
-                      onDetect: (value) => _scan(() async => value),
+                cameraView,
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  child: SafeArea(
+                    bottom: false,
+                    child: SizedBox(
+                      height: Tg.barHeight,
+                      child: Row(
+                        children: [
+                          const SizedBox(width: 8),
+                          DecoratedBox(
+                            decoration: const BoxDecoration(
+                              color: Color(0x44000000),
+                              shape: BoxShape.circle,
+                            ),
+                            child: TgBarButton(
+                              'ic_ab_back',
+                              label: s('back'),
+                              iconColor: const Color(0xffffffff),
+                              onTap: () => Navigator.maybePop(context),
+                            ),
+                          ),
+                          Expanded(
+                            child: Text(
+                              s('scanQrTitle'),
+                              textAlign: TextAlign.center,
+                              style: Tg.text(
+                                18,
+                                color: const Color(0xffffffff),
+                                weight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 56),
+                        ],
+                      ),
                     ),
                   ),
                 ),
-                ...controls,
+                if (_busy || _message != null || _paused)
+                  Positioned(
+                    left: 20,
+                    right: 20,
+                    bottom: 24,
+                    child: SafeArea(
+                      top: false,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (_busy)
+                            const Padding(
+                              padding: EdgeInsets.only(bottom: 10),
+                              child: TgProgress(color: Color(0xffffffff)),
+                            ),
+                          if (_message case final text?)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 10),
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  color: const Color(0xcc18202a),
+                                  borderRadius: BorderRadius.circular(18),
+                                ),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 16,
+                                    vertical: 10,
+                                  ),
+                                  child: Text(
+                                    text,
+                                    textAlign: TextAlign.center,
+                                    style: Tg.text(
+                                      14,
+                                      color: const Color(0xffffffff),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          if (_paused)
+                            DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: const Color(0xeeffffff),
+                                borderRadius: BorderRadius.circular(20),
+                              ),
+                              child: TgButton(
+                                label: s('scanAgain'),
+                                radius: 20,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 20,
+                                  vertical: 10,
+                                ),
+                                onPressed: _busy
+                                    ? null
+                                    : () => setState(() {
+                                        _paused = false;
+                                        _message = null;
+                                      }),
+                                child: Text(
+                                  s('scanAgain'),
+                                  style: Tg.text(
+                                    14,
+                                    color: const Color(0xff10141a),
+                                    weight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
               ],
-            )
-          : ListView(children: controls),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

@@ -221,7 +221,7 @@ class _SenderProfileDialogState extends State<_SenderProfileDialog> {
       if (!_isSelf && muted != null)
         TgMenuItem(
           'mute',
-          s(muted ? 'chatUnmuted' : 'chatMuted'),
+          s(muted ? 'profileUnmute' : 'profileMute'),
           'msg_mute',
         ),
       TgMenuItem('fullInfo', s('chatProfile'), 'msg_openprofile'),
@@ -522,7 +522,10 @@ class _SenderProfileDialogState extends State<_SenderProfileDialog> {
                           ),
                         if (counts.links > 0)
                           _CounterRow(
-                            icon: 'bot_link',
+                            customIcon: _TelegramLinkIcon(
+                              size: 20,
+                              color: p.secondaryText,
+                            ),
                             label: s('profileLinksCount').replaceFirst(
                               '{count}',
                               '${counts.links}',
@@ -657,12 +660,14 @@ class _InfoFieldRow extends StatelessWidget {
 
 class _CounterRow extends StatelessWidget {
   const _CounterRow({
-    required this.icon,
+    this.icon,
+    this.customIcon,
     required this.label,
     required this.onTap,
   });
 
-  final String icon;
+  final String? icon;
+  final Widget? customIcon;
   final String label;
   final VoidCallback onTap;
 
@@ -676,7 +681,14 @@ class _CounterRow extends StatelessWidget {
       onPressed: onTap,
       child: Row(
         children: [
-          TgIcon(icon, size: 20, color: p.secondaryText),
+          SizedBox.square(
+            dimension: 20,
+            child: Center(
+              child:
+                  customIcon ??
+                  TgIcon(icon!, size: 20, color: p.secondaryText),
+            ),
+          ),
           const SizedBox(width: 18),
           Expanded(
             child: Text(
@@ -690,4 +702,57 @@ class _CounterRow extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 与 Telegram 20dp 列表图标视觉尺寸一致的链环链接图标，替代过小的 bot_link 角标。
+class _TelegramLinkIcon extends StatelessWidget {
+  const _TelegramLinkIcon({required this.size, required this.color});
+
+  final double size;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => SizedBox.square(
+    dimension: size,
+    child: CustomPaint(painter: _TelegramLinkPainter(color)),
+  );
+}
+
+class _TelegramLinkPainter extends CustomPainter {
+  const _TelegramLinkPainter(this.color);
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final stroke = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.75
+      ..strokeCap = StrokeCap.round
+      ..isAntiAlias = true;
+    canvas.save();
+    canvas.translate(size.width / 2, size.height / 2);
+    canvas.rotate(-math.pi / 4);
+    final w = size.width * 0.44;
+    final h = size.height * 0.34;
+    final r = Radius.circular(h / 2);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(Rect.fromLTWH(-w - 1.2, -h / 2, w + 1.8, h), r),
+      stroke,
+    );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(Rect.fromLTWH(-0.6, -h / 2, w + 1.8, h), r),
+      stroke,
+    );
+    canvas.drawLine(
+      Offset(-w * 0.28, 0),
+      Offset(w * 0.28, 0),
+      stroke,
+    );
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_TelegramLinkPainter oldDelegate) =>
+      oldDelegate.color != color;
 }

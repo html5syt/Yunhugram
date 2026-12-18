@@ -1,21 +1,30 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 import 'package:photo_manager/photo_manager.dart';
 
 import '../../../l10n/strings.dart';
-import '../../../ui/bar.dart';
 import '../../../ui/button.dart';
 import '../../../ui/controls/menu.dart';
 import '../../../ui/theme/theme.dart';
 import '../attachment_kind.dart';
+import 'attach_bottom_bar.dart';
+import 'camera_tile.dart';
 import 'chrome.dart';
+import 'files_tab.dart';
+import 'local_media_source.dart';
 import 'preview.dart';
 import 'tile.dart';
 
-typedef GalleryResult = ({List<ChatAttachment> items, bool browseFiles});
+typedef GalleryResult = ({
+  List<ChatAttachment> items,
+  bool browseFiles,
+  ChatAttachmentKind? browseKind,
+});
 
-/// 打开手机相册，文件入口独立走系统选择器。
+/// 竖屏/移动端 Telegram 样式附件发送面板（对照 `ChatAttachAlert` 与 `ChatAttachAlertPhotoLayout`）：
+/// 包含左上角 1x2 实时相机格、三列照片/视频网格、文件页签与底部悬浮毛玻璃胶囊栏。
 Future<GalleryResult?> showChatGallery(BuildContext context, Strings s) {
   final navigator = Navigator.of(context, rootNavigator: true);
   final theme = InheritedTheme.capture(from: context, to: navigator.context);
@@ -26,9 +35,9 @@ Future<GalleryResult?> showChatGallery(BuildContext context, Strings s) {
       barrierColor: const Color(0x66000000),
       barrierDismissible: true,
       barrierLabel: s('attach'),
-      transitionDuration: Duration(milliseconds: reduce ? 0 : 380),
+      transitionDuration: Duration(milliseconds: reduce ? 0 : 340),
       reverseTransitionDuration: Duration(milliseconds: reduce ? 0 : 220),
-      pageBuilder: (_, _, _) => theme.wrap(_Gallery(s)),
+      pageBuilder: (_, _, _) => theme.wrap(_AttachSheet(s)),
       transitionsBuilder: (_, animation, _, child) => SlideTransition(
         position: Tween(begin: const Offset(0, 1), end: Offset.zero).animate(
           CurvedAnimation(
@@ -42,37 +51,86 @@ Future<GalleryResult?> showChatGallery(BuildContext context, Strings s) {
   );
 }
 
-class _Gallery extends StatefulWidget {
-  const _Gallery(this.s);
+class _AttachSheet extends StatefulWidget {
+  const _AttachSheet(this.s);
   final Strings s;
 
   @override
-  State<_Gallery> createState() => _GalleryState();
+  State<_AttachSheet> createState() => _AttachSheetState();
 }
 
-class _GalleryState extends State<_Gallery> {
+class _AttachSheetState extends State<_AttachSheet> {
   static const _pageSize = 60;
   static const _selectionLimit = 10;
+  final _usePhotoManager = Platform.isAndroid || Platform.isIOS;
   final _scroll = ScrollController();
-  final _chosen = <String, AssetEntity>{};
+
+  // 移动端相册状态
+  final _chosenAssets = <String, AssetEntity>{};
   final _assets = <AssetEntity>[];
   List<AssetPathEntity> _albums = [];
   PermissionState? _permission;
   int _album = 0, _page = 0;
   bool _more = true, _loading = false, _exporting = false, _failed = false;
-  String? _error;
   Future<void>? _paging;
   bool _previewing = false;
+
+  // 桌面竖屏本地媒体与文件状态
+  List<LocalMediaEntry> _localMedia = const [];
+  List<LocalMediaEntry> _recentFiles = const [];
+  final _chosenLocal = <String, LocalMediaEntry>{};
+  bool _loadingLocal = false;
+  bool _loadingFiles = false;
+
+  AttachSheetTab _tab = AttachSheetTab.gallery;
+  double _heightFactor = 0.68;
+  String? _error;
+
+  int get _selectedCount =>
+      _usePhotoManager ? _chosenAssets.length : _chosenLocal.length;
 
   @override
   void initState() {
     super.initState();
     _scroll.addListener(_nearEnd);
-    unawaited(_loadAlbums());
+    if (_usePhotoManager) {
+      unawaited(_loadAlbums());
+    } else {
+      unawaited(_loadDesktopMedia());
+    }
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
   }
 
   void _nearEnd() {
-    if (_scroll.position.extentAfter < 320) unawaited(_loadPage());
+    if (_usePhotoManager && _scroll.position.extentAfter < 320) {
+      unawaited(_loadPage());
+    }
+  }
+
+  Future<void> _loadDesktopMedia() async {
+    setState(() => _loadingLocal = true);
+    final items = await loadDesktopRecentMedia();
+    if (!mounted) return;
+    setState(() {
+      _localMedia = items;
+      _loadingLocal = false;
+    });
+  }
+
+  Future<void> _ensureRecentFiles() async {
+    if (_usePhotoManager || _loadingFiles || _recentFiles.isNotEmpty) return;
+    setState(() => _loadingFiles = true);
+    final files = await loadDesktopRecentFiles();
+    if (!mounted) return;
+    setState(() {
+      _recentFiles = files;
+      _loadingFiles = false;
+    });
   }
 
   Future<void> _loadAlbums({bool updateLimited = false}) async {
@@ -87,7 +145,7 @@ class _GalleryState extends State<_Gallery> {
       if (!mounted) return;
       _permission = permission;
       _albums = albums;
-      _chosen.clear();
+      _chosenAssets.clear();
       _selectAlbum(0);
     } on Exception {
       if (mounted) {
@@ -114,7 +172,6 @@ class _GalleryState extends State<_Gallery> {
   }
 
   Future<void> _loadPage() {
-    // 预览和网格接近末尾时等待同一页请求。
     if (_paging case final pending?) return pending;
     if (_loading || !_more || _albums.isEmpty) return Future.value();
     return _paging = _fetchPage().whenComplete(() => _paging = null);
@@ -132,234 +189,559 @@ class _GalleryState extends State<_Gallery> {
         _assets.addAll(page);
         _page++;
         _more = page.length == _pageSize;
-        _failed = false;
+        _loading = false;
       });
     } on Exception {
-      if (mounted) setState(() => _failed = true);
-    } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _failed = true;
+        });
+      }
     }
   }
 
-  Future<void> _chooseAlbum(BuildContext anchor) async {
-    if (_albums.length < 2 || _loading || _exporting) return;
-    final result = await showTgMenu(anchor, [
-      for (var i = 0; i < _albums.length; i++)
-        TgMenuItem(
-          '$i',
-          i == 0 ? widget.s('gallery') : _albums[i].name,
-          'msg_gallery',
-          selected: i == _album,
-        ),
-    ], label: widget.s('gallery'));
-    final selected = int.tryParse(result ?? '');
-    if (mounted && selected != null && selected != _album && !_loading) {
-      _selectAlbum(selected);
-    }
+  void _toggleAsset(AssetEntity asset) {
+    if (_exporting) return;
+    setState(() {
+      _error = null;
+      if (_chosenAssets.remove(asset.id) != null) return;
+      if (_chosenAssets.length >= _selectionLimit) {
+        _error = widget.s('gallerySelectionLimit');
+        return;
+      }
+      _chosenAssets[asset.id] = asset;
+    });
   }
 
-  void _toggle(AssetEntity asset) => setState(() {
+  void _toggleLocal(LocalMediaEntry entry) {
+    if (_exporting) return;
+    setState(() {
+      _error = null;
+      if (_chosenLocal.remove(entry.path) != null) return;
+      if (_chosenLocal.length >= _selectionLimit) {
+        _error = widget.s('gallerySelectionLimit');
+        return;
+      }
+      _chosenLocal[entry.path] = entry;
+    });
+  }
+
+  void _clearSelection() => setState(() {
+    _chosenAssets.clear();
+    _chosenLocal.clear();
     _error = null;
-    toggleGallerySelection(_chosen, asset, _selectionLimit);
   });
 
-  Future<void> _preview(int index) async {
-    if (_previewing || _exporting) return;
+  Future<void> _previewAsset(int index) async {
+    if (_exporting || _previewing || index < 0 || index >= _assets.length) {
+      return;
+    }
     _previewing = true;
     try {
-      final send = await showGalleryPreview(
+      final sendNow = await showGalleryPreview(
         context,
         widget.s,
         assets: _assets,
         initialIndex: index,
-        chosen: _chosen,
+        chosen: _chosenAssets,
         selectionLimit: _selectionLimit,
         loadMore: _loadPage,
         originFor: (asset) => GalleryTileKey(asset).readOrigin(),
       );
-      if (!mounted) return;
-      setState(() => _error = null);
-      if (send == true) await _send();
+      if (mounted) setState(() {});
+      if (sendNow == true && mounted) {
+        if (_chosenAssets.isEmpty && index < _assets.length) {
+          _chosenAssets[_assets[index].id] = _assets[index];
+        }
+        await _sendSelected();
+      }
     } finally {
       _previewing = false;
     }
   }
 
-  Future<void> _send() async {
+  Future<void> _sendSelected() async {
+    if (_exporting) return;
+    if (!_usePhotoManager) {
+      final items = <ChatAttachment>[
+        for (final entry in _chosenLocal.values)
+          (kind: entry.kind, path: entry.path, duration: null),
+      ];
+      if (items.isNotEmpty && mounted) {
+        Navigator.pop<GalleryResult>(context, (
+          items: items,
+          browseFiles: false,
+          browseKind: null,
+        ));
+      }
+      return;
+    }
+    if (_chosenAssets.isEmpty) return;
     setState(() {
       _exporting = true;
       _error = null;
     });
+    final exported = <ChatAttachment>[];
+    var oversize = false;
     try {
-      final items = <ChatAttachment>[];
-      for (final asset in _chosen.values) {
-        final video = asset.type == AssetType.video;
+      for (final asset in _chosenAssets.values) {
         final file = await asset.file;
-        if (!mounted) return;
-        final ext = file?.path.split('.').last.toLowerCase();
-        if (file == null ||
-            (video
-                ? ext != 'mp4'
-                : !const {'jpeg', 'jpg', 'png', 'webp'}.contains(ext))) {
-          setState(() => _error = 'galleryUnsupported');
-          return;
+        if (file == null) continue;
+        final length = await file.length();
+        if (length <= 0 || length > maxChatAttachmentBytes) {
+          oversize = true;
+          continue;
         }
-        final size = await file.length();
-        if (!mounted) return;
-        if (size == 0 || size > maxChatAttachmentBytes) {
-          setState(() => _error = 'attachmentSizeLimit');
-          return;
-        }
-        items.add((
-          kind: video ? ChatAttachmentKind.video : ChatAttachmentKind.image,
+        final isVideo = asset.type == AssetType.video;
+        exported.add((
+          kind: isVideo ? ChatAttachmentKind.video : ChatAttachmentKind.image,
           path: file.path,
-          duration: video ? asset.duration : null,
+          duration: isVideo ? asset.duration : null,
         ));
       }
-      if (mounted) Navigator.pop(context, (items: items, browseFiles: false));
     } on Exception {
-      if (mounted) setState(() => _error = 'attachmentOpenFailed');
-    } finally {
-      if (mounted) setState(() => _exporting = false);
+      if (mounted) {
+        setState(() {
+          _exporting = false;
+          _error = widget.s('attachmentOpenFailed');
+        });
+      }
+      return;
+    }
+    if (!mounted) return;
+    if (exported.isEmpty) {
+      setState(() {
+        _exporting = false;
+        _error = widget.s(
+          oversize ? 'attachmentSizeLimit' : 'attachmentOpenFailed',
+        );
+      });
+      return;
+    }
+    Navigator.pop<GalleryResult>(context, (
+      items: exported,
+      browseFiles: false,
+      browseKind: null,
+    ));
+  }
+
+  void _finishBrowse(ChatAttachmentKind kind) =>
+      Navigator.pop<GalleryResult>(context, (
+        items: const [],
+        browseFiles: true,
+        browseKind: kind,
+      ));
+
+  void _sendCapturedPhoto(String path) => Navigator.pop<GalleryResult>(context, (
+    items: [(kind: ChatAttachmentKind.image, path: path, duration: null)],
+    browseFiles: false,
+    browseKind: null,
+  ));
+
+  void _onDragHandleUpdate(DragUpdateDetails details, double screenHeight) {
+    if (screenHeight <= 0) return;
+    final next = _heightFactor - details.delta.dy / screenHeight;
+    setState(() => _heightFactor = next.clamp(0.40, 0.95));
+  }
+
+  void _onDragHandleEnd(DragEndDetails details) {
+    final vel = details.primaryVelocity ?? 0;
+    if ((vel > 360 || _heightFactor < 0.48) && !_exporting) {
+      Navigator.pop(context);
+      return;
+    }
+    setState(() {
+      if (vel < -240 || _heightFactor > 0.80) {
+        _heightFactor = 0.94;
+      } else {
+        _heightFactor = 0.68;
+      }
+    });
+  }
+
+  Future<void> _pickAlbum(BuildContext anchor) async {
+    if (_albums.length <= 1) return;
+    final choice = await showTgMenu(
+      anchor,
+      [
+        for (var i = 0; i < _albums.length; i++)
+          TgMenuItem('$i', _albums[i].name, 'msg_gallery'),
+      ],
+      label: widget.s('gallery'),
+    );
+    final idx = int.tryParse(choice ?? '');
+    if (idx != null && idx >= 0 && idx < _albums.length && mounted) {
+      _selectAlbum(idx);
     }
   }
 
-  @override
-  void dispose() {
-    _scroll.dispose();
-    super.dispose();
+  Widget _buildMediaContent(BuildContext context, {required bool videosOnly}) {
+    final palette = TgTheme.of(context);
+    final s = widget.s;
+    if (_usePhotoManager) {
+      final list = videosOnly
+          ? _assets.where((a) => a.type == AssetType.video).toList()
+          : _assets;
+      final denied = _permission != null && !_permission!.hasAccess;
+      if (list.isEmpty && videosOnly) {
+        return _buildVideoFallback(palette, s);
+      }
+      if (_assets.isEmpty && (_loading || denied || _failed)) {
+        return GalleryEmptyView(
+          strings: s,
+          loading: _loading,
+          denied: denied,
+          failed: _failed,
+          onOpenSettings: PhotoManager.openSetting,
+          onRetry: _loadAlbums,
+        );
+      }
+      final orders = {
+        for (final (i, id) in _chosenAssets.keys.indexed) id: i + 1,
+      };
+      return _buildTelegramThreeColumnGrid(
+        showCameraTile: !videosOnly,
+        itemCount: list.length,
+        itemBuilder: (index, {double topRightRadius = 0}) {
+          final asset = list[index];
+          final fullIndex = _assets.indexOf(asset);
+          return ClipRRect(
+            borderRadius: BorderRadius.only(
+              topRight: Radius.circular(topRightRadius),
+            ),
+            child: GalleryTile(
+              key: GalleryTileKey(asset),
+              asset: asset,
+              order: orders[asset.id] ?? 0,
+              label: s(
+                asset.type == AssetType.video
+                    ? 'attachmentVideo'
+                    : 'attachmentPhoto',
+              ),
+              selectionLabel: s('select'),
+              onPreview: () => _previewAsset(fullIndex),
+              onSelect: () => _toggleAsset(asset),
+            ),
+          );
+        },
+        header: videosOnly ? _buildVideoSystemButton(palette, s) : null,
+      );
+    }
+
+    // 桌面端竖屏：真实本地近期照片/视频网格 + 左上角 1x2 实时摄像头
+    final items = videosOnly
+        ? _localMedia.where((e) => e.kind == ChatAttachmentKind.video).toList()
+        : _localMedia;
+    if (_loadingLocal && videosOnly) {
+      return GalleryEmptyView(
+        strings: s,
+        loading: true,
+        denied: false,
+        failed: false,
+        onOpenSettings: () {},
+        onRetry: _loadDesktopMedia,
+      );
+    }
+    if (videosOnly && items.isEmpty) {
+      return _buildVideoFallback(palette, s);
+    }
+    final orders = {
+      for (final (i, path) in _chosenLocal.keys.indexed) path: i + 1,
+    };
+    return _buildTelegramThreeColumnGrid(
+      showCameraTile: !videosOnly,
+      itemCount: items.length,
+      itemBuilder: (index, {double topRightRadius = 0}) => LocalMediaTile(
+        entry: items[index],
+        order: orders[items[index].path] ?? 0,
+        topRightRadius: topRightRadius,
+        onToggle: () => _toggleLocal(items[index]),
+      ),
+      header: videosOnly ? _buildVideoSystemButton(palette, s) : null,
+    );
+  }
+
+  Widget _buildVideoSystemButton(TgPalette p, Strings s) => Padding(
+    padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+    child: DecoratedBox(
+      decoration: BoxDecoration(
+        color: p.accentText.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: TgButton(
+        label: s('attachBrowseVideos'),
+        radius: 12,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        onPressed: () => _finishBrowse(ChatAttachmentKind.video),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            TgIcon('msg_video', size: 18, color: p.accentText),
+            const SizedBox(width: 8),
+            Text(
+              s('attachBrowseVideos'),
+              style: Tg.text(14, color: p.accentText, weight: FontWeight.w600),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+
+  Widget _buildVideoFallback(TgPalette p, Strings s) => Center(
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        TgIcon('msg_video', size: 40, color: p.secondaryText),
+        const SizedBox(height: 12),
+        Text(s('galleryEmpty'), style: Tg.text(14, color: p.secondaryText)),
+        const SizedBox(height: 14),
+        TgTextButton(
+          s('attachBrowseVideos'),
+          onPressed: () => _finishBrowse(ChatAttachmentKind.video),
+        ),
+      ],
+    ),
+  );
+
+  /// 精准还原 Telegram Android `ChatAttachAlertPhotoLayout`：
+  /// 顶部两行左侧为 1x2 实时相机大格、右侧为 2x2 媒体格，下方衔接完整三列网格。
+  Widget _buildTelegramThreeColumnGrid({
+    required bool showCameraTile,
+    required int itemCount,
+    required Widget Function(int index, {double topRightRadius}) itemBuilder,
+    Widget? header,
+  }) {
+    const gap = 2.0;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final totalWidth = constraints.maxWidth;
+        final cell = ((totalWidth - gap * 2) / 3).clamp(48.0, 260.0);
+        final topCount = showCameraTile ? (itemCount >= 4 ? 4 : itemCount) : 0;
+        final restStart = topCount;
+        final restCount = itemCount - restStart;
+
+        Widget buildSlot(int idx, {double topRight = 0}) => idx < itemCount
+            ? itemBuilder(idx, topRightRadius: topRight)
+            : const SizedBox.shrink();
+
+        return CustomScrollView(
+          controller: _scroll,
+          slivers: [
+            if (header != null) SliverToBoxAdapter(child: header),
+            if (showCameraTile)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: gap),
+                  child: SizedBox(
+                    height: cell * 2 + gap,
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        SizedBox(
+                          width: cell,
+                          child: AttachCameraTile(
+                            strings: widget.s,
+                            onPhotoCaptured: _sendCapturedPhoto,
+                            onFallbackPick: () =>
+                                _finishBrowse(ChatAttachmentKind.image),
+                          ),
+                        ),
+                        const SizedBox(width: gap),
+                        Expanded(
+                          child: Column(
+                            children: [
+                              Expanded(
+                                child: Row(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    Expanded(child: buildSlot(0)),
+                                    const SizedBox(width: gap),
+                                    Expanded(
+                                      child: buildSlot(1, topRight: 14),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(height: gap),
+                              Expanded(
+                                child: Row(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    Expanded(child: buildSlot(2)),
+                                    const SizedBox(width: gap),
+                                    Expanded(child: buildSlot(3)),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            if (restCount > 0)
+              SliverGrid(
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 3,
+                  mainAxisSpacing: gap,
+                  crossAxisSpacing: gap,
+                ),
+                delegate: SliverChildBuilderDelegate(
+                  (_, i) => itemBuilder(restStart + i),
+                  childCount: restCount,
+                ),
+              ),
+            const SliverToBoxAdapter(child: SizedBox(height: 92)),
+          ],
+        );
+      },
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final s = widget.s;
     final palette = TgTheme.of(context);
-    final media = MediaQuery.of(context);
-    final columns =
-        media.size.shortestSide >= 600 ||
-            media.orientation == Orientation.landscape
-        ? 4
-        : 3;
-    final orders = {
-      for (final (index, id) in _chosen.keys.indexed) id: index + 1,
-    };
+    final s = widget.s;
+    final screenH = MediaQuery.sizeOf(context).height;
+    final dark = palette.brightness == Brightness.dark;
+    final sheetBg = dark ? const Color(0xff141c24) : palette.panel.surface;
+
     return SafeArea(
       bottom: false,
       child: Align(
         alignment: Alignment.bottomCenter,
         child: FractionallySizedBox(
-          heightFactor: media.orientation == Orientation.landscape ? .96 : .76,
+          heightFactor: _heightFactor,
           widthFactor: 1,
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 720),
             child: ClipRRect(
               borderRadius: const BorderRadius.vertical(
-                top: Radius.circular(16),
+                top: Radius.circular(18),
               ),
               child: ColoredBox(
-                color: palette.panel.surface,
-                child: SafeArea(
-                  top: false,
-                  child: Column(
-                    children: [
-                      GalleryDragHandle(
-                        canClose: !_exporting,
-                        onClose: () => Navigator.pop(context),
-                      ),
-                      Row(
-                        children: [
-                          TgBarButton(
-                            'ic_ab_back',
-                            label: s('cancel'),
-                            height: 48,
-                            onTap: () => Navigator.pop(context),
-                          ),
-                          Expanded(
-                            child: Builder(
-                              builder: (anchor) => TgTextButton(
-                                _album == 0 || _albums.isEmpty
-                                    ? s('gallery')
-                                    : _albums[_album].name,
-                                onPressed: () => _chooseAlbum(anchor),
+                color: sheetBg,
+                child: Stack(
+                  children: [
+                    Column(
+                      children: [
+                        GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onVerticalDragUpdate: (d) =>
+                              _onDragHandleUpdate(d, screenH),
+                          onVerticalDragEnd: _onDragHandleEnd,
+                          child: SizedBox(
+                            height: 22,
+                            width: double.infinity,
+                            child: Center(
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  color: palette.divider,
+                                  borderRadius: BorderRadius.circular(2.5),
+                                ),
+                                child: const SizedBox(width: 36, height: 4),
                               ),
                             ),
-                          ),
-                          if (_permission == PermissionState.limited)
-                            TgTextButton(
-                              s('galleryManageAccess'),
-                              onPressed: () => _loadAlbums(updateLimited: true),
-                            ),
-                        ],
-                      ),
-                      Expanded(
-                        child: _assets.isEmpty
-                            ? GalleryEmptyView(
-                                strings: s,
-                                loading: _loading,
-                                denied: _permission?.hasAccess == false,
-                                failed: _failed,
-                                onOpenSettings: PhotoManager.openSetting,
-                                onRetry: _albums.isEmpty
-                                    ? _loadAlbums
-                                    : _loadPage,
-                              )
-                            : GridView.builder(
-                                controller: _scroll,
-                                padding: const EdgeInsets.all(2),
-                                gridDelegate:
-                                    SliverGridDelegateWithFixedCrossAxisCount(
-                                      crossAxisCount: columns,
-                                      mainAxisSpacing: 2,
-                                      crossAxisSpacing: 2,
-                                    ),
-                                itemCount: _assets.length,
-                                itemBuilder: (_, index) {
-                                  final asset = _assets[index];
-                                  final selected = orders[asset.id] ?? 0;
-                                  return GalleryTile(
-                                    key: GalleryTileKey(asset),
-                                    asset: asset,
-                                    order: selected,
-                                    label: s(
-                                      asset.type == AssetType.video
-                                          ? 'attachmentVideo'
-                                          : 'attachmentPhoto',
-                                    ),
-                                    selectionLabel: s(
-                                      selected == 0
-                                          ? 'gallerySelect'
-                                          : 'galleryDeselect',
-                                    ),
-                                    onSelect: _exporting
-                                        ? null
-                                        : () => _toggle(asset),
-                                    onPreview: _exporting
-                                        ? null
-                                        : () => _preview(index),
-                                  );
-                                },
-                              ),
-                      ),
-                      if (_error case final error?)
-                        Padding(
-                          padding: const EdgeInsets.all(8),
-                          child: Text(
-                            s(error),
-                            style: Tg.text(14, color: palette.errorText),
                           ),
                         ),
-                      GalleryFooterBar(
+                        if (_tab == AttachSheetTab.gallery &&
+                            _usePhotoManager &&
+                            _albums.length > 1)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 6),
+                            child: Builder(
+                              builder: (btnCtx) => TgButton(
+                                label: _albums[_album].name,
+                                radius: 14,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 4,
+                                ),
+                                onPressed: () => _pickAlbum(btnCtx),
+                                child: Text(
+                                  _albums[_album].name,
+                                  style: Tg.text(
+                                    14.5,
+                                    color: palette.primaryText,
+                                    weight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        if (_error case final msg?)
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+                            child: Text(
+                              msg,
+                              style: Tg.text(12.5, color: palette.errorText),
+                              textAlign: TextAlign.center,
+                            ),
+                          ),
+                        Expanded(
+                          child: switch (_tab) {
+                            AttachSheetTab.gallery => _buildMediaContent(
+                              context,
+                              videosOnly: false,
+                            ),
+                            AttachSheetTab.video => _buildMediaContent(
+                              context,
+                              videosOnly: true,
+                            ),
+                            AttachSheetTab.file => AttachFilesTab(
+                              strings: s,
+                              loading: _loadingFiles,
+                              recentFiles: _recentFiles,
+                              onBrowseStorage: () =>
+                                  _finishBrowse(ChatAttachmentKind.file),
+                              onBrowseMediaAsFile: () =>
+                                  _finishBrowse(ChatAttachmentKind.file),
+                              onPickRecentFile: (file) =>
+                                  Navigator.pop<GalleryResult>(context, (
+                                    items: [
+                                      (
+                                        kind: ChatAttachmentKind.file,
+                                        path: file.path,
+                                        duration: null,
+                                      ),
+                                    ],
+                                    browseFiles: false,
+                                    browseKind: null,
+                                  )),
+                            ),
+                          },
+                        ),
+                      ],
+                    ),
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      child: AttachBottomBar(
                         strings: s,
+                        tab: _tab,
+                        selectedCount: _selectedCount,
                         exporting: _exporting,
-                        selectedCount: _chosen.length,
-                        onBrowseFiles: () => Navigator.pop(context, (
-                          items: <ChatAttachment>[],
-                          browseFiles: true,
-                        )),
-                        onSend: _send,
+                        onSelectTab: (next) {
+                          setState(() {
+                            _tab = next;
+                            _error = null;
+                          });
+                          if (next == AttachSheetTab.file) {
+                            unawaited(_ensureRecentFiles());
+                          }
+                        },
+                        onSend: _sendSelected,
+                        onClearSelection: _clearSelection,
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
             ),

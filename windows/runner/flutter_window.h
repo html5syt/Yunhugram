@@ -17,6 +17,7 @@
 #include "system_tray.h"
 #include "win32_window.h"
 #include "windows_audio_capture.h"
+#include "windows_camera.h"
 
 // A window that hosts a Flutter view with Telegram Desktop custom Windows chrome,
 // system tray menu, independent notification popups, and multi-window launching.
@@ -40,6 +41,7 @@ class FlutterWindow : public Win32Window {
   bool SpawnSecondaryWindow(const std::wstring& flag,
                             const std::string& payload);
   void RegisterAudioChannel();
+  void RegisterCameraChannel();
   void RegisterTrayAndNotificationChannels();
   void RegisterFileDropTarget();
   void RevokeFileDropTarget();
@@ -57,10 +59,13 @@ class FlutterWindow : public Win32Window {
       notification_channel_;
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
       audio_channel_;
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
+      camera_channel_;
   SystemTrayManager tray_;
   DesktopNotificationManager notifications_;
   DesktopMediaOverlay media_overlay_;
   WindowsAudioCapture audio_capture_;
+  WindowsCameraCapture camera_capture_;
   bool is_maximized_ = false;
   bool is_focused_ = true;
   bool custom_theme_applied_ = false;

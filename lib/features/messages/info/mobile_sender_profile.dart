@@ -198,7 +198,7 @@ class _MobileSenderProfilePageState extends State<MobileSenderProfilePage> {
       if (!_isSelf && muted != null)
         TgMenuItem(
           'mute',
-          s(muted ? 'chatUnmuted' : 'chatMuted'),
+          s(muted ? 'profileUnmute' : 'profileMute'),
           'msg_mute',
         ),
       TgMenuItem('fullInfo', s('chatProfile'), 'msg_openprofile'),
@@ -264,7 +264,7 @@ class _MobileSenderProfilePageState extends State<MobileSenderProfilePage> {
       if (!_isSelf && muted != null)
         (
           'msg_mute',
-          s(muted ? 'chatUnmuted' : 'chatMuted'),
+          s(muted ? 'profileUnmute' : 'profileMute'),
           _savingMute ? null : _toggleMute,
         ),
       (
