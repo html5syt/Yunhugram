@@ -1,5 +1,5 @@
 #include "flutter_window.h"
-#include <flutter/plugin_registrar_windows.h>
+#include <flutter_plugin_registrar.h>
 #include "clipboard_image.h"
 
 #include <dwmapi.h>
@@ -442,12 +442,9 @@ void FlutterWindow::RegisterCameraChannel() {
           auto raw_registrar =
               flutter_controller_->engine()->GetRegistrarForPlugin(
                   "YunhugramCamera");
-          auto* registrar = raw_registrar
-              ? flutter::PluginRegistrarManager::GetInstance()
-                    ->GetRegistrar<flutter::PluginRegistrarWindows>(
-                        raw_registrar)
+          auto textures = raw_registrar
+              ? FlutterDesktopRegistrarGetTextureRegistrar(raw_registrar)
               : nullptr;
-          auto* textures = registrar ? registrar->texture_registrar() : nullptr;
           const auto started = camera_capture_.Start(textures, index);
           flutter::EncodableMap out;
           out[flutter::EncodableValue("ok")] =

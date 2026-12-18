@@ -1,7 +1,7 @@
 #ifndef RUNNER_WINDOWS_CAMERA_H_
 #define RUNNER_WINDOWS_CAMERA_H_
 
-#include <flutter/texture_registrar.h>
+#include <flutter_texture_registrar.h>
 #include <windows.h>
 
 #include <atomic>
@@ -40,16 +40,18 @@ class WindowsCameraCapture {
   ~WindowsCameraCapture();
 
   std::vector<WindowsCameraDeviceInfo> ListDevices();
-  WindowsCameraStartResult Start(flutter::TextureRegistrar* registrar,
+  WindowsCameraStartResult Start(FlutterDesktopTextureRegistrarRef registrar,
                                  int device_index = 0);
   WindowsCameraFrameCopy CaptureLatestFrame();
   void Stop();
 
  private:
+  static const FlutterDesktopPixelBuffer* PixelBufferCallback(
+      size_t width, size_t height, void* user_data);
+  const FlutterDesktopPixelBuffer* CopyPixelBuffer();
   void CaptureLoop(int device_index);
 
-  flutter::TextureRegistrar* registrar_ = nullptr;
-  std::unique_ptr<flutter::TextureVariant> texture_;
+  FlutterDesktopTextureRegistrarRef registrar_ = nullptr;
   int64_t texture_id_ = -1;
   std::atomic<bool> running_{false};
   std::thread worker_;

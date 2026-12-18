@@ -81,8 +81,28 @@ std::vector<WindowsCameraDeviceInfo> WindowsCameraCapture::ListDevices() {
   return out;
 }
 
+const FlutterDesktopPixelBuffer* WindowsCameraCapture::PixelBufferCallback(
+    size_t /*width*/, size_t /*height*/, void* user_data) {
+  auto* self = static_cast<WindowsCameraCapture*>(user_data);
+  return self ? self->CopyPixelBuffer() : nullptr;
+}
+
+const FlutterDesktopPixelBuffer* WindowsCameraCapture::CopyPixelBuffer() {
+  if (!running_.load()) return nullptr;
+  std::lock_guard<std::mutex> lock(frame_mutex_);
+  if (front_rgba_.empty() || width_ <= 0 || height_ <= 0) {
+    return nullptr;
+  }
+  pixel_buffer_.buffer = front_rgba_.data();
+  pixel_buffer_.width = static_cast<size_t>(width_);
+  pixel_buffer_.height = static_cast<size_t>(height_);
+  pixel_buffer_.release_callback = nullptr;
+  pixel_buffer_.release_context = nullptr;
+  return &pixel_buffer_;
+}
+
 WindowsCameraStartResult WindowsCameraCapture::Start(
-    flutter::TextureRegistrar* registrar, int device_index) {
+    FlutterDesktopTextureRegistrarRef registrar, int device_index) {
   Stop();
   WindowsCameraStartResult res{};
   if (!registrar) {
@@ -101,23 +121,13 @@ WindowsCameraStartResult WindowsCameraCapture::Start(
   }
 
   registrar_ = registrar;
-  texture_ = std::make_unique<flutter::TextureVariant>(
-      flutter::PixelBufferTexture(
-          [this](size_t, size_t) -> const FlutterDesktopPixelBuffer* {
-            std::lock_guard<std::mutex> lock(frame_mutex_);
-            if (front_rgba_.empty() || width_ <= 0 || height_ <= 0) {
-              return nullptr;
-            }
-            pixel_buffer_.buffer = front_rgba_.data();
-            pixel_buffer_.width = static_cast<size_t>(width_);
-            pixel_buffer_.height = static_cast<size_t>(height_);
-            pixel_buffer_.release_callback = nullptr;
-            pixel_buffer_.release_context = nullptr;
-            return &pixel_buffer_;
-          }));
-  texture_id_ = registrar_->RegisterTexture(texture_.get());
+  FlutterDesktopTextureInfo info{};
+  info.type = kFlutterDesktopPixelBufferTexture;
+  info.pixel_buffer_config.callback = &WindowsCameraCapture::PixelBufferCallback;
+  info.pixel_buffer_config.user_data = this;
+  texture_id_ = FlutterDesktopTextureRegistrarRegisterExternalTexture(
+      registrar_, &info);
   if (texture_id_ < 0) {
-    texture_.reset();
     registrar_ = nullptr;
     res.error = "摄像头画面初始化失败";
     return res;
@@ -166,10 +176,10 @@ void WindowsCameraCapture::Stop() {
     worker_.join();
   }
   if (registrar_ && texture_id_ >= 0) {
-    registrar_->UnregisterTexture(texture_id_);
+    FlutterDesktopTextureRegistrarUnregisterExternalTexture(
+        registrar_, texture_id_, nullptr, nullptr);
   }
   texture_id_ = -1;
-  texture_.reset();
   registrar_ = nullptr;
   std::lock_guard<std::mutex> lock(frame_mutex_);
   front_rgba_.clear();
@@ -283,7 +293,7 @@ void WindowsCameraCapture::CaptureLoop(int device_index) {
                     front_rgba_.swap(back_rgba_);
                   }
                   if (registrar_ && texture_id_ >= 0 && running_.load()) {
-                    registrar_->MarkTextureFrameAvailable(texture_id_);
+                    FlutterDesktopTextureRegistrarMarkExternalTextureFrameAvailable(registrar_, texture_id_);
                   }
                 }
                 buf->Unlock();
