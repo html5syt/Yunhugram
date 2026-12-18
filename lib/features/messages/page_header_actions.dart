@@ -2,6 +2,98 @@ part of 'page.dart';
 
 /// 聊天顶栏更多菜单与群聊子面板跳转逻辑（移动端与桌面端共用业务能力，外观各自遵循原版）。
 extension _MessagePageHeaderActions on _MessagePageState {
+  Future<void> _loadLiveRooms() async {
+    if (widget.peer.type != 2) return;
+    try {
+      final res = await widget.client.request('getGroupLiveRooms', {
+        'chatId': widget.peer.id,
+      });
+      final raw = res['rooms'] as List? ?? const [];
+      final rooms = [
+        for (final item in raw)
+          if (item is Map<String, dynamic>) LiveRoomInfo.fromJson(item),
+      ];
+      if (!mounted) return;
+      _update(() => _liveRooms = rooms);
+    } on ClientError {
+      // 拉取群音视频房间失败时保持当前横幅状态，不影响聊天记录。
+    }
+  }
+
+  Widget? _liveBanner({required bool desktop}) => _liveRooms.isEmpty
+      ? null
+      : GroupCallBar(
+          rooms: _liveRooms,
+          strings: widget.strings,
+          desktop: desktop,
+          onJoinRoom: (room) => unawaited(
+            _joinLiveRoom(roomId: room.roomId, title: room.title),
+          ),
+          onStartNew: widget.peer.type != 3
+              ? () => unawaited(_startVideoChat())
+              : null,
+        );
+
+  Future<void> _openVideoChatMenu(BuildContext anchor) async {
+    final s = widget.strings;
+    final action = await showTgMenu(
+      anchor,
+      [TgMenuItem('start', s('liveStartVideoChat'), 'msg_video')],
+      label: s('liveVideoChat'),
+    );
+    if (!mounted || action != 'start') return;
+    await _startVideoChat();
+  }
+
+  Future<void> _startVideoChat() async {
+    final picked = await showLiveInviteDialog(
+      context: context,
+      client: widget.client,
+      strings: widget.strings,
+      chatId: widget.peer.id,
+      chatType: widget.peer.type,
+      selfId: widget.selfId,
+      initialTitle: widget.peer.title,
+    );
+    if (!mounted || picked == null) return;
+    final title = picked.title.isNotEmpty ? picked.title : widget.peer.title;
+    await openLiveCallPage(
+      context: context,
+      client: widget.client,
+      strings: widget.strings,
+      chatId: widget.peer.id,
+      chatType: widget.peer.type,
+      initialTitle: title,
+      selfId: widget.selfId ?? '',
+      selfName: widget.selfName,
+      selfAvatar: widget.selfAvatar,
+      inviteUserIds: picked.userIds,
+    );
+    if (mounted && widget.peer.type == 2) {
+      unawaited(_loadLiveRooms());
+    }
+  }
+
+  Future<void> _joinLiveRoom({String roomId = '', String? title}) async {
+    await openLiveCallPage(
+      context: context,
+      client: widget.client,
+      strings: widget.strings,
+      chatId: widget.peer.id,
+      chatType: widget.peer.type,
+      initialTitle: (title != null && title.trim().isNotEmpty)
+          ? title.trim()
+          : widget.peer.title,
+      selfId: widget.selfId ?? '',
+      selfName: widget.selfName,
+      selfAvatar: widget.selfAvatar,
+      initialRoomId: roomId,
+    );
+    if (mounted && widget.peer.type == 2) {
+      unawaited(_loadLiveRooms());
+    }
+  }
+
   void _openMembers() {
     final group = _model.groupInfo;
     if (group != null &&
@@ -76,6 +168,8 @@ extension _MessagePageHeaderActions on _MessagePageState {
     final items = <TgMenuItem>[
       if (!desktop)
         TgMenuItem('search', s('chatSearch'), 'msg_search'),
+      if (!desktop && widget.peer.type != 3)
+        TgMenuItem('videoChat', s('liveStartVideoChat'), 'msg_video'),
       if (desktop)
         TgMenuItem(
           'newWindow',
@@ -129,6 +223,8 @@ extension _MessagePageHeaderActions on _MessagePageState {
         );
       case 'search':
         _toggleChatSearch();
+      case 'videoChat':
+        await _startVideoChat();
       case 'info':
         _openInfo();
       case 'members':

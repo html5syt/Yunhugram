@@ -4,6 +4,7 @@ use crate::{
     cache::Cache,
     network::{CoreError, Network, Result},
     protocol::User,
+    rtmp_server::RtmpServerManager,
     socket::{self, RetryControl, SocketSender, Updates},
 };
 use serde::Deserialize;
@@ -26,6 +27,7 @@ pub struct Engine {
     pub socket_sender: SocketSender,
     pub retry: RetryControl,
     pub timeouts: socket::Timeouts,
+    pub rtmp: RtmpServerManager,
     pub generation: u64,
 }
 impl Engine {
@@ -39,6 +41,7 @@ impl Engine {
             return Err(CoreError::new("configuration", "缺少设备或保存目录设置"));
         }
         let cache = Cache::default();
+        let rtmp = RtmpServerManager::new(updates.clone());
         Ok(Self {
             net: Network::new()?,
             config,
@@ -50,6 +53,7 @@ impl Engine {
             socket_sender,
             retry,
             timeouts: socket::Timeouts::default(),
+            rtmp,
             generation: 0,
         })
     }
@@ -177,6 +181,10 @@ impl Engine {
                 self.require_session()?;
                 self.profile_activity(kind).await
             }
+            k if Self::is_live_command(k) => {
+                self.require_session()?;
+                self.live_command(k, args).await
+            }
             _ => {
                 self.require_session()?;
                 self.home_command(kind, args).await
@@ -191,6 +199,7 @@ impl Engine {
         }
     }
     fn clear_session(&mut self) -> u64 {
+        self.rtmp.clear_all();
         self.retry.clear();
         self.socket_sender.clear();
         self.socket = None;

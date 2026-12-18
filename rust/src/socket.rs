@@ -281,6 +281,9 @@ async fn run(
                                 if cmd == "bot_board_message" {
                                     publish(&queue, json!({"@type":"updateChatBoard","generation":generation}));
                                 }
+                                if cmd.starts_with("live_") {
+                                    publish(&queue, json!({"@type":"updateLive","cmd":cmd,"generation":generation}));
+                                }
                                 if matches!(cmd.as_str(),"login_ack"|"heartbeat_ack"|"push_message"|"invite_apply"|"edit_message"|"recall_message"|"file_send_message"|"bot_board_message"|"draft_input") {
                                     if !online {
                                         online = true;

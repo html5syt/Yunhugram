@@ -105,6 +105,8 @@ extension _MessagePageComposer on _MessagePageState {
     onQuoteJump: _jumpToQuote,
     onReply: _startReply,
     onEdit: _startEdit,
+    onJoinCall: (call) =>
+        unawaited(_joinLiveRoom(roomId: call.roomId, title: call.title)),
   );
 
   void _closeEmoji() {

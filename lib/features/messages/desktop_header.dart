@@ -19,6 +19,7 @@ class ChatDesktopHeader extends StatelessWidget {
     this.onBack,
     this.onInfo,
     this.onSearch,
+    this.onVideoChat,
     this.onMore,
     this.onRefresh,
     super.key,
@@ -31,6 +32,7 @@ class ChatDesktopHeader extends StatelessWidget {
   final Strings? strings;
   final bool infoOpen;
   final VoidCallback? onBack, onInfo, onSearch, onRefresh;
+  final ValueChanged<BuildContext>? onVideoChat;
   final ValueChanged<BuildContext>? onMore;
 
   Widget _clickable(Widget child) => onInfo == null
@@ -50,9 +52,11 @@ class ChatDesktopHeader extends StatelessWidget {
     final colors = palette.desktopHeader;
     final back = onBack;
     final hasMore = onMore != null || onRefresh != null || onInfo != null;
-    final hasActions = onSearch != null || onInfo != null || hasMore;
+    final hasActions =
+        onSearch != null || onVideoChat != null || onInfo != null || hasMore;
     final trailingWidth = hasActions
         ? (onSearch != null ? 40.0 : 0.0) +
+              (onVideoChat != null ? 40.0 : 0.0) +
               (onInfo != null ? 40.0 : 0.0) +
               (hasMore ? 40.0 : 0.0) +
               4.0
@@ -108,6 +112,18 @@ class ChatDesktopHeader extends StatelessWidget {
                       hoverColor: colors.backHover,
                       onTap: onSearch!,
                     ),
+                  if (onVideoChat != null)
+                    Builder(
+                      builder: (anchor) => _HeaderActionButton(
+                        key: const ValueKey('header_video_chat'),
+                        width: 40,
+                        label: strings?.call('liveVideoChat') ?? '视频聊天',
+                        icon: _HeaderIcon.videoChat,
+                        color: colors.back,
+                        hoverColor: colors.backHover,
+                        onTap: () => onVideoChat!(anchor),
+                      ),
+                    ),
                   if (onInfo != null)
                     _HeaderActionButton(
                       width: 40,
@@ -160,7 +176,7 @@ class ChatDesktopHeader extends StatelessWidget {
   }
 }
 
-enum _HeaderIcon { search, sidebar, more }
+enum _HeaderIcon { search, videoChat, sidebar, more }
 
 class _HeaderActionButton extends StatefulWidget {
   const _HeaderActionButton({
@@ -170,6 +186,7 @@ class _HeaderActionButton extends StatefulWidget {
     required this.color,
     required this.hoverColor,
     required this.onTap,
+    super.key,
   });
 
   final double width;
@@ -233,6 +250,26 @@ class _HeaderIconPainter extends CustomPainter {
       case _HeaderIcon.search:
         canvas.drawCircle(const Offset(8.5, 8.5), 6.2, stroke);
         canvas.drawLine(const Offset(13.2, 13.2), const Offset(17.5, 17.5), stroke);
+      case _HeaderIcon.videoChat:
+        // 对照 image.png 的 Telegram 语音/视频聊天气泡与三根声波柱图标。
+        final bubble = Path()
+          ..moveTo(4.2, 3.0)
+          ..lineTo(15.8, 3.0)
+          ..quadraticBezierTo(18.0, 3.0, 18.0, 5.2)
+          ..lineTo(18.0, 12.6)
+          ..quadraticBezierTo(18.0, 14.8, 15.8, 14.8)
+          ..lineTo(8.8, 14.8)
+          ..lineTo(5.6, 17.5)
+          ..lineTo(5.6, 14.8)
+          ..lineTo(4.2, 14.8)
+          ..quadraticBezierTo(2.0, 14.8, 2.0, 12.6)
+          ..lineTo(2.0, 5.2)
+          ..quadraticBezierTo(2.0, 3.0, 4.2, 3.0)
+          ..close();
+        canvas.drawPath(bubble, stroke);
+        canvas.drawLine(const Offset(7.0, 7.2), const Offset(7.0, 10.6), stroke);
+        canvas.drawLine(const Offset(10.0, 5.8), const Offset(10.0, 12.0), stroke);
+        canvas.drawLine(const Offset(13.0, 7.2), const Offset(13.0, 10.6), stroke);
       case _HeaderIcon.sidebar:
         canvas.drawRRect(
           RRect.fromRectAndRadius(

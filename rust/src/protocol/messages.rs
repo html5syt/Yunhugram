@@ -78,6 +78,15 @@ pub struct MessageContent {
     #[prost(int64, tag = "26")]
     #[serde(default, skip_serializing_if = "is_zero_i64")]
     pub sticker_pack_id: i64,
+    #[prost(string, tag = "29")]
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub room_name: String,
+    #[prost(string, tag = "32")]
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub call_status_text: String,
+    #[prost(string, tag = "37")]
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub tip: String,
 }
 #[derive(Clone, PartialEq, Message, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

@@ -18,6 +18,10 @@ import '../../ui/theme/theme.dart';
 import '../../ui/theme/window_chrome.dart';
 import '../home/draft_store.dart';
 import '../home/models.dart';
+import '../live/group_call_bar.dart';
+import '../live/live_call_page.dart';
+import '../live/live_invite_dialog.dart';
+import '../live/live_models.dart';
 import 'attachment.dart';
 import 'attachment_kind.dart';
 import 'package:intl/intl.dart';
@@ -124,6 +128,8 @@ class _MessagePageState extends State<MessagePage> {
   bool _commandMenuOpen = false, _commandLoadFailed = false, _applyingRemoteDraft = false;
   Future<void>? _commandLoad;
   StreamSubscription<List<String>>? _dropSub;
+  StreamSubscription<Map<String, dynamic>>? _liveSub;
+  List<LiveRoomInfo> _liveRooms = const [];
   bool get _botChat => widget.peer.type == 3 || widget.peer.type == 2;
   void _update(VoidCallback fn) => setState(fn);
 
@@ -188,6 +194,11 @@ class _MessagePageState extends State<MessagePage> {
     AppController.recalledPurgeVersion.addListener(_onRecalledPurged);
     HardwareKeyboard.instance.addHandler(_onHistoryKeyEvent);
     _dropSub = DesktopFileDrop.instance.onDropped.listen(_handleDroppedFiles);
+    _liveSub = widget.client.updates.listen((event) {
+      if (event['@type'] == 'updateLive' && widget.peer.type == 2) {
+        unawaited(_loadLiveRooms());
+      }
+    });
     _inputFocus.addListener(_inputFocusChanged);
     final savedDraft = ChatDraftStore.instance.draftOf(widget.peer.id, client: widget.client);
     if (savedDraft.isNotEmpty && _input.text.isEmpty) {
@@ -205,6 +216,7 @@ class _MessagePageState extends State<MessagePage> {
     final history = _model.load();
 
     if (widget.peer.type == 2) {
+      unawaited(_loadLiveRooms());
       final board = _board = ChatBoard(
         widget.client,
         widget.peer,
@@ -321,6 +333,7 @@ class _MessagePageState extends State<MessagePage> {
     AppController.recalledPurgeVersion.removeListener(_onRecalledPurged);
     HardwareKeyboard.instance.removeHandler(_onHistoryKeyEvent);
     unawaited(_dropSub?.cancel());
+    unawaited(_liveSub?.cancel());
     _inputFocus.removeListener(_inputFocusChanged);
     _inputFocus.dispose();
     _recording.dispose();
@@ -634,6 +647,7 @@ class _MessagePageState extends State<MessagePage> {
       searchBar: _searchBar(desktop: false),
       backLabel: widget.strings('back'),
       wallpaperUpdates: _model.wallpaperUpdates,
+      liveBanner: _liveBanner(desktop: false),
       board: board,
       onBack: widget.onBack,
       onInfo: _openInfo,
@@ -677,6 +691,7 @@ class _MessagePageState extends State<MessagePage> {
           wallpaperUpdates: _model.wallpaperUpdates,
           selectionBar: _selectionBar(desktop: true),
           searchBar: _searchBar(desktop: true),
+          liveBanner: _liveBanner(desktop: true),
           board: board,
           rightSidebar: showSidebar
               ? DesktopChatInfoSidebar(
@@ -703,6 +718,7 @@ class _MessagePageState extends State<MessagePage> {
           onBack: widget.onBack,
           onInfo: () => _toggleDesktopInfo(constraints.maxWidth),
           onSearch: _toggleChatSearch,
+          onVideoChat: widget.peer.type != 3 ? _openVideoChatMenu : null,
           onMore: (anchor) => _openChatMoreMenu(anchor, desktop: true),
           onRefresh: () => _model.load(),
           history: _desktopHistory(context),

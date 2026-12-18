@@ -36,6 +36,17 @@ extension _MessageHistoryItem on MessageHistoryState {
                             );
                           }
                           final message = rows.messageAt(row);
+                          if (!message.recalled && message.call != null) {
+                            final call = message.call!;
+                            return CallMessageBubble(
+                              key: row.key,
+                              message: message,
+                              call: call,
+                              strings: strings,
+                              desktop: desktop,
+                              onJoin: () => widget.onJoinCall?.call(call),
+                            );
+                          }
                           final roleBadge =
                               group && !message.outgoing && !message.recalled
                               ? resolveBubbleRole(

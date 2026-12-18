@@ -278,6 +278,7 @@ class MessageController extends ChangeNotifier {
               supported: previous.supported,
               pending: false,
               uploadId: null,
+              call: null,
             );
           }
         }
@@ -405,6 +406,7 @@ class MessageController extends ChangeNotifier {
       supported: true,
       pending: true,
       uploadId: uploadId,
+      call: null,
     );
   }
 

@@ -13,6 +13,8 @@ import '../../../ui/load_state.dart';
 import '../../../ui/service_label.dart';
 import '../../../ui/motion.dart';
 import '../../../ui/theme/theme.dart';
+import '../../live/call_message_bubble.dart';
+import '../../live/live_models.dart';
 import '../bubbles/bubble.dart';
 import '../bubbles/bubble_tooltip.dart';
 import '../edit_history_sheet.dart';
@@ -69,6 +71,7 @@ class MessageHistory extends StatefulWidget {
     this.onQuoteJump,
     this.onReply,
     this.onEdit,
+    this.onJoinCall,
     super.key,
   });
   final MessageController model;
@@ -90,6 +93,7 @@ class MessageHistory extends StatefulWidget {
   final ValueChanged<ChatMessage>? onQuoteJump;
   final ValueChanged<ChatMessage>? onReply;
   final ValueChanged<ChatMessage>? onEdit;
+  final ValueChanged<ChatCallInfo>? onJoinCall;
 
   @override
   State<MessageHistory> createState() => MessageHistoryState();

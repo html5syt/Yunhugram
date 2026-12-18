@@ -50,6 +50,7 @@ class AndroidChatShell extends StatelessWidget {
     this.selecting = false,
     this.searchBar,
     this.selectionBar,
+    this.liveBanner,
     this.onMore,
     this.onSearch,
     this.onBack,
@@ -62,7 +63,7 @@ class AndroidChatShell extends StatelessWidget {
   final String backLabel, subtitle, moreLabel;
   final bool searching, selecting;
   final Listenable wallpaperUpdates;
-  final Widget? board, searchBar, selectionBar;
+  final Widget? board, searchBar, selectionBar, liveBanner;
   final VoidCallback? onBack, onSearch;
   final ValueChanged<BuildContext>? onMore;
   final VoidCallback onInfo;
@@ -93,7 +94,8 @@ class AndroidChatShell extends StatelessWidget {
         height +
         (searching ? ChatSearchBar.height : 0) +
         (selecting ? ChatSelectionBar.height : 0) +
-        (board == null ? 0 : ChatBoardBar.height);
+        (board == null ? 0 : ChatBoardBar.height) +
+        (liveBanner == null ? 0 : 48.0);
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: bars,
       child: TgGlassScene(
@@ -125,6 +127,7 @@ class AndroidChatShell extends StatelessWidget {
                       ),
                       ?selectionBar,
                       ?searchBar,
+                      ChatBoardTransition(board: liveBanner),
                       ChatBoardTransition(board: board),
                     ],
                   ),
@@ -152,9 +155,11 @@ class DesktopChatShell extends StatelessWidget {
     this.infoOpen = false,
     this.searchBar,
     this.selectionBar,
+    this.liveBanner,
     this.rightSidebar,
     this.onBack,
     this.onSearch,
+    this.onVideoChat,
     this.onMore,
     this.onRefresh,
     super.key,
@@ -165,9 +170,9 @@ class DesktopChatShell extends StatelessWidget {
   final Strings? strings;
   final bool infoOpen;
   final Listenable wallpaperUpdates;
-  final Widget? board, searchBar, selectionBar, rightSidebar;
+  final Widget? board, searchBar, selectionBar, liveBanner, rightSidebar;
   final VoidCallback? onBack, onSearch, onRefresh;
-  final ValueChanged<BuildContext>? onMore;
+  final ValueChanged<BuildContext>? onVideoChat, onMore;
   final VoidCallback onInfo;
   final Widget history;
 
@@ -199,11 +204,13 @@ class DesktopChatShell extends StatelessWidget {
                           onBack: onBack,
                           onInfo: onInfo,
                           onSearch: onSearch,
+                          onVideoChat: onVideoChat,
                           onMore: onMore,
                           onRefresh: onRefresh,
                         ),
                         ?selectionBar,
                         ?searchBar,
+                        ChatBoardTransition(board: liveBanner),
                         ChatBoardTransition(board: board),
                         Expanded(child: history),
                       ],

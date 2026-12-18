@@ -1,0 +1,754 @@
+//! 本地单端口多房间 RTMP 1.0 推流接收服务（供 OBS 等外部直播软件推流转音视频通话摄像头画面）。
+use crate::{
+    rtmp_amf::{
+        AmfValue, decode_amf0_all, encode_null, encode_number, encode_object, encode_string,
+        parse_flv_video_header,
+    },
+    socket::{self, Updates},
+};
+use base64::Engine as _;
+use serde_json::{Value, json};
+use std::{
+    collections::HashMap,
+    net::SocketAddr,
+    sync::{Arc, Mutex},
+    time::{Instant, SystemTime, UNIX_EPOCH},
+};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::{TcpListener, TcpStream},
+    sync::oneshot,
+    task::JoinHandle,
+};
+
+#[derive(Clone)]
+pub struct RtmpConfig {
+    pub bind_ip: String,
+    pub requested_port: u16,
+    pub bitrate_kbps: u32,
+}
+
+impl Default for RtmpConfig {
+    fn default() -> Self {
+        Self {
+            bind_ip: "127.0.0.1".to_owned(),
+            requested_port: 0,
+            bitrate_kbps: 2500,
+        }
+    }
+}
+
+#[derive(Clone, Default)]
+pub struct RoomStreamStats {
+    pub publisher_connected: bool,
+    pub width: u32,
+    pub height: u32,
+    pub fps: f64,
+    pub bitrate_kbps: u32,
+    pub video_frames: u64,
+    pub audio_frames: u64,
+    pub keyframes: u64,
+    pub codec: String,
+    pub last_frame_ms: u64,
+}
+
+struct RoomRoute {
+    chat_id: String,
+    room_id: String,
+    stream_key: String,
+    stats: RoomStreamStats,
+    sps_pps: Vec<u8>,
+    latest_video_frame: Vec<u8>,
+}
+
+struct SharedState {
+    config: RtmpConfig,
+    running: bool,
+    bound_port: u16,
+    rooms: HashMap<String, RoomRoute>,
+    updates: Updates,
+    generation: u64,
+}
+
+impl SharedState {
+    fn status_json(&self, filter_chat_id: Option<&str>) -> Value {
+        let rooms: Vec<Value> = self
+            .rooms
+            .values()
+            .filter(|r| filter_chat_id.is_none_or(|id| r.chat_id == id))
+            .map(|r| {
+                let host = if self.config.bind_ip == "0.0.0.0" {
+                    "127.0.0.1"
+                } else {
+                    self.config.bind_ip.as_str()
+                };
+                let port_part = if self.bound_port > 0 {
+                    self.bound_port
+                } else {
+                    self.config.requested_port
+                };
+                let server_url = if port_part > 0 {
+                    format!("rtmp://{host}:{port_part}/{}", r.chat_id)
+                } else {
+                    format!("rtmp://{host}/{}", r.chat_id)
+                };
+                json!({
+                    "chatId": r.chat_id,
+                    "roomId": r.room_id,
+                    "serverUrl": server_url,
+                    "streamKey": r.stream_key,
+                    "publisherConnected": r.stats.publisher_connected,
+                    "width": r.stats.width,
+                    "height": r.stats.height,
+                    "fps": r.stats.fps,
+                    "bitrateKbps": r.stats.bitrate_kbps,
+                    "videoFrames": r.stats.video_frames,
+                    "audioFrames": r.stats.audio_frames,
+                    "keyframes": r.stats.keyframes,
+                    "codec": r.stats.codec,
+                    "lastFrameMs": r.stats.last_frame_ms,
+                })
+            })
+            .collect();
+        json!({
+            "running": self.running,
+            "bindIp": self.config.bind_ip,
+            "requestedPort": self.config.requested_port,
+            "boundPort": self.bound_port,
+            "bitrateKbps": self.config.bitrate_kbps,
+            "activeCallCount": self.rooms.len(),
+            "rooms": rooms,
+        })
+    }
+
+    fn emit_status(&self) {
+        let mut payload = self.status_json(None);
+        if let Some(obj) = payload.as_object_mut() {
+            obj.insert("@type".to_owned(), json!("updateRtmpStatus"));
+            obj.insert("generation".to_owned(), json!(self.generation));
+        }
+        socket::publish(&self.updates, payload);
+    }
+}
+
+pub struct RtmpServerManager {
+    state: Arc<Mutex<SharedState>>,
+    shutdown_tx: Option<oneshot::Sender<()>>,
+    server_task: Option<JoinHandle<()>>,
+}
+
+impl RtmpServerManager {
+    pub fn new(updates: Updates) -> Self {
+        Self {
+            state: Arc::new(Mutex::new(SharedState {
+                config: RtmpConfig::default(),
+                running: false,
+                bound_port: 0,
+                rooms: HashMap::new(),
+                updates,
+                generation: 0,
+            })),
+            shutdown_tx: None,
+            server_task: None,
+        }
+    }
+
+    pub fn set_generation(&self, generation: u64) {
+        if let Ok(mut s) = self.state.lock() {
+            s.generation = generation;
+        }
+    }
+
+    pub fn register_room(
+        &self,
+        chat_id: &str,
+        room_id: &str,
+        custom_key: Option<&str>,
+    ) -> Value {
+        let mut s = self.state.lock().unwrap();
+        let entry = s.rooms.entry(chat_id.to_owned()).or_insert_with(|| RoomRoute {
+            chat_id: chat_id.to_owned(),
+            room_id: room_id.to_owned(),
+            stream_key: generate_stream_key(),
+            stats: RoomStreamStats::default(),
+            sps_pps: Vec::new(),
+            latest_video_frame: Vec::new(),
+        });
+        entry.room_id = room_id.to_owned();
+        if let Some(key) = custom_key.map(str::trim).filter(|k| !k.is_empty()) {
+            entry.stream_key = key.to_owned();
+        }
+        s.emit_status();
+        s.status_json(Some(chat_id))
+    }
+
+    pub fn unregister_room(&mut self, chat_id: &str) -> Value {
+        let should_stop = {
+            let mut s = self.state.lock().unwrap();
+            s.rooms.remove(chat_id);
+            s.rooms.is_empty() && s.running
+        };
+        if should_stop {
+            self.stop();
+        } else {
+            self.state.lock().unwrap().emit_status();
+        }
+        self.status(None)
+    }
+
+    pub async fn configure(
+        &mut self,
+        bind_ip: Option<&str>,
+        port: Option<u16>,
+        bitrate_kbps: Option<u32>,
+        chat_id: Option<&str>,
+        stream_key: Option<&str>,
+        regenerate_key: bool,
+    ) -> Result<Value, String> {
+        let (was_running, addr_changed) = {
+            let mut s = self.state.lock().unwrap();
+            let mut changed = false;
+            if let Some(ip) = bind_ip.map(str::trim).filter(|v| !v.is_empty()) {
+                if ip.parse::<std::net::IpAddr>().is_err() {
+                    return Err("监听 IP 格式无效".to_owned());
+                }
+                if s.config.bind_ip != ip {
+                    s.config.bind_ip = ip.to_owned();
+                    changed = true;
+                }
+            }
+            if let Some(p) = port {
+                if s.config.requested_port != p {
+                    s.config.requested_port = p;
+                    changed = true;
+                }
+            }
+            if let Some(br) = bitrate_kbps {
+                s.config.bitrate_kbps = br.clamp(300, 20000);
+            }
+            if let Some(cid) = chat_id.filter(|v| !v.is_empty()) {
+                if let Some(room) = s.rooms.get_mut(cid) {
+                    if regenerate_key {
+                        room.stream_key = generate_stream_key();
+                    } else if let Some(k) = stream_key.map(str::trim).filter(|v| !v.is_empty()) {
+                        room.stream_key = k.to_owned();
+                    }
+                }
+            }
+            (s.running, changed)
+        };
+        if was_running && addr_changed {
+            self.stop();
+            self.start().await?;
+        } else {
+            self.state.lock().unwrap().emit_status();
+        }
+        Ok(self.status(chat_id))
+    }
+
+    pub async fn start(&mut self) -> Result<Value, String> {
+        if self.state.lock().unwrap().running {
+            return Ok(self.status(None));
+        }
+        let bind_addr: SocketAddr = {
+            let s = self.state.lock().unwrap();
+            format!("{}:{}", s.config.bind_ip, s.config.requested_port)
+                .parse()
+                .map_err(|_| "RTMP 监听地址格式无效".to_owned())?
+        };
+        let listener = TcpListener::bind(bind_addr)
+            .await
+            .map_err(|e| format!("无法启动本地 RTMP 服务：{e}"))?;
+        let local_port = listener
+            .local_addr()
+            .map_err(|e| format!("无法获取监听端口：{e}"))?
+            .port();
+
+        let (tx, mut rx) = oneshot::channel::<()>();
+        let state = self.state.clone();
+        {
+            let mut s = state.lock().unwrap();
+            s.running = true;
+            s.bound_port = local_port;
+            s.emit_status();
+        }
+        let task = tokio::spawn(async move {
+            loop {
+                tokio::select! {
+                    _ = &mut rx => break,
+                    accepted = listener.accept() => {
+                        match accepted {
+                            Ok((stream, _)) => {
+                                let st = state.clone();
+                                tokio::spawn(async move {
+                                    let _ = handle_rtmp_client(stream, st).await;
+                                });
+                            }
+                            Err(_) => break,
+                        }
+                    }
+                }
+            }
+        });
+        self.shutdown_tx = Some(tx);
+        self.server_task = Some(task);
+        Ok(self.status(None))
+    }
+
+    pub fn stop(&mut self) -> Value {
+        if let Some(tx) = self.shutdown_tx.take() {
+            let _ = tx.send(());
+        }
+        if let Some(task) = self.server_task.take() {
+            task.abort();
+        }
+        let mut s = self.state.lock().unwrap();
+        s.running = false;
+        s.bound_port = 0;
+        for room in s.rooms.values_mut() {
+            room.stats = RoomStreamStats::default();
+            room.sps_pps.clear();
+            room.latest_video_frame.clear();
+        }
+        s.emit_status();
+        s.status_json(None)
+    }
+
+    pub fn clear_all(&mut self) {
+        {
+            let mut s = self.state.lock().unwrap();
+            s.rooms.clear();
+        }
+        self.stop();
+    }
+
+    pub fn status(&self, chat_id: Option<&str>) -> Value {
+        self.state.lock().unwrap().status_json(chat_id)
+    }
+
+    pub fn read_latest_frame(&self, chat_id: &str) -> Value {
+        let s = self.state.lock().unwrap();
+        let Some(room) = s.rooms.get(chat_id) else {
+            return json!({"available": false});
+        };
+        let b64 = if room.latest_video_frame.is_empty() {
+            String::new()
+        } else {
+            base64::engine::general_purpose::STANDARD.encode(&room.latest_video_frame)
+        };
+        let sps_b64 = if room.sps_pps.is_empty() {
+            String::new()
+        } else {
+            base64::engine::general_purpose::STANDARD.encode(&room.sps_pps)
+        };
+        json!({
+            "available": room.stats.publisher_connected && !room.latest_video_frame.is_empty(),
+            "publisherConnected": room.stats.publisher_connected,
+            "width": room.stats.width,
+            "height": room.stats.height,
+            "fps": room.stats.fps,
+            "bitrateKbps": room.stats.bitrate_kbps,
+            "videoFrames": room.stats.video_frames,
+            "keyframes": room.stats.keyframes,
+            "codec": room.stats.codec,
+            "lastFrameMs": room.stats.last_frame_ms,
+            "spsPpsBase64": sps_b64,
+            "frameBase64": b64,
+        })
+    }
+}
+
+fn generate_stream_key() -> String {
+    format!("yh_{}", uuid::Uuid::new_v4().simple())
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64
+}
+
+#[derive(Default, Clone)]
+struct ChunkHeaderState {
+    timestamp: u32,
+    timestamp_delta: u32,
+    msg_len: usize,
+    msg_type_id: u8,
+    msg_stream_id: u32,
+    buffer: Vec<u8>,
+}
+
+async fn handle_rtmp_client(mut stream: TcpStream, state: Arc<Mutex<SharedState>>) -> std::io::Result<()> {
+    let mut c0 = [0u8; 1];
+    stream.read_exact(&mut c0).await?;
+    if c0[0] != 0x03 {
+        return Ok(());
+    }
+    let mut c1 = vec![0u8; 1536];
+    stream.read_exact(&mut c1).await?;
+
+    let mut s012 = Vec::with_capacity(1 + 1536 + 1536);
+    s012.push(0x03);
+    s012.extend_from_slice(&[0u8; 1536]);
+    s012.extend_from_slice(&c1);
+    stream.write_all(&s012).await?;
+
+    let mut c2 = vec![0u8; 1536];
+    stream.read_exact(&mut c2).await?;
+
+    let mut in_chunk_size: usize = 128;
+    let mut streams: HashMap<u32, ChunkHeaderState> = HashMap::new();
+    let mut current_app = String::new();
+    let mut published_chat: Option<String> = None;
+    let mut window_bytes: u64 = 0;
+    let mut window_frames: u64 = 0;
+    let mut window_start = Instant::now();
+
+    let result: std::io::Result<()> = async {
+        loop {
+            let mut b0 = [0u8; 1];
+            if stream.read_exact(&mut b0).await.is_err() {
+                break;
+            }
+            let fmt = (b0[0] >> 6) & 0x03;
+            let mut csid = (b0[0] & 0x3f) as u32;
+            if csid == 0 {
+                let mut b1 = [0u8; 1];
+                stream.read_exact(&mut b1).await?;
+                csid = 64 + b1[0] as u32;
+            } else if csid == 1 {
+                let mut b12 = [0u8; 2];
+                stream.read_exact(&mut b12).await?;
+                csid = 64 + b12[0] as u32 + 256 * b12[1] as u32;
+            }
+
+            let entry = streams.entry(csid).or_default();
+            let mut ts_field = 0u32;
+            match fmt {
+                0 => {
+                    let mut h = [0u8; 11];
+                    stream.read_exact(&mut h).await?;
+                    ts_field = ((h[0] as u32) << 16) | ((h[1] as u32) << 8) | h[2] as u32;
+                    entry.msg_len = ((h[3] as usize) << 16) | ((h[4] as usize) << 8) | h[5] as usize;
+                    entry.msg_type_id = h[6];
+                    entry.msg_stream_id = u32::from_le_bytes([h[7], h[8], h[9], h[10]]);
+                    entry.timestamp = ts_field;
+                }
+                1 => {
+                    let mut h = [0u8; 7];
+                    stream.read_exact(&mut h).await?;
+                    ts_field = ((h[0] as u32) << 16) | ((h[1] as u32) << 8) | h[2] as u32;
+                    entry.msg_len = ((h[3] as usize) << 16) | ((h[4] as usize) << 8) | h[5] as usize;
+                    entry.msg_type_id = h[6];
+                    entry.timestamp_delta = ts_field;
+                    entry.timestamp = entry.timestamp.wrapping_add(ts_field);
+                }
+                2 => {
+                    let mut h = [0u8; 3];
+                    stream.read_exact(&mut h).await?;
+                    ts_field = ((h[0] as u32) << 16) | ((h[1] as u32) << 8) | h[2] as u32;
+                    entry.timestamp_delta = ts_field;
+                    entry.timestamp = entry.timestamp.wrapping_add(ts_field);
+                }
+                _ => {
+                    if entry.buffer.is_empty() {
+                        entry.timestamp = entry.timestamp.wrapping_add(entry.timestamp_delta);
+                    }
+                }
+            }
+            if ts_field == 0x00ff_ffff {
+                let mut ext = [0u8; 4];
+                stream.read_exact(&mut ext).await?;
+                entry.timestamp = u32::from_be_bytes(ext);
+            }
+            if entry.msg_len > 8 * 1024 * 1024 {
+                break;
+            }
+            let remaining = entry.msg_len.saturating_sub(entry.buffer.len());
+            let to_read = remaining.min(in_chunk_size);
+            if to_read > 0 {
+                let start_len = entry.buffer.len();
+                entry.buffer.resize(start_len + to_read, 0);
+                stream.read_exact(&mut entry.buffer[start_len..]).await?;
+            }
+            if entry.buffer.len() < entry.msg_len {
+                continue;
+            }
+            let msg_type = entry.msg_type_id;
+            let payload = std::mem::take(&mut entry.buffer);
+
+            match msg_type {
+                1 if payload.len() >= 4 => {
+                    let size = u32::from_be_bytes([payload[0], payload[1], payload[2], payload[3]]) as usize;
+                    in_chunk_size = size.clamp(128, 1024 * 1024);
+                }
+                20 => {
+                    let values = decode_amf0_all(&payload);
+                    let cmd = values.first().and_then(AmfValue::as_str).unwrap_or_default();
+                    let tx_id = values.get(1).and_then(AmfValue::as_f64).unwrap_or(0.0);
+                    match cmd {
+                        "connect" => {
+                            if let Some(obj) = values.get(2).and_then(AmfValue::as_obj) {
+                                if let Some(app) = obj.get("app").and_then(AmfValue::as_str) {
+                                    current_app = app.trim_matches('/').to_owned();
+                                }
+                            }
+                            send_window_ack(&mut stream, 2_500_000).await?;
+                            send_peer_bandwidth(&mut stream, 2_500_000).await?;
+                            send_set_chunk_size(&mut stream, 4096).await?;
+                            send_connect_result(&mut stream, tx_id).await?;
+                        }
+                        "releaseStream" | "FCPublish" | "FCUnpublish" => {
+                            send_simple_result(&mut stream, tx_id, None).await?;
+                        }
+                        "createStream" => {
+                            send_simple_result(&mut stream, tx_id, Some(1.0)).await?;
+                        }
+                        "publish" => {
+                            let raw_key = values
+                                .get(3)
+                                .and_then(AmfValue::as_str)
+                                .unwrap_or_default()
+                                .split('?')
+                                .next()
+                                .unwrap_or_default()
+                                .trim();
+                            let accepted = {
+                                let mut s = state.lock().unwrap();
+                                if let Some(room) = s.rooms.get_mut(&current_app) {
+                                    if room.stream_key == raw_key {
+                                        room.stats.publisher_connected = true;
+                                        room.stats.last_frame_ms = now_ms();
+                                        s.emit_status();
+                                        true
+                                    } else {
+                                        false
+                                    }
+                                } else {
+                                    false
+                                }
+                            };
+                            if accepted {
+                                published_chat = Some(current_app.clone());
+                                send_on_status(&mut stream, "status", "NetStream.Publish.Start", "Start publishing").await?;
+                            } else {
+                                send_on_status(&mut stream, "error", "NetStream.Publish.BadName", "Invalid room or stream key").await?;
+                                break;
+                            }
+                        }
+                        "deleteStream" => break,
+                        _ => {}
+                    }
+                }
+                18 => {
+                    if let Some(chat_id) = &published_chat {
+                        let vals = decode_amf0_all(&payload);
+                        for v in &vals {
+                            if let Some(meta) = v.as_obj() {
+                                let mut s = state.lock().unwrap();
+                                if let Some(room) = s.rooms.get_mut(chat_id) {
+                                    if let Some(w) = meta.get("width").and_then(AmfValue::as_f64) { room.stats.width = w as u32; }
+                                    if let Some(h) = meta.get("height").and_then(AmfValue::as_f64) { room.stats.height = h as u32; }
+                                    if let Some(f) = meta.get("framerate").and_then(AmfValue::as_f64) { room.stats.fps = (f * 10.0).round() / 10.0; }
+                                    if let Some(br) = meta.get("videodatarate").and_then(AmfValue::as_f64) { room.stats.bitrate_kbps = br as u32; }
+                                    s.emit_status();
+                                }
+                            }
+                        }
+                    }
+                }
+                9 => {
+                    if let Some(chat_id) = &published_chat {
+                        window_bytes += payload.len() as u64;
+                        window_frames += 1;
+                        let info = parse_flv_video_header(&payload);
+                        let elapsed = window_start.elapsed().as_secs_f64();
+                        let should_emit = elapsed >= 1.0;
+                        let mut s = state.lock().unwrap();
+                        if let Some(room) = s.rooms.get_mut(chat_id) {
+                            room.stats.video_frames += 1;
+                            room.stats.last_frame_ms = now_ms();
+                            if let Some(v) = info {
+                                room.stats.codec = match v.codec_id {
+                                    7 => "H.264".to_owned(),
+                                    12 => "HEVC".to_owned(),
+                                    _ => format!("FLV-{}", v.codec_id),
+                                };
+                                if v.keyframe { room.stats.keyframes += 1; }
+                                if v.codec_id == 7 && v.avc_packet_type == 0 {
+                                    room.sps_pps = payload;
+                                } else {
+                                    room.latest_video_frame = payload;
+                                }
+                            }
+                            if should_emit {
+                                room.stats.fps = ((window_frames as f64 / elapsed) * 10.0).round() / 10.0;
+                                room.stats.bitrate_kbps = ((window_bytes as f64 * 8.0 / 1000.0) / elapsed) as u32;
+                                window_bytes = 0;
+                                window_frames = 0;
+                                window_start = Instant::now();
+                                s.emit_status();
+                            }
+                        }
+                    }
+                }
+                8 => {
+                    if let Some(chat_id) = &published_chat {
+                        window_bytes += payload.len() as u64;
+                        let mut s = state.lock().unwrap();
+                        if let Some(room) = s.rooms.get_mut(chat_id) {
+                            room.stats.audio_frames += 1;
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+    .await;
+
+    if let Some(chat_id) = published_chat {
+        let mut s = state.lock().unwrap();
+        if let Some(room) = s.rooms.get_mut(&chat_id) {
+            room.stats.publisher_connected = false;
+            room.latest_video_frame.clear();
+            s.emit_status();
+        }
+    }
+    result
+}
+
+async fn write_rtmp_message(
+    stream: &mut TcpStream,
+    csid: u8,
+    msg_type_id: u8,
+    msg_stream_id: u32,
+    payload: &[u8],
+) -> std::io::Result<()> {
+    let mut header = Vec::with_capacity(12);
+    header.push(csid & 0x3f);
+    header.extend_from_slice(&[0, 0, 0]);
+    let len = payload.len();
+    header.push(((len >> 16) & 0xff) as u8);
+    header.push(((len >> 8) & 0xff) as u8);
+    header.push((len & 0xff) as u8);
+    header.push(msg_type_id);
+    header.extend_from_slice(&msg_stream_id.to_le_bytes());
+    stream.write_all(&header).await?;
+    stream.write_all(payload).await
+}
+
+async fn send_window_ack(stream: &mut TcpStream, size: u32) -> std::io::Result<()> {
+    write_rtmp_message(stream, 2, 5, 0, &size.to_be_bytes()).await
+}
+
+async fn send_peer_bandwidth(stream: &mut TcpStream, size: u32) -> std::io::Result<()> {
+    let mut p = Vec::with_capacity(5);
+    p.extend_from_slice(&size.to_be_bytes());
+    p.push(2);
+    write_rtmp_message(stream, 2, 6, 0, &p).await
+}
+
+async fn send_set_chunk_size(stream: &mut TcpStream, size: u32) -> std::io::Result<()> {
+    write_rtmp_message(stream, 2, 1, 0, &size.to_be_bytes()).await
+}
+
+async fn send_connect_result(stream: &mut TcpStream, tx_id: f64) -> std::io::Result<()> {
+    let mut body = Vec::new();
+    encode_string(&mut body, "_result");
+    encode_number(&mut body, tx_id);
+    encode_object(&mut body, &[("fmsVer", AmfValue::String("FMS/3,0,1,123".into())), ("capabilities", AmfValue::Number(31.0))]);
+    encode_object(&mut body, &[
+        ("level", AmfValue::String("status".into())),
+        ("code", AmfValue::String("NetConnection.Connect.Success".into())),
+        ("description", AmfValue::String("Connection succeeded.".into())),
+        ("objectEncoding", AmfValue::Number(0.0)),
+    ]);
+    write_rtmp_message(stream, 3, 20, 0, &body).await
+}
+
+async fn send_simple_result(stream: &mut TcpStream, tx_id: f64, value: Option<f64>) -> std::io::Result<()> {
+    let mut body = Vec::new();
+    encode_string(&mut body, "_result");
+    encode_number(&mut body, tx_id);
+    encode_null(&mut body);
+    if let Some(v) = value { encode_number(&mut body, v); } else { encode_null(&mut body); }
+    write_rtmp_message(stream, 3, 20, 0, &body).await
+}
+
+async fn send_on_status(stream: &mut TcpStream, level: &str, code: &str, description: &str) -> std::io::Result<()> {
+    let mut body = Vec::new();
+    encode_string(&mut body, "onStatus");
+    encode_number(&mut body, 0.0);
+    encode_null(&mut body);
+    encode_object(&mut body, &[
+        ("level", AmfValue::String(level.into())),
+        ("code", AmfValue::String(code.into())),
+        ("description", AmfValue::String(description.into())),
+    ]);
+    write_rtmp_message(stream, 5, 20, 1, &body).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::VecDeque;
+
+    #[tokio::test]
+    async fn single_port_multiplexes_rooms_and_auto_stops_when_all_calls_end() {
+        let updates = Arc::new(Mutex::new(VecDeque::new()));
+        let mut mgr = RtmpServerManager::new(updates);
+        mgr.register_room("group_100", "room_a", Some("key_a"));
+        mgr.register_room("group_200", "room_b", Some("key_b"));
+
+        let started = mgr.start().await.expect("start rtmp");
+        assert_eq!(started["running"], true);
+        let port = started["boundPort"].as_u64().unwrap() as u16;
+        assert!(port > 0);
+
+        let mut client = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+        let mut c01 = vec![0x03];
+        c01.extend_from_slice(&vec![0x11; 1536]);
+        client.write_all(&c01).await.unwrap();
+        let mut s012 = vec![0u8; 1 + 1536 + 1536];
+        client.read_exact(&mut s012).await.unwrap();
+        assert_eq!(s012[0], 0x03);
+        client.write_all(&vec![0x22; 1536]).await.unwrap();
+
+        let mut connect_body = Vec::new();
+        encode_string(&mut connect_body, "connect");
+        encode_number(&mut connect_body, 1.0);
+        encode_object(&mut connect_body, &[("app", AmfValue::String("group_100".into()))]);
+        write_rtmp_message(&mut client, 3, 20, 0, &connect_body).await.unwrap();
+
+        let mut pub_body = Vec::new();
+        encode_string(&mut pub_body, "publish");
+        encode_number(&mut pub_body, 2.0);
+        encode_null(&mut pub_body);
+        encode_string(&mut pub_body, "key_a");
+        encode_string(&mut pub_body, "live");
+        write_rtmp_message(&mut client, 4, 20, 1, &pub_body).await.unwrap();
+
+        let video_tag = vec![0x17, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x65, 0x88];
+        write_rtmp_message(&mut client, 6, 9, 1, &video_tag).await.unwrap();
+
+        tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+        let frame = mgr.read_latest_frame("group_100");
+        assert_eq!(frame["publisherConnected"], true);
+        assert_eq!(frame["available"], true);
+        assert_eq!(frame["codec"], "H.264");
+        assert_eq!(frame["keyframes"], 1);
+        assert_eq!(mgr.read_latest_frame("group_200")["publisherConnected"], false);
+
+        let after_one = mgr.unregister_room("group_100");
+        assert_eq!(after_one["running"], true);
+        assert_eq!(after_one["activeCallCount"], 1);
+
+        let after_all = mgr.unregister_room("group_200");
+        assert_eq!(after_all["running"], false);
+        assert_eq!(after_all["boundPort"], 0);
+        assert_eq!(after_all["activeCallCount"], 0);
+    }
+}

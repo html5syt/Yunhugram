@@ -184,6 +184,7 @@ class _ChatBoardsPageState extends State<ChatBoardsPage> {
       supported: true,
       pending: false,
       uploadId: null,
+      call: null,
     );
   }
 

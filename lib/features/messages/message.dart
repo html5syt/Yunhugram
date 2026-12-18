@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import '../live/live_models.dart';
 import 'attachment_kind.dart';
 import 'bubbles/chat_html.dart';
 
@@ -28,6 +29,7 @@ typedef ChatMessage = ({
   bool supported,
   bool pending,
   String? uploadId,
+  ChatCallInfo? call,
 });
 
 ChatMessage parseChatMessage(
@@ -122,6 +124,9 @@ ChatMessage parseChatMessage(
   final a2ui = !local && kind == 14
       ? (content?['form'] as String?, text)
       : null;
+  final call = !local && kind is int
+      ? parseChatCallInfo(kind, content)
+      : null;
   return (
     id: data['msgId'] as String,
     sequence: (data['msgSeq'] as num).toInt(),
@@ -147,9 +152,10 @@ ChatMessage parseChatMessage(
     edited: ((data['editTimestamp'] as num?) ?? 0) > 0,
     outgoing: data['direction'] == 'right',
     recalled: (data['recallTimestamp'] as num) > 0,
-    supported: kind == 1 || isPost || kind == 9 || markdown != null || html != null || a2ui != null || media != null || text.trim().isNotEmpty,
+    supported: kind == 1 || isPost || kind == 9 || call != null || markdown != null || html != null || a2ui != null || media != null || text.trim().isNotEmpty,
     pending: false,
     uploadId: null,
+    call: call,
   );
 }
 
