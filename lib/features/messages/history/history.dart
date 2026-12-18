@@ -93,8 +93,43 @@ class MessageHistory extends StatefulWidget {
   State<MessageHistory> createState() => MessageHistoryState();
 }
 
+class _RecallCollapseGap {
+  _RecallCollapseGap({
+    required TickerProvider vsync,
+    required this._initialHeight,
+    required VoidCallback onDone,
+  }) :        controller = AnimationController(
+         vsync: vsync,
+         duration: const Duration(milliseconds: 380),
+       ) {
+    animation = Tween<double>(begin: 1.0, end: 0.0).animate(
+      CurvedAnimation(
+        parent: controller,
+        curve: const Interval(0.15, 1.0, curve: Curves.easeOutCubic),
+      ),
+    );
+    controller.addStatusListener((status) {
+      if (status == AnimationStatus.completed) onDone();
+    });
+    controller.forward();
+  }
+
+  final AnimationController controller;
+  late final Animation<double> animation;
+  double _initialHeight;
+
+  double get height => (_initialHeight * animation.value).clamp(0.0, 2000.0);
+
+  void absorb(double extraHeight) {
+    _initialHeight = height + extraHeight;
+    controller.forward(from: 0.0);
+  }
+
+  void dispose() => controller.dispose();
+}
+
 class MessageHistoryState extends State<MessageHistory>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   final _knownMessageIds = <String>{};
   final _freshMessageIds = <String>{};
   bool _historyPrimed = false;
@@ -110,6 +145,9 @@ class MessageHistoryState extends State<MessageHistory>
   final _itemKeys = <String, GlobalKey>{};
   final _itemBounds = <String, Rect>{};
   final _particles = RecallParticleController();
+  List<String> _lastRenderedIds = const [];
+  final _topCollapseGaps = <String, _RecallCollapseGap>{};
+  _RecallCollapseGap? _bottomCollapseGap;
   String? _rangeLineTargetId;
   Offset? _marqueeOrigin;
   Offset? _marqueeCurrent;
@@ -152,6 +190,84 @@ class MessageHistoryState extends State<MessageHistory>
     return found;
   }
 
+  void _clearCollapseGaps() {
+    for (final gap in _topCollapseGaps.values) {
+      gap.dispose();
+    }
+    _topCollapseGaps.clear();
+    _bottomCollapseGap?.dispose();
+    _bottomCollapseGap = null;
+  }
+
+  void _scheduleCollapseGaps(List<String> recalledIds, Map<String, double> heights) {
+    if (_lastRenderedIds.isEmpty || heights.isEmpty) return;
+    final recalledSet = recalledIds.toSet();
+    final byAnchor = <String?, double>{};
+    for (var i = 0; i < _lastRenderedIds.length; i++) {
+      final id = _lastRenderedIds[i];
+      if (!recalledSet.contains(id)) continue;
+      final h = heights[id] ?? 0.0;
+      if (h <= 0.5) continue;
+      // 反向列表下标 0 在底部；向下寻找最近未撤回的下方消息作为锚点，在其上方收缩空隙。
+      String? belowId;
+      for (var j = i - 1; j >= 0; j--) {
+        final candidate = _lastRenderedIds[j];
+        if (!recalledSet.contains(candidate)) {
+          belowId = candidate;
+          break;
+        }
+      }
+      byAnchor[belowId] = (byAnchor[belowId] ?? 0.0) + h;
+    }
+    if (byAnchor.isEmpty) return;
+    for (final entry in byAnchor.entries) {
+      final anchor = entry.key;
+      final height = entry.value.clamp(0.0, 1200.0);
+      if (height <= 0.5) continue;
+      if (anchor == null) {
+        final existing = _bottomCollapseGap;
+        if (existing != null) {
+          existing.absorb(height);
+        } else {
+          late final _RecallCollapseGap created;
+          created = _RecallCollapseGap(
+            vsync: this,
+            initialHeight: height,
+            onDone: () {
+              if (!mounted || !identical(_bottomCollapseGap, created)) return;
+              setState(() {
+                _bottomCollapseGap = null;
+              });
+              created.dispose();
+            },
+          );
+          _bottomCollapseGap = created;
+        }
+      } else {
+        final existing = _topCollapseGaps[anchor];
+        if (existing != null) {
+          existing.absorb(height);
+        } else {
+          late final _RecallCollapseGap created;
+          created = _RecallCollapseGap(
+            vsync: this,
+            initialHeight: height,
+            onDone: () {
+              if (!mounted || !identical(_topCollapseGaps[anchor], created)) {
+                return;
+              }
+              setState(() {
+                _topCollapseGaps.remove(anchor);
+              });
+              created.dispose();
+            },
+          );
+          _topCollapseGaps[anchor] = created;
+        }
+      }
+    }
+  }
+
   void _onLiveRecalled() {
     if (!mounted) return;
     final ids = widget.model.liveRecalledIds.value;
@@ -163,11 +279,16 @@ class MessageHistoryState extends State<MessageHistory>
         _stackKey.currentContext?.findRenderObject() as RenderBox?;
     final isTest =
         WidgetsBinding.instance.runtimeType.toString().contains('Test');
+    final collapsedHeights = <String, double>{};
     for (final id in ids) {
       final cachedRect = _itemBounds.remove(id);
-      final bubble = _findRenderBubble(
-        _itemKeys[id]?.currentContext?.findRenderObject(),
-      );
+      final rowRo = _itemKeys[id]?.currentContext?.findRenderObject();
+      if (rowRo is RenderBox && rowRo.attached && rowRo.hasSize && rowRo.size.height > 0) {
+        collapsedHeights[id] = rowRo.size.height;
+      } else if (cachedRect != null && cachedRect.height > 0) {
+        collapsedHeights[id] = cachedRect.height;
+      }
+      final bubble = _findRenderBubble(rowRo);
       if (!isTest &&
           stackBox != null &&
           stackBox.attached &&
@@ -218,6 +339,7 @@ class MessageHistoryState extends State<MessageHistory>
         );
       }
     }
+    _scheduleCollapseGaps(ids, collapsedHeights);
   }
 
   /// 计算当前应展示行内横线「选择到这里」的目标消息编号：
@@ -480,6 +602,8 @@ class MessageHistoryState extends State<MessageHistory>
       widget.model.liveRecalledIds.addListener(_onLiveRecalled);
       _itemKeys.clear();
       _itemBounds.clear();
+      _lastRenderedIds = const [];
+      _clearCollapseGaps();
       _warmedOlder = false;
       _lastTopSeq = widget.model.messages.firstOrNull?.sequence;
       _pendingUnread.value = 0;
@@ -588,6 +712,7 @@ class MessageHistoryState extends State<MessageHistory>
     widget.jumpToMessageIndex?.removeListener(_onJumpRequest);
     widget.model.removeListener(_onModelChanged);
     widget.model.liveRecalledIds.removeListener(_onLiveRecalled);
+    _clearCollapseGaps();
     _particles.dispose();
     _scroll.dispose();
     _showPageDown.dispose();
@@ -625,6 +750,7 @@ class MessageHistoryState extends State<MessageHistory>
           }
         }
       }
+      _lastRenderedIds = [for (final m in messages) m.id];
       final rows = model.historyRows;
       final now = DateTime.now();
       final desktop = widget.desktop;
@@ -672,6 +798,13 @@ class MessageHistoryState extends State<MessageHistory>
                 // 倒序列表把首段固定在底边，历史消息可以从它后方滚过。
                 if (widget.input case final input?)
                   PinnedHeaderSliver(child: input),
+                if (_bottomCollapseGap case final bottomGap?)
+                  SliverToBoxAdapter(
+                    child: AnimatedBuilder(
+                      animation: bottomGap.animation,
+                      builder: (_, _) => SizedBox(height: bottomGap.height),
+                    ),
+                  ),
                 if (messages.isEmpty)
                   _sampleContent(
                     SliverFillRemaining(

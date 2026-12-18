@@ -13,6 +13,7 @@ import '../../../ui/progress.dart';
 import '../../../ui/theme/theme.dart';
 import '../attachment_kind.dart';
 import '../media/bubble_content.dart';
+import '../media/desktop_media_window.dart';
 import '../media/export.dart';
 import '../media/photo.dart';
 import '../media/page.dart';
@@ -39,7 +40,15 @@ Future<void> openChatVideo(
     await openChatMedia(context, s, media, details: details);
     return;
   }
-  // 直接在当前进程内以半透明深色全屏层播放，避免拉起第二个 Flutter 进程导致的白屏转圈与启动卡顿。
+  if (desktop) {
+    final opened = await openNativeMediaViewer(
+      media: media,
+      strings: s,
+      details: details,
+      isVideo: true,
+    );
+    if (opened || !context.mounted) return;
+  }
   await navigator.push<void>(
     PageRouteBuilder(
       opaque: !desktop,

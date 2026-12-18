@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/client.dart';
 import '../../../l10n/strings.dart';
@@ -12,6 +14,7 @@ import '../attachment_kind.dart';
 import '../bubbles/bubble_markdown.dart';
 import '../../../ui/desktop/desktop_box.dart';
 import '../../../ui/progress.dart';
+import '../../../ui/theme/preferences.dart';
 import '../../../ui/theme/theme.dart';
 import '../../profile/subpage.dart';
 import '../controller.dart';
@@ -119,6 +122,45 @@ class _Surface extends StatefulWidget {
 
 class _SurfaceState extends State<_Surface> {
   final _fields = <String, TextEditingController>{};
+  final _recognizers = <TapGestureRecognizer>[];
+
+  void _clearRecognizers() {
+    for (final r in _recognizers) {
+      r.dispose();
+    }
+    _recognizers.clear();
+  }
+
+  TapGestureRecognizer? _linkRecognizer(String href) {
+    final uri = parseChatLinkHref(href);
+    if (uri == null) return null;
+    final r = TapGestureRecognizer()
+      ..onTap = () => _openLink(uri);
+    _recognizers.add(r);
+    return r;
+  }
+
+  Future<void> _openLink(Uri uri) async {
+    final ask = TgPreferences.readOf(context).confirmBeforeOpenLinks;
+    if (ask) {
+      final ok = await confirmTg(
+        context,
+        widget.s,
+        widget.s('openChatLink'),
+        uri.toString(),
+        action: 'openChatLink',
+      );
+      if (!ok || !mounted) return;
+    }
+    if (!await launchUrl(uri, mode: LaunchMode.externalApplication) &&
+        mounted) {
+      await noticeTg(
+        context,
+        widget.s,
+        widget.s('openChatLinkFailed'),
+      );
+    }
+  }
   final _sliders = <String, double>{};
   final _choices = <String, String>{};
   final _checks = <String, Object?>{};
@@ -462,19 +504,41 @@ class _SurfaceState extends State<_Surface> {
           weight: size >= 16.5 ? FontWeight.w600 : FontWeight.w400,
         );
         final rawText = _text(node['text']);
-        return Text.rich(
-          buildInlineMarkdownSpan(
+        final directHref = _text(node['href'] ?? node['url']).trim();
+        final directUri = directHref.isEmpty
+            ? null
+            : parseChatLinkHref(directHref);
+        final textWidget = Text.rich(
+          buildInteractiveMarkdownSpan(
             rawText,
-            baseStyle,
+            directUri != null
+                ? baseStyle.copyWith(
+                    color: p.accentText,
+                    decoration: TextDecoration.underline,
+                    decorationColor: p.accentText,
+                  )
+                : baseStyle,
             linkColor: p.accentText,
             codeBackground: p.groupedSurface,
+            recognizerFor: _linkRecognizer,
           ),
         );
+        if (directUri != null) {
+          return MouseRegion(
+            cursor: SystemMouseCursors.click,
+            child: GestureDetector(
+              onTap: () => _openLink(directUri),
+              child: textWidget,
+            ),
+          );
+        }
+        return textWidget;
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    _clearRecognizers();
     final p = TgTheme.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -497,6 +561,7 @@ class _SurfaceState extends State<_Surface> {
 
   @override
   void dispose() {
+    _clearRecognizers();
     for (final field in _fields.values) {
       field.dispose();
     }

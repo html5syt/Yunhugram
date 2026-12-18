@@ -1,6 +1,8 @@
 import 'dart:convert';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/painting.dart';
+import 'package:flutter/services.dart';
 import 'package:markdown/markdown.dart' as md;
 
 /// 气泡正文中一段可点击链接的字符区间与目标地址。
@@ -199,26 +201,68 @@ TextSpan buildInlineMarkdownSpan(
   return TextSpan(style: baseStyle, children: children);
 }
 
+/// 将 A2UI 或富文本卡片中的 Markdown 转为可点击的 `TextSpan`，支持行内链接与裸网址。
+TextSpan buildInteractiveMarkdownSpan(
+  String source,
+  TextStyle baseStyle, {
+  required Color linkColor,
+  required Color codeBackground,
+  required GestureRecognizer? Function(String href) recognizerFor,
+  int maxRunes = 8000,
+}) {
+  final normalized = normalizeMarkdownLinks(source);
+  final clipped = normalized.runes.length > maxRunes
+      ? '${String.fromCharCodes(normalized.runes.take(maxRunes))}…'
+      : normalized;
+  final nodes = md.Document(
+    extensionSet: md.ExtensionSet.gitHubFlavored,
+    encodeHtml: false,
+  ).parseLines(const LineSplitter().convert(clipped));
+  final builder = _SpanCollector(
+    linkColor: linkColor,
+    codeBg: codeBackground,
+    recognizerFor: recognizerFor,
+  );
+  final children = <InlineSpan>[];
+  for (var i = 0; i < nodes.length; i++) {
+    if (i > 0) children.add(builder.literal('\n'));
+    children.add(builder.node(nodes[i], 0));
+  }
+  if (children.isEmpty) {
+    return TextSpan(text: clipped, style: baseStyle);
+  }
+  return TextSpan(style: baseStyle, children: children);
+}
+
 class _SpanCollector {
   _SpanCollector({
     required this.linkColor,
     required this.codeBg,
     this.inline = false,
+    this.recognizerFor,
   });
 
   final Color linkColor;
   final Color codeBg;
   final bool inline;
+  final GestureRecognizer? Function(String href)? recognizerFor;
   final links = <BubbleLinkRange>[];
   int _offset = 0;
 
   TextSpan literal(String text, {TextStyle? style, String? href}) {
     final start = _offset;
     _offset += text.length;
+    GestureRecognizer? recognizer;
     if (href != null && text.isNotEmpty) {
       links.add((start: start, end: _offset, href: href));
+      recognizer = recognizerFor?.call(href);
     }
-    return TextSpan(text: text, style: style);
+    return TextSpan(
+      text: text,
+      style: style,
+      recognizer: recognizer,
+      mouseCursor: recognizer != null ? SystemMouseCursors.click : null,
+    );
   }
 
   InlineSpan node(md.Node node, int depth, {String? activeHref}) {

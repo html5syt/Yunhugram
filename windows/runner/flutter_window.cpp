@@ -597,8 +597,8 @@ bool FlutterWindow::OnCreate() {
   HWND hwnd = GetHandle();
   if (hwnd) {
     if (is_fullscreen_overlay_) {
-      // 无边框置顶全屏悬浮覆盖当前显示器，与原生图片查看器体验一致。
-      SetWindowLongPtrW(hwnd, GWL_STYLE, WS_POPUP | WS_VISIBLE);
+      // 无边框置顶全屏悬浮覆盖当前显示器，保持隐藏直至首帧绘制完成，避免白屏闪烁。
+      SetWindowLongPtrW(hwnd, GWL_STYLE, WS_POPUP);
       SetWindowLongPtrW(hwnd, GWL_EXSTYLE, WS_EX_TOPMOST);
       POINT cursor{};
       GetCursorPos(&cursor);
@@ -610,7 +610,7 @@ bool FlutterWindow::OnCreate() {
         r = mi.rcMonitor;
       }
       SetWindowPos(hwnd, HWND_TOPMOST, r.left, r.top, r.right - r.left,
-                   r.bottom - r.top, SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+                   r.bottom - r.top, SWP_FRAMECHANGED | SWP_NOACTIVATE);
       is_maximized_ = false;
     } else {
       // Extend 1px top frame for DWM shadow and rounded corners without standard caption.
@@ -813,6 +813,17 @@ bool FlutterWindow::OnCreate() {
 
   flutter_controller_->engine()->SetNextFrameCallback([this]() {
     this->Show();
+    if (is_fullscreen_overlay_) {
+      HWND hwnd = GetHandle();
+      if (hwnd) {
+        SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0,
+                     SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+        SetForegroundWindow(hwnd);
+      }
+      if (child_hwnd_) {
+        SetFocus(child_hwnd_);
+      }
+    }
   });
 
   flutter_controller_->ForceRedraw();
@@ -910,6 +921,18 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     case kTrayCallbackMessage:
       if (!is_secondary_window_ && tray_.HandleTrayMessage(wparam, lparam)) {
         return 0;
+      }
+      break;
+
+    case WM_ERASEBKGND:
+      if (is_fullscreen_overlay_) {
+        HDC hdc = reinterpret_cast<HDC>(wparam);
+        RECT rc{};
+        GetClientRect(hwnd, &rc);
+        HBRUSH brush = CreateSolidBrush(RGB(10, 12, 16));
+        FillRect(hdc, &rc, brush);
+        DeleteObject(brush);
+        return 1;
       }
       break;
 

@@ -179,7 +179,6 @@ class DesktopChatInfoSidebar extends StatelessWidget {
                         if (value == null) return const SizedBox.shrink();
                         return TgDetailRow(
                           title: strings('chatBoard'),
-                          subtitle: (value['content'] as String?) ?? '',
                           leading: TgIcon(
                             'msg_pin',
                             size: 20,

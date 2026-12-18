@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:html/dom.dart' as dom;
 import 'package:html/parser.dart' as html_parser;
@@ -7,12 +8,14 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../l10n/strings.dart';
 import '../../../ui/dialogs.dart';
+import '../../../ui/theme/preferences.dart';
 import '../../../ui/theme/theme.dart';
 import '../attachment_kind.dart';
+import 'bubble_markdown.dart';
 
 /// 安全富文本 HTML 渲染器（用于群看板 HTML 与 HTML 富消息）：
 /// 完整解析常见内联 CSS、`<style>` 样式表、Flex 布局、卡片背景/圆角/阴影、表格与 `<img>` 头像图片，绝不执行脚本。
-class ChatHtmlRichView extends StatelessWidget {
+class ChatHtmlRichView extends StatefulWidget {
   const ChatHtmlRichView({
     required this.source,
     required this.strings,
@@ -24,6 +27,11 @@ class ChatHtmlRichView extends StatelessWidget {
   final String source, author, subtitle;
   final Strings strings;
 
+  @override
+  State<ChatHtmlRichView> createState() => _ChatHtmlRichViewState();
+}
+
+class _ChatHtmlRichViewState extends State<ChatHtmlRichView> {
   static const _ignored = {
     'script',
     'noscript',
@@ -36,12 +44,67 @@ class ChatHtmlRichView extends StatelessWidget {
     'title',
     'head',
   };
+  static final _bareUrlPattern = RegExp(r'https?://[^\s<>()\[\]"]+');
+
+  final _recognizers = <TapGestureRecognizer>[];
+
+  Strings get strings => widget.strings;
+  String get author => widget.author;
+  String get subtitle => widget.subtitle;
+
+  void _clearRecognizers() {
+    for (final r in _recognizers) {
+      r.dispose();
+    }
+    _recognizers.clear();
+  }
+
+  TapGestureRecognizer _linkRecognizer(BuildContext context, Uri uri) {
+    final r = TapGestureRecognizer()
+      ..onTap = () => _openLink(context, uri);
+    _recognizers.add(r);
+    return r;
+  }
+
+  Future<void> _openLink(BuildContext context, Uri uri) async {
+    final ask = TgPreferences.readOf(context).confirmBeforeOpenLinks;
+    if (ask) {
+      final ok = await confirmTg(
+        context,
+        strings,
+        strings('openChatLink'),
+        uri.toString(),
+        action: 'openChatLink',
+      );
+      if (!ok || !context.mounted) return;
+    }
+    if (!await launchUrl(uri, mode: LaunchMode.externalApplication) &&
+        context.mounted) {
+      await noticeTg(context, strings, strings('openChatLinkFailed'));
+    }
+  }
+
+  Uri? _resolveElementHref(dom.Element el) =>
+      parseChatLinkHref(
+        el.attributes['href'] ??
+            el.attributes['data-href'] ??
+            el.attributes['data-url'],
+      );
+
+  @override
+  void dispose() {
+    _clearRecognizers();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
+    _clearRecognizers();
     final palette = TgTheme.of(context);
     const limit = 256 * 1024;
-    final clipped = source.length > limit ? source.substring(0, limit) : source;
+    final clipped = widget.source.length > limit
+        ? widget.source.substring(0, limit)
+        : widget.source;
     final doc = html_parser.parse(clipped);
     final rules = _parseStyleSheets(doc);
     final body = doc.body;
@@ -252,13 +315,54 @@ class ChatHtmlRichView extends StatelessWidget {
     TgPalette palette,
     _CssStyle inherited,
     List<InlineSpan> out,
-    int depth,
-  ) {
+    int depth, {
+    Uri? activeLink,
+  }) {
     if (depth >= 24) return;
     if (node is dom.Text) {
       final clean = node.data.replaceAll(RegExp(r'\s+'), ' ');
-      if (clean.isNotEmpty) {
-        out.add(TextSpan(text: clean, style: inherited.toTextStyle()));
+      if (clean.isEmpty) return;
+      final base = inherited.toTextStyle();
+      if (activeLink != null) {
+        out.add(
+          TextSpan(
+            text: clean,
+            style: base,
+            recognizer: _linkRecognizer(context, activeLink),
+            mouseCursor: SystemMouseCursors.click,
+          ),
+        );
+        return;
+      }
+      var cursor = 0;
+      for (final m in _bareUrlPattern.allMatches(clean)) {
+        var end = m.end;
+        while (end > m.start &&
+            const {'.', ',', ';', ':', '!', '?', ')', ']', '，', '。', '！', '？'}.contains(clean[end - 1])) {
+          end--;
+        }
+        final raw = clean.substring(m.start, end);
+        final uri = parseChatLinkHref(raw);
+        if (uri == null) continue;
+        if (m.start > cursor) {
+          out.add(TextSpan(text: clean.substring(cursor, m.start), style: base));
+        }
+        out.add(
+          TextSpan(
+            text: raw,
+            style: base.copyWith(
+              color: palette.accentText,
+              decoration: TextDecoration.underline,
+              decorationColor: palette.accentText,
+            ),
+            recognizer: _linkRecognizer(context, uri),
+            mouseCursor: SystemMouseCursors.click,
+          ),
+        );
+        cursor = end;
+      }
+      if (cursor < clean.length) {
+        out.add(TextSpan(text: clean.substring(cursor), style: base));
       }
       return;
     }
@@ -269,20 +373,40 @@ class ChatHtmlRichView extends StatelessWidget {
       return;
     }
     if (tag == 'img') {
-      final img = _buildImage(node, _matchedCss(node, rules), palette);
+      var img = _buildImage(node, _matchedCss(node, rules), palette);
       if (img != null) {
+        if (activeLink != null) {
+          final target = activeLink;
+          img = MouseRegion(
+            cursor: SystemMouseCursors.click,
+            child: GestureDetector(
+              onTap: () => _openLink(context, target),
+              child: img,
+            ),
+          );
+        }
         out.add(WidgetSpan(alignment: PlaceholderAlignment.middle, child: img));
       }
       return;
     }
     final css = _matchedCss(node, rules);
     var style = inherited.merge(css, tag: tag, palette: palette);
+    final link = tag == 'a' ? (_resolveElementHref(node) ?? activeLink) : activeLink;
     if (tag == 'a') {
       style = style.copyWith(color: style.color ?? palette.accentText);
     }
     final children = <InlineSpan>[];
     for (final child in node.nodes) {
-      _collectInlineSpan(context, child, rules, palette, style, children, depth + 1);
+      _collectInlineSpan(
+        context,
+        child,
+        rules,
+        palette,
+        style,
+        children,
+        depth + 1,
+        activeLink: link,
+      );
     }
     out.add(TextSpan(style: style.toTextStyle(), children: children));
   }
@@ -443,25 +567,12 @@ class ChatHtmlRichView extends StatelessWidget {
       );
     }
     if (tag == 'a') {
-      final href = el.attributes['href'];
-      final uri = Uri.tryParse(href ?? '');
-      if (uri != null && (uri.scheme == 'http' || uri.scheme == 'https')) {
+      final uri = _resolveElementHref(el);
+      if (uri != null) {
         content = MouseRegion(
           cursor: SystemMouseCursors.click,
           child: GestureDetector(
-            onTap: () async {
-              if (!await confirmTg(
-                    context,
-                    strings,
-                    strings('openChatLink'),
-                    uri.toString(),
-                    action: 'openChatLink',
-                  ) ||
-                  !context.mounted) {
-                return;
-              }
-              await launchUrl(uri, mode: LaunchMode.externalApplication);
-            },
+            onTap: () => _openLink(context, uri),
             child: content,
           ),
         );

@@ -208,7 +208,36 @@ String _formatMediaTime(DateTime date) {
       '${two(date.hour)}:${two(date.minute)}';
 }
 
-/// 在 Windows 桌面端以进程内原生全屏半透明悬浮窗瞬间打开图片查看器（无二次拉起进程延迟，按 Esc 退出）。
+/// 判断媒体在 Windows 桌面端应使用独立全屏置顶窗口（视频与动态 WebP/APNG）还是进程内全屏半透明覆盖层（静态图与 GIF）。
+bool shouldUseStandaloneFullscreenViewer({
+  required bool isVideo,
+  required ChatAttachmentKind kind,
+  bool animatedWebpOrApng = false,
+}) => isVideo || kind == ChatAttachmentKind.video || animatedWebpOrApng;
+
+Future<bool> _launchStandaloneMediaViewer(
+  DesktopMediaWindowPayload payload,
+) async {
+  final root = await getTemporaryDirectory();
+  final file = File(
+    '${root.path}${Platform.pathSeparator}'
+    'yh_media_${DateTime.now().microsecondsSinceEpoch}.json',
+  );
+  await file.writeAsString(jsonEncode(payload.toJson()), encoding: utf8);
+  final ok =
+      await _windowChannel.invokeMethod<bool>('openMediaViewer', file.path) ??
+      false;
+  if (!ok) {
+    try {
+      if (await file.exists()) await file.delete();
+    } catch (_) {}
+  }
+  return ok;
+}
+
+/// 在 Windows 桌面端统一以全屏覆盖整个显示器的方式打开图片与视频查看器：
+/// - 静态图与 GIF 使用进程内原生半透明全屏覆盖层（毫秒级响应）；
+/// - 视频与动态 WebP/APNG 使用同尺寸无边框置顶全屏窗口（首帧就绪后再展示，杜绝白屏闪烁）。
 Future<bool> openNativeMediaViewer({
   required ChatMedia media,
   required Strings strings,
@@ -225,11 +254,22 @@ Future<bool> openNativeMediaViewer({
   if (WidgetsBinding.instance.runtimeType.toString().contains('Test')) {
     return false;
   }
-  // 仅图片走原生毫秒级全屏半透明悬浮窗；视频与普通文件沿用应用内查看器，保证无启动延迟。
-  if (isVideo || media.kind != ChatAttachmentKind.image) {
+  final videoMode = isVideo || media.kind == ChatAttachmentKind.video;
+  if (!videoMode && media.kind != ChatAttachmentKind.image) {
     return false;
   }
   try {
+    if (videoMode) {
+      return await _launchStandaloneMediaViewer(
+        DesktopMediaWindowPayload(
+          media: media,
+          localeCode: strings.locale.languageCode,
+          sender: details?.sender ?? '',
+          sentAtMs: details?.sentAt.millisecondsSinceEpoch ?? 0,
+          isVideo: true,
+        ),
+      );
+    }
     final entries = gallery != null && gallery.isNotEmpty
         ? gallery
         : [
@@ -260,7 +300,17 @@ Future<bool> openNativeMediaViewer({
     }
     if (payloadItems.isEmpty) return false;
     if (_isAnimatedWebpOrApng(payloadItems[mappedIndex]['path']!)) {
-      return false;
+      return await _launchStandaloneMediaViewer(
+        DesktopMediaWindowPayload(
+          media: media,
+          localeCode: strings.locale.languageCode,
+          sender: details?.sender ?? '',
+          sentAtMs: details?.sentAt.millisecondsSinceEpoch ?? 0,
+          gallery: entries,
+          initialIndex: safeIndex,
+          isVideo: false,
+        ),
+      );
     }
     return await _windowChannel.invokeMethod<bool>('openMediaOverlay', {
           'items': payloadItems,

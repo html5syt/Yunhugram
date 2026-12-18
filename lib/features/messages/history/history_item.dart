@@ -296,6 +296,7 @@ extension _MessageHistoryItem on MessageHistoryState {
                                       strings,
                                       message.sender,
                                       chatMessageTags(message),
+                                      roleLabel: strings(role),
                                     ),
                               strings: strings,
                               group: group,
@@ -373,37 +374,54 @@ extension _MessageHistoryItem on MessageHistoryState {
                             );
                           }
 
+                          Widget withCollapseGap(Widget child) {
+                            final gap = _topCollapseGaps[message.id];
+                            if (gap == null) return child;
+                            return Column(
+                              key: row.key,
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                AnimatedBuilder(
+                                  animation: gap.animation,
+                                  builder: (_, _) => SizedBox(height: gap.height),
+                                ),
+                                child,
+                              ],
+                            );
+                          }
+
                           if (message.media?.kind == ChatAttachmentKind.audio &&
                               (!message.recalled ||
                                   TgPreferences.readOf(context).antiRecall)) {
-                            return KeyedSubtree(
-                              key: row.key,
-                              child: withRangeLine(
-                                KeyedSubtree(
-                                  key: _keyForMessage(message.id),
-                                  child: ValueListenableBuilder<VoicePlaybackState>(
-                                    valueListenable: model.voice,
-                                    builder: (_, state, _) => withPortraitAvatar(
-                                      bubble(
-                                        voiceState: state.id == message.id
-                                            ? state
-                                            : null,
-                                      ),
+                            final voiceRow = withRangeLine(
+                              KeyedSubtree(
+                                key: _keyForMessage(message.id),
+                                child: ValueListenableBuilder<VoicePlaybackState>(
+                                  valueListenable: model.voice,
+                                  builder: (_, state, _) => withPortraitAvatar(
+                                    bubble(
+                                      voiceState: state.id == message.id
+                                          ? state
+                                          : null,
                                     ),
                                   ),
                                 ),
                               ),
                             );
+                            return _topCollapseGaps.containsKey(message.id)
+                                ? withCollapseGap(voiceRow)
+                                : KeyedSubtree(key: row.key, child: voiceRow);
                           }
-                          final built = KeyedSubtree(
-                            key: row.key,
-                            child: withRangeLine(
-                              KeyedSubtree(
-                                key: _keyForMessage(message.id),
-                                child: withPortraitAvatar(bubble()),
-                              ),
+                          final rowInner = withRangeLine(
+                            KeyedSubtree(
+                              key: _keyForMessage(message.id),
+                              child: withPortraitAvatar(bubble()),
                             ),
                           );
+                          final built = _topCollapseGaps.containsKey(message.id)
+                              ? withCollapseGap(rowInner)
+                              : KeyedSubtree(key: row.key, child: rowInner);
                           if (_freshMessageIds.contains(message.id)) {
                             return _MessageEntryMotion(
                               key: ValueKey('entry_${message.id}'),
