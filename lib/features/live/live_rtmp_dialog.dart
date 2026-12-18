@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:lottie/lottie.dart';
 
 import '../../l10n/strings.dart';
 import '../../ui/button.dart';
@@ -189,21 +190,28 @@ class _LiveRtmpDialogState extends State<_LiveRtmpDialog> {
                         padding: const EdgeInsets.fromLTRB(22, 4, 22, 12),
                         child: Column(
                           children: [
-                            DecoratedBox(
-                              decoration: BoxDecoration(
-                                color: (live ? const Color(0xff2aa85e) : accent)
-                                    .withValues(alpha: 0.16),
-                                shape: BoxShape.circle,
-                              ),
-                              child: SizedBox.square(
-                                dimension: 64,
-                                child: Center(
-                                  child: TgIcon(
-                                    'msg_video',
-                                    size: 32,
-                                    color: live
-                                        ? const Color(0xff4cd97b)
-                                        : accentText,
+                            SizedBox.square(
+                              dimension: 96,
+                              child: Lottie.asset(
+                                'assets/telegram/rtmp.json',
+                                width: 96,
+                                height: 96,
+                                fit: BoxFit.contain,
+                                repeat: true,
+                                errorBuilder: (_, _, _) => DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    color: (live ? const Color(0xff2aa85e) : accent)
+                                        .withValues(alpha: 0.16),
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: Center(
+                                    child: TgIcon(
+                                      'msg_video',
+                                      size: 32,
+                                      color: live
+                                          ? const Color(0xff4cd97b)
+                                          : accentText,
+                                    ),
                                   ),
                                 ),
                               ),

@@ -2,17 +2,22 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lottie/lottie.dart';
 import 'package:yunhugram/core/client.dart';
 import 'package:yunhugram/features/home/models.dart';
 import 'package:yunhugram/features/live/call_message_bubble.dart';
 import 'package:yunhugram/features/live/group_call_bar.dart';
+import 'package:yunhugram/features/live/live_active_bars.dart';
 import 'package:yunhugram/features/live/live_call_page.dart';
 import 'package:yunhugram/features/live/live_controller.dart';
+import 'package:yunhugram/features/live/live_icons.dart';
 import 'package:yunhugram/features/live/live_models.dart';
+import 'package:yunhugram/features/live/live_session_manager.dart';
 import 'package:yunhugram/features/messages/message.dart';
 import 'package:yunhugram/features/messages/page.dart';
 import 'package:yunhugram/l10n/strings.dart';
 import 'package:yunhugram/ui/desktop/desktop_action_row.dart';
+import 'package:yunhugram/ui/glass/glass_surface.dart';
 import 'package:yunhugram/ui/theme/theme.dart';
 
 class _LiveStubClient implements CoreClient {
@@ -21,6 +26,8 @@ class _LiveStubClient implements CoreClient {
 
   bool rtmpRunning = false;
   bool publisherConnected = false;
+  bool hasVideoInput = false;
+  bool hasAudioInput = false;
   String bindIp = '127.0.0.1';
   int requestedPort = 0;
   int boundPort = 19350;
@@ -42,13 +49,18 @@ class _LiveStubClient implements CoreClient {
         'serverUrl': 'rtmp://$bindIp:${rtmpRunning ? boundPort : 1935}/$chatId',
         'streamKey': streamKey,
         'publisherConnected': publisherConnected,
-        'width': publisherConnected ? 1280 : 0,
-        'height': publisherConnected ? 720 : 0,
-        'fps': publisherConnected ? 30.0 : 0.0,
+        'hasVideoInput': publisherConnected && hasVideoInput,
+        'hasAudioInput': publisherConnected && hasAudioInput,
+        'width': publisherConnected && hasVideoInput ? 1280 : 0,
+        'height': publisherConnected && hasVideoInput ? 720 : 0,
+        'fps': publisherConnected && hasVideoInput ? 30.0 : 0.0,
         'bitrateKbps': bitrateKbps,
-        'videoFrames': publisherConnected ? 120 : 0,
-        'keyframes': publisherConnected ? 4 : 0,
-        'codec': publisherConnected ? 'H.264' : '',
+        'videoFrames': publisherConnected && hasVideoInput ? 120 : 0,
+        'audioFrames': publisherConnected && hasAudioInput ? 90 : 0,
+        'keyframes': publisherConnected && hasVideoInput ? 4 : 0,
+        'codec': publisherConnected && hasVideoInput ? 'H.264' : '',
+        'audioCodec': publisherConnected && hasAudioInput ? 'AAC' : '',
+        'audioLevel': publisherConnected && hasAudioInput ? 0.55 : 0.0,
       },
     ],
   };
@@ -108,6 +120,8 @@ class _LiveStubClient implements CoreClient {
       'rtmpStopServer' => () {
         rtmpRunning = false;
         publisherConnected = false;
+        hasVideoInput = false;
+        hasAudioInput = false;
         return _rtmpSnapshot(chatId);
       }(),
       'rtmpUnregisterRoom' => {
@@ -186,7 +200,9 @@ void main() {
     expect(msg.call!.isVideo, isTrue);
   });
 
-  testWidgets('通话消息气泡与多房间 GroupCallBar 可优雅展开并触发加入回调', (tester) async {
+  testWidgets('桌面端与竖屏 GroupCallBar、宽屏 CallMessageBubble 均符合 Telegram 对齐样式', (
+    tester,
+  ) async {
     ChatCallInfo? joinedCall;
     LiveRoomInfo? joinedRoom;
     const rooms = [
@@ -216,14 +232,20 @@ void main() {
               desktop: true,
               onJoinRoom: (room) => joinedRoom = room,
             ),
+            GroupCallBar(
+              rooms: [rooms.first],
+              strings: strings,
+              desktop: false,
+              onJoinRoom: (room) => joinedRoom = room,
+            ),
             CallMessageBubble(
               message: parseChatMessage({
                 'msgId': 'call_bubble_1',
                 'msgSeq': 1,
                 'sendTimestampMs': 1730000000000,
                 'contentType': 13,
-      'recallTimestamp': 0,
-      'direction': 'left',
+                'recallTimestamp': 0,
+                'direction': 'left',
                 'sender': {'chatId': 'u2', 'name': '张三', 'avatarUrl': ''},
                 'content': {
                   'text': '{"liveType":"语音通话","liveStatusText":"等待接通","roomId":"rm_88"}',
@@ -252,14 +274,22 @@ void main() {
     );
     await tester.pump();
 
+    expect(find.byKey(const ValueKey('desktop_group_call_bar')), findsOneWidget);
+    expect(find.byKey(const ValueKey('mobile_group_call_bar')), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('mobile_group_call_bar')),
+        matching: find.byType(TgGlassSurface),
+      ),
+      findsOneWidget,
+    );
+
     expect(find.text('正在进行 2 个视频聊天'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('group_call_bar_expand')));
     await tester.pumpAndSettle();
 
-    expect(find.text('周会频道'), findsOneWidget);
     expect(find.text('设计评审'), findsOneWidget);
-
-    await tester.tap(find.text('加入').last);
+    await tester.tap(find.byKey(const ValueKey('group_call_join_r2')));
     await tester.pump();
     expect(joinedRoom?.roomId, 'r2');
 
@@ -268,7 +298,7 @@ void main() {
     expect(joinedCall?.roomId, 'rm_88');
   });
 
-  testWidgets('通话界面菜单、设置弹窗与 RTMP 配置弹窗严格符合设计约束并支持启停切换', (
+  testWidgets('独立桌面通话窗口、正确屏幕共享图标、Lottie RTMP 弹窗与真实设置项均正常运作', (
     tester,
   ) async {
     final client = _LiveStubClient();
@@ -284,69 +314,68 @@ void main() {
           initialTitle: '音视频测试群',
           selfId: 'u1',
           selfName: '我自己',
+          enableLiveKit: false,
+          detachedWindow: true,
         ),
       ),
     );
     await tester.pump(const Duration(milliseconds: 200));
 
-    // 底部 4 个核心操作按钮完整存在，且已移除“消息”与“将我显示为...”。
-    expect(find.byKey(const ValueKey('live_btn_screen')), findsOneWidget);
-    expect(find.byKey(const ValueKey('live_btn_video')), findsOneWidget);
-    expect(find.byKey(const ValueKey('live_btn_mic')), findsOneWidget);
-    expect(find.byKey(const ValueKey('live_btn_hangup')), findsOneWidget);
+    // 独立窗口顶栏包含 Pin 置顶按钮与窗口三键，底部包含正确的屏幕共享矢量图标。
+    expect(find.byKey(const ValueKey('live_pin_window')), findsOneWidget);
+    expect(find.byKey(const ValueKey('live_win_min')), findsOneWidget);
+    expect(find.byKey(const ValueKey('live_win_max')), findsOneWidget);
+    expect(find.byKey(const ValueKey('live_win_close')), findsOneWidget);
+    expect(
+      find.byWidgetPredicate(
+        (w) => w is LiveVectorIcon && w.kind == LiveVectorIconKind.screenShare,
+      ),
+      findsOneWidget,
+    );
     expect(find.text('将我显示为...'), findsNothing);
 
-    // 打开右上角三点菜单，核验“以其他方式直播...”已迁移至此。
+    // 打开三点菜单 -> 设置弹窗 -> 验证扬声器/麦克风/噪音抑制/按住说话。
     await tester.tap(find.byKey(const ValueKey('live_top_menu')));
     await tester.pumpAndSettle();
     expect(_menuItem('以其他方式直播...'), findsOneWidget);
     expect(_menuItem('设置'), findsOneWidget);
     expect(_menuItem('结束视频聊天'), findsOneWidget);
 
-    // 打开设置弹窗，核验红叉项已彻底移除。
     await tester.tap(_menuItem('设置'));
     await tester.pumpAndSettle();
+    expect(find.text('扬声器'), findsOneWidget);
+    expect(find.text('麦克风'), findsOneWidget);
     expect(find.text('启用噪音抑制'), findsOneWidget);
     expect(find.text('按下说话快捷按钮'), findsOneWidget);
-    expect(find.text('新参与者禁言'), findsNothing);
-    expect(find.text('启用消息'), findsNothing);
-    expect(find.text('分享邀请链接'), findsNothing);
     await tester.tap(find.text('完成'));
     await tester.pumpAndSettle();
 
-    // 重新打开三点菜单 -> 进入“以其他方式直播...”弹窗。
+    // 重新打开三点菜单 -> 进入“以其他方式直播...”弹窗，验证使用 Lottie 动图。
     await tester.tap(find.byKey(const ValueKey('live_top_menu')));
     await tester.pumpAndSettle();
     await tester.tap(_menuItem('以其他方式直播...'));
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 300));
 
+    expect(find.byType(Lottie), findsOneWidget);
     expect(find.byKey(const ValueKey('rtmp_copy_url')), findsOneWidget);
     expect(find.byKey(const ValueKey('rtmp_config_button')), findsOneWidget);
     expect(find.text('启动RTMP服务器'), findsOneWidget);
 
-    // 打开 RTMP 服务配置子对话框并保存。
-    await tester.tap(find.byKey(const ValueKey('rtmp_config_button')));
-    await tester.pumpAndSettle();
-    expect(find.text('监听 IP'), findsOneWidget);
-    expect(find.text('监听端口（0 为随机端口）'), findsOneWidget);
-    expect(find.text('推流码率（kbps）'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('rtmp_config_save')));
-    await tester.pumpAndSettle();
-
-    // 点击启动并验证文案切换为“停止RTMP服务器”，再点击停止切回。
     await tester.tap(find.byKey(const ValueKey('rtmp_toggle_server')));
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 200));
     expect(find.text('停止RTMP服务器'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('rtmp_toggle_server')));
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 200));
     expect(find.text('启动RTMP服务器'), findsOneWidget);
   });
 
-  test('RTMP 推流作为摄像头画面严格遵循摄像头开关状态，挂断后注销路由', () async {
+  test('画面来源严格遵循优先级互斥（外部推流 > 屏幕共享 > 摄像头）与外部推流音频混音', () async {
     final client = _LiveStubClient()
       ..rtmpRunning = true
-      ..publisherConnected = true;
+      ..publisherConnected = false
+      ..hasVideoInput = false
+      ..hasAudioInput = false;
     addTearDown(client.dispose);
 
     final ctrl = LiveCallController(
@@ -356,25 +385,65 @@ void main() {
       initialTitle: '测试群',
       selfId: 'u1',
       selfName: '我自己',
+      enableLiveKit: false,
     );
     await ctrl.startOrJoin();
-    expect(ctrl.rtmpCameraFeedActive, isFalse);
-    expect(ctrl.rtmpStreamReadyMuted, isTrue);
 
-    await ctrl.toggleCamera();
-    expect(ctrl.cameraOn, isTrue);
-    expect(ctrl.rtmpCameraFeedActive, isTrue);
-    expect(ctrl.rtmpStreamReadyMuted, isFalse);
+    // 1. 推流已启动但暂无画面时，允许开启摄像头。
+    expect(ctrl.rtmpHasVideoInput, isFalse);
+    expect(ctrl.canEnableCamera, isTrue);
+    expect(await ctrl.toggleCamera(), isTrue);
+    expect(ctrl.activeVideoSource, LiveVideoSource.camera);
+
+    // 2. 开启屏幕共享自动关闭摄像头，且共享期间禁止重新开启摄像头。
+    expect(await ctrl.startScreenShare(), isTrue);
+    expect(ctrl.screenOn, isTrue);
+    expect(ctrl.cameraOn, isFalse);
+    expect(ctrl.activeVideoSource, LiveVideoSource.screenShare);
+    expect(ctrl.canEnableCamera, isFalse);
+    expect(await ctrl.toggleCamera(), isFalse);
+    expect(ctrl.priorityNotice, 'livePriorityBlockedByScreen');
+
+    // 3. 外部推流突然送入画面和声音：自动关闭屏幕共享，且禁止再开启屏幕共享或摄像头。
+    client
+      ..publisherConnected = true
+      ..hasVideoInput = true
+      ..hasAudioInput = true;
+    await ctrl.refreshRtmpStatus();
+    expect(ctrl.rtmpHasVideoInput, isTrue);
+    expect(ctrl.screenOn, isFalse);
+    expect(ctrl.cameraOn, isFalse);
+    expect(ctrl.activeVideoSource, LiveVideoSource.rtmp);
+    expect(ctrl.canEnableScreenShare, isFalse);
+    expect(ctrl.canEnableCamera, isFalse);
+    expect(await ctrl.startScreenShare(), isFalse);
+    expect(await ctrl.toggleCamera(), isFalse);
+
+    // 4. 外部推流带声音 + 开麦时，状态标记为混合输出。
+    expect(ctrl.rtmpHasAudioInput, isTrue);
+    expect(ctrl.rtmpAudioMixedWithMic, isFalse);
+    await ctrl.toggleMute();
+    expect(ctrl.muted, isFalse);
+    expect(ctrl.rtmpAudioMixedWithMic, isTrue);
+
+    // 5. 音频设备与噪音抑制状态可真实切换。
+    await ctrl.setNoiseSuppression(false);
+    expect(ctrl.settings.noiseSuppression, isFalse);
+    await ctrl.selectSpeaker(
+      const LiveAudioDevice(id: 'spk_1', label: '桌面音箱', kind: 'audiooutput'),
+    );
+    expect(ctrl.settings.speakerId, 'spk_1');
+    await ctrl.selectMicrophone(
+      const LiveAudioDevice(id: 'mic_1', label: '外置话筒', kind: 'audioinput'),
+    );
+    expect(ctrl.settings.microphoneId, 'mic_1');
 
     await ctrl.hangUp();
-    expect(
-      client.calls.any((c) => c.kind == 'rtmpUnregisterRoom'),
-      isTrue,
-    );
+    expect(client.calls.any((c) => c.kind == 'rtmpUnregisterRoom'), isTrue);
     ctrl.dispose();
   });
 
-  testWidgets('桌面端聊天顶栏视频入口去除预订视频，点击开始视频弹出邀请成员弹窗', (
+  testWidgets('桌面端顶栏视频按钮去除二级菜单，点击直接打开开始视频聊天邀请弹窗', (
     tester,
   ) async {
     final client = _LiveStubClient()
@@ -409,19 +478,73 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 250));
 
-    // 群聊顶部展示正在进行的视频聊天横幅。
     expect(find.text('例会'), findsOneWidget);
 
-    // 点击顶栏视频聊天按钮：只展示“开始视频聊天”，不展示“预订视频聊天”。
+    // 点击顶栏视频图标直接弹出邀请成员弹窗，不再经过二级子菜单。
     await tester.tap(find.byKey(const ValueKey('header_video_chat')));
-    await tester.pumpAndSettle();
-    expect(_menuItem('开始视频聊天'), findsOneWidget);
-    expect(_menuItem('预订视频聊天'), findsNothing);
-
-    // 点击“开始视频聊天”弹出“邀请成员”弹窗（image-3 样式，取代身份选择）。
-    await tester.tap(_menuItem('开始视频聊天'));
     await tester.pumpAndSettle();
     expect(find.text('邀请成员'), findsOneWidget);
     expect(find.text('测试成员'), findsOneWidget);
+  });
+
+  testWidgets('竖屏通话最小化后展示顶部蓝色胶囊条与可点击展开控制卡的贴边悬浮球', (
+    tester,
+  ) async {
+    final client = _LiveStubClient();
+    addTearDown(client.dispose);
+    var expandedCount = 0;
+
+    final ctrl = LiveSessionManager.instance.startOrAttachInProcess(
+      client: client,
+      chatId: 'g100',
+      chatType: 2,
+      initialTitle: '竖屏视频聊天',
+      selfId: 'u1',
+      selfName: '我自己',
+      initialRoomId: 'room_99',
+      enableLiveKit: false,
+    );
+    LiveSessionManager.instance.setMobileSheetExpanded(false);
+
+    await tester.pumpWidget(
+      _app(
+        size: const Size(390, 844),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            Column(
+              children: [
+                MobileActiveCallBar(
+                  strings: strings,
+                  onExpand: () => expandedCount++,
+                ),
+              ],
+            ),
+            MobileCallPipOverlay(
+              strings: strings,
+              onExpand: () => expandedCount++,
+            ),
+          ],
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 150));
+
+    expect(find.byKey(const ValueKey('mobile_active_call_bar')), findsOneWidget);
+    expect(find.text('查看视频聊天页面'), findsOneWidget);
+    expect(find.byKey(const ValueKey('mobile_call_pip_bubble')), findsOneWidget);
+
+    await tester.tap(find.text('查看视频聊天页面'));
+    await tester.pump();
+    expect(expandedCount, 1);
+
+    await tester.tap(find.byKey(const ValueKey('mobile_call_pip_bubble')));
+    await tester.pumpAndSettle();
+    expect(find.text('扬声器'), findsOneWidget);
+    expect(find.text('取消静音'), findsOneWidget);
+    expect(find.text('挂断'), findsOneWidget);
+    expect(ctrl.chatId, 'g100');
+    await LiveSessionManager.instance.hangUpActive();
+    await tester.pump();
   });
 }

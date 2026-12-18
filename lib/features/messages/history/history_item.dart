@@ -44,6 +44,7 @@ extension _MessageHistoryItem on MessageHistoryState {
                               call: call,
                               strings: strings,
                               desktop: desktop,
+                              group: group,
                               onJoin: () => widget.onJoinCall?.call(call),
                             );
                           }

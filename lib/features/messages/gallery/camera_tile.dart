@@ -29,12 +29,32 @@ class AttachCameraTile extends StatefulWidget {
 class _AttachCameraTileState extends State<AttachCameraTile> {
   WindowsCameraSession? _winCamera;
   bool _capturing = false;
+  bool _previewScheduled = false;
+  Timer? _previewDelay;
 
   @override
-  void initState() {
-    super.initState();
-    if (Platform.isWindows) {
-      unawaited(_startWindowsPreview());
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!Platform.isWindows || _previewScheduled) return;
+    _previewScheduled = true;
+    final routeAnim = ModalRoute.of(context)?.animation;
+    if (routeAnim != null && routeAnim.status != AnimationStatus.completed) {
+      void onStatus(AnimationStatus status) {
+        if (status == AnimationStatus.completed) {
+          routeAnim.removeStatusListener(onStatus);
+          if (mounted) unawaited(_startWindowsPreview());
+        }
+      }
+      routeAnim.addStatusListener(onStatus);
+      // 防止测试环境或特殊路由未触发完成事件。
+      _previewDelay = Timer(const Duration(milliseconds: 320), () {
+        routeAnim.removeStatusListener(onStatus);
+        if (mounted && _winCamera == null) unawaited(_startWindowsPreview());
+      });
+    } else {
+      _previewDelay = Timer(const Duration(milliseconds: 120), () {
+        if (mounted && _winCamera == null) unawaited(_startWindowsPreview());
+      });
     }
   }
 
@@ -49,6 +69,7 @@ class _AttachCameraTileState extends State<AttachCameraTile> {
 
   @override
   void dispose() {
+    _previewDelay?.cancel();
     if (_winCamera != null) {
       unawaited(WindowsCameraService.stop());
     }

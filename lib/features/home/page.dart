@@ -12,6 +12,9 @@ import '../../ui/theme/theme.dart';
 import '../../ui/painting/desktop_text.dart';
 import '../messages/page.dart';
 import '../messages/wallpaper/desktop_wallpaper.dart';
+import '../live/live_active_bars.dart';
+import '../live/live_call_page.dart';
+import '../live/live_session_manager.dart';
 import '../messages/wallpaper/wallpaper.dart';
 import '../../ui/theme/window_chrome.dart';
 import 'adaptive.dart';
@@ -487,7 +490,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         generation: widget.app.generation,
         strings: s,
         onSent: () => _home.refresh(),
-        child: HomeNotificationOverlay(
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            HomeNotificationOverlay(
           home: _home,
           app: widget.app,
           selectedKey: _selected?.key,
@@ -524,6 +530,23 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         onBack: _back,
       ),
       ),
+            MobileCallPipOverlay(
+              strings: s,
+              onExpand: () {
+                final ctrl = LiveSessionManager.instance.inProcessController;
+                if (ctrl != null && mounted) {
+                  unawaited(
+                    openMobileLiveCallSheet(
+                      context: context,
+                      controller: ctrl,
+                      strings: s,
+                    ),
+                  );
+                }
+              },
+            ),
+          ],
+        ),
       ),
     ),
   );

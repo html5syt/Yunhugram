@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:flutter/widgets.dart';
 
@@ -16,6 +17,26 @@ typedef LocalMediaEntry = ({
 
 const _imageExts = {'.jpg', '.jpeg', '.png', '.webp'};
 const _videoExts = {'.mp4'};
+const _cacheTtl = Duration(seconds: 30);
+
+List<LocalMediaEntry>? _mediaCache;
+DateTime? _mediaCacheAt;
+List<LocalMediaEntry>? _fileCache;
+DateTime? _fileCacheAt;
+
+List<LocalMediaEntry>? cachedDesktopRecentMedia() {
+  final at = _mediaCacheAt;
+  if (_mediaCache == null || at == null) return null;
+  if (DateTime.now().difference(at) > _cacheTtl) return null;
+  return _mediaCache;
+}
+
+List<LocalMediaEntry>? cachedDesktopRecentFiles() {
+  final at = _fileCacheAt;
+  if (_fileCache == null || at == null) return null;
+  if (DateTime.now().difference(at) > _cacheTtl) return null;
+  return _fileCache;
+}
 
 String _extOf(String path) {
   final dot = path.lastIndexOf('.');
@@ -23,43 +44,22 @@ String _extOf(String path) {
   return path.substring(dot).toLowerCase();
 }
 
-List<Directory> _candidateMediaDirs() {
-  final home = Platform.environment['USERPROFILE'] ??
-      Platform.environment['HOME'] ??
-      '';
+List<LocalMediaEntry> _scanMediaSync(String home, String sep, int limit) {
   if (home.isEmpty) return const [];
-  final sep = Platform.pathSeparator;
-  final names = ['Pictures', 'Videos', 'Downloads', 'Desktop'];
   final dirs = <Directory>[];
-  for (final name in names) {
+  for (final name in const ['Pictures', 'Videos', 'Downloads', 'Desktop']) {
     final d = Directory('$home$sep$name');
     if (d.existsSync()) dirs.add(d);
-    final shots = Directory('$home${sep}Pictures${sep}Screenshots');
-    if (name == 'Pictures' && shots.existsSync()) dirs.add(shots);
+    if (name == 'Pictures') {
+      final shots = Directory('$home${sep}Pictures${sep}Screenshots');
+      if (shots.existsSync()) dirs.add(shots);
+    }
   }
-  return dirs;
-}
-
-List<Directory> _candidateFileDirs() {
-  final home = Platform.environment['USERPROFILE'] ??
-      Platform.environment['HOME'] ??
-      '';
-  if (home.isEmpty) return const [];
-  final sep = Platform.pathSeparator;
-  final names = ['Downloads', 'Documents', 'Desktop'];
-  return [
-    for (final name in names)
-      if (Directory('$home$sep$name').existsSync()) Directory('$home$sep$name'),
-  ];
-}
-
-/// 扫描桌面端竖屏本机常见目录中的近期照片与视频，供移动端样式相册网格展示。
-Future<List<LocalMediaEntry>> loadDesktopRecentMedia({int limit = 60}) async {
   final seen = <String>{};
   final entries = <LocalMediaEntry>[];
-  for (final dir in _candidateMediaDirs()) {
+  for (final dir in dirs) {
     try {
-      await for (final entity in dir.list(followLinks: false)) {
+      for (final entity in dir.listSync(followLinks: false)) {
         if (entity is! File) continue;
         final path = entity.path;
         if (!seen.add(path)) continue;
@@ -73,9 +73,9 @@ Future<List<LocalMediaEntry>> loadDesktopRecentMedia({int limit = 60}) async {
           continue;
         }
         try {
-          final stat = await entity.stat();
+          final stat = entity.statSync();
           if (stat.size <= 0 || stat.size > maxChatAttachmentBytes) continue;
-          final name = path.split(Platform.pathSeparator).last;
+          final name = path.split(sep).last;
           entries.add((
             path: path,
             name: name,
@@ -83,30 +83,38 @@ Future<List<LocalMediaEntry>> loadDesktopRecentMedia({int limit = 60}) async {
             bytes: stat.size,
             modified: stat.modified,
           ));
-        } catch (_) {}
+        } catch (_) {
+          // 跳过无权限或已删除的文件。
+        }
       }
-    } catch (_) {}
+    } catch (_) {
+      // 跳过无法访问的目录。
+    }
   }
   entries.sort((a, b) => b.modified.compareTo(a.modified));
   return entries.length > limit ? entries.sublist(0, limit) : entries;
 }
 
-/// 扫描桌面端竖屏本机近期文件，供 Telegram 样式文件页快速发送。
-Future<List<LocalMediaEntry>> loadDesktopRecentFiles({int limit = 30}) async {
+List<LocalMediaEntry> _scanFilesSync(String home, String sep, int limit) {
+  if (home.isEmpty) return const [];
+  final dirs = [
+    for (final name in const ['Downloads', 'Documents', 'Desktop'])
+      if (Directory('$home$sep$name').existsSync()) Directory('$home$sep$name'),
+  ];
   final seen = <String>{};
   final entries = <LocalMediaEntry>[];
-  for (final dir in _candidateFileDirs()) {
+  for (final dir in dirs) {
     try {
-      await for (final entity in dir.list(followLinks: false)) {
+      for (final entity in dir.listSync(followLinks: false)) {
         if (entity is! File) continue;
         final path = entity.path;
         if (!seen.add(path)) continue;
-        final name = path.split(Platform.pathSeparator).last;
+        final name = path.split(sep).last;
         if (name.startsWith('.') || name.toLowerCase() == 'desktop.ini') {
           continue;
         }
         try {
-          final stat = await entity.stat();
+          final stat = entity.statSync();
           if (stat.size <= 0 || stat.size > maxChatAttachmentBytes) continue;
           entries.add((
             path: path,
@@ -115,12 +123,54 @@ Future<List<LocalMediaEntry>> loadDesktopRecentFiles({int limit = 30}) async {
             bytes: stat.size,
             modified: stat.modified,
           ));
-        } catch (_) {}
+        } catch (_) {
+          // 跳过无权限或已删除的文件。
+        }
       }
-    } catch (_) {}
+    } catch (_) {
+      // 跳过无法访问的目录。
+    }
   }
   entries.sort((a, b) => b.modified.compareTo(a.modified));
   return entries.length > limit ? entries.sublist(0, limit) : entries;
+}
+
+/// 在后台线程扫描桌面端竖屏本机近期照片与视频，并缓存结果以消除面板弹出卡顿。
+Future<List<LocalMediaEntry>> loadDesktopRecentMedia({
+  int limit = 60,
+  bool force = false,
+}) async {
+  if (!force) {
+    final cached = cachedDesktopRecentMedia();
+    if (cached != null) return cached;
+  }
+  final home = Platform.environment['USERPROFILE'] ??
+      Platform.environment['HOME'] ??
+      '';
+  final sep = Platform.pathSeparator;
+  final items = await Isolate.run(() => _scanMediaSync(home, sep, limit));
+  _mediaCache = items;
+  _mediaCacheAt = DateTime.now();
+  return items;
+}
+
+/// 在后台线程扫描桌面端竖屏本机近期文件，供 Telegram 样式文件页快速发送。
+Future<List<LocalMediaEntry>> loadDesktopRecentFiles({
+  int limit = 30,
+  bool force = false,
+}) async {
+  if (!force) {
+    final cached = cachedDesktopRecentFiles();
+    if (cached != null) return cached;
+  }
+  final home = Platform.environment['USERPROFILE'] ??
+      Platform.environment['HOME'] ??
+      '';
+  final sep = Platform.pathSeparator;
+  final items = await Isolate.run(() => _scanFilesSync(home, sep, limit));
+  _fileCache = items;
+  _fileCacheAt = DateTime.now();
+  return items;
 }
 
 String formatAttachFileSize(int bytes) {
@@ -129,7 +179,7 @@ String formatAttachFileSize(int bytes) {
   return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
 }
 
-/// 桌面竖屏本地照片/视频网格单元格，带 Telegram 样式右上角多选序号圆圈。
+/// 桌面竖屏本地照片/视频网格单元格，使用低开销缩略图解码与隔离重绘边界保证顺滑滚动。
 class LocalMediaTile extends StatelessWidget {
   const LocalMediaTile({
     required this.entry,
@@ -148,103 +198,107 @@ class LocalMediaTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = TgTheme.of(context);
     final selected = order > 0;
-    return ClipRRect(
-      borderRadius: BorderRadius.only(
-        topRight: Radius.circular(topRightRadius),
-      ),
-      child: GestureDetector(
-        onTap: onToggle,
-        child: ColoredBox(
-          color: palette.brightness == Brightness.dark
-              ? const Color(0xff1b2430)
-              : const Color(0xffe5e9ef),
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              if (entry.kind == ChatAttachmentKind.image)
-                AnimatedPadding(
-                  duration: const Duration(milliseconds: 140),
-                  padding: EdgeInsets.all(selected ? 6 : 0),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(selected ? 6 : 0),
-                    child: Image.file(
-                      File(entry.path),
-                      fit: BoxFit.cover,
-                      cacheWidth: 320,
-                      errorBuilder: (_, _, _) => Center(
-                        child: TgIcon(
-                          'msg_gallery',
-                          size: 28,
+    return RepaintBoundary(
+      child: ClipRRect(
+        borderRadius: BorderRadius.only(
+          topRight: Radius.circular(topRightRadius),
+        ),
+        child: GestureDetector(
+          onTap: onToggle,
+          child: ColoredBox(
+            color: palette.brightness == Brightness.dark
+                ? const Color(0xff1b2430)
+                : const Color(0xffe5e9ef),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                if (entry.kind == ChatAttachmentKind.image)
+                  AnimatedPadding(
+                    duration: const Duration(milliseconds: 120),
+                    padding: EdgeInsets.all(selected ? 6 : 0),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(selected ? 6 : 0),
+                      child: Image.file(
+                        File(entry.path),
+                        fit: BoxFit.cover,
+                        cacheWidth: 220,
+                        filterQuality: FilterQuality.low,
+                        gaplessPlayback: true,
+                        errorBuilder: (_, _, _) => Center(
+                          child: TgIcon(
+                            'msg_gallery',
+                            size: 28,
+                            color: palette.secondaryText,
+                          ),
+                        ),
+                      ),
+                    ),
+                  )
+                else
+                  Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        TgIcon(
+                          'msg_video',
+                          size: 32,
                           color: palette.secondaryText,
                         ),
-                      ),
+                        const SizedBox(height: 6),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 6),
+                          child: Text(
+                            entry.name,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.center,
+                            style: Tg.text(11, color: palette.secondaryText),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                )
-              else
-                Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      TgIcon(
-                        'msg_video',
-                        size: 32,
-                        color: palette.secondaryText,
+                if (entry.kind == ChatAttachmentKind.video)
+                  PositionedDirectional(
+                    start: 6,
+                    bottom: 6,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: const Color(0x99000000),
+                        borderRadius: BorderRadius.circular(10),
                       ),
-                      const SizedBox(height: 6),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
                         child: Text(
-                          entry.name,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          textAlign: TextAlign.center,
-                          style: Tg.text(11, color: palette.secondaryText),
+                          'MP4',
+                          style: Tg.text(
+                            10.5,
+                            color: const Color(0xffffffff),
+                            weight: FontWeight.w600,
+                          ),
                         ),
                       ),
-                    ],
+                    ),
                   ),
-                ),
-              if (entry.kind == ChatAttachmentKind.video)
                 PositionedDirectional(
-                  start: 6,
-                  bottom: 6,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: const Color(0x99000000),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 2,
-                      ),
-                      child: Text(
-                        'MP4',
-                        style: Tg.text(
-                          10.5,
-                          color: const Color(0xffffffff),
-                          weight: FontWeight.w600,
-                        ),
+                  top: 6,
+                  end: 6,
+                  child: SizedBox.square(
+                    dimension: 24,
+                    child: CustomPaint(
+                      painter: GallerySelectionMark(
+                        order,
+                        selected ? 1.0 : 0.0,
+                        palette.accentText,
                       ),
                     ),
                   ),
                 ),
-              PositionedDirectional(
-                top: 6,
-                end: 6,
-                child: SizedBox.square(
-                  dimension: 24,
-                  child: CustomPaint(
-                    painter: GallerySelectionMark(
-                      order,
-                      selected ? 1.0 : 0.0,
-                      palette.accentText,
-                    ),
-                  ),
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

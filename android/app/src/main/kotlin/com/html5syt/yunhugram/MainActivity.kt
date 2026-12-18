@@ -18,6 +18,7 @@ class MainActivity : FlutterActivity() {
         registerGallery(flutterEngine)
         registerDownloads(flutterEngine, this)
         registerVoiceSegments(flutterEngine)
+        registerScreenShare(flutterEngine, this)
         notifications.register(flutterEngine)
         notifications.handleIntent(intent)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "yunhugram/sharing")

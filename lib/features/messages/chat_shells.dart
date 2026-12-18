@@ -6,6 +6,8 @@ import '../../ui/glass/glass_sampling.dart';
 import '../../ui/motion.dart';
 import '../../ui/theme/theme.dart';
 import '../home/models.dart';
+import '../live/group_call_bar.dart';
+import '../live/live_active_bars.dart';
 import 'android_header.dart';
 import 'chat_search_bar.dart';
 import 'selection_bar.dart';
@@ -51,6 +53,7 @@ class AndroidChatShell extends StatelessWidget {
     this.searchBar,
     this.selectionBar,
     this.liveBanner,
+    this.activeCallBar,
     this.onMore,
     this.onSearch,
     this.onBack,
@@ -63,7 +66,7 @@ class AndroidChatShell extends StatelessWidget {
   final String backLabel, subtitle, moreLabel;
   final bool searching, selecting;
   final Listenable wallpaperUpdates;
-  final Widget? board, searchBar, selectionBar, liveBanner;
+  final Widget? board, searchBar, selectionBar, liveBanner, activeCallBar;
   final VoidCallback? onBack, onSearch;
   final ValueChanged<BuildContext>? onMore;
   final VoidCallback onInfo;
@@ -95,7 +98,8 @@ class AndroidChatShell extends StatelessWidget {
         (searching ? ChatSearchBar.height : 0) +
         (selecting ? ChatSelectionBar.height : 0) +
         (board == null ? 0 : ChatBoardBar.height) +
-        (liveBanner == null ? 0 : 48.0);
+        (activeCallBar == null ? 0 : MobileActiveCallBar.height) +
+        (liveBanner == null ? 0 : GroupCallBar.mobileCollapsedHeight);
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: bars,
       child: TgGlassScene(
@@ -127,6 +131,7 @@ class AndroidChatShell extends StatelessWidget {
                       ),
                       ?selectionBar,
                       ?searchBar,
+                      ?activeCallBar,
                       ChatBoardTransition(board: liveBanner),
                       ChatBoardTransition(board: board),
                     ],

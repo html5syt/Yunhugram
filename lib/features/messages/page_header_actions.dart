@@ -34,17 +34,6 @@ extension _MessagePageHeaderActions on _MessagePageState {
               : null,
         );
 
-  Future<void> _openVideoChatMenu(BuildContext anchor) async {
-    final s = widget.strings;
-    final action = await showTgMenu(
-      anchor,
-      [TgMenuItem('start', s('liveStartVideoChat'), 'msg_video')],
-      label: s('liveVideoChat'),
-    );
-    if (!mounted || action != 'start') return;
-    await _startVideoChat();
-  }
-
   Future<void> _startVideoChat() async {
     final picked = await showLiveInviteDialog(
       context: context,
@@ -67,6 +56,7 @@ extension _MessagePageHeaderActions on _MessagePageState {
       selfId: widget.selfId ?? '',
       selfName: widget.selfName,
       selfAvatar: widget.selfAvatar,
+      chatAvatar: widget.peer.avatar,
       inviteUserIds: picked.userIds,
     );
     if (mounted && widget.peer.type == 2) {
@@ -87,6 +77,7 @@ extension _MessagePageHeaderActions on _MessagePageState {
       selfId: widget.selfId ?? '',
       selfName: widget.selfName,
       selfAvatar: widget.selfAvatar,
+      chatAvatar: widget.peer.avatar,
       initialRoomId: roomId,
     );
     if (mounted && widget.peer.type == 2) {

@@ -35,7 +35,7 @@ Future<GalleryResult?> showChatGallery(BuildContext context, Strings s) {
       barrierColor: const Color(0x66000000),
       barrierDismissible: true,
       barrierLabel: s('attach'),
-      transitionDuration: Duration(milliseconds: reduce ? 0 : 340),
+      transitionDuration: Duration(milliseconds: reduce ? 0 : 250),
       reverseTransitionDuration: Duration(milliseconds: reduce ? 0 : 220),
       pageBuilder: (_, _, _) => theme.wrap(_AttachSheet(s)),
       transitionsBuilder: (_, animation, _, child) => SlideTransition(
@@ -94,9 +94,19 @@ class _AttachSheetState extends State<_AttachSheet> {
     super.initState();
     _scroll.addListener(_nearEnd);
     if (_usePhotoManager) {
-      unawaited(_loadAlbums());
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_loadAlbums());
+      });
     } else {
-      unawaited(_loadDesktopMedia());
+      final cached = cachedDesktopRecentMedia();
+      if (cached != null) {
+        _localMedia = cached;
+      } else {
+        _loadingLocal = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) unawaited(_loadDesktopMedia());
+        });
+      }
     }
   }
 

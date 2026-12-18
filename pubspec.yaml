@@ -32,6 +32,8 @@ dependencies:
   photo_manager: 3.12.0
   video_player: 2.14.1
   video_player_win: 3.3.2
+  livekit_client: ^2.15.0
+  flutter_webrtc: ^1.7.0
 dev_dependencies:
   flutter_test:
     sdk: flutter

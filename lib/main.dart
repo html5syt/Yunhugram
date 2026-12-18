@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'app/app.dart';
 import 'app/controller.dart';
+import 'features/live/detached_live_window.dart';
 import 'features/messages/media/desktop_media_window.dart';
 import 'ui/theme/window_chrome.dart';
 
@@ -11,6 +12,11 @@ void main(List<String> args) {
   final mediaPayload = parseMediaViewerArg(args);
   if (mediaPayload != null) {
     runApp(DesktopMediaViewerApp(payload: mediaPayload));
+    return;
+  }
+  final liveLaunch = parseDetachedLiveLaunchArg(args);
+  if (liveLaunch != null) {
+    runApp(DetachedLiveWindowApp(launch: liveLaunch));
     return;
   }
   final detachedLaunch = parseDetachedChatLaunchArg(args);

@@ -1,6 +1,23 @@
 import 'dart:convert';
 
 import 'package:flutter/services.dart';
+import 'package:livekit_client/livekit_client.dart' as lk;
+
+/// 当前摄像头出流画面来源（优先级：外部推流 > 屏幕共享 > 摄像头）。
+enum LiveVideoSource { none, camera, screenShare, rtmp }
+
+/// 本机可选音频输入或输出设备。
+class LiveAudioDevice {
+  const LiveAudioDevice({
+    required this.id,
+    required this.label,
+    required this.kind,
+    this.isDefault = false,
+  });
+
+  final String id, label, kind;
+  final bool isDefault;
+}
 
 /// 活跃群聊音视频房间摘要（对应 `POST /v1/group/live-room`）。
 class LiveRoomInfo {
@@ -36,7 +53,7 @@ class LiveRoomInfo {
   );
 }
 
-/// 通话房间内参与者状态。
+/// 通话房间内参与者状态与实时视频画面轨道。
 class LiveParticipant {
   const LiveParticipant({
     required this.id,
@@ -47,10 +64,16 @@ class LiveParticipant {
     this.cameraOn = false,
     this.screenOn = false,
     this.isSelf = false,
+    this.audioLevel = 0.0,
+    this.videoTrack,
   });
 
   final String id, name, avatar;
   final bool muted, speaking, cameraOn, screenOn, isSelf;
+  final double audioLevel;
+  final lk.VideoTrack? videoTrack;
+
+  bool get hasVideo => videoTrack != null || cameraOn || screenOn;
 
   LiveParticipant copyWith({
     String? name,
@@ -59,6 +82,9 @@ class LiveParticipant {
     bool? speaking,
     bool? cameraOn,
     bool? screenOn,
+    double? audioLevel,
+    lk.VideoTrack? videoTrack,
+    bool clearVideoTrack = false,
   }) => LiveParticipant(
     id: id,
     name: name ?? this.name,
@@ -68,14 +94,19 @@ class LiveParticipant {
     cameraOn: cameraOn ?? this.cameraOn,
     screenOn: screenOn ?? this.screenOn,
     isSelf: isSelf,
+    audioLevel: audioLevel ?? this.audioLevel,
+    videoTrack: clearVideoTrack ? null : (videoTrack ?? this.videoTrack),
   );
 }
 
-/// 通话设置项（对应 Telegram 设置弹窗，已移除云湖不支持的三项开关）。
+/// 通话设置项（对应 Telegram 设置弹窗，支持真实扬声器、麦克风与噪音抑制切换）。
 class LiveCallSettings {
   const LiveCallSettings({
+    this.speakerId = '',
     this.speaker = '',
+    this.microphoneId = '',
     this.microphone = '',
+    this.speakerphoneOn = true,
     this.noiseSuppression = true,
     this.pushToTalk = false,
     this.shortcutKey = LogicalKeyboardKey.space,
@@ -83,22 +114,28 @@ class LiveCallSettings {
     this.releaseDelayMs = 20,
   });
 
-  final String speaker, microphone, shortcutLabel;
-  final bool noiseSuppression, pushToTalk;
+  final String speakerId, speaker, microphoneId, microphone, shortcutLabel;
+  final bool speakerphoneOn, noiseSuppression, pushToTalk;
   final LogicalKeyboardKey shortcutKey;
   final int releaseDelayMs;
 
   LiveCallSettings copyWith({
+    String? speakerId,
     String? speaker,
+    String? microphoneId,
     String? microphone,
+    bool? speakerphoneOn,
     bool? noiseSuppression,
     bool? pushToTalk,
     LogicalKeyboardKey? shortcutKey,
     String? shortcutLabel,
     int? releaseDelayMs,
   }) => LiveCallSettings(
+    speakerId: speakerId ?? this.speakerId,
     speaker: speaker ?? this.speaker,
+    microphoneId: microphoneId ?? this.microphoneId,
     microphone: microphone ?? this.microphone,
+    speakerphoneOn: speakerphoneOn ?? this.speakerphoneOn,
     noiseSuppression: noiseSuppression ?? this.noiseSuppression,
     pushToTalk: pushToTalk ?? this.pushToTalk,
     shortcutKey: shortcutKey ?? this.shortcutKey,
@@ -107,7 +144,7 @@ class LiveCallSettings {
   );
 }
 
-/// 单个房间对应的本地 RTMP 推流路由与实时状态。
+/// 单个房间对应的本地 RTMP 推流路由与实时音视频输入状态。
 class RtmpRoomStatus {
   const RtmpRoomStatus({
     required this.chatId,
@@ -115,6 +152,8 @@ class RtmpRoomStatus {
     required this.serverUrl,
     required this.streamKey,
     this.publisherConnected = false,
+    this.hasVideoInput = false,
+    this.hasAudioInput = false,
     this.width = 0,
     this.height = 0,
     this.fps = 0,
@@ -122,27 +161,43 @@ class RtmpRoomStatus {
     this.videoFrames = 0,
     this.keyframes = 0,
     this.codec = '',
+    this.audioCodec = '',
+    this.audioSampleRate = 0,
+    this.audioChannels = 0,
+    this.audioLevel = 0.0,
   });
 
-  final String chatId, roomId, serverUrl, streamKey, codec;
-  final bool publisherConnected;
+  final String chatId, roomId, serverUrl, streamKey, codec, audioCodec;
+  final bool publisherConnected, hasVideoInput, hasAudioInput;
   final int width, height, bitrateKbps, videoFrames, keyframes;
-  final double fps;
+  final int audioSampleRate, audioChannels;
+  final double fps, audioLevel;
 
-  factory RtmpRoomStatus.fromJson(Map<String, dynamic> map) => RtmpRoomStatus(
-    chatId: (map['chatId'] as String?) ?? '',
-    roomId: (map['roomId'] as String?) ?? '',
-    serverUrl: (map['serverUrl'] as String?) ?? '',
-    streamKey: (map['streamKey'] as String?) ?? '',
-    publisherConnected: map['publisherConnected'] == true,
-    width: (map['width'] as num?)?.toInt() ?? 0,
-    height: (map['height'] as num?)?.toInt() ?? 0,
-    fps: (map['fps'] as num?)?.toDouble() ?? 0,
-    bitrateKbps: (map['bitrateKbps'] as num?)?.toInt() ?? 0,
-    videoFrames: (map['videoFrames'] as num?)?.toInt() ?? 0,
-    keyframes: (map['keyframes'] as num?)?.toInt() ?? 0,
-    codec: (map['codec'] as String?) ?? '',
-  );
+  factory RtmpRoomStatus.fromJson(Map<String, dynamic> map) {
+    final connected = map['publisherConnected'] == true;
+    final vFrames = (map['videoFrames'] as num?)?.toInt() ?? 0;
+    final aFrames = (map['audioFrames'] as num?)?.toInt() ?? 0;
+    return RtmpRoomStatus(
+      chatId: (map['chatId'] as String?) ?? '',
+      roomId: (map['roomId'] as String?) ?? '',
+      serverUrl: (map['serverUrl'] as String?) ?? '',
+      streamKey: (map['streamKey'] as String?) ?? '',
+      publisherConnected: connected,
+      hasVideoInput: map['hasVideoInput'] == true || (connected && vFrames > 0),
+      hasAudioInput: map['hasAudioInput'] == true || (connected && aFrames > 0),
+      width: (map['width'] as num?)?.toInt() ?? 0,
+      height: (map['height'] as num?)?.toInt() ?? 0,
+      fps: (map['fps'] as num?)?.toDouble() ?? 0,
+      bitrateKbps: (map['bitrateKbps'] as num?)?.toInt() ?? 0,
+      videoFrames: vFrames,
+      keyframes: (map['keyframes'] as num?)?.toInt() ?? 0,
+      codec: (map['codec'] as String?) ?? '',
+      audioCodec: (map['audioCodec'] as String?) ?? '',
+      audioSampleRate: (map['audioSampleRate'] as num?)?.toInt() ?? 0,
+      audioChannels: (map['audioChannels'] as num?)?.toInt() ?? 0,
+      audioLevel: ((map['audioLevel'] as num?)?.toDouble() ?? 0.0).clamp(0.0, 1.0),
+    );
+  }
 }
 
 /// 本地 Rust 单端口 RTMP 服务全局状态。

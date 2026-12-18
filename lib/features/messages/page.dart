@@ -19,6 +19,8 @@ import '../../ui/theme/window_chrome.dart';
 import '../home/draft_store.dart';
 import '../home/models.dart';
 import '../live/group_call_bar.dart';
+import '../live/live_active_bars.dart';
+import '../live/live_session_manager.dart';
 import '../live/live_call_page.dart';
 import '../live/live_invite_dialog.dart';
 import '../live/live_models.dart';
@@ -636,8 +638,27 @@ class _MessagePageState extends State<MessagePage> {
 
   Widget _androidChat(BuildContext context, Widget? board) => ListenableBuilder(
     key: const ValueKey('chat_shell_android'),
-    listenable: _model,
-    builder: (context, _) => AndroidChatShell(
+    listenable: Listenable.merge([_model, LiveSessionManager.instance]),
+    builder: (context, _) {
+      final liveMgr = LiveSessionManager.instance;
+      final activeBar = liveMgr.isMobileMinimized
+          ? MobileActiveCallBar(
+              strings: widget.strings,
+              onExpand: () {
+                final ctrl = liveMgr.inProcessController;
+                if (ctrl != null) {
+                  unawaited(
+                    openMobileLiveCallSheet(
+                      context: context,
+                      controller: ctrl,
+                      strings: widget.strings,
+                    ),
+                  );
+                }
+              },
+            )
+          : null;
+      return AndroidChatShell(
       peer: widget.peer,
       subtitle: _chatSubtitle(),
       moreLabel: widget.strings('more'),
@@ -647,14 +668,18 @@ class _MessagePageState extends State<MessagePage> {
       searchBar: _searchBar(desktop: false),
       backLabel: widget.strings('back'),
       wallpaperUpdates: _model.wallpaperUpdates,
-      liveBanner: _liveBanner(desktop: false),
+      activeCallBar: activeBar,
+      liveBanner: liveMgr.isMobileMinimized && liveMgr.chatId == widget.peer.id
+          ? null
+          : _liveBanner(desktop: false),
       board: board,
       onBack: widget.onBack,
       onInfo: _openInfo,
       onMore: (anchor) => _openChatMoreMenu(anchor, desktop: false),
       onSearch: _toggleChatSearch,
       historyBuilder: _androidHistory,
-    ),
+    );
+    },
   );
 
   Widget _desktopChat(BuildContext context, Widget? board) => LayoutBuilder(
@@ -718,7 +743,7 @@ class _MessagePageState extends State<MessagePage> {
           onBack: widget.onBack,
           onInfo: () => _toggleDesktopInfo(constraints.maxWidth),
           onSearch: _toggleChatSearch,
-          onVideoChat: widget.peer.type != 3 ? _openVideoChatMenu : null,
+          onVideoChat: widget.peer.type != 3 ? (_) => unawaited(_startVideoChat()) : null,
           onMore: (anchor) => _openChatMoreMenu(anchor, desktop: true),
           onRefresh: () => _model.load(),
           history: _desktopHistory(context),

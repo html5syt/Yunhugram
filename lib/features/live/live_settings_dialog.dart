@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
@@ -5,12 +6,13 @@ import 'package:flutter/widgets.dart';
 
 import '../../l10n/strings.dart';
 import '../../ui/button.dart';
+import '../../ui/controls/menu.dart';
 import '../../ui/motion.dart';
 import '../../ui/theme/theme.dart';
 import 'live_controller.dart';
 import 'live_models.dart';
 
-/// 参照 Telegram `image-4.png` 的通话设置弹窗（已按提示词移除“新参与者禁言”“启用消息”“分享邀请链接”）。
+/// 参照 Telegram 通话设置弹窗，接通真实扬声器/麦克风枚举切换、WebRTC 噪音抑制与实时音量电平表。
 Future<void> showLiveSettingsDialog({
   required BuildContext context,
   required LiveCallController controller,
@@ -53,6 +55,12 @@ class _LiveSettingsDialogState extends State<_LiveSettingsDialog> {
   bool _capturingShortcut = false;
 
   @override
+  void initState() {
+    super.initState();
+    unawaited(widget.controller.refreshAudioDevices());
+  }
+
+  @override
   void dispose() {
     _keyFocus.dispose();
     super.dispose();
@@ -60,6 +68,48 @@ class _LiveSettingsDialogState extends State<_LiveSettingsDialog> {
 
   void _update(LiveCallSettings Function(LiveCallSettings) fn) {
     widget.controller.updateSettings(fn(widget.controller.settings));
+  }
+
+  Future<void> _pickSpeaker(BuildContext anchor) async {
+    final s = widget.strings;
+    final devices = widget.controller.audioOutputs;
+    final items = <TgMenuItem>[
+      TgMenuItem('__default__', s('liveDeviceDefault'), 'msg_unmute'),
+      for (final d in devices) TgMenuItem(d.id, d.label, 'msg_unmute'),
+    ];
+    final picked = await showTgMenu(anchor, items, label: s('liveSpeaker'));
+    if (!mounted || picked == null) return;
+    if (picked == '__default__') {
+      await widget.controller.selectSpeaker(null);
+      return;
+    }
+    for (final d in devices) {
+      if (d.id == picked) {
+        await widget.controller.selectSpeaker(d);
+        return;
+      }
+    }
+  }
+
+  Future<void> _pickMicrophone(BuildContext anchor) async {
+    final s = widget.strings;
+    final devices = widget.controller.audioInputs;
+    final items = <TgMenuItem>[
+      TgMenuItem('__default__', s('liveDeviceDefault'), 'input_mic'),
+      for (final d in devices) TgMenuItem(d.id, d.label, 'input_mic'),
+    ];
+    final picked = await showTgMenu(anchor, items, label: s('liveMicrophone'));
+    if (!mounted || picked == null) return;
+    if (picked == '__default__') {
+      await widget.controller.selectMicrophone(null);
+      return;
+    }
+    for (final d in devices) {
+      if (d.id == picked) {
+        await widget.controller.selectMicrophone(d);
+        return;
+      }
+    }
   }
 
   @override
@@ -120,38 +170,36 @@ class _LiveSettingsDialogState extends State<_LiveSettingsDialog> {
                           ),
                         ),
                         const SizedBox(height: 16),
-                        _ValueRow(
-                          label: s('liveSpeaker'),
-                          value: speaker,
-                          onTap: () => _update(
-                            (cur) => cur.copyWith(
-                              speaker: cur.speaker.isEmpty ? 'System Audio' : '',
-                            ),
+                        Builder(
+                          builder: (rowCtx) => _ValueRow(
+                            key: const ValueKey('live_settings_speaker'),
+                            label: s('liveSpeaker'),
+                            value: speaker,
+                            onTap: () => unawaited(_pickSpeaker(rowCtx)),
                           ),
                         ),
                         const SizedBox(height: 14),
-                        _ValueRow(
-                          label: s('liveMicrophone'),
-                          value: mic,
-                          onTap: () => _update(
-                            (cur) => cur.copyWith(
-                              microphone: cur.microphone.isEmpty
-                                  ? 'System Mic'
-                                  : '',
-                            ),
+                        Builder(
+                          builder: (rowCtx) => _ValueRow(
+                            key: const ValueKey('live_settings_microphone'),
+                            label: s('liveMicrophone'),
+                            value: mic,
+                            onTap: () => unawaited(_pickMicrophone(rowCtx)),
                           ),
                         ),
                         const SizedBox(height: 16),
                         _AudioLevelBars(level: widget.controller.audioLevel),
                         const SizedBox(height: 18),
                         _ToggleRow(
+                          key: const ValueKey('live_settings_noise'),
                           label: s('liveNoiseSuppression'),
                           value: st.noiseSuppression,
                           onChanged: (v) =>
-                              _update((cur) => cur.copyWith(noiseSuppression: v)),
+                              unawaited(widget.controller.setNoiseSuppression(v)),
                         ),
                         const SizedBox(height: 14),
                         _ToggleRow(
+                          key: const ValueKey('live_settings_ptt'),
                           label: s('livePushToTalk'),
                           value: st.pushToTalk,
                           onChanged: (v) =>
@@ -251,17 +299,16 @@ class _ValueRow extends StatelessWidget {
     required this.label,
     required this.value,
     required this.onTap,
+    super.key,
   });
 
   final String label, value;
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => TgButton(
-    label: '$label $value',
-    radius: 6,
-    padding: const EdgeInsets.symmetric(vertical: 4),
-    onPressed: onTap,
+  Widget build(BuildContext context) => GestureDetector(
+    behavior: HitTestBehavior.opaque,
+    onTap: onTap,
     child: Row(
       children: [
         Expanded(
@@ -270,9 +317,19 @@ class _ValueRow extends StatelessWidget {
             style: Tg.text(14, color: const Color(0xfff1f5f9)),
           ),
         ),
-        Text(
-          value,
-          style: Tg.text(13.5, color: const Color(0xff4da6ff), weight: FontWeight.w500),
+        const SizedBox(width: 12),
+        Flexible(
+          child: Text(
+            value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.end,
+            style: Tg.text(
+              14,
+              color: const Color(0xff4da6ff),
+              weight: FontWeight.w500,
+            ),
+          ),
         ),
       ],
     ),
@@ -284,6 +341,7 @@ class _ToggleRow extends StatelessWidget {
     required this.label,
     required this.value,
     required this.onChanged,
+    super.key,
   });
 
   final String label;
@@ -302,35 +360,26 @@ class _ToggleRow extends StatelessWidget {
             style: Tg.text(14, color: const Color(0xfff1f5f9)),
           ),
         ),
-        _DarkSwitch(value: value),
-      ],
-    ),
-  );
-}
-
-class _DarkSwitch extends StatelessWidget {
-  const _DarkSwitch({required this.value});
-  final bool value;
-
-  @override
-  Widget build(BuildContext context) => AnimatedContainer(
-    duration: const Duration(milliseconds: 160),
-    width: 38,
-    height: 20,
-    padding: const EdgeInsets.all(2),
-    decoration: BoxDecoration(
-      color: value ? const Color(0xff2b93e6) : const Color(0xff46586a),
-      borderRadius: BorderRadius.circular(10),
-    ),
-    child: Align(
-      alignment: value ? Alignment.centerRight : Alignment.centerLeft,
-      child: const DecoratedBox(
-        decoration: BoxDecoration(
-          color: Color(0xff1c2733),
-          shape: BoxShape.circle,
+        const SizedBox(width: 12),
+        AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          width: 40,
+          height: 22,
+          padding: const EdgeInsets.all(2),
+          decoration: BoxDecoration(
+            color: value ? const Color(0xff4da6ff) : const Color(0xff384858),
+            borderRadius: BorderRadius.circular(11),
+          ),
+          alignment: value ? Alignment.centerRight : Alignment.centerLeft,
+          child: const DecoratedBox(
+            decoration: BoxDecoration(
+              color: Color(0xffffffff),
+              shape: BoxShape.circle,
+            ),
+            child: SizedBox.square(dimension: 18),
+          ),
         ),
-        child: SizedBox.square(dimension: 16),
-      ),
+      ],
     ),
   );
 }
@@ -341,92 +390,100 @@ class _AudioLevelBars extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => SizedBox(
-    height: 16,
-    child: CustomPaint(painter: _AudioLevelPainter(level)),
+    height: 18,
+    child: CustomPaint(
+      painter: _AudioBarsPainter(level),
+      size: const Size(double.infinity, 18),
+    ),
   );
 }
 
-class _AudioLevelPainter extends CustomPainter {
-  const _AudioLevelPainter(this.level);
+class _AudioBarsPainter extends CustomPainter {
+  const _AudioBarsPainter(this.level);
   final double level;
 
   @override
   void paint(Canvas canvas, Size size) {
-    const count = 36;
-    final active = (level.clamp(0.0, 1.0) * count).round();
-    final gap = size.width / count;
-    final paint = Paint()
-      ..strokeWidth = 2.0
-      ..strokeCap = StrokeCap.round;
+    const count = 24;
+    final gap = 3.0;
+    final barW = (size.width - gap * (count - 1)) / count;
+    final activeCount = (level.clamp(0.0, 1.0) * count).round();
     for (var i = 0; i < count; i++) {
-      paint.color = i < active
-          ? const Color(0xff38a3f1)
-          : const Color(0xff2b3c4d);
-      final x = i * gap + gap * 0.5;
-      canvas.drawLine(Offset(x, 2), Offset(x, size.height - 2), paint);
+      final active = i < activeCount;
+      final paint = Paint()
+        ..color = active ? const Color(0xff4da6ff) : const Color(0xff2b3b4c)
+        ..isAntiAlias = true;
+      final rect = RRect.fromRectAndRadius(
+        Rect.fromLTWH(i * (barW + gap), 4, barW, size.height - 8),
+        const Radius.circular(2),
+      );
+      canvas.drawRRect(rect, paint);
     }
   }
 
   @override
-  bool shouldRepaint(_AudioLevelPainter old) => old.level != level;
+  bool shouldRepaint(_AudioBarsPainter old) => (old.level - level).abs() > 0.01;
 }
 
 class _DelaySlider extends StatelessWidget {
   const _DelaySlider({required this.valueMs, required this.onChanged});
-
   final int valueMs;
   final ValueChanged<int> onChanged;
 
-  void _seek(double dx, double width) {
+  static const _maxMs = 400;
+
+  void _updateAt(double dx, double width) {
     if (width <= 0) return;
-    final fraction = (dx / width).clamp(0.0, 1.0);
-    onChanged(((fraction * 500) / 10).round() * 10);
+    final ratio = (dx / width).clamp(0.0, 1.0);
+    onChanged((ratio * _maxMs / 10).round() * 10);
   }
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
-    builder: (_, limits) {
-      final w = limits.maxWidth;
-      final frac = (valueMs / 500.0).clamp(0.0, 1.0);
+    builder: (_, constraints) {
+      final w = constraints.maxWidth;
+      final ratio = (valueMs / _maxMs).clamp(0.0, 1.0);
+      final thumbX = (w - 16) * ratio;
       return GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTapDown: (d) => _seek(d.localPosition.dx, w),
-        onHorizontalDragUpdate: (d) => _seek(d.localPosition.dx, w),
+        onTapDown: (d) => _updateAt(d.localPosition.dx, w),
+        onHorizontalDragUpdate: (d) => _updateAt(d.localPosition.dx, w),
         child: SizedBox(
           height: 24,
           child: Stack(
             alignment: Alignment.centerLeft,
             children: [
-              Positioned(
-                left: 0,
-                right: 0,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: const Color(0xff526375),
+              Positioned.fill(
+                child: Align(
+                  alignment: Alignment.center,
+                  child: ClipRRect(
                     borderRadius: BorderRadius.circular(2),
+                    child: SizedBox(
+                      height: 4,
+                      child: Row(
+                        children: [
+                          Expanded(
+                            flex: math.max(1, (ratio * 1000).round()),
+                            child: const ColoredBox(color: Color(0xff4da6ff)),
+                          ),
+                          Expanded(
+                            flex: math.max(1, ((1 - ratio) * 1000).round()),
+                            child: const ColoredBox(color: Color(0xff334455)),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
-                  child: const SizedBox(height: 3),
                 ),
               ),
               Positioned(
-                left: 0,
-                width: math.max(4, w * frac),
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: const Color(0xff38a3f1),
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                  child: const SizedBox(height: 3),
-                ),
-              ),
-              Positioned(
-                left: (w - 14) * frac,
+                left: thumbX,
                 child: const DecoratedBox(
                   decoration: BoxDecoration(
-                    color: Color(0xff38a3f1),
+                    color: Color(0xff4da6ff),
                     shape: BoxShape.circle,
                   ),
-                  child: SizedBox.square(dimension: 14),
+                  child: SizedBox.square(dimension: 16),
                 ),
               ),
             ],

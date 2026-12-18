@@ -49,6 +49,10 @@ pub struct RoomStreamStats {
     pub audio_frames: u64,
     pub keyframes: u64,
     pub codec: String,
+    pub audio_codec: String,
+    pub audio_sample_rate: u32,
+    pub audio_channels: u8,
+    pub audio_level: f32,
     pub last_frame_ms: u64,
 }
 
@@ -59,6 +63,26 @@ struct RoomRoute {
     stats: RoomStreamStats,
     sps_pps: Vec<u8>,
     latest_video_frame: Vec<u8>,
+    latest_audio_pcm: Vec<i16>,
+}
+
+/// 将外部 RTMP 推流伴音与本地麦克风 PCM 混合叠加，限幅防止削波失真。
+#[allow(dead_code)]
+pub fn mix_pcm_i16(mic: &[i16], rtmp: &[i16], mic_enabled: bool) -> Vec<i16> {
+    if !mic_enabled {
+        return rtmp.to_vec();
+    }
+    if rtmp.is_empty() {
+        return mic.to_vec();
+    }
+    let len = mic.len().max(rtmp.len());
+    let mut out = Vec::with_capacity(len);
+    for i in 0..len {
+        let a = *mic.get(i).unwrap_or(&0) as i32;
+        let b = *rtmp.get(i).unwrap_or(&0) as i32;
+        out.push((a + b).clamp(i16::MIN as i32, i16::MAX as i32) as i16);
+    }
+    out
 }
 
 struct SharedState {
@@ -98,6 +122,8 @@ impl SharedState {
                     "serverUrl": server_url,
                     "streamKey": r.stream_key,
                     "publisherConnected": r.stats.publisher_connected,
+                    "hasVideoInput": r.stats.publisher_connected && r.stats.video_frames > 0,
+                    "hasAudioInput": r.stats.publisher_connected && r.stats.audio_frames > 0,
                     "width": r.stats.width,
                     "height": r.stats.height,
                     "fps": r.stats.fps,
@@ -106,6 +132,10 @@ impl SharedState {
                     "audioFrames": r.stats.audio_frames,
                     "keyframes": r.stats.keyframes,
                     "codec": r.stats.codec,
+                    "audioCodec": r.stats.audio_codec,
+                    "audioSampleRate": r.stats.audio_sample_rate,
+                    "audioChannels": r.stats.audio_channels,
+                    "audioLevel": r.stats.audio_level,
                     "lastFrameMs": r.stats.last_frame_ms,
                 })
             })
@@ -173,6 +203,7 @@ impl RtmpServerManager {
             stats: RoomStreamStats::default(),
             sps_pps: Vec::new(),
             latest_video_frame: Vec::new(),
+                latest_audio_pcm: Vec::new(),
         });
         entry.room_id = room_id.to_owned();
         if let Some(key) = custom_key.map(str::trim).filter(|k| !k.is_empty()) {
@@ -309,6 +340,8 @@ impl RtmpServerManager {
             room.stats = RoomStreamStats::default();
             room.sps_pps.clear();
             room.latest_video_frame.clear();
+            room.latest_audio_pcm.clear();
+            room.stats.audio_level = 0.0;
         }
         s.emit_status();
         s.status_json(None)
@@ -567,6 +600,7 @@ async fn handle_rtmp_client(mut stream: TcpStream, state: Arc<Mutex<SharedState>
                         let should_emit = elapsed >= 1.0;
                         let mut s = state.lock().unwrap();
                         if let Some(room) = s.rooms.get_mut(chat_id) {
+                            let is_first_video = room.stats.video_frames == 0;
                             room.stats.video_frames += 1;
                             room.stats.last_frame_ms = now_ms();
                             if let Some(v) = info {
@@ -582,7 +616,9 @@ async fn handle_rtmp_client(mut stream: TcpStream, state: Arc<Mutex<SharedState>
                                     room.latest_video_frame = payload;
                                 }
                             }
-                            if should_emit {
+                            if is_first_video {
+                                s.emit_status();
+                            } else if should_emit {
                                 room.stats.fps = ((window_frames as f64 / elapsed) * 10.0).round() / 10.0;
                                 room.stats.bitrate_kbps = ((window_bytes as f64 * 8.0 / 1000.0) / elapsed) as u32;
                                 window_bytes = 0;
@@ -598,7 +634,41 @@ async fn handle_rtmp_client(mut stream: TcpStream, state: Arc<Mutex<SharedState>
                         window_bytes += payload.len() as u64;
                         let mut s = state.lock().unwrap();
                         if let Some(room) = s.rooms.get_mut(chat_id) {
+                            let is_first_audio = room.stats.audio_frames == 0;
                             room.stats.audio_frames += 1;
+                            if let Some(&hdr) = payload.first() {
+                                let fmt = hdr >> 4;
+                                room.stats.audio_codec = match fmt {
+                                    10 => "AAC".to_owned(),
+                                    2 => "MP3".to_owned(),
+                                    0 | 3 => "PCM".to_owned(),
+                                    11 => "Speex".to_owned(),
+                                    _ => format!("FLV-A{fmt}"),
+                                };
+                                room.stats.audio_sample_rate = match (hdr >> 2) & 0x03 {
+                                    0 => 5512,
+                                    1 => 11025,
+                                    2 => 22050,
+                                    _ => 44100,
+                                };
+                                room.stats.audio_channels = if (hdr & 0x01) == 1 { 2 } else { 1 };
+                                if (fmt == 0 || fmt == 3) && payload.len() >= 3 {
+                                    let pcm: Vec<i16> = payload[1..]
+                                        .chunks_exact(2)
+                                        .map(|c| i16::from_le_bytes([c[0], c[1]]))
+                                        .collect();
+                                    let peak = pcm.iter().map(|v| (*v as i32).abs()).max().unwrap_or(0);
+                                    room.stats.audio_level = (peak as f32 / 32768.0).clamp(0.0, 1.0);
+                                    room.latest_audio_pcm = pcm;
+                                } else if payload.len() > 2 {
+                                    // AAC/压缩包估算活跃电平，供混音状态指示。
+                                    let sum: u32 = payload[2..].iter().take(64).map(|b| (*b as i32 - 128).unsigned_abs()).sum();
+                                    room.stats.audio_level = (sum as f32 / (64.0 * 96.0)).clamp(0.05, 1.0);
+                                }
+                            }
+                            if is_first_audio {
+                                s.emit_status();
+                            }
                         }
                     }
                 }
@@ -614,6 +684,8 @@ async fn handle_rtmp_client(mut stream: TcpStream, state: Arc<Mutex<SharedState>
         if let Some(room) = s.rooms.get_mut(&chat_id) {
             room.stats.publisher_connected = false;
             room.latest_video_frame.clear();
+            room.latest_audio_pcm.clear();
+            room.stats.audio_level = 0.0;
             s.emit_status();
         }
     }
@@ -750,5 +822,16 @@ mod tests {
         assert_eq!(after_all["running"], false);
         assert_eq!(after_all["boundPort"], 0);
         assert_eq!(after_all["activeCallCount"], 0);
+    }
+
+    #[test]
+    fn rtmp_audio_mixes_with_microphone_and_clamps_without_overflow() {
+        let mic = vec![20000_i16, -25000, 1000];
+        let rtmp = vec![18000_i16, -15000, 2500];
+        let mixed = mix_pcm_i16(&mic, &rtmp, true);
+        assert_eq!(mixed, vec![i16::MAX, i16::MIN, 3500]);
+
+        let muted = mix_pcm_i16(&mic, &rtmp, false);
+        assert_eq!(muted, rtmp);
     }
 }

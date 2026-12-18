@@ -248,3 +248,133 @@ DetachedChatLaunch? parseDetachedChatLaunchArg(List<String> args) {
 
 Peer? parseDetachedChatArg(List<String> args) =>
     parseDetachedChatLaunchArg(args)?.peer;
+
+/// 独立音视频通话窗口启动参数。
+typedef DetachedLiveLaunch = ({
+  String chatId,
+  int chatType,
+  String title,
+  String roomId,
+  String selfId,
+  String selfName,
+  String selfAvatar,
+  List<String> inviteUserIds,
+  int ipcPort,
+  String? locale,
+  String? theme,
+  String? themeStyle,
+  String? accent,
+  String? prefsJson,
+  String? deviceId,
+  String? cacheDir,
+  String? accountId,
+});
+
+void setDesktopAlwaysOnTop(bool pinned) {
+  if (!Platform.isWindows) return;
+  _channel.invokeMethod<void>('setAlwaysOnTop', pinned).catchError((_) {});
+}
+
+void focusDesktopWindow() {
+  if (!Platform.isWindows) return;
+  _channel.invokeMethod<void>('focusWindow').catchError((_) {});
+}
+
+void resizeDesktopWindow(int width, int height) {
+  if (!Platform.isWindows) return;
+  _channel
+      .invokeMethod<void>('resizeWindow', {'width': width, 'height': height})
+      .catchError((_) {});
+}
+
+/// 在 Windows 桌面端拉起独立音视频通话窗口（对标 Telegram Desktop `Calls::Group::Panel`）。
+Future<bool> openNativeLiveWindow({
+  required String chatId,
+  required int chatType,
+  required String title,
+  required String selfId,
+  required String selfName,
+  required int ipcPort,
+  String selfAvatar = '',
+  String roomId = '',
+  List<String> inviteUserIds = const [],
+  String? locale,
+  String? theme,
+  String? themeStyle,
+  String? accent,
+  String? prefsJson,
+  String? deviceId,
+  String? cacheDir,
+  String? accountId,
+}) async {
+  if (!Platform.isWindows) return false;
+  try {
+    final payload = base64Url.encode(
+      utf8.encode(
+        jsonEncode({
+          'chatId': chatId,
+          'chatType': chatType,
+          'title': title,
+          'roomId': roomId,
+          'selfId': selfId,
+          'selfName': selfName,
+          'selfAvatar': selfAvatar,
+          'inviteUserIds': inviteUserIds,
+          'ipcPort': ipcPort,
+          'locale': ?locale,
+          'theme': ?theme,
+          'themeStyle': ?themeStyle,
+          'accent': ?accent,
+          'prefs': ?prefsJson,
+          'deviceId': ?deviceId,
+          'cacheDir': ?cacheDir,
+          'accountId': ?accountId,
+        }),
+      ),
+    );
+    final ok = await _channel.invokeMethod<bool>('openLiveWindow', payload);
+    return ok == true;
+  } catch (_) {
+    return false;
+  }
+}
+
+/// 从启动参数解析 `--live-window=<base64url>`。
+DetachedLiveLaunch? parseDetachedLiveLaunchArg(List<String> args) {
+  const prefix = '--live-window=';
+  for (final arg in args) {
+    if (!arg.startsWith(prefix)) continue;
+    try {
+      final raw = utf8.decode(base64Url.decode(arg.substring(prefix.length)));
+      final map = jsonDecode(raw);
+      if (map is! Map) continue;
+      final chatId = map['chatId']?.toString() ?? '';
+      if (chatId.isEmpty) continue;
+      return (
+        chatId: chatId,
+        chatType: (map['chatType'] as num?)?.toInt() ?? 2,
+        title: map['title']?.toString() ?? '',
+        roomId: map['roomId']?.toString() ?? '',
+        selfId: map['selfId']?.toString() ?? '',
+        selfName: map['selfName']?.toString() ?? '',
+        selfAvatar: map['selfAvatar']?.toString() ?? '',
+        inviteUserIds: [
+          for (final id in (map['inviteUserIds'] as List? ?? const []))
+            if (id != null) id.toString(),
+        ],
+        ipcPort: (map['ipcPort'] as num?)?.toInt() ?? 0,
+        locale: map['locale'] as String?,
+        theme: map['theme'] as String?,
+        themeStyle: map['themeStyle'] as String?,
+        accent: map['accent'] as String?,
+        prefsJson: map['prefs'] as String?,
+        deviceId: map['deviceId'] as String?,
+        cacheDir: map['cacheDir'] as String?,
+        accountId: map['accountId'] as String?,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+  return null;
+}

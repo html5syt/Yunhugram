@@ -136,26 +136,11 @@ WindowsCameraStartResult WindowsCameraCapture::Start(
   running_.store(true);
   worker_ = std::thread(&WindowsCameraCapture::CaptureLoop, this, device_index);
 
-  // 短暂等待首帧尺寸就绪，避免界面初始比例跳动。
-  for (int i = 0; i < 40; ++i) {
-    {
-      std::lock_guard<std::mutex> lock(frame_mutex_);
-      if (width_ > 0 && height_ > 0) {
-        res.width = width_;
-        res.height = height_;
-        break;
-      }
-    }
-    if (!running_.load()) break;
-    Sleep(25);
-  }
-
+  // 不阻塞主界面线程，立即返回默认比例并由采集线程异步推送首帧。
   res.ok = true;
   res.texture_id = texture_id_;
-  if (res.width <= 0 || res.height <= 0) {
-    res.width = 640;
-    res.height = 480;
-  }
+  res.width = 640;
+  res.height = 480;
   return res;
 }
 

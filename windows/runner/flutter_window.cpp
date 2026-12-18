@@ -825,6 +825,54 @@ bool FlutterWindow::OnCreate() {
           result->Success(flutter::EncodableValue(ok));
           return;
         }
+        if (method == "openLiveWindow") {
+          bool ok = false;
+          if (const auto* payload =
+                  std::get_if<std::string>(call.arguments())) {
+            ok = SpawnSecondaryWindow(L"--live-window", *payload);
+          }
+          result->Success(flutter::EncodableValue(ok));
+          return;
+        }
+        if (method == "setAlwaysOnTop") {
+          if (hwnd) {
+            const bool pinned =
+                call.arguments() && std::holds_alternative<bool>(*call.arguments())
+                    ? std::get<bool>(*call.arguments())
+                    : false;
+            SetWindowPos(hwnd, pinned ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0,
+                         0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+          }
+          result->Success();
+          return;
+        }
+        if (method == "focusWindow") {
+          if (hwnd) {
+            if (IsIconic(hwnd)) ShowWindow(hwnd, SW_RESTORE);
+            SetForegroundWindow(hwnd);
+          }
+          result->Success();
+          return;
+        }
+        if (method == "resizeWindow") {
+          if (hwnd && !IsZoomed(hwnd)) {
+            if (const auto* map =
+                    std::get_if<flutter::EncodableMap>(call.arguments())) {
+              const int w = ReadIntArg(*map, "width", 420);
+              const int h = ReadIntArg(*map, "height", 640);
+              if (w >= 320 && h >= 360) {
+                const UINT dpi = GetDpiForWindow(hwnd);
+                const double scale = dpi > 0 ? (dpi / 96.0) : 1.0;
+                const int pw = static_cast<int>(w * scale);
+                const int ph = static_cast<int>(h * scale);
+                SetWindowPos(hwnd, nullptr, 0, 0, pw, ph,
+                             SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+              }
+            }
+          }
+          result->Success();
+          return;
+        }
         if (method == "openMediaWindow") {
           bool ok = false;
           if (const auto* payload =

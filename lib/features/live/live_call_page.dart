@@ -1,23 +1,32 @@
 import 'dart:async';
-import 'dart:math' as math;
+import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 
+import '../../app/controller.dart';
 import '../../core/client.dart';
 import '../../l10n/strings.dart';
-import '../../ui/avatar.dart';
 import '../../ui/button.dart';
 import '../../ui/controls/menu.dart';
 import '../../ui/dialogs.dart';
 import '../../ui/page_route.dart';
 import '../../ui/platform.dart';
 import '../../ui/theme/theme.dart';
+import '../../ui/theme/window_chrome.dart';
+import 'live_call_controls.dart';
+import 'live_call_stage.dart';
 import 'live_controller.dart';
 import 'live_invite_dialog.dart';
+import 'live_media.dart';
 import 'live_rtmp_dialog.dart';
+import 'live_screen_source_dialog.dart';
+import 'live_session_manager.dart';
 import 'live_settings_dialog.dart';
 
-/// 打开 Telegram 风格音视频通话界面（横屏还原 `image-6.png`，竖屏自适应移动端布局）。
+/// 打开 Telegram 风格音视频通话：
+/// 1) Windows 横屏桌面端：启动独立 OS 窗口，主窗口通过顶栏横幅控制；
+/// 2) 移动端/竖屏：进程内常驻通话控制器 + 圆角底部弹窗（支持最小化到顶栏胶囊与悬浮球）；
+/// 3) 非 Windows 桌面或测试环境：页面内打开通话视图。
 Future<void> openLiveCallPage({
   required BuildContext context,
   required CoreClient client,
@@ -28,23 +37,125 @@ Future<void> openLiveCallPage({
   required String selfId,
   required String selfName,
   String selfAvatar = '',
+  String chatAvatar = '',
   String initialRoomId = '',
   List<String> inviteUserIds = const [],
-}) => pushTgPage<void>(
-  context,
-  (_) => LiveCallPage(
-    client: client,
-    strings: strings,
-    chatId: chatId,
-    chatType: chatType,
-    initialTitle: initialTitle,
-    selfId: selfId,
-    selfName: selfName,
-    selfAvatar: selfAvatar,
-    initialRoomId: initialRoomId,
-    inviteUserIds: inviteUserIds,
-  ),
-);
+}) async {
+  final isDesktop = tgIsDesktopLayout(context);
+  if (Platform.isWindows && isDesktop) {
+    final snap = AppController.latestDetachedSnapshot;
+    final launched = await LiveSessionManager.instance.launchDesktopDetached(
+      chatId: chatId,
+      chatType: chatType,
+      title: initialTitle,
+      selfId: selfId,
+      selfName: selfName,
+      selfAvatar: selfAvatar,
+      chatAvatar: chatAvatar,
+      roomId: initialRoomId,
+      inviteUserIds: inviteUserIds,
+      locale: snap?.locale,
+      theme: snap?.theme,
+      themeStyle: snap?.themeStyle,
+      accent: snap?.accent,
+      prefsJson: snap?.prefsJson,
+      deviceId: snap?.deviceId,
+      cacheDir: snap?.cacheDir,
+      accountId: snap?.accountId,
+    );
+    if (launched) return;
+  }
+
+  if (!context.mounted) return;
+  if (!isDesktop) {
+    final ctrl = LiveSessionManager.instance.startOrAttachInProcess(
+      client: client,
+      chatId: chatId,
+      chatType: chatType,
+      initialTitle: initialTitle,
+      selfId: selfId,
+      selfName: selfName,
+      selfAvatar: selfAvatar,
+      chatAvatar: chatAvatar,
+      initialRoomId: initialRoomId,
+      inviteUserIds: inviteUserIds,
+    );
+    await openMobileLiveCallSheet(
+      context: context,
+      controller: ctrl,
+      strings: strings,
+    );
+    return;
+  }
+
+  await pushTgPage<void>(
+    context,
+    (_) => LiveCallPage(
+      client: client,
+      strings: strings,
+      chatId: chatId,
+      chatType: chatType,
+      initialTitle: initialTitle,
+      selfId: selfId,
+      selfName: selfName,
+      selfAvatar: selfAvatar,
+      initialRoomId: initialRoomId,
+      inviteUserIds: inviteUserIds,
+    ),
+  );
+}
+
+/// 竖屏/移动端圆角底部弹窗（对照 Telegram Android `image-12.jpg`）：
+/// 下滑、点击遮罩或点击“消息”仅收起面板并最小化到顶栏胶囊与悬浮球，不挂断通话。
+Future<void> openMobileLiveCallSheet({
+  required BuildContext context,
+  required LiveCallController controller,
+  required Strings strings,
+}) async {
+  LiveSessionManager.instance.setMobileSheetExpanded(true);
+  try {
+    await showGeneralDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: strings('liveVideoChat'),
+      barrierColor: const Color(0x88000000),
+      transitionDuration: const Duration(milliseconds: 220),
+      pageBuilder: (dialogCtx, _, _) => Align(
+        alignment: Alignment.bottomCenter,
+        child: FractionallySizedBox(
+          heightFactor: 0.86,
+          widthFactor: 1.0,
+          child: ClipRRect(
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+            child: LiveCallPage(
+              client: controller.client,
+              strings: strings,
+              chatId: controller.chatId,
+              chatType: controller.chatType,
+              initialTitle: controller.title,
+              selfId: controller.selfId,
+              selfName: controller.selfName,
+              selfAvatar: controller.selfAvatar,
+              initialRoomId: controller.roomId,
+              externalController: controller,
+              mobileSheet: true,
+              onMinimize: () => Navigator.maybePop(dialogCtx),
+            ),
+          ),
+        ),
+      ),
+      transitionBuilder: (_, anim, _, child) => SlideTransition(
+        position: Tween<Offset>(
+          begin: const Offset(0, 1),
+          end: Offset.zero,
+        ).animate(CurvedAnimation(parent: anim, curve: Curves.easeOutCubic)),
+        child: child,
+      ),
+    );
+  } finally {
+    LiveSessionManager.instance.setMobileSheetExpanded(false);
+  }
+}
 
 class LiveCallPage extends StatefulWidget {
   const LiveCallPage({
@@ -58,6 +169,13 @@ class LiveCallPage extends StatefulWidget {
     this.selfAvatar = '',
     this.initialRoomId = '',
     this.inviteUserIds = const [],
+    this.externalController,
+    this.enableLiveKit = true,
+    this.detachedWindow = false,
+    this.mobileSheet = false,
+    this.onFocusMain,
+    this.onMinimize,
+    this.onWindowClosed,
     super.key,
   });
 
@@ -69,6 +187,13 @@ class LiveCallPage extends StatefulWidget {
   final String selfId, selfName, selfAvatar;
   final String initialRoomId;
   final List<String> inviteUserIds;
+  final LiveCallController? externalController;
+  final bool enableLiveKit;
+  final bool detachedWindow;
+  final bool mobileSheet;
+  final VoidCallback? onFocusMain;
+  final VoidCallback? onMinimize;
+  final VoidCallback? onWindowClosed;
 
   @override
   State<LiveCallPage> createState() => _LiveCallPageState();
@@ -76,40 +201,102 @@ class LiveCallPage extends StatefulWidget {
 
 class _LiveCallPageState extends State<LiveCallPage> {
   late final LiveCallController _ctrl;
+  late final bool _ownsController;
   final _focusNode = FocusNode();
+  bool _pinned = false;
+  bool _sidebarOpen = true;
+  bool _lastWideStage = false;
+  double _sheetDragOffset = 0;
 
   @override
   void initState() {
     super.initState();
-    _ctrl = LiveCallController(
-      client: widget.client,
-      chatId: widget.chatId,
-      chatType: widget.chatType,
-      initialTitle: widget.initialTitle,
-      selfId: widget.selfId,
-      selfName: widget.selfName,
-      selfAvatar: widget.selfAvatar,
-      initialRoomId: widget.initialRoomId,
-    );
-    unawaited(
-      _ctrl.startOrJoin(
-        inviteUserIds: widget.inviteUserIds,
-        customTitle: widget.initialTitle,
-      ),
-    );
+    final external = widget.externalController;
+    if (external != null) {
+      _ctrl = external;
+      _ownsController = false;
+    } else {
+      _ownsController = true;
+      _ctrl = LiveCallController(
+        client: widget.client,
+        chatId: widget.chatId,
+        chatType: widget.chatType,
+        initialTitle: widget.initialTitle,
+        selfId: widget.selfId,
+        selfName: widget.selfName,
+        selfAvatar: widget.selfAvatar,
+        initialRoomId: widget.initialRoomId,
+        enableLiveKit: widget.enableLiveKit,
+      );
+      unawaited(
+        _ctrl.startOrJoin(
+          inviteUserIds: widget.inviteUserIds,
+          customTitle: widget.initialTitle,
+        ),
+      );
+    }
+    _ctrl.addListener(_onControllerChanged);
+  }
+
+  void _onControllerChanged() {
+    if (!mounted) return;
+    if (widget.detachedWindow) {
+      final wide = _ctrl.hasAnyVideoStage;
+      if (wide != _lastWideStage) {
+        _lastWideStage = wide;
+        resizeDesktopWindow(wide ? 980 : 420, 640);
+      }
+    }
+    if (_ctrl.state == LiveConnectionState.ended) {
+      if (widget.detachedWindow) {
+        widget.onWindowClosed?.call();
+      } else {
+        Navigator.maybePop(context);
+      }
+    }
   }
 
   @override
   void dispose() {
+    _ctrl.removeListener(_onControllerChanged);
     _focusNode.dispose();
-    _ctrl.dispose();
+    if (_ownsController) {
+      _ctrl.dispose();
+    }
     super.dispose();
   }
 
-  Future<void> _openTopMenu(BuildContext anchor) async {
+  void _togglePin() {
+    setState(() => _pinned = !_pinned);
+    setDesktopAlwaysOnTop(_pinned);
+  }
+
+  Future<void> _handleScreenShare() async {
+    if (_ctrl.screenOn) {
+      await _ctrl.stopScreenShare();
+      return;
+    }
+    if (!_ctrl.canEnableScreenShare) {
+      await _ctrl.startScreenShare();
+      return;
+    }
+    if (LiveMediaBridge.isDesktop) {
+      final picked = await showLiveScreenSourceDialog(
+        context: context,
+        strings: widget.strings,
+      );
+      if (!mounted || picked == null) return;
+      await _ctrl.startScreenShare(
+        sourceId: picked.sourceId,
+        captureSystemAudio: picked.captureSystemAudio,
+      );
+      return;
+    }
+    await _ctrl.startScreenShare();
+  }
+
+  Future<void> _openDesktopMenu(BuildContext anchor) async {
     final s = widget.strings;
-    // 对照 image-6.png + prompt-live.md #3.3 & #4：
-    // 已移除“将我显示为...”，并将“以其他方式直播...”移至此处菜单。
     final action = await showTgMenu(
       anchor,
       [
@@ -121,12 +308,37 @@ class _LiveCallPageState extends State<LiveCallPage> {
         ),
         TgMenuItem('rtmp', s('liveStreamOtherApps'), 'msg_video'),
         TgMenuItem('settings', s('liveSettings'), 'msg_settings'),
-        TgMenuItem('end', s('liveEndVideoChat'), 'msg_delete', destructive: true),
+        TgMenuItem(
+          'end',
+          s('liveEndVideoChat'),
+          'msg_delete',
+          destructive: true,
+        ),
       ],
       label: s('more'),
     );
+    await _runMenuAction(action);
+  }
+
+  Future<void> _openMobileMenu() async {
+    final action = await showMobileLiveMenu(
+      context: context,
+      controller: _ctrl,
+      strings: widget.strings,
+    );
+    await _runMenuAction(action);
+  }
+
+  Future<void> _runMenuAction(String? action) async {
     if (!mounted || action == null) return;
+    final s = widget.strings;
     switch (action) {
+      case 'audio':
+        await _ctrl.toggleSpeakerphone();
+      case 'noise':
+        await _ctrl.setNoiseSuppression(!_ctrl.settings.noiseSuppression);
+      case 'screen':
+        await _handleScreenShare();
       case 'title':
         await _editTitleDialog();
       case 'record':
@@ -242,12 +454,34 @@ class _LiveCallPageState extends State<LiveCallPage> {
     );
     if (!ok || !mounted) return;
     await _ctrl.endCallForAll();
-    if (mounted) Navigator.maybePop(context);
+    if (!mounted) return;
+    if (widget.detachedWindow) {
+      widget.onWindowClosed?.call();
+    } else {
+      Navigator.maybePop(context);
+    }
   }
 
   Future<void> _hangUpAndClose() async {
     await _ctrl.hangUp();
-    if (mounted) Navigator.maybePop(context);
+    if (!mounted) return;
+    if (widget.detachedWindow) {
+      widget.onWindowClosed?.call();
+    } else {
+      Navigator.maybePop(context);
+    }
+  }
+
+  void _onMessagesPressed() {
+    if (widget.detachedWindow) {
+      widget.onFocusMain?.call();
+      return;
+    }
+    if (widget.mobileSheet && widget.onMinimize != null) {
+      widget.onMinimize!();
+      return;
+    }
+    Navigator.maybePop(context);
   }
 
   String _formatDuration(int secs) {
@@ -260,416 +494,308 @@ class _LiveCallPageState extends State<LiveCallPage> {
   @override
   Widget build(BuildContext context) {
     final s = widget.strings;
-    final desktop = tgIsDesktopLayout(context);
-    const bg = Color(0xff0e1621);
-    const cardBg = Color(0xff17212b);
-    const primary = Color(0xfff1f5f9);
-    const muted = Color(0xff7d90a5);
-    const accent = Color(0xff4da6ff);
-    const danger = Color(0xffd94646);
+    final p = TgTheme.of(context);
+    const bgColor = Color(0xff131c26);
+    const cardColor = Color(0xff1c2733);
+    const stageColor = Color(0xff0d141c);
+    final accent = p.accentText;
 
     return KeyboardListener(
       focusNode: _focusNode,
       autofocus: true,
       onKeyEvent: _ctrl.handleKeyEvent,
-      child: AnnotatedRegion(
-        value: TgTheme.barsOn(bg),
-        child: ColoredBox(
-          color: bg,
-          child: SafeArea(
-            child: AnimatedBuilder(
-              animation: _ctrl,
-              builder: (_, _) {
-                final countLabel = s('liveParticipantsCount').replaceFirst(
-                  '{count}',
-                  '${_ctrl.participants.length}',
-                );
-                final subText = _ctrl.state == LiveConnectionState.connecting
-                    ? s('liveConnecting')
-                    : _ctrl.recording
-                    ? '$countLabel  ${s('liveRecordingActive')} ${_formatDuration(_ctrl.elapsedSeconds)}'
-                    : '$countLabel  ${_formatDuration(_ctrl.elapsedSeconds)}';
+      child: ListenableBuilder(
+        listenable: _ctrl,
+        builder: (context, _) {
+          final isMobile = widget.mobileSheet || !tgIsDesktopLayout(context);
+          final title = _ctrl.title.isNotEmpty
+              ? _ctrl.title
+              : s('liveVideoChat');
+          final countText = s('liveParticipantsCount').replaceFirst(
+            '{count}',
+            '${_ctrl.participants.length}',
+          );
+          final subtitle = _ctrl.elapsedSeconds > 0
+              ? '$countText  ${_formatDuration(_ctrl.elapsedSeconds)}'
+              : countText;
+          final hasStage = _ctrl.hasAnyVideoStage;
 
-                final showVideoStage =
-                    _ctrl.cameraOn || _ctrl.screenOn || _ctrl.rtmpStreamReadyMuted;
+          if (isMobile) {
+            return _buildMobileSheet(
+              bgColor: bgColor,
+              cardColor: cardColor,
+              stageColor: stageColor,
+              accent: accent,
+              title: title,
+              subtitle: subtitle,
+              hasStage: hasStage,
+            );
+          }
+          return _buildDesktopBody(
+            bgColor: bgColor,
+            cardColor: cardColor,
+            stageColor: stageColor,
+            accent: accent,
+            title: title,
+            subtitle: subtitle,
+            hasStage: hasStage,
+          );
+        },
+      ),
+    );
+  }
 
-                return Column(
-                  children: [
-                    SizedBox(
-                      height: 54,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 10),
-                        child: Row(
-                          children: [
-                            if (desktop)
-                              Builder(
-                                builder: (btnCtx) => TgButton(
-                                  key: const ValueKey('live_top_menu'),
-                                  label: s('more'),
-                                  radius: 18,
-                                  padding: const EdgeInsets.all(8),
-                                  onPressed: () => _openTopMenu(btnCtx),
-                                  child: const TgIcon(
-                                    'ic_ab_other',
-                                    size: 20,
-                                    color: muted,
-                                  ),
-                                ),
-                              )
-                            else
-                              TgButton(
-                                label: s('back'),
-                                radius: 18,
-                                padding: const EdgeInsets.all(8),
-                                onPressed: _hangUpAndClose,
-                                child: const TgIcon(
-                                  'ic_ab_back',
-                                  size: 20,
-                                  color: primary,
-                                ),
-                              ),
-                            Expanded(
-                              child: Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  Text(
-                                    _ctrl.title.isNotEmpty
-                                        ? _ctrl.title
-                                        : s('liveVideoChat'),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: Tg.text(
-                                      15.5,
-                                      color: primary,
-                                      weight: FontWeight.w600,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 1),
-                                  Text(
-                                    subText,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: Tg.text(
-                                      12,
-                                      color: _ctrl.recording ? danger : muted,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            if (!desktop)
-                              Builder(
-                                builder: (btnCtx) => TgButton(
-                                  key: const ValueKey('live_top_menu'),
-                                  label: s('more'),
-                                  radius: 18,
-                                  padding: const EdgeInsets.all(8),
-                                  onPressed: () => _openTopMenu(btnCtx),
-                                  child: const TgIcon(
-                                    'ic_ab_other',
-                                    size: 20,
-                                    color: primary,
-                                  ),
-                                ),
-                              )
-                            else
-                              const SizedBox(width: 36),
-                          ],
-                        ),
-                      ),
-                    ),
-                    Expanded(
-                      child: SingleChildScrollView(
-                        padding: EdgeInsets.symmetric(
-                          horizontal: desktop ? 24 : 14,
-                          vertical: 10,
-                        ),
-                        child: Center(
-                          child: ConstrainedBox(
-                            constraints: BoxConstraints(
-                              maxWidth: desktop ? 540 : double.infinity,
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                if (showVideoStage) ...[
-                                  _buildVideoStage(s, cardBg, primary, muted, accent),
-                                  const SizedBox(height: 14),
-                                ],
-                                ClipRRect(
-                                  borderRadius: BorderRadius.circular(12),
-                                  child: ColoredBox(
-                                    color: cardBg,
-                                    child: Column(
-                                      children: [
-                                        for (final p in _ctrl.participants)
-                                          Padding(
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 14,
-                                              vertical: 11,
-                                            ),
-                                            child: Row(
-                                              children: [
-                                                TgAvatar(
-                                                  id: p.id,
-                                                  name: p.name,
-                                                  url: p.avatar,
-                                                  size: 42,
-                                                ),
-                                                const SizedBox(width: 12),
-                                                Expanded(
-                                                  child: Column(
-                                                    crossAxisAlignment:
-                                                        CrossAxisAlignment.start,
-                                                    children: [
-                                                      Text(
-                                                        p.name,
-                                                        maxLines: 1,
-                                                        overflow: TextOverflow
-                                                            .ellipsis,
-                                                        style: Tg.text(
-                                                          14.5,
-                                                          color: primary,
-                                                          weight:
-                                                              FontWeight.w600,
-                                                        ),
-                                                      ),
-                                                      const SizedBox(height: 2),
-                                                      Text(
-                                                        p.speaking
-                                                            ? s('liveSpeaking')
-                                                            : p.muted
-                                                            ? s('liveListening')
-                                                            : s('liveSpeaking'),
-                                                        style: Tg.text(
-                                                          12.5,
-                                                          color: p.speaking
-                                                              ? const Color(
-                                                                  0xff4cd97b,
-                                                                )
-                                                              : accent,
-                                                        ),
-                                                      ),
-                                                    ],
-                                                  ),
-                                                ),
-                                                TgIcon(
-                                                  'input_mic',
-                                                  size: 20,
-                                                  color: p.muted
-                                                      ? muted
-                                                      : const Color(0xff4cd97b),
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                        const ColoredBox(
-                                          color: Color(0xff101923),
-                                          child: SizedBox(
-                                            height: 0.7,
-                                            width: double.infinity,
-                                          ),
-                                        ),
-                                        TgButton(
-                                          key: const ValueKey(
-                                            'live_invite_row',
-                                          ),
-                                          label: s('liveInviteUsers'),
-                                          radius: 0,
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 16,
-                                            vertical: 13,
-                                          ),
-                                          onPressed: _inviteUsers,
-                                          child: Row(
-                                            children: [
-                                              const SizedBox(width: 6),
-                                              const TgIcon(
-                                                'msg_contact_add',
-                                                size: 21,
-                                                color: muted,
-                                              ),
-                                              const SizedBox(width: 18),
-                                              Text(
-                                                s('liveInviteUsers'),
-                                                style: Tg.text(
-                                                  14.5,
-                                                  color: primary,
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 10, 16, 20),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          _CallDockButton(
-                            key: const ValueKey('live_btn_screen'),
-                            icon: 'msg_gallery',
-                            label: s('liveScreen'),
-                            active: _ctrl.screenOn,
-                            onTap: _ctrl.toggleScreenShare,
-                          ),
-                          SizedBox(width: desktop ? 24 : 18),
-                          _CallDockButton(
-                            key: const ValueKey('live_btn_video'),
-                            icon: 'msg_video',
-                            label: s('liveVideo'),
-                            active: _ctrl.cameraOn,
-                            onTap: () => unawaited(_ctrl.toggleCamera()),
-                          ),
-                          SizedBox(width: desktop ? 24 : 18),
-                          _CallDockButton(
-                            key: const ValueKey('live_btn_mic'),
-                            icon: 'input_mic',
-                            label: _ctrl.state == LiveConnectionState.connecting
-                                ? s('liveConnecting')
-                                : _ctrl.settings.pushToTalk
-                                ? s('liveHoldToTalk')
-                                : _ctrl.muted
-                                ? s('liveMuted')
-                                : s('liveSpeaking'),
-                            active: !_ctrl.muted,
-                            large: true,
-                            activeColor: const Color(0xff2aa85e),
-                            onTap: _ctrl.toggleMute,
-                          ),
-                          SizedBox(width: desktop ? 24 : 18),
-                          _CallDockButton(
-                            key: const ValueKey('live_btn_hangup'),
-                            icon: 'miniplayer_close',
-                            label: s('liveHangUp'),
-                            active: true,
-                            activeColor: danger,
-                            onTap: _hangUpAndClose,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                );
-              },
+  Widget _buildDesktopBody({
+    required Color bgColor,
+    required Color cardColor,
+    required Color stageColor,
+    required Color accent,
+    required String title,
+    required String subtitle,
+    required bool hasStage,
+  }) {
+    final s = widget.strings;
+    return ColoredBox(
+      color: bgColor,
+      child: SafeArea(
+        child: Column(
+          children: [
+            LiveDesktopTitleBar(
+              title: title,
+              subtitle: subtitle,
+              strings: s,
+              pinned: _pinned,
+              showSidebarToggle: hasStage,
+              sidebarOpen: _sidebarOpen,
+              detachedWindow: widget.detachedWindow,
+              onMenu: (anchor) => unawaited(_openDesktopMenu(anchor)),
+              onTogglePin: _togglePin,
+              onToggleSidebar: () =>
+                  setState(() => _sidebarOpen = !_sidebarOpen),
+              onClose: () => unawaited(_hangUpAndClose()),
             ),
-          ),
+            if (_ctrl.error != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: const Color(0x33d9534f),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                    child: Text(
+                      _ctrl.error!,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: Tg.text(12, color: const Color(0xffffb3b3)),
+                    ),
+                  ),
+                ),
+              ),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(14, 4, 14, 4),
+                child: hasStage
+                    ? Row(
+                        children: [
+                          Expanded(
+                            child: LiveVideoStageView(
+                              controller: _ctrl,
+                              strings: s,
+                              darkSurface: stageColor,
+                              accent: accent,
+                            ),
+                          ),
+                          if (_sidebarOpen) ...[
+                            const SizedBox(width: 12),
+                            SizedBox(
+                              width: 268,
+                              child: LiveParticipantListCard(
+                                participants: _ctrl.participants,
+                                strings: s,
+                                cardColor: cardColor,
+                                accent: accent,
+                                onInvite: () => unawaited(_inviteUsers()),
+                              ),
+                            ),
+                          ],
+                        ],
+                      )
+                    : Align(
+                        alignment: Alignment.topCenter,
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 440),
+                          child: LiveParticipantListCard(
+                            participants: _ctrl.participants,
+                            strings: s,
+                            cardColor: cardColor,
+                            accent: accent,
+                            onInvite: () => unawaited(_inviteUsers()),
+                          ),
+                        ),
+                      ),
+              ),
+            ),
+            LiveBottomControlsBar(
+              controller: _ctrl,
+              strings: s,
+              mobile: false,
+              accent: accent,
+              onScreenShare: () => unawaited(_handleScreenShare()),
+              onToggleCamera: () => unawaited(_ctrl.toggleCamera()),
+              onToggleSpeaker: () => unawaited(_ctrl.toggleSpeakerphone()),
+              onMessages: _onMessagesPressed,
+              onHangUp: () => unawaited(_hangUpAndClose()),
+            ),
+          ],
         ),
       ),
     );
   }
 
-  Widget _buildVideoStage(
-    Strings s,
-    Color cardBg,
-    Color primary,
-    Color muted,
-    Color accent,
-  ) {
-    final cam = _ctrl.winCamera;
-    final rtmpRoom = _ctrl.currentRtmpRoom;
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(14),
-      child: AspectRatio(
-        aspectRatio: 16 / 9,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: cardBg,
-            border: Border.all(
-              color: _ctrl.rtmpCameraFeedActive
-                  ? const Color(0xff4cd97b)
-                  : const Color(0x22ffffff),
-              width: _ctrl.rtmpCameraFeedActive ? 1.5 : 0.8,
-            ),
-            borderRadius: BorderRadius.circular(14),
-          ),
-          child: Stack(
-            fit: StackFit.expand,
+  Widget _buildMobileSheet({
+    required Color bgColor,
+    required Color cardColor,
+    required Color stageColor,
+    required Color accent,
+    required String title,
+    required String subtitle,
+    required bool hasStage,
+  }) {
+    final s = widget.strings;
+    return GestureDetector(
+      onVerticalDragUpdate: widget.mobileSheet
+          ? (d) {
+              if (d.delta.dy > 0) {
+                _sheetDragOffset += d.delta.dy;
+              }
+            }
+          : null,
+      onVerticalDragEnd: widget.mobileSheet
+          ? (d) {
+              if (_sheetDragOffset > 96 ||
+                  (d.primaryVelocity != null && d.primaryVelocity! > 500)) {
+                _sheetDragOffset = 0;
+                widget.onMinimize?.call();
+              } else {
+                _sheetDragOffset = 0;
+              }
+            }
+          : null,
+      child: ColoredBox(
+        color: bgColor,
+        child: SafeArea(
+          top: !widget.mobileSheet,
+          child: Column(
             children: [
-              if (_ctrl.rtmpCameraFeedActive)
-                Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const TgIcon(
-                        'msg_video',
-                        size: 40,
-                        color: Color(0xff4cd97b),
-                      ),
-                      const SizedBox(height: 10),
-                      Text(
-                        s('liveRtmpCameraActive'),
-                        style: Tg.text(
-                          15,
-                          color: primary,
-                          weight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        [
-                          if ((rtmpRoom?.codec ?? '').isNotEmpty)
-                            rtmpRoom!.codec,
-                          if ((rtmpRoom?.width ?? 0) > 0)
-                            '${rtmpRoom!.width}x${rtmpRoom.height}',
-                          if ((rtmpRoom?.fps ?? 0) > 0)
-                            '${rtmpRoom!.fps.toStringAsFixed(0)}fps',
-                          if ((rtmpRoom?.bitrateKbps ?? 0) > 0)
-                            '${rtmpRoom!.bitrateKbps} kbps',
-                          '${rtmpRoom?.videoFrames ?? 0} frames',
-                        ].join('  '),
-                        style: Tg.text(12.5, color: muted),
-                      ),
-                    ],
-                  ),
-                )
-              else if (_ctrl.cameraOn && cam != null)
-                FittedBox(
-                  fit: BoxFit.cover,
-                  child: SizedBox(
-                    width: cam.width.toDouble(),
-                    height: cam.height.toDouble(),
-                    child: Texture(textureId: cam.textureId),
-                  ),
-                )
-              else if (_ctrl.rtmpStreamReadyMuted)
-                Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Text(
-                      s('liveRtmpCameraMuted'),
-                      textAlign: TextAlign.center,
-                      style: Tg.text(13.5, color: accent),
-                    ),
-                  ),
-                )
-              else
-                Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      TgIcon(
-                        _ctrl.screenOn ? 'msg_gallery' : 'msg_video',
-                        size: 36,
-                        color: accent,
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        _ctrl.screenOn ? s('liveScreen') : s('liveVideo'),
-                        style: Tg.text(14, color: primary),
-                      ),
-                    ],
+              Padding(
+                padding: const EdgeInsets.only(top: 8, bottom: 4),
+                child: Container(
+                  width: 36,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: const Color(0x38ffffff),
+                    borderRadius: BorderRadius.circular(2),
                   ),
                 ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 6, 10, 10),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Tg.text(
+                              20,
+                              color: const Color(0xffffffff),
+                              weight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            subtitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Tg.text(12.5, color: const Color(0x99ffffff)),
+                          ),
+                        ],
+                      ),
+                    ),
+                    TgButton(
+                      key: const ValueKey('live_mobile_menu_btn'),
+                      label: s('more'),
+                      radius: 18,
+                      padding: const EdgeInsets.all(8),
+                      onPressed: () => unawaited(_openMobileMenu()),
+                      child: const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            _Dot(),
+                            SizedBox(height: 3),
+                            _Dot(),
+                            SizedBox(height: 3),
+                            _Dot(),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (hasStage)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+                  child: SizedBox(
+                    height: 220,
+                    child: LiveVideoStageView(
+                      controller: _ctrl,
+                      strings: s,
+                      darkSurface: stageColor,
+                      accent: accent,
+                      compact: true,
+                    ),
+                  ),
+                ),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  child: Align(
+                    alignment: Alignment.topCenter,
+                    child: LiveParticipantListCard(
+                      participants: _ctrl.participants,
+                      strings: s,
+                      cardColor: cardColor,
+                      accent: accent,
+                      mobile: true,
+                      onInvite: () => unawaited(_inviteUsers()),
+                    ),
+                  ),
+                ),
+              ),
+              LiveBottomControlsBar(
+                controller: _ctrl,
+                strings: s,
+                mobile: true,
+                accent: accent,
+                onScreenShare: () => unawaited(_handleScreenShare()),
+                onToggleCamera: () => unawaited(_ctrl.toggleCamera()),
+                onToggleSpeaker: () => unawaited(_ctrl.toggleSpeakerphone()),
+                onMessages: _onMessagesPressed,
+                onHangUp: () => unawaited(_hangUpAndClose()),
+              ),
             ],
           ),
         ),
@@ -678,54 +804,15 @@ class _LiveCallPageState extends State<LiveCallPage> {
   }
 }
 
-class _CallDockButton extends StatelessWidget {
-  const _CallDockButton({
-    required this.icon,
-    required this.label,
-    required this.active,
-    required this.onTap,
-    this.large = false,
-    this.activeColor = const Color(0xff2b93e6),
-    super.key,
-  });
-
-  final String icon, label;
-  final bool active, large;
-  final Color activeColor;
-  final VoidCallback onTap;
-
+class _Dot extends StatelessWidget {
+  const _Dot();
   @override
-  Widget build(BuildContext context) {
-    final dim = large ? 58.0 : 50.0;
-    final fill = active ? activeColor : const Color(0xff253341);
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        DecoratedBox(
-          decoration: BoxDecoration(color: fill, shape: BoxShape.circle),
-          child: TgButton(
-            label: label,
-            radius: dim / 2,
-            padding: EdgeInsets.zero,
-            onPressed: onTap,
-            child: SizedBox.square(
-              dimension: dim,
-              child: Center(
-                child: TgIcon(
-                  icon,
-                  size: math.min(24, dim * 0.44),
-                  color: const Color(0xffffffff),
-                ),
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(height: 6),
-        Text(
-          label,
-          style: Tg.text(12, color: const Color(0xffb5c4d4)),
-        ),
-      ],
-    );
-  }
+  Widget build(BuildContext context) => Container(
+    width: 3.6,
+    height: 3.6,
+    decoration: const BoxDecoration(
+      color: Color(0xccffffff),
+      shape: BoxShape.circle,
+    ),
+  );
 }
