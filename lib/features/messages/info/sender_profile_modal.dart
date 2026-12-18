@@ -10,8 +10,10 @@ import '../../../ui/avatar.dart';
 import '../../../ui/button.dart';
 import '../../../ui/controls/menu.dart';
 import '../../../ui/dialogs.dart';
+import '../../../ui/desktop/desktop_box.dart';
 import '../../../ui/motion.dart';
 import '../../../ui/painting/desktop_text.dart';
+import '../../../ui/platform.dart';
 import '../../../ui/theme/theme.dart';
 import '../../../ui/toast.dart';
 import '../../home/models.dart';
@@ -20,6 +22,7 @@ import '../media/page.dart';
 import '../message.dart';
 import 'chat_info.dart';
 import 'chat_settings.dart';
+import 'mobile_sender_profile.dart';
 import 'sender_qr_dialog.dart';
 
 final _profileLinkPattern = RegExp(r'https?://[^\s<>()]+');
@@ -39,6 +42,23 @@ Future<void> showSenderProfileModal(
   VoidCallback? onChanged,
 }) async {
   if (userId.isEmpty) return;
+  if (!tgIsDesktopLayout(context)) {
+    await pushTgAdaptivePage<void>(
+      context,
+      (_) => MobileSenderProfilePage(
+        client: client,
+        strings: strings,
+        userId: userId,
+        initialName: initialName,
+        initialAvatar: initialAvatar,
+        selfId: selfId,
+        messages: messages,
+        onOpenChat: onOpenChat,
+        onChanged: onChanged,
+      ),
+    );
+    return;
+  }
   await showGeneralDialog<void>(
     context: context,
     barrierDismissible: true,

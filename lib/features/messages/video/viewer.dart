@@ -320,7 +320,10 @@ class _VideoPageState extends State<_VideoPage> {
                         : 16 / 9,
                     child: ClipRRect(
                       borderRadius: BorderRadius.circular(desktop ? 6 : 0),
-                      child: VideoPlayer(_player),
+                      child: ColoredBox(
+                        color: const Color(0xff000000),
+                        child: VideoPlayer(_player),
+                      ),
                     ),
                   ),
                 ),

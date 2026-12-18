@@ -14,6 +14,8 @@ import '../../../ui/service_label.dart';
 import '../../../ui/motion.dart';
 import '../../../ui/theme/theme.dart';
 import '../bubbles/bubble.dart';
+import '../bubbles/bubble_tooltip.dart';
+import '../edit_history_sheet.dart';
 import '../attachment_kind.dart';
 import 'package:flutter/gestures.dart' show kPrimaryMouseButton;
 import 'package:flutter/services.dart' show HardwareKeyboard;
@@ -136,6 +138,7 @@ class MessageHistoryState extends State<MessageHistory>
   DesktopShortCalendar? _calendar;
   DesktopBubbleTail? _tail;
   final _scroll = ScrollController();
+  final _hoverTooltip = BubbleHoverTooltipController();
   final _showPageDown = ValueNotifier(false);
   final _pendingUnread = ValueNotifier(0);
   int? _lastTopSeq;
@@ -486,6 +489,7 @@ class MessageHistoryState extends State<MessageHistory>
   @override
   void initState() {
     super.initState();
+    _scroll.addListener(_hoverTooltip.hide);
     widget.jumpToMessageIndex?.addListener(_onJumpRequest);
     widget.model.addListener(_onModelChanged);
     widget.model.liveRecalledIds.addListener(_onLiveRecalled);
@@ -714,6 +718,8 @@ class MessageHistoryState extends State<MessageHistory>
     widget.model.liveRecalledIds.removeListener(_onLiveRecalled);
     _clearCollapseGaps();
     _particles.dispose();
+    _scroll.removeListener(_hoverTooltip.hide);
+    _hoverTooltip.dispose();
     _scroll.dispose();
     _showPageDown.dispose();
     _pendingUnread.dispose();

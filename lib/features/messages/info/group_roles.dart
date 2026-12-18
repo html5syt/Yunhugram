@@ -4,6 +4,29 @@ import '../../../l10n/strings.dart';
 import '../../../ui/button.dart';
 import '../../../ui/dialogs.dart';
 import '../../../ui/theme/theme.dart';
+import '../message.dart';
+
+/// 群气泡右上角头衔类型：区分群主、管理员（高亮胶囊）与普通成员自定义标签。
+enum GroupRoleKind { none, tag, admin, owner }
+
+/// 单条群消息气泡需要显示的头衔与样式信息。
+typedef BubbleRoleBadge = ({
+  String text,
+  GroupRoleKind kind,
+  Color? customColor,
+});
+
+/// 解析云湖标签自带的十六进制颜色字符串（如 `#3A8BFF` 或 `3A8BFF`）。
+Color? parseGroupTagColor(String? raw) {
+  if (raw == null) return null;
+  var hex = raw.trim();
+  if (hex.isEmpty) return null;
+  if (hex.startsWith('#')) hex = hex.substring(1);
+  if (hex.length == 6) hex = 'ff$hex';
+  if (hex.length != 8) return null;
+  final value = int.tryParse(hex, radix: 16);
+  return value == null ? null : Color(value);
+}
 
 /// 头衔由群资料决定；自定义标签不代表群权限。
 class GroupRoles {
@@ -15,15 +38,76 @@ class GroupRoles {
   final String owner;
   final Set<String> admins;
 
-  String? title(String sender, bool tagged) => sender.isEmpty
-      ? null
+  GroupRoleKind kindOf(String sender, {bool hasCustomTag = false}) =>
+      sender.isEmpty
+      ? GroupRoleKind.none
       : sender == owner
-      ? 'groupOwner'
+      ? GroupRoleKind.owner
       : admins.contains(sender)
-      ? 'groupAdmin'
-      : tagged
-      ? 'groupMember'
-      : null;
+      ? GroupRoleKind.admin
+      : hasCustomTag
+      ? GroupRoleKind.tag
+      : GroupRoleKind.none;
+
+  String? title(String sender, bool tagged) => switch (kindOf(
+    sender,
+    hasCustomTag: tagged,
+  )) {
+    GroupRoleKind.owner => 'groupOwner',
+    GroupRoleKind.admin => 'groupAdmin',
+    GroupRoleKind.tag => 'groupMember',
+    GroupRoleKind.none => null,
+  };
+}
+
+/// 按 Telegram 群头衔规则计算气泡头衔：群主与管理员优先显示高亮身份，普通成员直接显示所佩戴标签。
+BubbleRoleBadge? resolveBubbleRole({
+  required Strings strings,
+  required GroupRoles? roles,
+  required ChatMessage message,
+}) {
+  final tagItems = chatMessageTagItems(message);
+  final kind =
+      roles?.kindOf(message.senderId, hasCustomTag: tagItems.isNotEmpty) ??
+      (tagItems.isNotEmpty ? GroupRoleKind.tag : GroupRoleKind.none);
+  return switch (kind) {
+    GroupRoleKind.owner => (
+      text: strings('groupOwner'),
+      kind: GroupRoleKind.owner,
+      customColor: null,
+    ),
+    GroupRoleKind.admin => (
+      text: strings('groupAdmin'),
+      kind: GroupRoleKind.admin,
+      customColor: null,
+    ),
+    GroupRoleKind.tag when tagItems.isNotEmpty => (
+      text: tagItems.first.text,
+      kind: GroupRoleKind.tag,
+      customColor: parseGroupTagColor(tagItems.first.color),
+    ),
+    _ => null,
+  };
+}
+
+/// 组装鼠标悬浮在群标签或身份头衔上时展示的完整提示文案。
+String buildGroupRoleTooltip({
+  required Strings strings,
+  required BubbleRoleBadge badge,
+  required List<String> tags,
+}) {
+  final cleanTags = tags
+      .map((t) => t.trim())
+      .where((t) => t.isNotEmpty)
+      .toList(growable: false);
+  final isRole =
+      badge.kind == GroupRoleKind.owner || badge.kind == GroupRoleKind.admin;
+  if (isRole) {
+    if (cleanTags.isEmpty) return badge.text;
+    return '${badge.text}\n${strings('groupTagsTooltipPrefix')}${cleanTags.join('、')}';
+  }
+  if (cleanTags.isEmpty) return badge.text;
+  return '${strings('groupTagsTooltipPrefix')}${cleanTags.join('、')}';
 }
 
 Future<void> showGroupTags(

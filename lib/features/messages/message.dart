@@ -157,24 +157,52 @@ String _tags(Map<String, dynamic>? sender) {
   final modern = sender?['tag'] as List? ?? const [];
   final legacy = sender?['tagOld'] as List? ?? const [];
   if (modern.isEmpty && legacy.isEmpty) return '';
-  final labels = <String>{};
+  final seen = <String>{};
+  final items = <Object>[];
   for (final tag in modern) {
     if (tag case {'text': String text} when text.trim().isNotEmpty) {
-      labels.add(text);
+      final clean = text.trim();
+      if (!seen.add(clean)) continue;
+      final rawColor = (tag['color'] as String?)?.trim() ?? '';
+      if (rawColor.isNotEmpty) {
+        items.add({'text': clean, 'color': rawColor});
+      } else {
+        items.add(clean);
+      }
     }
   }
-  if (labels.isEmpty) {
+  if (items.isEmpty) {
     for (final tag in legacy) {
-      if (tag is String && tag.trim().isNotEmpty) labels.add(tag);
+      if (tag is String && tag.trim().isNotEmpty) {
+        final clean = tag.trim();
+        if (seen.add(clean)) items.add(clean);
+      }
     }
   }
-  // 只有点开头衔时才拆出标签；相同消息重复刷新时仍可直接比较。
-  return labels.isEmpty ? '' : jsonEncode(labels.toList(growable: false));
+  // 只有需要展示或悬浮查看标签时才解析 JSON；相同消息重复刷新时仍可直接比较。
+  return items.isEmpty ? '' : jsonEncode(items);
 }
 
-List<String> chatMessageTags(ChatMessage message) => message.senderTags.isEmpty
-    ? const []
-    : (jsonDecode(message.senderTags) as List).cast<String>();
+List<({String text, String? color})> chatMessageTagItems(ChatMessage message) {
+  if (message.senderTags.isEmpty) return const [];
+  final raw = jsonDecode(message.senderTags) as List;
+  final out = <({String text, String? color})>[];
+  for (final entry in raw) {
+    if (entry is String && entry.trim().isNotEmpty) {
+      out.add((text: entry.trim(), color: null));
+    } else if (entry is Map && entry['text'] is String) {
+      final text = (entry['text'] as String).trim();
+      if (text.isEmpty) continue;
+      final color = (entry['color'] as String?)?.trim();
+      out.add((text: text, color: color?.isEmpty == true ? null : color));
+    }
+  }
+  return out;
+}
+
+List<String> chatMessageTags(ChatMessage message) => [
+  for (final item in chatMessageTagItems(message)) item.text,
+];
 
 /// 同日、同一发送者的相邻消息可连在一起。Android 最多五分钟，桌面少于十五分钟。
 bool joinsMessage(

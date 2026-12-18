@@ -3,10 +3,13 @@ import 'dart:ui' as ui;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import '../../../ui/painting/text_layout.dart';
 import '../../../ui/theme/theme.dart';
 import '../attachment_kind.dart';
+import '../info/group_roles.dart';
 import 'bubble_layout.dart';
+import 'bubble_tooltip.dart';
 import 'desktop_bubble_tail.dart';
 import 'inline_action.dart';
 import 'inline_keyboard.dart';
@@ -20,7 +23,7 @@ import '../wallpaper/wallpaper_gradient.dart';
 part 'render_bubble_events.dart';
 
 /// 测量和绘制使用同一份布局结果。最后一行放不下时间时才另起一行。
-class RenderMessageBubble extends RenderBox {
+class RenderMessageBubble extends RenderBox implements MouseTrackerAnnotation {
   RenderMessageBubble({bool repaintBoundary = true})
     : _initialRepaintBoundary = repaintBoundary;
 
@@ -32,8 +35,23 @@ class RenderMessageBubble extends RenderBox {
       _time = TgTextLayout(),
       _role = TgTextLayout(),
       _quote = TgTextLayout(singleLine: false);
-  TapGestureRecognizer? _roleTap, _mediaTap, _quoteTap, _selectTap, _linkTap;
+  TapGestureRecognizer? _roleTap,
+      _editedTap,
+      _mediaTap,
+      _quoteTap,
+      _selectTap,
+      _linkTap;
   ValueChanged<String>? _onOpenLink;
+  VoidCallback? _onTapEdited;
+  GroupRoleKind _roleKind = GroupRoleKind.none;
+  Color? _roleCustomColor;
+  Color _roleAccent = const Color(0xff2b8fd6);
+  String _roleTooltip = '';
+  String _timeTooltip = '';
+  ValueChanged<BubbleHoverTarget?>? _onHoverTip;
+  bool _hoveringRole = false;
+  bool _hoveringTime = false;
+  MouseCursor _cursor = MouseCursor.defer;
   LongPressGestureRecognizer? _longPress;
   HorizontalDragGestureRecognizer? _voiceDrag;
   ValueChanged<Offset>? _onContextMenu;
@@ -118,9 +136,36 @@ class RenderMessageBubble extends RenderBox {
     }
   }
 
-  void configureRole(VoidCallback? onTap) {
+  void configureRole(
+    VoidCallback? onTap, {
+    GroupRoleKind kind = GroupRoleKind.none,
+    Color? customColor,
+    Color accent = const Color(0xff2b8fd6),
+  }) {
     if ((_openRole == null) != (onTap == null)) markNeedsSemanticsUpdate();
     _openRole = onTap;
+    if (_roleKind != kind ||
+        _roleCustomColor != customColor ||
+        _roleAccent != accent) {
+      _roleKind = kind;
+      _roleCustomColor = customColor;
+      _roleAccent = accent;
+      markNeedsPaint();
+    }
+  }
+
+  void configureEditedTap(VoidCallback? onTap) {
+    _onTapEdited = onTap;
+  }
+
+  void configureHoverTooltips({
+    required String roleTooltip,
+    required String timeTooltip,
+    ValueChanged<BubbleHoverTarget?>? onHoverTip,
+  }) {
+    _roleTooltip = roleTooltip;
+    _timeTooltip = timeTooltip;
+    _onHoverTip = onHoverTip;
   }
 
   /// 设置长按或桌面右键触发的消息菜单回调。
@@ -344,7 +389,20 @@ class RenderMessageBubble extends RenderBox {
   }
 
   @override
+  MouseCursor get cursor => _cursor;
+
+  @override
+  PointerEnterEventListener? get onEnter => null;
+
+  @override
+  PointerExitEventListener? get onExit => _handlePointerExit;
+
+  @override
+  bool get validForMouseTracker => attached;
+
+  @override
   void detach() {
+    _clearHoverState();
     _mediaContent?.unbind();
     _tail?.removeListener(markNeedsPaint);
     _cancelButton();
@@ -471,15 +529,35 @@ class RenderMessageBubble extends RenderBox {
     return null;
   }
 
+  Rect? _timeHitRect() {
+    final layout = _layout;
+    if (layout == null || _time.width <= 0 || _time.height <= 0) return null;
+    return Rect.fromLTWH(
+      layout.time.dx,
+      layout.time.dy,
+      _time.width,
+      _time.height,
+    ).inflate(4);
+  }
+
+  bool _roleAt(Offset position) =>
+      _layout?.role?.inflate(5).contains(position) ?? false;
+
+  bool _timeAt(Offset position) =>
+      _timeHitRect()?.contains(position) ?? false;
+
   @override
   bool hitTestSelf(Offset position) =>
       _selectionMode ||
       (_keyboard?.indexAt(position) ?? -1) >= 0 ||
+      (_onTapEdited != null && _timeAt(position)) ||
+      (_desktop &&
+          ((_roleTooltip.isNotEmpty && _roleAt(position)) ||
+              (_timeTooltip.isNotEmpty && _timeAt(position)))) ||
       _mediaAt(position) ||
       (_onOpenLink != null && _linkAt(position) != null) ||
       (_onQuoteTap != null && (_layout?.quote?.contains(position) ?? false)) ||
-      (_openRole != null &&
-          (_layout?.role?.inflate(6).contains(position) ?? false)) ||
+      (_openRole != null && _roleAt(position)) ||
       (_onContextMenu != null && _bubbleContains(position));
 
   bool _mediaAt(Offset position) {
@@ -547,7 +625,9 @@ class RenderMessageBubble extends RenderBox {
     _mediaContent?.dispose();
     _buttonTap?.dispose();
     _keyboard?.dispose();
+    _clearHoverState();
     _roleTap?.dispose();
+    _editedTap?.dispose();
     _quote.dispose();
     _role.dispose();
     _sender.dispose();

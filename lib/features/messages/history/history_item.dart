@@ -36,15 +36,27 @@ extension _MessageHistoryItem on MessageHistoryState {
                             );
                           }
                           final message = rows.messageAt(row);
-                          final tagged = message.senderTags.isNotEmpty;
-                          final role =
+                          final roleBadge =
                               group && !message.outgoing && !message.recalled
-                              ? model.groupRoles?.title(
-                                      message.senderId,
-                                      tagged,
-                                    ) ??
-                                    (tagged ? 'groupMember' : null)
+                              ? resolveBubbleRole(
+                                  strings: strings,
+                                  roles: model.groupRoles,
+                                  message: message,
+                                )
                               : null;
+                          final messageTags = chatMessageTags(message);
+                          final roleTooltip = roleBadge == null
+                              ? ''
+                              : buildGroupRoleTooltip(
+                                  strings: strings,
+                                  badge: roleBadge,
+                                  tags: messageTags,
+                                );
+                          final exactTime = formatExactTimestamp(message.sentAt);
+                          final timeTooltip =
+                              message.edited && !message.recalled
+                              ? '$exactTime\n${strings('editedTapToView')}'
+                              : exactTime;
                           Widget bubble({
                             VoicePlaybackState? voiceState,
                             Key? key,
@@ -288,16 +300,45 @@ extension _MessageHistoryItem on MessageHistoryState {
                                                 null,
                                       );
                                     },
-                              senderRole: role == null ? '' : strings(role),
-                              onRole: role == null
+                              senderRole: roleBadge?.text ?? '',
+                              senderRoleKind:
+                                  roleBadge?.kind ?? GroupRoleKind.none,
+                              senderRoleColor: roleBadge?.customColor,
+                              roleTooltip: roleTooltip,
+                              timeTooltip: timeTooltip,
+                              onHoverTip: desktop
+                                  ? (tip) => _hoverTooltip.update(context, tip)
+                                  : null,
+                              onTapEdited:
+                                  message.edited && !message.recalled
+                                  ? () {
+                                      _hoverTooltip.hide();
+                                      showEditHistorySheet(
+                                        context: context,
+                                        strings: strings,
+                                        model: model,
+                                        message: message,
+                                      );
+                                    }
+                                  : null,
+                              onRole: roleBadge == null
                                   ? null
-                                  : () => showGroupTags(
-                                      context,
-                                      strings,
-                                      message.sender,
-                                      chatMessageTags(message),
-                                      roleLabel: strings(role),
-                                    ),
+                                  : () {
+                                      _hoverTooltip.hide();
+                                      showGroupTags(
+                                        context,
+                                        strings,
+                                        message.sender,
+                                        messageTags,
+                                        roleLabel:
+                                            roleBadge.kind ==
+                                                    GroupRoleKind.owner ||
+                                                roleBadge.kind ==
+                                                    GroupRoleKind.admin
+                                            ? roleBadge.text
+                                            : null,
+                                      );
+                                    },
                               strings: strings,
                               group: group,
                               desktop: desktop,

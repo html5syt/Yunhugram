@@ -84,6 +84,106 @@ extension _BubbleInteraction on RenderMessageBubble {
 
   void _activateRole() => _openRole?.call();
 
+  void _activateEdited() => _onTapEdited?.call();
+
+  void _clearHoverState() {
+    if (_hoveringRole || _hoveringTime) {
+      _hoveringRole = false;
+      _hoveringTime = false;
+      _onHoverTip?.call(null);
+      if (attached) markNeedsPaint();
+    }
+    _cursor = MouseCursor.defer;
+  }
+
+  void _handlePointerExit(PointerExitEvent _) => _clearHoverState();
+
+  void _updateHover(Offset localPosition) {
+    if (!_desktop) return;
+    final overRole = _roleAt(localPosition);
+    final overTime = _timeAt(localPosition);
+    final clickable =
+        (overRole && _openRole != null) ||
+        (overTime && _onTapEdited != null) ||
+        (_onOpenLink != null && _linkAt(localPosition) != null) ||
+        (_onQuoteTap != null &&
+            (_layout?.quote?.contains(localPosition) ?? false)) ||
+        _mediaAt(localPosition) ||
+        (_keyboard?.indexAt(localPosition) ?? -1) >= 0;
+    _cursor = clickable ? SystemMouseCursors.click : MouseCursor.defer;
+
+    final roleChanged = _hoveringRole != overRole;
+    final timeChanged = _hoveringTime != overTime;
+    if (roleChanged || timeChanged) {
+      _hoveringRole = overRole;
+      _hoveringTime = overTime;
+      markNeedsPaint();
+    }
+
+    final onTip = _onHoverTip;
+    if (onTip == null) return;
+    if (overRole && _roleTooltip.isNotEmpty && _layout?.role != null) {
+      final rect = _layout!.role!;
+      onTip((
+        anchor: Rect.fromPoints(
+          localToGlobal(rect.topLeft),
+          localToGlobal(rect.bottomRight),
+        ),
+        text: _roleTooltip,
+      ));
+    } else if (overTime && _timeTooltip.isNotEmpty) {
+      final rect = _timeHitRect();
+      if (rect != null) {
+        onTip((
+          anchor: Rect.fromPoints(
+            localToGlobal(rect.topLeft),
+            localToGlobal(rect.bottomRight),
+          ),
+          text: _timeTooltip,
+        ));
+      }
+    } else {
+      onTip(null);
+    }
+  }
+
+  /// 按 Telegram 群头衔样式绘制：群主与管理员绘制高亮胶囊徽章，普通成员自定义标签直接显示文字。
+  void _paintRoleBadge(Canvas canvas, Rect rect) {
+    final isPill =
+        _roleKind == GroupRoleKind.owner || _roleKind == GroupRoleKind.admin;
+    if (isPill) {
+      final tint = _roleKind == GroupRoleKind.owner
+          ? (_dark ? const Color(0xffb88dff) : const Color(0xff8e44ad))
+          : _roleAccent;
+      final fillAlpha = _hoveringRole
+          ? (_dark ? 0.30 : 0.22)
+          : (_dark ? 0.20 : 0.14);
+      final rr = RRect.fromRectAndRadius(
+        rect,
+        Radius.circular(rect.height / 2),
+      );
+      canvas.drawRRect(rr, _paint..color = tint.withValues(alpha: fillAlpha));
+      final textOffset = Offset(
+        rect.left + (rect.width - _role.width) / 2,
+        rect.top + (rect.height - _role.height) / 2,
+      );
+      _role.paint(canvas, textOffset, color: tint);
+      return;
+    }
+    final textColor = _roleCustomColor ?? _dimmedColor;
+    if (_hoveringRole) {
+      final hoverRect = rect.inflate(3);
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          hoverRect,
+          Radius.circular(hoverRect.height / 2),
+        ),
+        _paint..color = textColor.withValues(alpha: _dark ? 0.16 : 0.10),
+      );
+    }
+    _role.paint(canvas, rect.topLeft, color: textColor);
+  }
+
   bool _bubbleContains(Offset position) {
     final layout = _layout;
     if (layout == null) return false;
@@ -220,7 +320,7 @@ extension _BubbleInteraction on RenderMessageBubble {
       _sender.paint(canvas, layout.sender, color: _senderColor);
     }
     if (layout.role case final role?) {
-      _role.paint(canvas, role.topLeft, color: _dimmedColor);
+      _paintRoleBadge(canvas, role);
     }
     if (layout.quote case final quoteRect?) {
       _paintQuoteBlock(canvas, quoteRect, data.outgoing, colors);
@@ -337,6 +437,10 @@ extension _BubbleInteraction on RenderMessageBubble {
   }
 
   void _handleBubbleEvent(PointerEvent event, BoxHitTestEntry entry) {
+    if (event is PointerHoverEvent) {
+      _updateHover(event.localPosition);
+      return;
+    }
     if (_selectionMode) {
       if (event is PointerDownEvent) {
         if (_onContextMenu != null &&
@@ -381,6 +485,11 @@ extension _BubbleInteraction on RenderMessageBubble {
                   _onContextMenu?.call(details.globalPosition))
             .addPointer(event);
       }
+      if (_onTapEdited != null && _timeAt(event.localPosition)) {
+        (_editedTap ??= TapGestureRecognizer()..onTap = _activateEdited)
+            .addPointer(event);
+        return;
+      }
       if (_onQuoteTap != null &&
           (_layout?.quote?.contains(event.localPosition) ?? false)) {
         (_quoteTap ??= TapGestureRecognizer()
@@ -410,8 +519,7 @@ extension _BubbleInteraction on RenderMessageBubble {
             .addPointer(event);
         return;
       }
-      if (_openRole != null &&
-          (_layout?.role?.inflate(6).contains(event.localPosition) ?? false)) {
+      if (_openRole != null && _roleAt(event.localPosition)) {
         (_roleTap ??= TapGestureRecognizer()..onTap = _activateRole)
             .addPointer(event);
       }

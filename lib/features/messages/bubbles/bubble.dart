@@ -4,12 +4,14 @@ import '../../../l10n/strings.dart';
 import '../../../ui/theme/preferences.dart';
 import '../../../ui/theme/theme.dart';
 import '../attachment_kind.dart';
+import '../info/group_roles.dart';
 import '../media/viewer_transition.dart';
 import '../media/bubble_content.dart';
 import '../media/voice_bubble.dart';
 import '../message.dart';
 import '../voice/voice_playback.dart';
 import '../wallpaper/wallpaper.dart';
+import 'bubble_tooltip.dart';
 import 'desktop_bubble_tail.dart';
 import 'inline_action.dart';
 import 'render_bubble.dart';
@@ -24,7 +26,13 @@ class MessageBubble extends LeafRenderObjectWidget {
     this.desktopTime,
     this.tail,
     this.senderRole = '',
+    this.senderRoleKind = GroupRoleKind.none,
+    this.senderRoleColor,
+    this.roleTooltip = '',
+    this.timeTooltip = '',
     this.onRole,
+    this.onTapEdited,
+    this.onHoverTip,
     this.actions = const [],
     this.onAction,
     this.onMedia,
@@ -48,7 +56,13 @@ class MessageBubble extends LeafRenderObjectWidget {
   final bool group, joinAbove, joinBelow, desktop;
   final String? desktopTime;
   final String senderRole;
+  final GroupRoleKind senderRoleKind;
+  final Color? senderRoleColor;
+  final String roleTooltip;
+  final String timeTooltip;
   final VoidCallback? onRole;
+  final VoidCallback? onTapEdited;
+  final ValueChanged<BubbleHoverTarget?>? onHoverTip;
   final ValueChanged<MediaOriginReader?>? onMedia;
   final VoicePlaybackState? voicePlayback;
   final ValueChanged<double>? onVoiceSeek;
@@ -80,7 +94,18 @@ class MessageBubble extends LeafRenderObjectWidget {
           ? null
           : ChatWallpaper.gradientOf(context),
     );
-    box.configureRole(onRole);
+    box.configureRole(
+      onRole,
+      kind: joinAbove ? GroupRoleKind.none : senderRoleKind,
+      customColor: senderRoleColor,
+      accent: palette.accentText,
+    );
+    box.configureEditedTap(onTapEdited);
+    box.configureHoverTooltips(
+      roleTooltip: joinAbove ? '' : roleTooltip,
+      timeTooltip: timeTooltip,
+      onHoverTip: onHoverTip,
+    );
     box.configureContextMenu(onContextMenu);
     final reduced = MediaQuery.disableAnimationsOf(context);
     box.configureQuoteTap(onQuoteTap);
@@ -184,6 +209,9 @@ class MessageBubble extends LeafRenderObjectWidget {
             : null,
         sender: group && !data.outgoing && !joinAbove ? data.sender : '',
         role: joinAbove ? '' : senderRole,
+        rolePill: !joinAbove &&
+            (senderRoleKind == GroupRoleKind.owner ||
+                senderRoleKind == GroupRoleKind.admin),
         quote: hideRecalledBody ? '' : data.quoteText,
         time: timeLabel,
         group: group,

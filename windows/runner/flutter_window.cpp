@@ -609,6 +609,16 @@ bool FlutterWindow::OnCreate() {
       if (mon && GetMonitorInfoW(mon, &mi)) {
         r = mi.rcMonitor;
       }
+      const MARGINS margins = {-1, -1, -1, -1};
+      DwmExtendFrameIntoClientArea(hwnd, &margins);
+      DWM_BLURBEHIND bb{};
+      bb.dwFlags = DWM_BB_ENABLE | DWM_BB_BLURREGION;
+      bb.fEnable = TRUE;
+      bb.hRgnBlur = CreateRectRgn(0, 0, -1, -1);
+      DwmEnableBlurBehindWindow(hwnd, &bb);
+      if (bb.hRgnBlur) {
+        DeleteObject(bb.hRgnBlur);
+      }
       SetWindowPos(hwnd, HWND_TOPMOST, r.left, r.top, r.right - r.left,
                    r.bottom - r.top, SWP_FRAMECHANGED | SWP_NOACTIVATE);
       is_maximized_ = false;
@@ -926,12 +936,7 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
 
     case WM_ERASEBKGND:
       if (is_fullscreen_overlay_) {
-        HDC hdc = reinterpret_cast<HDC>(wparam);
-        RECT rc{};
-        GetClientRect(hwnd, &rc);
-        HBRUSH brush = CreateSolidBrush(RGB(10, 12, 16));
-        FillRect(hdc, &rc, brush);
-        DeleteObject(brush);
+        // 保留 DWM 每像素透明度，避免用实色刷覆盖造成视频查看器背景不透明。
         return 1;
       }
       break;

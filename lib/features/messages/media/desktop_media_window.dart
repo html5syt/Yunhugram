@@ -352,7 +352,7 @@ Future<bool> openDesktopVideoOverlay({
     );
     await file.writeAsString(jsonEncode(payload.toJson()));
     return await _windowChannel.invokeMethod<bool>(
-          'openMediaWindow',
+          'openMediaViewer',
           file.path,
         ) ??
         false;
@@ -393,7 +393,7 @@ class DesktopMediaViewerApp extends StatelessWidget {
 
     return WidgetsApp(
       title: payload.media.name.isNotEmpty ? payload.media.name : 'Yunhugram',
-      color: const Color(0xff000000),
+      color: const Color(0x00000000),
       locale: locale,
       supportedLocales: const [Locale('zh'), Locale('en')],
       localizationsDelegates: const [
@@ -405,14 +405,12 @@ class DesktopMediaViewerApp extends StatelessWidget {
         palette: palette,
         child: DefaultTextStyle(
           style: Tg.text(14, color: palette.primaryText),
-          child: ColoredBox(
-            color: const Color(0xff0a0c10),
-            child: child ?? const SizedBox.shrink(),
-          ),
+          child: child ?? const SizedBox.shrink(),
         ),
       ),
       onGenerateRoute: (settings) => PageRouteBuilder<void>(
         settings: settings,
+        opaque: false,
         pageBuilder: (_, _, _) => PopScope<Object?>(
           canPop: false,
           onPopInvokedWithResult: (didPop, _) {

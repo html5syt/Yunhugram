@@ -99,6 +99,9 @@ pub struct Sender {
 pub struct SenderTag {
     #[prost(string, tag = "3")]
     pub text: String,
+    #[prost(string, tag = "4")]
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub color: String,
 }
 #[derive(Clone, PartialEq, Message, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

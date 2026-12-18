@@ -12,6 +12,7 @@ typedef BubbleData = ({
   String? markdown,
   String sender,
   String role,
+  bool rolePill,
   String quote,
   String time,
   bool outgoing,
@@ -50,6 +51,9 @@ Size? _mediaSize(BubbleData data, double available) {
   return Size(width, width / ratio);
 }
 
+const _rolePillPadX = 5.5;
+const _rolePillPadY = 1.5;
+
 double _roleWidth(
   BubbleData data,
   CellEnvironment env,
@@ -58,8 +62,18 @@ double _roleWidth(
   double fontSize,
 ) {
   if (data.role.isEmpty || data.sender.isEmpty || maxText < 42) return 0;
-  role.layout(data.role, Tg.text(fontSize), env, maxText * .44 - 8);
-  return role.width + 8;
+  final padX = data.rolePill ? _rolePillPadX * 2 : 0.0;
+  final maxRole = math.max(12.0, maxText * .44 - 8 - padX);
+  role.layout(
+    data.role,
+    Tg.text(
+      fontSize,
+      weight: data.rolePill ? FontWeight.w600 : FontWeight.w500,
+    ),
+    env,
+    maxRole,
+  );
+  return role.width + padX + 8;
 }
 
 Rect? _roleBox(
@@ -69,15 +83,19 @@ Rect? _roleBox(
   double senderHeight,
   TgTextLayout role,
   TextDirection direction,
-  double leading,
-) => width == 0
-    ? null
-    : Rect.fromLTWH(
-        direction == TextDirection.ltr ? trailing - width + 8 : leading,
-        y + (senderHeight - role.height) / 2,
-        width - 8,
-        role.height,
-      );
+  double leading, {
+  bool pill = false,
+}) {
+  if (width == 0) return null;
+  final boxW = width - 8;
+  final boxH = pill ? role.height + _rolePillPadY * 2 : role.height;
+  return Rect.fromLTWH(
+    direction == TextDirection.ltr ? trailing - boxW : leading,
+    y + (senderHeight - boxH) / 2,
+    boxW,
+    boxH,
+  );
+}
 
 /// Android 沿用窄气泡的最大宽度和独立的时间字号。
 (String, String) _splitQuote(String raw) {
@@ -293,6 +311,7 @@ BubbleLayout measureAndroidBubble(
       role,
       env.direction,
       x + _side,
+      pill: data.rolePill,
     ),
     quote: hasQuote
         ? Rect.fromLTWH(x + _side, quoteY, bubbleWidth - _side * 2, quoteHeight)
@@ -438,6 +457,7 @@ BubbleLayout measureDesktopBubble(
       role,
       env.direction,
       x + pad,
+      pill: data.rolePill,
     ),
     quote: hasQuote
         ? Rect.fromLTWH(x + pad, quoteY, bubbleWidth - pad * 2, quoteHeight)
