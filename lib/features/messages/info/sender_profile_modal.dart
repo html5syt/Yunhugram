@@ -20,6 +20,7 @@ import '../media/page.dart';
 import '../message.dart';
 import 'chat_info.dart';
 import 'chat_settings.dart';
+import 'sender_qr_dialog.dart';
 
 final _profileLinkPattern = RegExp(r'https?://[^\s<>()]+');
 
@@ -153,8 +154,27 @@ class _SenderProfileDialogState extends State<_SenderProfileDialog> {
   }
 
   Future<void> _copy(String value) async {
+    if (value.isEmpty) return;
     await Clipboard.setData(ClipboardData(text: value));
     if (mounted) showTgToast(context, widget.strings('copied'));
+  }
+
+  Future<void> _shareContact() async {
+    try {
+      final res = await widget.client.request('createShare', {
+        'chatId': widget.userId,
+        'chatType': 1,
+        'chatName': _displayName,
+      });
+      final url = (res['url'] as String?)?.trim() ?? '';
+      if (url.isNotEmpty) {
+        await _copy('$_displayName $url');
+        return;
+      }
+    } catch (_) {
+      // 分享链接暂时不可用时回退复制昵称与账号编号。
+    }
+    await _copy('$_displayName (${widget.userId})');
   }
 
   Future<void> _openFullInfo() async {
@@ -433,9 +453,17 @@ class _SenderProfileDialogState extends State<_SenderProfileDialog> {
                         value: widget.userId,
                         valueColor: p.accentText,
                         label: s('accountId'),
-                        trailingIcon: 'msg_qr_scan',
+                        trailingIcon: 'msg_qrcode',
+                        trailingLabel: s('showQrCode'),
                         onTap: () => _copy(widget.userId),
-                        onTrailingTap: () => _copy(widget.userId),
+                        onTrailingTap: () => showSenderQrDialog(
+                          context,
+                          client: widget.client,
+                          strings: s,
+                          userId: widget.userId,
+                          displayName: _displayName,
+                          avatarUrl: _avatarUrl,
+                        ),
                       ),
                       if (extraRemark.isNotEmpty)
                         _InfoFieldRow(
@@ -484,9 +512,9 @@ class _SenderProfileDialogState extends State<_SenderProfileDialog> {
                       ],
                       sectionGap,
                       _CounterRow(
-                        icon: 'msg_arrow_forward',
+                        icon: 'msg_share',
                         label: s('shareContactInfo'),
-                        onTap: () => _copy('$_displayName (${widget.userId})'),
+                        onTap: () => _shareContact(),
                       ),
                       const SizedBox(height: 6),
                     ],
@@ -551,6 +579,7 @@ class _InfoFieldRow extends StatelessWidget {
     required this.onTap,
     this.valueColor,
     this.trailingIcon,
+    this.trailingLabel,
     this.onTrailingTap,
   });
 
@@ -558,6 +587,7 @@ class _InfoFieldRow extends StatelessWidget {
   final String label;
   final Color? valueColor;
   final String? trailingIcon;
+  final String? trailingLabel;
   final VoidCallback onTap;
   final VoidCallback? onTrailingTap;
 
@@ -590,7 +620,7 @@ class _InfoFieldRow extends StatelessWidget {
             SizedBox.square(
               dimension: 36,
               child: TgButton(
-                label: label,
+                label: trailingLabel ?? label,
                 radius: 18,
                 padding: EdgeInsets.zero,
                 onPressed: onTrailingTap ?? onTap,

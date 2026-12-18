@@ -21,7 +21,7 @@ import 'chat_html_view.dart';
 List<md.Node> _parse(String source) => md.Document(
   extensionSet: md.ExtensionSet.gitHubFlavored,
   encodeHtml: false,
-).parseLines(const LineSplitter().convert(source));
+).parseLines(const LineSplitter().convert(normalizeMarkdownLinks(source)));
 
 /// 每页消息只把新增长文交给后台处理，不在滚动时解析。
 Map<String, String> chatMarkdownPreviews(Map<String, String> sources) => {
@@ -337,16 +337,24 @@ class _DocumentBlockState extends State<_DocumentBlock> {
     final list = node.tag == 'ol' || node.tag == 'ul';
     final start = int.tryParse(node.attributes['start'] ?? '') ?? 1;
     final separate = list || node.tag == 'blockquote';
-    return TextSpan(
-      style: style,
-      children: [
-        for (var i = 0; i < children.length; i++) ...[
-          if (i > 0 && separate) const TextSpan(text: '\n'),
-          if (list) TextSpan(text: node.tag == 'ol' ? '${start + i}. ' : '• '),
-          _span(children[i], p, link, depth + 1),
-        ],
+    final spans = <InlineSpan>[
+      for (var i = 0; i < children.length; i++) ...[
+        if (i > 0 && separate) const TextSpan(text: '\n'),
+        if (list) TextSpan(text: node.tag == 'ol' ? '${start + i}. ' : '• '),
+        _span(children[i], p, link, depth + 1),
       ],
-    );
+    ];
+    if (node.tag == 'a' && link != null) {
+      final hasText = TextSpan(children: spans).toPlainText().trim().isNotEmpty;
+      if (!hasText) {
+        final fallback =
+            (node.attributes['title'] ?? node.attributes['href'] ?? '').trim();
+        if (fallback.isNotEmpty) {
+          spans.add(TextSpan(text: fallback, recognizer: link));
+        }
+      }
+    }
+    return TextSpan(style: style, children: spans);
   }
 
   @override

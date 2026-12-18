@@ -181,6 +181,7 @@ const enStrings = {
   'community': 'Community',
   'discover': 'Discover',
   'profileQr': 'My QR Code',
+  'showQrCode': 'QR Code',
   'profileInfo': 'Info',
   'profileBio': 'Bio',
   'accountId': 'Account ID',

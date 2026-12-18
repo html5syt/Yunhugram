@@ -97,7 +97,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Yunhugram'), findsOneWidget);
+    expect(find.text('Yunhugram'), findsNothing);
     expect(find.byType(SettingsBellIcon), findsNothing);
   });
 

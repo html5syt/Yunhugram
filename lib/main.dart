@@ -22,6 +22,12 @@ void main(List<String> args) {
     initialTheme: detachedLaunch?.theme,
     initialThemeStyle: detachedLaunch?.themeStyle,
     initialAccent: detachedLaunch?.accent,
+    initialPrefsJson: detachedLaunch?.prefsJson,
+    initialDeviceId: detachedLaunch?.deviceId,
+    initialCacheDir: detachedLaunch?.cacheDir,
+    initialAccountId: detachedLaunch?.accountId,
+    initialUserName: detachedLaunch?.userName,
+    initialUserAvatar: detachedLaunch?.userAvatar,
   );
   runApp(YunhugramApp(controller: controller, detachedPeer: detachedPeer));
   unawaited(controller.initialize());

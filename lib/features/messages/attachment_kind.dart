@@ -20,23 +20,37 @@ enum ChatAttachmentKind {
       switch (this) {
         ChatAttachmentKind.image => _imageHosts.contains(uri.host),
         ChatAttachmentKind.file => _fileHosts.contains(uri.host),
-        _ => uri.host == host,
+        ChatAttachmentKind.video => _videoHosts.contains(uri.host),
+        ChatAttachmentKind.audio => _audioHosts.contains(uri.host),
       };
 
   Uri? resolve(String? key) {
-    if (key == null || key.trim().isEmpty || key.length > 8192) return null;
-    final uri = Uri.tryParse(key);
+    if (key == null) return null;
+    final trimmed = key.trim();
+    if (trimmed.isEmpty || trimmed.length > 8192) return null;
+    final uri = Uri.tryParse(trimmed);
     if (uri == null) return null;
-    if (uri.hasScheme || uri.hasAuthority) return allows(uri) ? uri : null;
-    if (uri.hasFragment ||
-        uri.path.startsWith('/') ||
-        uri.pathSegments.any((part) => part == '.' || part == '..')) {
+    if (uri.hasScheme || uri.hasAuthority) {
+      final candidate = uri.scheme == 'http' && !uri.hasPort
+          ? uri.replace(scheme: 'https')
+          : uri;
+      return allows(candidate) ? candidate : null;
+    }
+    if (uri.hasFragment || trimmed.startsWith('//')) {
+      return null;
+    }
+    final normalizedPath = uri.path.startsWith('/')
+        ? uri.path.substring(1)
+        : uri.path;
+    final segments = Uri(path: normalizedPath).pathSegments;
+    if (segments.isEmpty ||
+        segments.any((part) => part == '.' || part == '..')) {
       return null;
     }
     return Uri(
       scheme: 'https',
       host: host,
-      pathSegments: uri.pathSegments,
+      pathSegments: segments,
       query: uri.hasQuery ? uri.query : null,
     );
   }
@@ -44,19 +58,36 @@ enum ChatAttachmentKind {
 
 const _imageHosts = {
   'chat-img.jwznb.com',
+  'chat-img1.jwznb.com',
   'chat-img2.jwznb.com',
   'chat-img3.jwznb.com',
 };
 const _fileHosts = {
   'chat-file.jwznb.com',
+  'chat-file1.jwznb.com',
   'chat-file-oss.jwznb.com',
   'chat-storage1.jwznb.com',
 };
+const _videoOnlyHosts = {
+  'chat-video1.jwznb.com',
+  'chat-video.jwznb.com',
+  'chat-video2.jwznb.com',
+  'chat-video-oss.jwznb.com',
+};
+const _audioOnlyHosts = {
+  'chat-audio1.jwznb.com',
+  'chat-audio.jwznb.com',
+  'chat-audio2.jwznb.com',
+  'chat-audio3.jwznb.com',
+  'chat-audio-oss.jwznb.com',
+};
+const _videoHosts = {..._videoOnlyHosts, ..._fileHosts};
+const _audioHosts = {..._audioOnlyHosts, ..._fileHosts};
 const _chatMediaHosts = {
   ..._imageHosts,
   ..._fileHosts,
-  'chat-video1.jwznb.com',
-  'chat-audio1.jwznb.com',
+  ..._videoOnlyHosts,
+  ..._audioOnlyHosts,
 };
 
 /// CDN 跳转也只接受云湖的 HTTPS 文件服务。

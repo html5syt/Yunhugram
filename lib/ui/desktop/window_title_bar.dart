@@ -8,7 +8,7 @@ import '../theme/window_chrome.dart';
 class DesktopWindowTitleBar extends StatelessWidget {
   const DesktopWindowTitleBar({
     required this.title,
-    this.showTitle = true,
+    this.showTitle = false,
     super.key,
   });
 

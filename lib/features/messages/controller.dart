@@ -30,6 +30,9 @@ class MessageController extends ChangeNotifier {
       if (type == 'updateRefresh') {
         _timer?.cancel();
         _timer = Timer(const Duration(milliseconds: 350), load);
+        if (_offlineQueue.isNotEmpty) unawaited(_flushOfflineQueue());
+      } else if (type == 'updateConnection' && e['state'] == 'connected') {
+        if (_offlineQueue.isNotEmpty) unawaited(_flushOfflineQueue());
       } else if (type == 'updateUploadProgress') {
         final id = e['uploadId'] as String?;
         final sent = (e['sent'] as num?)?.toInt() ?? 0;
@@ -49,6 +52,9 @@ class MessageController extends ChangeNotifier {
   ValueListenable<List<String>> get liveRecalledIds => _liveRecalledIds;
   List<ChatMessage> messages = const [];
   final List<ChatMessage> _pending = <ChatMessage>[];
+  final Map<String, Map<String, dynamic>> _offlineQueue =
+      <String, Map<String, dynamic>>{};
+  bool _flushingOffline = false;
   int _localSeq = 0;
   HistoryRows _historyRows = HistoryRows(const []);
   HistoryRows get historyRows => _historyRows;
@@ -75,6 +81,36 @@ class MessageController extends ChangeNotifier {
   Timer? _timer;
   void _notify() => notifyListeners();
   Future<void> retry() => load(older: _failedOlder);
+
+  /// 首次打开会话（尤其是独立对话窗口）时并行读取本地缓存记录，避免首帧等待网络返回。
+  Future<void> primeLocal() async {
+    if (_disposed || _loadedLatest || messages.isNotEmpty) return;
+    final keepRecalled = antiRecall?.call() ?? false;
+    try {
+      final localData = await client.request('getLocalMessages', {
+        'chatId': peer.id,
+        'chatType': peer.type,
+      });
+      if (_disposed || _loadedLatest || messages.isNotEmpty) return;
+      final rows = (localData['list'] as List?)?.cast<Map<String, dynamic>>();
+      if (rows == null || rows.isEmpty) return;
+      final parsed = <ChatMessage>[];
+      for (final row in rows) {
+        final message = parseChatMessage(row, local: true);
+        if (message.recalled && !keepRecalled) continue;
+        parsed.add(message);
+      }
+      if (parsed.isEmpty) return;
+      parsed.sort((a, b) => b.sequence.compareTo(a.sequence));
+      messages = _pending.isEmpty
+          ? parsed
+          : <ChatMessage>[..._pending, ...parsed];
+      _historyRows = HistoryRows(messages);
+      notifyListeners();
+    } catch (_) {
+      // 缓存缺失或测试替身未实现本地缓存命令时直接等待网络读取。
+    }
+  }
 
   Future<void> load({bool older = false}) {
     if (_disposed) return Future<void>.value();
@@ -523,26 +559,35 @@ class MessageController extends ChangeNotifier {
         ),
       );
     }
+    final payload = <String, dynamic>{
+      'chatId': peer.id,
+      'chatType': peer.type,
+      'text': text,
+      if (isMarkdown) 'contentType': 3,
+      if (isMarkdown) 'markdown': true,
+      'commandId': ?commandId,
+      'commandForm': ?commandForm,
+      if (parentId != null && parentId.isNotEmpty) 'parentId': parentId,
+      if (parentText != null && parentText.isNotEmpty)
+        'parentText': parentText,
+      if (atIds != null && atIds.isNotEmpty) 'atIds': atIds,
+      if (commandId != null) 'generation': generation,
+    };
     try {
-      await client.request('sendMessage', {
-        'chatId': peer.id,
-        'chatType': peer.type,
-        'text': text,
-        if (isMarkdown) 'contentType': 3,
-        if (isMarkdown) 'markdown': true,
-        'commandId': ?commandId,
-        'commandForm': ?commandForm,
-        if (parentId != null && parentId.isNotEmpty) 'parentId': parentId,
-        if (parentText != null && parentText.isNotEmpty)
-          'parentText': parentText,
-        if (atIds != null && atIds.isNotEmpty) 'atIds': atIds,
-        if (commandId != null) 'generation': generation,
-      });
+      await client.request('sendMessage', payload);
       await load();
-      if (pendingId != null) _removePending(pendingId);
+      if (pendingId != null) {
+        _offlineQueue.remove(pendingId);
+        _removePending(pendingId);
+      }
       return true;
     } on ClientError catch (e) {
-      if (pendingId != null) _removePending(pendingId);
+      if (pendingId != null && e.kind == 'network') {
+        // 断网发送时保留待发气泡与时钟图标，网络恢复后自动重发并在成功后隐藏状态标记。
+        _offlineQueue[pendingId] = payload;
+      } else if (pendingId != null) {
+        _removePending(pendingId);
+      }
       if (!_disposed) {
         error = e.message;
         _failedOlder = false;
@@ -551,6 +596,33 @@ class MessageController extends ChangeNotifier {
       return false;
     } finally {
       if (!_disposed) sending.value = false;
+    }
+  }
+
+  Future<void> _flushOfflineQueue() async {
+    if (_disposed || _flushingOffline || _offlineQueue.isEmpty) return;
+    _flushingOffline = true;
+    var sentAny = false;
+    try {
+      final entries = _offlineQueue.entries.toList(growable: false);
+      for (final entry in entries) {
+        if (_disposed) break;
+        try {
+          await client.request('sendMessage', entry.value);
+          _offlineQueue.remove(entry.key);
+          _removePending(entry.key);
+          sentAny = true;
+        } on ClientError catch (e) {
+          if (e.kind == 'network') break;
+          _offlineQueue.remove(entry.key);
+          _removePending(entry.key);
+        }
+      }
+      if (sentAny && !_disposed) {
+        await load();
+      }
+    } finally {
+      _flushingOffline = false;
     }
   }
 

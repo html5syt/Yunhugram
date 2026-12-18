@@ -175,6 +175,7 @@ const zhStrings = {
   'community': '社区',
   'discover': '发现',
   'profileQr': '我的二维码',
+  'showQrCode': '二维码',
   'profileInfo': '资料',
   'profileBio': '个人简介',
   'accountId': '账号',

@@ -89,12 +89,33 @@ extension _AccountSessions on AppController {
         return;
       }
       try {
-        final activeProfile = candidateId == null
+        final initialAccountId = _initialAccountId;
+        final initialUserName = _initialUserName;
+        final preferredId =
+            detachedWindow &&
+                initialAccountId != null &&
+                initialAccountId.isNotEmpty &&
+                _vault!.sessions.containsKey(initialAccountId)
+            ? initialAccountId
+            : candidateId;
+        final session = preferredId == null
             ? null
-            : _vault!.sessions[candidateId]?.profile;
+            : _vault!.sessions[preferredId];
+        final activeProfile =
+            session?.profile ??
+            (detachedWindow &&
+                    preferredId != null &&
+                    preferredId.isNotEmpty &&
+                    initialUserName != null
+                ? AccountProfile(
+                    preferredId,
+                    initialUserName,
+                    _initialUserAvatar ?? '',
+                  )
+                : null);
         await _restore(
-          _vault!.activeToken!,
-          candidateId,
+          session?.token ?? _vault!.activeToken!,
+          preferredId,
           cachedProfile: activeProfile,
         );
         return;

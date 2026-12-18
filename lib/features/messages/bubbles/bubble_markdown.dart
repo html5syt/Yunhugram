@@ -8,6 +8,32 @@ typedef BubbleLinkRange = ({int start, int end, String href});
 
 final _bareUrlPattern = RegExp(r'https?://[^\s<>()\[\]"]+');
 
+final _altAnnotatedLinkPattern = RegExp(
+  r'\[([^\]\r\n]+)\]\(\s*(<?https?://[^\s<>()\r\n]+>?)\s+([^\)\r\n]+?)\s*\)',
+);
+
+/// 规范化含 alt/标题说明的 Markdown 链接：兼容中文弯引号及未加引号的说明文字，保证均可被解析为可点击链接。
+String normalizeMarkdownLinks(String source) {
+  if (!source.contains('](')) return source;
+  return source.replaceAllMapped(_altAnnotatedLinkPattern, (match) {
+    final label = match.group(1)!;
+    final url = match.group(2)!;
+    var title = match.group(3)!.trim();
+    if (title.isEmpty) return match.group(0)!;
+    final alreadyQuoted =
+        (title.startsWith('"') && title.endsWith('"') && title.length >= 2) ||
+        (title.startsWith("'") && title.endsWith("'") && title.length >= 2) ||
+        (title.startsWith('(') && title.endsWith(')') && title.length >= 2);
+    if (alreadyQuoted) return match.group(0)!;
+    if ((title.startsWith('“') && title.endsWith('”') && title.length >= 2) ||
+        (title.startsWith('‘') && title.endsWith('’') && title.length >= 2)) {
+      title = title.substring(1, title.length - 1).trim();
+    }
+    final escaped = title.replaceAll(r'\', r'\\').replaceAll('"', r'\"');
+    return '[$label]($url "$escaped")';
+  });
+}
+
 /// 规范化 Markdown 链接地址，兼容 HTML 实体与含空格/中文的路径，并仅允许 http/https。
 Uri? parseChatLinkHref(String? raw) {
   if (raw == null) return null;
@@ -51,9 +77,10 @@ bool isLongMarkdownDocument(String source) {
   required Color codeBackground,
   int maxRunes = 420,
 }) {
-  final clipped = source.runes.length > maxRunes
-      ? '${String.fromCharCodes(source.runes.take(maxRunes))}…'
-      : source;
+  final normalized = normalizeMarkdownLinks(source);
+  final clipped = normalized.runes.length > maxRunes
+      ? '${String.fromCharCodes(normalized.runes.take(maxRunes))}…'
+      : normalized;
   final nodes = md.Document(
     extensionSet: md.ExtensionSet.gitHubFlavored,
     encodeHtml: false,
@@ -145,9 +172,10 @@ TextSpan buildInlineMarkdownSpan(
   required Color codeBackground,
   int maxRunes = 160,
 }) {
-  final clipped = source.runes.length > maxRunes
-      ? '${String.fromCharCodes(source.runes.take(maxRunes))}…'
-      : source;
+  final normalized = normalizeMarkdownLinks(source);
+  final clipped = normalized.runes.length > maxRunes
+      ? '${String.fromCharCodes(normalized.runes.take(maxRunes))}…'
+      : normalized;
   final nodes = md.Document(
     extensionSet: md.ExtensionSet.gitHubFlavored,
     encodeHtml: false,

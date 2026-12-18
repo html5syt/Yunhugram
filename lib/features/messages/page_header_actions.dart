@@ -113,7 +113,20 @@ extension _MessagePageHeaderActions on _MessagePageState {
     if (!mounted || action == null) return;
     switch (action) {
       case 'newWindow':
-        await openNativeChatWindow(widget.peer);
+        final snap = AppController.latestDetachedSnapshot;
+        await openNativeChatWindow(
+          widget.peer,
+          locale: snap?.locale,
+          theme: snap?.theme,
+          themeStyle: snap?.themeStyle,
+          accent: snap?.accent,
+          prefsJson: snap?.prefsJson,
+          deviceId: snap?.deviceId,
+          cacheDir: snap?.cacheDir,
+          accountId: snap?.accountId ?? widget.selfId,
+          userName: snap?.userName ?? widget.selfName,
+          userAvatar: snap?.userAvatar ?? widget.selfAvatar,
+        );
       case 'search':
         _toggleChatSearch();
       case 'info':

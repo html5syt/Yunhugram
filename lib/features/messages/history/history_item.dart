@@ -103,7 +103,7 @@ extension _MessageHistoryItem on MessageHistoryState {
                                         await openChatDocument(
                                           context,
                                           strings,
-                                          strings('fullScreenView'),
+                                          strings('fullScreenViewA2ui'),
                                           message.html!,
                                           author: message.sender,
                                           format: ChatDocumentFormat.html,
@@ -112,10 +112,20 @@ extension _MessageHistoryItem on MessageHistoryState {
                                       }
                                       if (media!.kind ==
                                           ChatAttachmentKind.audio) {
+                                        if (uri == null) {
+                                          if (context.mounted) {
+                                            await noticeTg(
+                                              context,
+                                              strings,
+                                              strings('voicePlayFailed'),
+                                            );
+                                          }
+                                          return;
+                                        }
                                         try {
                                           await model.voice.toggle(
                                             message.id,
-                                            uri!,
+                                            uri,
                                             fallbackSeconds: media.seconds,
                                           );
                                         } on Exception {

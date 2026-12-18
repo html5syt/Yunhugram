@@ -11,7 +11,10 @@ use std::{
     collections::{HashMap, HashSet},
     fs, io,
     path::{Path, PathBuf},
+    sync::atomic::{AtomicU64, Ordering},
 };
+
+static TEMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
 const CHAT_BYTES: u64 = 2 * 1024 * 1024;
 const ARCHIVE_BYTES: u64 = 14 * 1024 * 1024;
@@ -111,7 +114,8 @@ impl History {
         };
         fs::create_dir_all(&self.root).map_err(storage)?;
         let path = self.path(incoming.kind, &incoming.id);
-        let temp = path.with_extension("tmp");
+        let seq = TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
+        let temp = path.with_extension(format!("{}.{}.tmp", std::process::id(), seq));
         fs::write(&temp, bytes).map_err(storage)?;
         fs::rename(temp, path).map_err(storage)
     }

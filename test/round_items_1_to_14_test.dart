@@ -186,14 +186,15 @@ void main() {
     expect(burst.finished, isTrue);
   });
 
-  testWidgets('7: 桌面窗口标题显示未读消息数量', (tester) async {
+  testWidgets('7: 桌面标题栏默认不渲染标题文本，系统窗口标题同步未读数', (tester) async {
     addTearDown(() => setDesktopWindowTitle('Yunhugram'));
     await tester.pumpWidget(
       _shell(const DesktopWindowTitleBar(title: 'Yunhugram')),
     );
     setDesktopWindowTitle('测试群 – (12)');
     await tester.pump();
-    expect(find.text('测试群 – (12)'), findsOneWidget);
+    expect(find.text('测试群 – (12)'), findsNothing);
+    expect(desktopWindowTitle.value, '测试群 – (12)');
   });
 
   testWidgets('8: 已发送消息隐藏对勾，发送中保留时钟图标', (tester) async {

@@ -12,7 +12,9 @@ import '../../../ui/platform.dart';
 import '../../../ui/progress.dart';
 import '../../../ui/theme/theme.dart';
 import '../attachment_kind.dart';
+import '../media/bubble_content.dart';
 import '../media/export.dart';
+import '../media/photo.dart';
 import '../media/page.dart';
 import '../media/transfer.dart';
 import '../media/viewer_chrome.dart';
@@ -268,7 +270,31 @@ class _VideoPageState extends State<_VideoPage> {
                 s('attachmentOpenFailed'),
                 style: Tg.text(16, color: white),
               ),
-              (false, _) => const TgProgress(color: white),
+              (false, _) => Padding(
+                padding: desktop
+                    ? const EdgeInsets.symmetric(horizontal: 64, vertical: 56)
+                    : EdgeInsets.zero,
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    Image(
+                      image: ChatPhoto(chatVideoPosterUri(widget.uri)),
+                      fit: BoxFit.contain,
+                      errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                    ),
+                    const DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: Color(0x88000000),
+                        shape: BoxShape.circle,
+                      ),
+                      child: Padding(
+                        padding: EdgeInsets.all(10),
+                        child: TgProgress(color: white),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
               _ => GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 excludeFromSemantics: true,

@@ -36,6 +36,7 @@ class FlutterWindow : public Win32Window {
  private:
   void ApplyTitleBarTheme(bool dark, uint32_t caption_rgb, uint32_t text_rgb);
   void NotifyMaximizedState(HWND hwnd);
+  void NotifyFocusState(bool focused);
   bool SpawnSecondaryWindow(const std::wstring& flag,
                             const std::string& payload);
   void RegisterAudioChannel();
@@ -61,6 +62,7 @@ class FlutterWindow : public Win32Window {
   DesktopMediaOverlay media_overlay_;
   WindowsAudioCapture audio_capture_;
   bool is_maximized_ = false;
+  bool is_focused_ = true;
   bool custom_theme_applied_ = false;
   HWND child_hwnd_ = nullptr;
   WNDPROC orig_child_proc_ = nullptr;

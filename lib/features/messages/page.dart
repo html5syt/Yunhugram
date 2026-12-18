@@ -201,6 +201,7 @@ class _MessagePageState extends State<MessagePage> {
     _input.addListener(_onComposerDraftChanged);
     ChatDraftStore.instance.addListener(_onRemoteDraftChanged);
     _chatSearchInput.addListener(_updateChatSearch);
+    unawaited(_model.primeLocal());
     final history = _model.load();
 
     if (widget.peer.type == 2) {

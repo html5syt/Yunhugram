@@ -28,8 +28,20 @@ class AppController extends ChangeNotifier {
     String? initialTheme,
     String? initialThemeStyle,
     String? initialAccent,
+    String? initialPrefsJson,
+    String? initialDeviceId,
+    String? initialCacheDir,
+    this._initialAccountId,
+    this._initialUserName,
+    this._initialUserAvatar,
   }) : credentials = credentials ?? Credentials(),
-       instanceLock = instanceLock ?? AccountInstanceLock() {
+       instanceLock = instanceLock ?? AccountInstanceLock(),
+       _hasInitialSnapshot =
+           initialLocale != null ||
+           initialTheme != null ||
+           initialPrefsJson != null,
+       _deviceId = initialDeviceId,
+       _cacheDir = initialCacheDir {
     if (initialLocale != null && initialLocale.isNotEmpty) {
       locale = Locale(initialLocale);
     }
@@ -42,12 +54,34 @@ class AppController extends ChangeNotifier {
     if (initialAccent != null) {
       accent = TgAccent.values.asNameMap()[initialAccent] ?? accent;
     }
+    if (initialPrefsJson != null && initialPrefsJson.isNotEmpty) {
+      preferences = _decodePreferences(initialPrefsJson);
+    }
   }
+
+  /// 最近一次主窗口活跃时的非敏感启动快照，供独立对话窗口快速初始化并跳过重复安全存储读取。
+  static ({
+    String locale,
+    String theme,
+    String? themeStyle,
+    String accent,
+    String prefsJson,
+    String? deviceId,
+    String? cacheDir,
+    String? accountId,
+    String? userName,
+    String? userAvatar,
+  })? latestDetachedSnapshot;
 
   final AccountInstanceLock instanceLock;
   final bool enforceInstanceLock;
   final bool detachedWindow;
-  Directory? _detachedCacheDir;
+  final bool _hasInitialSnapshot;
+  String? _deviceId;
+  String? _cacheDir;
+  final String? _initialAccountId;
+  final String? _initialUserName;
+  final String? _initialUserAvatar;
   String? conflictAccountId;
   Set<String> lockedAccountIds = const {};
 
@@ -112,51 +146,62 @@ class AppController extends ChangeNotifier {
       error = null;
       _notify();
       try {
+        final skipSettingsReads = detachedWindow && _hasInitialSnapshot;
+        final needCacheDir =
+            _core == null && (_cacheDir == null || _cacheDir!.isEmpty);
+        final needDeviceId =
+            _core == null && (_deviceId == null || _deviceId!.isEmpty);
         final results = await Future.wait<Object?>([
-          credentials.readLanguage(),
-          credentials.readTheme(),
-          credentials.readThemeStyle(),
-          credentials.readAccent(),
-          credentials.readPreferences(),
-          if (_core == null) getApplicationSupportDirectory() else Future.value(null),
-          if (_core == null) credentials.deviceId() else Future.value(null),
+          if (!skipSettingsReads) credentials.readLanguage() else Future.value(null),
+          if (!skipSettingsReads) credentials.readTheme() else Future.value(null),
+          if (!skipSettingsReads) credentials.readThemeStyle() else Future.value(null),
+          if (!skipSettingsReads) credentials.readAccent() else Future.value(null),
+          if (!skipSettingsReads) credentials.readPreferences() else Future.value(null),
+          if (needCacheDir) getApplicationSupportDirectory() else Future.value(null),
+          if (needDeviceId) credentials.deviceId() else Future.value(null),
           if (_vault == null) credentials.readAccounts() else Future.value(_vault),
         ]);
         if (_disposed) return;
-        locale = Locale((results[0] as String?) ?? locale.languageCode);
-        final savedTheme = results[1] as String?;
-        theme = AppTheme.values.asNameMap()[savedTheme] ?? theme;
-        final savedStyle = results[2] as String?;
-        themeStyle = TgThemeStyle.values.asNameMap()[savedStyle] ?? themeStyle;
-        final savedAccent = results[3] as String?;
-        accent = TgAccent.values.asNameMap()[savedAccent] ?? accent;
-        preferences = _decodePreferences(results[4] as String?);
+        if (!skipSettingsReads) {
+          locale = Locale((results[0] as String?) ?? locale.languageCode);
+          final savedTheme = results[1] as String?;
+          theme = AppTheme.values.asNameMap()[savedTheme] ?? theme;
+          final savedStyle = results[2] as String?;
+          themeStyle = TgThemeStyle.values.asNameMap()[savedStyle] ?? themeStyle;
+          final savedAccent = results[3] as String?;
+          accent = TgAccent.values.asNameMap()[savedAccent] ?? accent;
+          preferences = _decodePreferences(results[4] as String?);
+        }
         if (_core == null) {
-          final directory = results[5]! as Directory;
-          final baseDevice = results[6]! as String;
-          var cacheDir = directory.path;
-          var device = baseDevice;
-          if (detachedWindow) {
-            device = '${baseDevice}_win_$pid';
-            final isolated = Directory(
-              '${directory.path}${Platform.pathSeparator}win_cache_$pid',
-            );
-            await isolated.create(recursive: true);
-            _detachedCacheDir = isolated;
-            cacheDir = isolated.path;
-          }
+          final cacheDir =
+              (_cacheDir != null && _cacheDir!.isNotEmpty)
+              ? _cacheDir!
+              : (results[5]! as Directory).path;
+          final baseDevice =
+              (_deviceId != null && _deviceId!.isNotEmpty)
+              ? _deviceId!
+              : (results[6]! as String);
+          _cacheDir = cacheDir;
+          _deviceId = baseDevice;
+          final device = detachedWindow ? '${baseDevice}_win_$pid' : baseDevice;
           if (_disposed) return;
-          client = YhClient({
+          final core = await YhClient.createAsync({
             'device_id': device,
             'platform': Platform.operatingSystem,
             'cache_dir': cacheDir,
           });
+          if (_disposed) {
+            core.dispose();
+            return;
+          }
+          client = core;
         }
         _vault ??= results[7] as AccountVault?;
         if (!detachedWindow) {
           unawaited(_syncNetworkTimeouts(preferences));
         }
         await _restoreSaved();
+        _publishDetachedSnapshot();
       } on ClientError catch (e) {
         phase = AppPhase.error;
         error = e.message;
@@ -495,8 +540,27 @@ class AppController extends ChangeNotifier {
     );
   }
 
+  void _publishDetachedSnapshot() {
+    if (detachedWindow || _disposed) return;
+    latestDetachedSnapshot = (
+      locale: locale.languageCode,
+      theme: theme.name,
+      themeStyle: themeStyle?.name,
+      accent: accent.name,
+      prefsJson: jsonEncode(exportPreferencesJson()),
+      deviceId: _deviceId,
+      cacheDir: _cacheDir,
+      accountId: activeAccountId,
+      userName: user?['name'] as String?,
+      userAvatar: user?['avatarUrl'] as String?,
+    );
+  }
+
   void _notify() {
-    if (!_disposed) notifyListeners();
+    if (!_disposed) {
+      _publishDetachedSnapshot();
+      notifyListeners();
+    }
   }
 
   @override
@@ -505,11 +569,6 @@ class AppController extends ChangeNotifier {
     _disposed = true;
     unawaited(_subscription?.cancel());
     _core?.dispose();
-    final isolated = _detachedCacheDir;
-    _detachedCacheDir = null;
-    if (isolated != null) {
-      unawaited(isolated.delete(recursive: true).catchError((Object _) => isolated));
-    }
     warning.dispose();
     super.dispose();
   }

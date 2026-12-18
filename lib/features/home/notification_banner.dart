@@ -9,6 +9,7 @@ import '../../core/system_tray.dart';
 import '../../l10n/strings.dart';
 import '../../ui/theme/preferences.dart';
 import '../../ui/theme/theme.dart';
+import '../../ui/theme/window_chrome.dart';
 import 'controller.dart';
 import 'models.dart';
 
@@ -38,14 +39,22 @@ class HomeNotificationOverlay extends StatefulWidget {
       _HomeNotificationOverlayState();
 }
 
-class _HomeNotificationOverlayState extends State<HomeNotificationOverlay> {
+class _HomeNotificationOverlayState extends State<HomeNotificationOverlay>
+    with WidgetsBindingObserver {
   final _seen = <String, ({int unread, int ts})>{};
   bool _initialized = false;
   bool _askedPermission = false;
+  late bool _lifecycleFocused =
+      WidgetsBinding.instance.lifecycleState == null ||
+      WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+
+  bool get _windowFocused => _lifecycleFocused && desktopWindowFocused.value;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    desktopWindowFocused.addListener(_onWindowFocusChanged);
     widget.home.conversations.addListener(_onConversationsChanged);
     widget.app?.addListener(_syncTray);
     _bindPlatformCallbacks();
@@ -182,6 +191,25 @@ class _HomeNotificationOverlayState extends State<HomeNotificationOverlay> {
     _ => prefs.notifyPrivate,
   };
 
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _lifecycleFocused = state == AppLifecycleState.resumed;
+    _cancelSelectedNotificationIfFocused();
+  }
+
+  void _onWindowFocusChanged() {
+    _cancelSelectedNotificationIfFocused();
+  }
+
+  void _cancelSelectedNotificationIfFocused() {
+    if (!_windowFocused || widget.selectedKey == null) return;
+    final sep = widget.selectedKey!.indexOf(':');
+    final chatId = sep >= 0
+        ? widget.selectedKey!.substring(sep + 1)
+        : widget.selectedKey!;
+    unawaited(NotificationService.instance.cancelChat(chatId));
+  }
+
   void _onConversationsChanged() {
     final list = widget.home.conversations.value;
     _syncTray();
@@ -200,7 +228,8 @@ class _HomeNotificationOverlayState extends State<HomeNotificationOverlay> {
       final ts = c.sentAt.millisecondsSinceEpoch;
       final prev = _seen[key];
       _seen[key] = (unread: c.unread, ts: ts);
-      if (c.muted || key == widget.selectedKey || c.unread <= 0) continue;
+      final suppressOpenChat = _windowFocused && key == widget.selectedKey;
+      if (c.muted || suppressOpenChat || c.unread <= 0) continue;
       if (!prefs.desktopNotifications || !_scopeAllowed(c.peer.type, prefs)) {
         continue;
       }
@@ -245,6 +274,8 @@ class _HomeNotificationOverlayState extends State<HomeNotificationOverlay> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    desktopWindowFocused.removeListener(_onWindowFocusChanged);
     widget.home.conversations.removeListener(_onConversationsChanged);
     widget.app?.removeListener(_syncTray);
     super.dispose();

@@ -272,6 +272,15 @@ void FlutterWindow::NotifyMaximizedState(HWND hwnd) {
   }
 }
 
+void FlutterWindow::NotifyFocusState(bool focused) {
+  if (focused == is_focused_) return;
+  is_focused_ = focused;
+  if (window_channel_) {
+    window_channel_->InvokeMethod(
+        "focusChanged", std::make_unique<flutter::EncodableValue>(focused));
+  }
+}
+
 bool FlutterWindow::SpawnSecondaryWindow(const std::wstring& flag,
                                          const std::string& payload) {
   std::vector<wchar_t> exe_path(MAX_PATH, L'\0');
@@ -709,6 +718,13 @@ bool FlutterWindow::OnCreate() {
               flutter::EncodableValue(hwnd ? (IsZoomed(hwnd) != FALSE) : false));
           return;
         }
+        if (method == "isFocused") {
+          const bool focused =
+              hwnd && GetForegroundWindow() == hwnd && !IsIconic(hwnd);
+          is_focused_ = focused;
+          result->Success(flutter::EncodableValue(focused));
+          return;
+        }
         if (method == "openChatWindow") {
           bool ok = false;
           if (const auto* payload =
@@ -795,7 +811,7 @@ bool FlutterWindow::OnCreate() {
   }
   RegisterFileDropTarget();
 
-  flutter_controller_->engine()->SetNextFrameCallback([&]() {
+  flutter_controller_->engine()->SetNextFrameCallback([this]() {
     this->Show();
   });
 
@@ -832,11 +848,17 @@ void FlutterWindow::RegisterFileDropTarget() {
   };
   drop_target_ = new FileDropTarget(std::move(cbs));
   HWND main_hwnd = GetHandle();
-  if (main_hwnd && SUCCEEDED(RegisterDragDrop(main_hwnd, drop_target_))) {
-    main_drop_registered_ = true;
+  if (main_hwnd) {
+    RevokeDragDrop(main_hwnd);
+    if (SUCCEEDED(RegisterDragDrop(main_hwnd, drop_target_))) {
+      main_drop_registered_ = true;
+    }
   }
-  if (child_hwnd_ && SUCCEEDED(RegisterDragDrop(child_hwnd_, drop_target_))) {
-    child_drop_registered_ = true;
+  if (child_hwnd_) {
+    RevokeDragDrop(child_hwnd_);
+    if (SUCCEEDED(RegisterDragDrop(child_hwnd_, drop_target_))) {
+      child_drop_registered_ = true;
+    }
   }
 }
 
@@ -970,8 +992,36 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
       }
       break;
 
+    case WM_ACTIVATE: {
+      const bool active =
+          (LOWORD(wparam) != WA_INACTIVE) && (HIWORD(wparam) == 0);
+      NotifyFocusState(active);
+      if (active && child_hwnd_ != nullptr) {
+        SetFocus(child_hwnd_);
+      }
+      break;
+    }
+
+    case WM_SETFOCUS:
+      if (!IsIconic(hwnd)) {
+        NotifyFocusState(true);
+        if (child_hwnd_ != nullptr) {
+          SetFocus(child_hwnd_);
+        }
+      }
+      break;
+
     case WM_SIZE:
       NotifyMaximizedState(hwnd);
+      if (wparam == SIZE_MINIMIZED) {
+        NotifyFocusState(false);
+      } else if ((wparam == SIZE_RESTORED || wparam == SIZE_MAXIMIZED) &&
+                 GetForegroundWindow() == hwnd) {
+        NotifyFocusState(true);
+        if (child_hwnd_ != nullptr) {
+          SetFocus(child_hwnd_);
+        }
+      }
       break;
   }
 

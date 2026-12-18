@@ -90,7 +90,11 @@ Future<void> openMessageFullscreen({
   await openChatDocument(
     context,
     strings,
-    strings('fullScreenView'),
+    strings(
+      message.a2ui != null || message.html != null
+          ? 'fullScreenViewA2ui'
+          : 'fullScreenView',
+    ),
     source,
     format: format,
     author: message.sender,
@@ -138,7 +142,11 @@ Future<void> showMessageContextMenu({
     ),
     TgMenuItem(
       'fullScreenView',
-      strings(message.a2ui != null ? 'fullScreenViewA2ui' : 'fullScreenView'),
+      strings(
+        message.a2ui != null || message.html != null
+            ? 'fullScreenViewA2ui'
+            : 'fullScreenView',
+      ),
       'msg_viewchats',
       glyph: TgMenuGlyph.fullscreen,
     ),

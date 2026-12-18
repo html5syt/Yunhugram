@@ -38,7 +38,7 @@ class HomePage extends StatefulWidget {
   State<HomePage> createState() => _HomePageState();
 }
 
-class _HomePageState extends State<HomePage> {
+class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   late final _client = widget.app.client!;
   late final _home = HomeController(
     _client,
@@ -49,6 +49,7 @@ class _HomePageState extends State<HomePage> {
   late final _search = HomeSearch(_client);
   final _input = TextEditingController();
   final _focus = FocusNode();
+  final _pageFocus = FocusNode(debugLabel: 'homePageFocus');
   final _detached = DetachedChatManager();
   int _tab = 0;
   bool _searching = false;
@@ -61,6 +62,9 @@ class _HomePageState extends State<HomePage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    desktopWindowFocused.addListener(_onWindowFocusChanged);
+    HardwareKeyboard.instance.addHandler(_onGlobalKeyEvent);
     _home.conversations.addListener(_syncWindowTitle);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -82,13 +86,63 @@ class _HomePageState extends State<HomePage> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _restoreFocusAndRead();
+    }
+  }
+
+  void _onWindowFocusChanged() {
+    if (desktopWindowFocused.value) {
+      _restoreFocusAndRead();
+    }
+  }
+
+  void _restoreFocusAndRead() {
+    if (!mounted) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final route = ModalRoute.of(context);
+      if ((route == null || route.isCurrent) && !_pageFocus.hasFocus) {
+        _pageFocus.requestFocus();
+      }
+    });
+    final active = _selected;
+    if (active != null) {
+      final hasUnread = _home.conversations.value.any(
+        (c) => c.peer.key == active.key && c.unread > 0,
+      );
+      if (hasUnread) {
+        unawaited(_markRead(active, refreshList: true));
+      }
+    }
+  }
+
+  /// 窗口最小化或切出再返回后若焦点停留在根作用域，保证按 Esc 仍可关闭当前聊天。
+  bool _onGlobalKeyEvent(KeyEvent event) {
+    if (!mounted || event is! KeyDownEvent) return false;
+    if (event.logicalKey != LogicalKeyboardKey.escape) return false;
+    final route = ModalRoute.of(context);
+    if (route != null && !route.isCurrent) return false;
+    if (_pageFocus.hasFocus) return false;
+    if (!_settingsOpen && !_searching && _selected == null) return false;
+    _back();
+    _pageFocus.requestFocus();
+    return true;
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    desktopWindowFocused.removeListener(_onWindowFocusChanged);
+    HardwareKeyboard.instance.removeHandler(_onGlobalKeyEvent);
     _markReadTimer?.cancel();
     _home.conversations.removeListener(_syncWindowTitle);
     _home.dispose();
     _search.dispose();
     _input.dispose();
     _focus.dispose();
+    _pageFocus.dispose();
     _detached.dispose();
     super.dispose();
   }
@@ -176,12 +230,19 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _openInNewWindow(Peer peer) async {
+    final snap = AppController.latestDetachedSnapshot;
     final launched = await openNativeChatWindow(
       peer,
       locale: widget.app.locale.languageCode,
       theme: widget.app.theme.name,
       themeStyle: widget.app.themeStyle?.name,
       accent: widget.app.accent.name,
+      prefsJson: snap?.prefsJson,
+      deviceId: snap?.deviceId,
+      cacheDir: snap?.cacheDir,
+      accountId: widget.app.activeAccountId,
+      userName: widget.app.user?['name'] as String?,
+      userAvatar: widget.app.user?['avatarUrl'] as String?,
     );
     if (!launched && mounted) {
       _detached.open(peer);
@@ -414,6 +475,7 @@ class _HomePageState extends State<HomePage> {
       const SingleActivator(LogicalKeyboardKey.escape): _back,
     },
     child: Focus(
+      focusNode: _pageFocus,
       autofocus: true,
       child: DesktopDetachedChatLayer(
         manager: _detached,

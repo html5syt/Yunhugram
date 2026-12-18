@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:ffi';
+import 'dart:isolate';
 import 'package:ffi/ffi.dart';
 import 'bindings.dart';
 
@@ -74,6 +75,34 @@ class YhClient implements CoreClient {
     }
     _timer = Timer.periodic(const Duration(milliseconds: 16), (_) => _drain());
   }
+
+  YhClient._fromHandle(this._handle) {
+    _timer = Timer.periodic(const Duration(milliseconds: 16), (_) => _drain());
+  }
+
+  /// 在后台隔离线程中初始化 Rust 核心，避免启动 Tokio 运行时和证书表时卡住界面线程。
+  static Future<YhClient> createAsync(Map<String, Object?> config) async {
+    final encoded = jsonEncode(config);
+    final addr = await Isolate.run(() {
+      if (yhAbiVersion() != 1) {
+        return -1;
+      }
+      final input = encoded.toNativeUtf8();
+      try {
+        return yhCreate(input.cast()).address;
+      } finally {
+        calloc.free(input);
+      }
+    });
+    if (addr == -1) {
+      throw const ClientError('configuration', '应用文件版本不一致，请重新安装');
+    }
+    if (addr == 0) {
+      throw const ClientError('configuration', '无法启动应用，请检查安装文件后重试');
+    }
+    return YhClient._fromHandle(Pointer<Void>.fromAddress(addr));
+  }
+
   late Pointer<Void> _handle;
   late final Timer _timer;
   final _pending = <int, Completer<Map<String, dynamic>>>{};

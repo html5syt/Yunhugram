@@ -12,7 +12,7 @@ impl Engine {
     pub async fn home_command(&mut self, kind: &str, args: &Value) -> Result<Value> {
         match kind {
             "getBotCommands" => self.list_bot_commands(args).await,
-            "getMessages" | "sendMessage" | "sendChatAttachment" | "editMessage" | "recallMessage" | "recallMessagesBatch" | "deleteMessage" | "forwardMessage" | "getMessageEditHistory" | "submitA2ui" | "reportMessageButton" => self.message_command(kind, args).await,
+            "getMessages" | "getLocalMessages" | "sendMessage" | "sendChatAttachment" | "editMessage" | "recallMessage" | "recallMessagesBatch" | "deleteMessage" | "forwardMessage" | "getMessageEditHistory" | "submitA2ui" | "reportMessageButton" => self.message_command(kind, args).await,
             "exportMessageHistory" | "validateMessageHistory" | "importMessageHistory" => self.history_backup(kind, args).await,
             "purgeRecalledMessages" => self.purge_recalled_messages().await,
             "getChatUser" | "getGroupInfo" | "getGroupMembers" | "getChatBoard" | "setChatMuted" | "editGroupMember" => {
@@ -281,12 +281,24 @@ impl Engine {
                     .user
                     .as_ref()
                     .ok_or_else(|| CoreError::new("sessionExpired", "请重新登录"))?;
+                let target_id = args["chatId"]
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or(&user.id);
+                let target_type = args["chatType"]
+                    .as_i64()
+                    .filter(|v| (1..=3).contains(v))
+                    .unwrap_or(1);
+                let target_name = args["chatName"]
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or(&user.name);
                 let data = self
                     .net
                     .json(
                         "v1/share/create",
                         &self.token,
-                        json!({"chatId":user.id,"chatType":1,"chatName":user.name}),
+                        json!({"chatId":target_id,"chatType":target_type,"chatName":target_name}),
                     )
                     .await?;
                 let base = data["shareUrl"]

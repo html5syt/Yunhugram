@@ -17,18 +17,27 @@ bool _handlerBound = false;
 /// 桌面主窗口是否处于最大化状态，供自绘标题栏切换最大化/还原图标。
 final ValueNotifier<bool> desktopWindowMaximized = ValueNotifier<bool>(false);
 
+/// 桌面主窗口当前是否处于前台活跃聚焦状态，用于切回窗口时恢复快捷键焦点与后台消息提醒。
+final ValueNotifier<bool> desktopWindowFocused = ValueNotifier<bool>(true);
+
 /// 当前桌面窗口标题（含未读消息数），同步给自定义标题栏与系统任务栏标题。
 final ValueNotifier<String> desktopWindowTitle = ValueNotifier<String>(
   'Yunhugram',
 );
 
-/// 独立会话窗口启动参数（含目标会话与非敏感外观快照，减少新窗口首帧闪烁）。
+/// 独立会话窗口启动参数（仅含目标会话与非敏感本地配置快照，不含登录凭据）。
 typedef DetachedChatLaunch = ({
   Peer peer,
   String? locale,
   String? theme,
   String? themeStyle,
   String? accent,
+  String? prefsJson,
+  String? deviceId,
+  String? cacheDir,
+  String? accountId,
+  String? userName,
+  String? userAvatar,
 });
 
 void _ensureChannelHandler() {
@@ -38,6 +47,8 @@ void _ensureChannelHandler() {
     switch (call.method) {
       case 'maximizedChanged' when call.arguments is bool:
         desktopWindowMaximized.value = call.arguments as bool;
+      case 'focusChanged' when call.arguments is bool:
+        desktopWindowFocused.value = call.arguments as bool;
       case 'filesDragEnter':
         final count = call.arguments is int ? call.arguments as int : 1;
         DesktopFileDrop.instance.handleDragEnter(count);
@@ -55,6 +66,12 @@ void _ensureChannelHandler() {
       .invokeMethod<bool>('isMaximized')
       .then((value) {
         if (value != null) desktopWindowMaximized.value = value;
+      })
+      .catchError((_) {});
+  _channel
+      .invokeMethod<bool>('isFocused')
+      .then((value) {
+        if (value != null) desktopWindowFocused.value = value;
       })
       .catchError((_) {});
 }
@@ -154,6 +171,12 @@ Future<bool> openNativeChatWindow(
   String? theme,
   String? themeStyle,
   String? accent,
+  String? prefsJson,
+  String? deviceId,
+  String? cacheDir,
+  String? accountId,
+  String? userName,
+  String? userAvatar,
 }) async {
   if (!Platform.isWindows) return false;
   try {
@@ -169,6 +192,12 @@ Future<bool> openNativeChatWindow(
           'theme': ?theme,
           'themeStyle': ?themeStyle,
           'accent': ?accent,
+          'prefs': ?prefsJson,
+          'deviceId': ?deviceId,
+          'cacheDir': ?cacheDir,
+          'accountId': ?accountId,
+          'userName': ?userName,
+          'userAvatar': ?userAvatar,
         }),
       ),
     );
@@ -203,6 +232,12 @@ DetachedChatLaunch? parseDetachedChatLaunchArg(List<String> args) {
         theme: map['theme'] as String?,
         themeStyle: map['themeStyle'] as String?,
         accent: map['accent'] as String?,
+        prefsJson: map['prefs'] as String?,
+        deviceId: map['deviceId'] as String?,
+        cacheDir: map['cacheDir'] as String?,
+        accountId: map['accountId'] as String?,
+        userName: map['userName'] as String?,
+        userAvatar: map['userAvatar'] as String?,
       );
     } catch (_) {
       return null;

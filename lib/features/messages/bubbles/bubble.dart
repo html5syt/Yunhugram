@@ -116,14 +116,16 @@ class MessageBubble extends LeafRenderObjectWidget {
     final card =
         !hideRecalledBody &&
             media != null &&
-            (media.uri != null || data.uploadId != null)
+            (media.uri != null ||
+                data.uploadId != null ||
+                media.kind == ChatAttachmentKind.audio)
         ? media
         : null;
     final isA2ui = data.a2ui != null;
     final A2uiBubbleCard? a2uiCard =
         !hideRecalledBody && card == null && (isA2ui || data.html != null)
         ? (
-            title: strings(isA2ui ? 'fullScreenViewA2ui' : 'fullScreenView'),
+            title: strings('fullScreenViewA2ui'),
             subtitle: '',
           )
         : null;
@@ -178,7 +180,7 @@ class MessageBubble extends LeafRenderObjectWidget {
                     : null,
               )
             : a2uiCard != null
-            ? (frame: false, aspect: null, fixedWidth: isA2ui ? 204.0 : 172.0)
+            ? (frame: false, aspect: null, fixedWidth: 204.0)
             : null,
         sender: group && !data.outgoing && !joinAbove ? data.sender : '',
         role: joinAbove ? '' : senderRole,

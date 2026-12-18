@@ -201,12 +201,13 @@ class _ChatBoardsPageState extends State<ChatBoardsPage> {
   ) async {
     final s = widget.strings;
     final raw = (board['content'] as String?) ?? '';
+    final isHtml = board['contentType'] == 3;
     final action = await showTgMenu(
       context,
       [
         TgMenuItem(
           'fullScreenView',
-          s('fullScreenView'),
+          s(isHtml ? 'fullScreenViewA2ui' : 'fullScreenView'),
           'msg_openprofile',
           glyph: TgMenuGlyph.fullscreen,
         ),

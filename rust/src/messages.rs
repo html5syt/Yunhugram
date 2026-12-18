@@ -34,6 +34,13 @@ impl Engine {
             return Err(CoreError::new("request", "请在当前账号中重新打开这条消息"));
         }
         match kind {
+            "getLocalMessages" => {
+                let rows = self
+                    .local_messages(chat_type, chat_id)
+                    .await
+                    .unwrap_or_default();
+                Ok(json!({"list": rows}))
+            }
             "getMessages" => {
                 let request = MessageListRequest {
                     msg_count: 30,

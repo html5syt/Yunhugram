@@ -78,8 +78,9 @@ ChatMessage parseChatMessage(
   final key = switch (mediaKind) {
     ChatAttachmentKind.image => content?['imageUrl'],
     ChatAttachmentKind.file => content?['fileUrl'],
-    ChatAttachmentKind.video => content?['videoUrl'],
-    ChatAttachmentKind.audio => content?['audioUrl'],
+    ChatAttachmentKind.video => content?['videoUrl'] ?? content?['video'],
+    ChatAttachmentKind.audio =>
+      content?['audioUrl'] ?? content?['audio'] ?? content?['fileUrl'],
     null => null,
   };
   final fallbackImage = content?['image'];
@@ -91,8 +92,9 @@ ChatMessage parseChatMessage(
           kind: mediaKind,
           seconds: switch (mediaKind) {
             ChatAttachmentKind.audio =>
-              (content?['audioTime'] as int? ?? 0).clamp(0, 3600),
-            ChatAttachmentKind.video => content?['videoTime'] as int? ?? 0,
+              ((content?['audioTime'] as num?)?.toInt() ?? 0).clamp(0, 3600),
+            ChatAttachmentKind.video =>
+              (content?['videoTime'] as num?)?.toInt() ?? 0,
             _ => 0,
           },
           bytes: mediaKind == ChatAttachmentKind.file
