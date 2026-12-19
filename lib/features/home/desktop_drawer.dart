@@ -456,7 +456,7 @@ class _DesktopDrawerBodyState extends State<_DesktopDrawerBody> {
                                 );
                               },
                               child: Text(
-                                '0.1.0 - ${s('about')}',
+                                '0.2.0 - ${s('about')}',
                                 style: tgDesktopText(
                                   12,
                                   palette.secondaryText,
