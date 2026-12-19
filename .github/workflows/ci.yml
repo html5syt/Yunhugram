@@ -140,7 +140,6 @@ jobs:
           flutter build windows --debug --no-pub
           New-Item -ItemType Directory -Force artifacts | Out-Null
           Compress-Archive -Path build\windows\x64\runner\Debug\* -DestinationPath "artifacts\${env:APP_NAME}-windows-debug.zip" -Force
-unner\Debug\* -DestinationPath "artifacts\${env:APP_NAME}-windows-debug.zip" -Force
 
       - uses: actions/upload-artifact@v4
         with:
