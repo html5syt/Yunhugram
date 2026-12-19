@@ -267,13 +267,26 @@ jobs:
       - name: Build macOS release and unsigned iOS
         run: |
           set -euo pipefail
+          run_with_spm_retry() {
+            for attempt in 1 2 3; do
+              if "$@"; then
+                return 0
+              fi
+              if [ "$attempt" -eq 3 ]; then
+                return 1
+              fi
+              echo "::warning::Apple build failed on attempt $attempt, clearing SwiftPM artifact cache and retrying..."
+              rm -rf "$HOME/Library/Caches/org.swift.swiftpm/artifacts"
+              sleep 10
+            done
+          }
           VERSION='${{ needs.release_metadata.outputs.app_version }}'
           BUILD_NAME='${{ needs.release_metadata.outputs.version }}'
           flutter config --enable-macos-desktop
           flutter pub get --enforce-lockfile
-          flutter build macos --release --no-pub --build-name="$BUILD_NAME" --dart-define=APP_VERSION="$VERSION"
+          run_with_spm_retry flutter build macos --release --no-pub --build-name="$BUILD_NAME" --dart-define=APP_VERSION="$VERSION"
           IPHONEOS_DEPLOYMENT_TARGET=13.0 cargo build --manifest-path rust/Cargo.toml --target aarch64-apple-ios --release --locked --jobs 4
-          flutter build ios --release --no-codesign --no-pub --build-name="$BUILD_NAME" --dart-define=APP_VERSION="$VERSION"
+          run_with_spm_retry flutter build ios --release --no-codesign --no-pub --build-name="$BUILD_NAME" --dart-define=APP_VERSION="$VERSION"
           mkdir -p artifacts
           MACOS_APP="$(find build/macos/Build/Products/Release -maxdepth 1 -name '*.app' -print -quit)"
           if [ -n "$MACOS_APP" ]; then
