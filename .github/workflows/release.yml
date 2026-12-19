@@ -10,9 +10,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 已存在的版本 tag（例如 v0.2.0）
+        description: 已存在的版本 tag（例如 v0.2.1）
         required: true
-        default: v0.2.0
+        default: v0.2.1
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.inputs.tag || github.ref }}
@@ -130,7 +130,7 @@ jobs:
           BUILD_NAME='${{ needs.release_metadata.outputs.version }}'
           flutter pub get --enforce-lockfile
           for attempt in 1 2 3; do
-            if flutter build apk --release --no-pub --build-name="$BUILD_NAME" --dart-define=APP_VERSION="$VERSION"; then
+            if flutter build apk --release --split-per-abi --no-pub --build-name="$BUILD_NAME" --dart-define=APP_VERSION="$VERSION" --split-debug-info=build/app/outputs/symbols; then
               break
             fi
             if [ "$attempt" -eq 3 ]; then
@@ -140,9 +140,17 @@ jobs:
             sleep 15
           done
           SIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)"
-          "$SIGNER" verify --verbose build/app/outputs/flutter-apk/app-release.apk
           mkdir -p artifacts
-          cp build/app/outputs/flutter-apk/app-release.apk "artifacts/${APP_NAME}-android.apk"
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            apk="build/app/outputs/flutter-apk/app-${abi}-release.apk"
+            if [ ! -f "$apk" ]; then
+              echo "::error::Missing signed split APK for ABI: $abi"
+              exit 1
+            fi
+            "$SIGNER" verify --verbose "$apk"
+            cp "$apk" "artifacts/${APP_NAME}-android-${abi}.apk"
+          done
+          ls -lh artifacts
 
       - uses: actions/upload-artifact@v4
         with:
@@ -182,9 +190,9 @@ jobs:
           $buildName = '${{ needs.release_metadata.outputs.version }}'
           flutter config --enable-windows-desktop
           flutter pub get --enforce-lockfile
-          flutter build windows --release --no-pub --build-name=$buildName --dart-define=APP_VERSION=$version
+          flutter build windows --release --no-pub --build-name=$buildName --dart-define=APP_VERSION=$version --split-debug-info=build/symbols/windows
           New-Item -ItemType Directory -Force artifacts | Out-Null
-          Compress-Archive -Path build\windows\x64\runner\Release\* -DestinationPath "artifacts\${env:APP_NAME}-windows-x64.zip" -Force
+          Compress-Archive -Path build\windows\x64\runner\Release\* -DestinationPath "artifacts\${env:APP_NAME}-windows-x64.zip" -CompressionLevel Optimal -Force
 
       - uses: actions/upload-artifact@v4
         with:
@@ -228,9 +236,9 @@ jobs:
           BUILD_NAME='${{ needs.release_metadata.outputs.version }}'
           flutter config --enable-linux-desktop
           flutter pub get --enforce-lockfile
-          flutter build linux --release --no-pub --build-name="$BUILD_NAME" --dart-define=APP_VERSION="$VERSION"
+          flutter build linux --release --no-pub --build-name="$BUILD_NAME" --dart-define=APP_VERSION="$VERSION" --split-debug-info=build/symbols/linux
           mkdir -p artifacts
-          tar -czf "artifacts/${APP_NAME}-linux-x64.tar.gz" -C build/linux/x64/release/bundle .
+          GZIP=-9 tar -czf "artifacts/${APP_NAME}-linux-x64.tar.gz" -C build/linux/x64/release/bundle .
 
       - uses: actions/upload-artifact@v4
         with:
@@ -284,9 +292,9 @@ jobs:
           BUILD_NAME='${{ needs.release_metadata.outputs.version }}'
           flutter config --enable-macos-desktop
           flutter pub get --enforce-lockfile
-          run_with_spm_retry flutter build macos --release --no-pub --build-name="$BUILD_NAME" --dart-define=APP_VERSION="$VERSION"
+          run_with_spm_retry flutter build macos --release --no-pub --build-name="$BUILD_NAME" --dart-define=APP_VERSION="$VERSION" --split-debug-info=build/symbols/macos
           IPHONEOS_DEPLOYMENT_TARGET=13.0 cargo build --manifest-path rust/Cargo.toml --target aarch64-apple-ios --release --locked --jobs 4
-          run_with_spm_retry flutter build ios --release --no-codesign --no-pub --build-name="$BUILD_NAME" --dart-define=APP_VERSION="$VERSION"
+          run_with_spm_retry flutter build ios --release --no-codesign --no-pub --build-name="$BUILD_NAME" --dart-define=APP_VERSION="$VERSION" --split-debug-info=build/symbols/ios
           mkdir -p artifacts
           MACOS_APP="$(find build/macos/Build/Products/Release -maxdepth 1 -name '*.app' -print -quit)"
           if [ -n "$MACOS_APP" ]; then

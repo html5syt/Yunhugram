@@ -14,7 +14,7 @@
 
 ## 发布产物与校验
 
-- `Yunhugram-android.apk`：使用仓库自定义 JKS 正式签名并通过 `apksigner` 校验的 Android 安装包。
+- `Yunhugram-android-arm64-v8a.apk`、`Yunhugram-android-armeabi-v7a.apk`、`Yunhugram-android-x86_64.apk`：按处理器架构拆分、使用仓库自定义 JKS 正式签名并通过 `apksigner` 校验的 Android 安装包。
 - `Yunhugram-windows-x64.zip`：Windows 64 位便携压缩包。
 - `Yunhugram-linux-x64.tar.gz`：Linux 64 位压缩包。
 - `Yunhugram-macos.zip`：macOS 应用程序压缩包。

@@ -29,6 +29,26 @@ android {
         versionCode = flutter.versionCode
         versionName = flutter.versionName
     }
+    androidResources {
+        // 仅保留中文与英文界面资源，移除第三方库附带的其余语言表。
+        localeFilters += listOf("zh", "zh-rCN", "zh-rTW", "en")
+    }
+    packaging {
+        jniLibs {
+            // 启用压缩打包原生动态库，显著降低分架构安装包体积。
+            useLegacyPackaging = true
+        }
+        resources {
+            excludes += listOf(
+                "DebugProbesKt.bin",
+                "kotlin-tooling-metadata.json",
+                "META-INF/*.version",
+                "META-INF/DEPENDENCIES",
+                "META-INF/LICENSE*",
+                "META-INF/NOTICE*",
+            )
+        }
+    }
     signingConfigs {
         if (signingReady) {
             create("release") {

@@ -104,7 +104,7 @@ jobs:
           set -euo pipefail
           flutter pub get --enforce-lockfile
           for attempt in 1 2 3; do
-            if flutter build apk --debug --no-pub; then
+            if flutter build apk --debug --split-per-abi --no-pub; then
               break
             fi
             if [ "$attempt" -eq 3 ]; then
@@ -114,7 +114,15 @@ jobs:
             sleep 15
           done
           mkdir -p artifacts
-          cp build/app/outputs/flutter-apk/app-debug.apk "artifacts/${APP_NAME}-android-debug.apk"
+          shopt -s nullglob
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            apk="build/app/outputs/flutter-apk/app-${abi}-debug.apk"
+            if [ ! -f "$apk" ]; then
+              echo "::error::Missing split debug APK for ABI: $abi"
+              exit 1
+            fi
+            cp "$apk" "artifacts/${APP_NAME}-android-${abi}-debug.apk"
+          done
 
       - uses: actions/upload-artifact@v4
         with:
