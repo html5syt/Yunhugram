@@ -7,6 +7,7 @@ import '../../l10n/strings.dart';
 import '../../ui/avatar.dart';
 import '../../ui/button.dart';
 import '../../ui/theme/theme.dart';
+import 'live_controller.dart';
 import 'live_icons.dart';
 import 'live_session_manager.dart';
 
@@ -32,9 +33,14 @@ class DesktopActiveCallBar extends StatelessWidget {
         final bg = isDark ? const Color(0xff1d2834) : p.panel.surface;
         final fg = isDark ? const Color(0xffffffff) : p.primaryText;
         final borderCol = p.divider;
-        final title = mgr.connecting
-            ? s('liveConnecting')
-            : (mgr.title.isNotEmpty ? mgr.title : s('liveVideoChat'));
+        final title = switch (mgr.connectionState) {
+          LiveConnectionState.connecting => s('liveConnecting'),
+          LiveConnectionState.reconnecting => s('liveReconnecting'),
+          LiveConnectionState.failed => s('liveConnectionFailed'),
+          LiveConnectionState.ended => s('liveDisconnected'),
+          LiveConnectionState.connected =>
+            mgr.title.isNotEmpty ? mgr.title : s('liveVideoChat'),
+        };
 
         return DecoratedBox(
           key: const ValueKey('desktop_active_call_bar'),

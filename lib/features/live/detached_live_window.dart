@@ -151,6 +151,7 @@ class _DetachedLiveWindowAppState extends State<DetachedLiveWindowApp> {
       'speaking':
           ctrl.participants.isNotEmpty && ctrl.participants.first.speaking,
       'connecting': ctrl.state == LiveConnectionState.connecting,
+      'connectionState': ctrl.state.name,
     });
   }
 

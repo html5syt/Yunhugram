@@ -352,6 +352,24 @@ void WindowsLoopbackCapture::RunLoop(DWORD target_pid, bool include_tree,
   handler->Release();
 
   if (!audio_client) {
+    // 若系统不支持按进程回环捕获，自动回退到默认输出设备回环采集。
+    IMMDeviceEnumerator* fb_enum = nullptr;
+    IMMDevice* fb_dev = nullptr;
+    if (SUCCEEDED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr,
+                                   CLSCTX_ALL, IID_PPV_ARGS(&fb_enum))) &&
+        fb_enum) {
+      if (SUCCEEDED(fb_enum->GetDefaultAudioEndpoint(eRender, eConsole,
+                                                     &fb_dev)) &&
+          fb_dev) {
+        fb_dev->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr,
+                         reinterpret_cast<void**>(&audio_client));
+        fb_dev->Release();
+      }
+      fb_enum->Release();
+    }
+  }
+
+  if (!audio_client) {
     running_.store(false, std::memory_order_release);
     if (ro_inited) RoUninitialize();
     return;
@@ -411,6 +429,7 @@ void WindowsLoopbackCapture::RunLoop(DWORD target_pid, bool include_tree,
     batch.reserve(4800 * 2);
     const size_t flush_threshold = 4800 * 2;  // 100ms 48kHz stereo
     HANDLE waits[2] = {stop_event_, sample_event};
+    ULONGLONG last_emit_ms = GetTickCount64();
 
     while (running_.load(std::memory_order_acquire)) {
       const DWORD wr = WaitForMultipleObjects(2, waits, FALSE, 80);
@@ -418,8 +437,10 @@ void WindowsLoopbackCapture::RunLoop(DWORD target_pid, bool include_tree,
         break;
       }
       UINT32 pkt_frames = 0;
+      bool got_packet = false;
       while (SUCCEEDED(capture_client->GetNextPacketSize(&pkt_frames)) &&
              pkt_frames > 0) {
+        got_packet = true;
         BYTE* data = nullptr;
         UINT32 num_frames = 0;
         DWORD flags = 0;
@@ -444,6 +465,21 @@ void WindowsLoopbackCapture::RunLoop(DWORD target_pid, bool include_tree,
         if (batch.size() >= flush_threshold) {
           on_chunk(batch.data(), batch.size(), 48000, 2);
           batch.clear();
+          last_emit_ms = GetTickCount64();
+        }
+      }
+      if (!got_packet) {
+        const ULONGLONG now_ms = GetTickCount64();
+        if (now_ms >= last_emit_ms + 100) {
+          const size_t missing = flush_threshold > batch.size()
+                                     ? (flush_threshold - batch.size())
+                                     : 0;
+          if (missing > 0) {
+            batch.insert(batch.end(), missing, 0);
+          }
+          on_chunk(batch.data(), batch.size(), 48000, 2);
+          batch.clear();
+          last_emit_ms = now_ms;
         }
       }
     }

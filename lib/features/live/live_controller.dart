@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -13,7 +14,7 @@ import '../../core/ui_sounds.dart';
 import 'live_media.dart';
 import 'live_models.dart';
 
-enum LiveConnectionState { connecting, connected, reconnecting, ended }
+enum LiveConnectionState { connecting, connected, reconnecting, failed, ended }
 
 /// 管理单次云湖音视频通话：真实 LiveKit 房间连接、设备管理、屏幕共享、来源优先级互斥与 RTMP 混音。
 class LiveCallController extends ChangeNotifier {
@@ -70,17 +71,22 @@ class LiveCallController extends ChangeNotifier {
   lk.LocalAudioTrack? _rtmpAudioTrack;
   bool _rtmpPublishing = false;
   bool _rtmpStarting = false;
+  bool _rtmpPublishedVideo = false;
   bool _rtmpPublishedAudio = false;
   bool _recordingVideo = false;
   String _recordingPath = '';
   bool _pushingRecordVideo = false;
   bool _pushingRecordAudio = false;
+  final BytesBuilder _recordAudioBuffer = BytesBuilder(copy: false);
+  int _recordAudioSampleRate = 48000;
+  int _recordAudioChannels = 2;
 
   Timer? _meterTimer;
   Timer? _durationTimer;
   Timer? _pttReleaseTimer;
   Timer? _rtmpPollTimer;
   Timer? _rtmpFrameTimer;
+  Timer? _rtmpSyncDebounceTimer;
   Timer? _priorityNoticeTimer;
   bool _disposed = false;
   bool _appliedInitialMic = false;
@@ -275,35 +281,42 @@ class LiveCallController extends ChangeNotifier {
         unawaited(_preloadGroupMembers());
       }
       await _registerRtmpRoute();
-      await _connectLiveKitRoom();
+      final connected = await _connectLiveKitRoom();
 
       if (_disposed || _state == LiveConnectionState.ended) return;
-      _state = LiveConnectionState.connected;
-      unawaited(TgUiSounds.instance.playCallJoined());
-      _startTimers();
+      if (connected) {
+        _state = LiveConnectionState.connected;
+        unawaited(TgUiSounds.instance.playCallJoined());
+        _startTimers();
+      } else {
+        _state = LiveConnectionState.failed;
+        unawaited(TgUiSounds.instance.playCallFailed());
+      }
       _syncParticipantsFromRoom();
       notifyListeners();
     } on ClientError catch (e) {
       if (_disposed) return;
       unawaited(TgUiSounds.instance.playCallFailed());
       _error = e.message;
-      _state = LiveConnectionState.connected;
+      _state = LiveConnectionState.failed;
       await _registerRtmpRoute();
-      _startTimers();
       notifyListeners();
     } catch (e) {
       if (_disposed) return;
       unawaited(TgUiSounds.instance.playCallFailed());
       _error = e.toString();
-      _state = LiveConnectionState.connected;
+      _state = LiveConnectionState.failed;
       await _registerRtmpRoute();
-      _startTimers();
       notifyListeners();
     }
   }
 
-  Future<void> _connectLiveKitRoom() async {
-    if (!enableLiveKit || _joinToken.isEmpty || _serverUrl.isEmpty) return;
+  Future<bool> _connectLiveKitRoom() async {
+    if (!enableLiveKit) return true;
+    if (_joinToken.isEmpty || _serverUrl.isEmpty) {
+      _error = 'missing live room token';
+      return false;
+    }
     try {
       final room = lk.Room(
         roomOptions: lk.RoomOptions(
@@ -348,11 +361,16 @@ class LiveCallController extends ChangeNotifier {
       if (_disposed) {
         await room.disconnect();
         await room.dispose();
-        return;
+        return false;
       }
       _syncParticipantsFromRoom();
+      if (rtmpHasVideoInput || rtmpHasAudioInput) {
+        _scheduleRtmpLiveKitSync(immediate: true);
+      }
+      return true;
     } catch (e) {
       _error = e.toString();
+      return false;
     }
   }
 
@@ -394,7 +412,11 @@ class LiveCallController extends ChangeNotifier {
         _exitNoticeKey = 'liveEndedByHost';
       case lk.DisconnectReason.participantRemoved:
         _exitNoticeKey = 'liveRemovedFromCall';
+      case lk.DisconnectReason.clientInitiated:
+        return;
       default:
+        _state = LiveConnectionState.failed;
+        unawaited(TgUiSounds.instance.playCallFailed());
         _syncParticipantsFromRoom();
         notifyListeners();
         return;
@@ -428,6 +450,13 @@ class LiveCallController extends ChangeNotifier {
   void handleRemoteDisconnectForTest(lk.DisconnectReason reason) =>
       _handleRemoteDisconnect(reason);
 
+  @visibleForTesting
+  void setConnectionStateForTest(LiveConnectionState next) {
+    if (_disposed) return;
+    _state = next;
+    notifyListeners();
+  }
+
 
   static LiveSignalQuality _mapSignalQuality(lk.ConnectionQuality? q) =>
       switch (q) {
@@ -446,7 +475,7 @@ class LiveCallController extends ChangeNotifier {
     }
     final list = <LiveParticipant>[];
     final local = room.localParticipant;
-    final localVideo = _extractVideoTrack(local) ?? _screenVideoTrack;
+    final localVideo = _extractVideoTrack(local) ?? _rtmpVideoTrack ?? _screenVideoTrack;
     list.add(
       LiveParticipant(
         id: local?.identity.isNotEmpty == true
@@ -464,6 +493,7 @@ class LiveCallController extends ChangeNotifier {
         isSelf: true,
         audioLevel: _audioLevel,
         signalQuality: _mapSignalQuality(local?.connectionQuality),
+        connectionLost: local?.connectionQuality == lk.ConnectionQuality.lost,
         videoTrack: localVideo,
       ),
     );
@@ -504,6 +534,7 @@ class LiveCallController extends ChangeNotifier {
           screenOn: hasScreen,
           audioLevel: remote.audioLevel,
           signalQuality: _mapSignalQuality(remote.connectionQuality),
+          connectionLost: remote.connectionQuality == lk.ConnectionQuality.lost,
           videoTrack: vTrack,
         ),
       );
@@ -692,7 +723,10 @@ class LiveCallController extends ChangeNotifier {
     }
   }
 
-  /// 应用最新 RTMP 状态并执行优先级仲裁：外部推流出现画面时自动关闭屏幕共享与摄像头。
+  /// 应用最新 RTMP 状态并执行优先级仲裁：
+  /// - 有视频流时自动开启并上报 RTMP 视频轨道（优先于本地摄像头和屏幕共享）；
+  /// - 仅音频流时不开启也不上报视频流以节省资源，仅发布伴音轨道；
+  /// - 仅视频流时保留麦克风开关与本地麦克风音频轨道，方便用户继续语音发言。
   void _applyRtmpStatus(RtmpServerStatus next) {
     _rtmpStatus = next;
     if (rtmpHasVideoInput) {
@@ -702,30 +736,80 @@ class LiveCallController extends ChangeNotifier {
         changed = true;
       }
       if (_cameraOn) {
-        unawaited(_disableCameraInternal());
+        unawaited(_disableCameraInternal(removePublication: true));
         changed = true;
       }
       if (changed) {
         _setPriorityNotice(null);
       }
-    } else if (_priorityNotice == 'livePriorityBlockedByRtmp') {
-      _setPriorityNotice(null);
-    }
-    if (rtmpHasVideoInput) {
-      _ensureRtmpFramePolling();
-      if (!_rtmpPublishing && !_rtmpStarting) {
-        unawaited(_startRtmpLiveKitPublish());
-      } else if (_rtmpPublishing && rtmpHasAudioInput && !_rtmpPublishedAudio) {
-        unawaited(_restartRtmpLiveKitPublishWithAudio());
+      if (_rtmpVideoTrack == null) {
+        _ensureRtmpFramePolling();
+      } else {
+        _stopRtmpFramePolling();
       }
     } else {
+      if (_priorityNotice == 'livePriorityBlockedByRtmp') {
+        _setPriorityNotice(null);
+      }
       _stopRtmpFramePolling();
+    }
+    _scheduleRtmpLiveKitSync();
+    _syncParticipantsFromRoom();
+    notifyListeners();
+  }
+
+  void _scheduleRtmpLiveKitSync({bool immediate = false}) {
+    if (!enableLiveKit || !Platform.isWindows) return;
+    final wantVideo = rtmpHasVideoInput;
+    final wantAudio = rtmpHasAudioInput;
+    if (!wantVideo && !wantAudio) {
+      _rtmpSyncDebounceTimer?.cancel();
+      _rtmpSyncDebounceTimer = null;
       if (_rtmpPublishing || _rtmpStarting) {
         unawaited(_stopRtmpLiveKitPublish());
       }
+      return;
     }
-    _syncParticipantsFromRoom();
-    notifyListeners();
+    if (_rtmpPublishing &&
+        _rtmpPublishedVideo == wantVideo &&
+        _rtmpPublishedAudio == wantAudio) {
+      return;
+    }
+    if (immediate) {
+      _rtmpSyncDebounceTimer?.cancel();
+      _rtmpSyncDebounceTimer = null;
+      unawaited(_syncRtmpLiveKitPublishNow());
+      return;
+    }
+    if (_rtmpSyncDebounceTimer != null) return;
+    // 短暂防抖（150ms），等待 OBS 音视频首包同时就绪后再启动一次桥接，避免先启后停。
+    _rtmpSyncDebounceTimer = Timer(const Duration(milliseconds: 150), () {
+      _rtmpSyncDebounceTimer = null;
+      if (!_disposed) {
+        unawaited(_syncRtmpLiveKitPublishNow());
+      }
+    });
+  }
+
+  Future<void> _syncRtmpLiveKitPublishNow() async {
+    if (_disposed || _rtmpStarting) return;
+    final wantVideo = rtmpHasVideoInput;
+    final wantAudio = rtmpHasAudioInput;
+    if (!wantVideo && !wantAudio) {
+      await _stopRtmpLiveKitPublish();
+      return;
+    }
+    if (_rtmpPublishing) {
+      if (_rtmpPublishedVideo == wantVideo && _rtmpPublishedAudio == wantAudio) {
+        return;
+      }
+      await _stopRtmpLiveKitPublish();
+    }
+    if (_disposed) return;
+    await _startRtmpLiveKitPublish(
+      wantVideo: rtmpHasVideoInput,
+      wantAudio: rtmpHasAudioInput,
+    );
   }
 
   /// 外部测试或模拟状态注入 RTMP 状态（用于验证优先级规则）。
@@ -919,14 +1003,26 @@ class LiveCallController extends ChangeNotifier {
     return _cameraOn;
   }
 
-  Future<void> _disableCameraInternal() async {
-    if (!_cameraOn) return;
+  Future<void> _disableCameraInternal({bool removePublication = false}) async {
+    final wasOn = _cameraOn;
     _cameraOn = false;
-    if (enableLiveKit && _room?.localParticipant != null) {
-      try {
-        await _room!.localParticipant!.setCameraEnabled(false);
-      } catch (_) {}
+    final local = _room?.localParticipant;
+    if (!enableLiveKit || local == null) return;
+    if (removePublication) {
+      for (final pub in local.videoTrackPublications.toList()) {
+        if (pub.source == lk.TrackSource.camera &&
+            pub.sid != _rtmpVideoPub?.sid) {
+          try {
+            await local.removePublishedTrack(pub.sid);
+          } catch (_) {}
+        }
+      }
+      return;
     }
+    if (!wasOn) return;
+    try {
+      await local.setCameraEnabled(false);
+    } catch (_) {}
   }
 
   /// 开启真实屏幕共享（视作摄像头视频轨道发出）；受外部推流优先级限制，并自动关闭摄像头。
@@ -944,11 +1040,7 @@ class LiveCallController extends ChangeNotifier {
       await _disableCameraInternal();
     }
     if (_screenOn) {
-      if (_recording) {
-      await stopRecording();
-    }
-    await _stopRtmpLiveKitPublish();
-    await stopScreenShare();
+      await stopScreenShare();
     }
     if (enableLiveKit) {
       try {
@@ -1096,22 +1188,34 @@ class LiveCallController extends ChangeNotifier {
     }
   }
 
-  /// 喂入一段 16 位交错 PCM 音频数据到本地通话录音器。
+  /// 喂入一段 16 位交错 PCM 音频数据到本地通话录音器（使用连续缓冲队列，避免繁忙时丢音）。
   Future<void> pushRecordAudio(
     Uint8List pcmBytes, {
     int sampleRate = 48000,
     int channels = 2,
   }) async {
-    if (_disposed || !_recording || pcmBytes.isEmpty || _pushingRecordAudio) {
+    if (_disposed || !_recording || pcmBytes.isEmpty) {
       return;
     }
+    _recordAudioSampleRate = sampleRate;
+    _recordAudioChannels = channels;
+    _recordAudioBuffer.add(pcmBytes);
+    await _drainRecordAudioBuffer();
+  }
+
+  Future<void> _drainRecordAudioBuffer({bool force = false}) async {
+    if (_pushingRecordAudio) return;
     _pushingRecordAudio = true;
     try {
-      await client.request('callRecordPushAudio', {
-        'pcmBase64': base64Encode(pcmBytes),
-        'sampleRate': sampleRate,
-        'channels': channels,
-      });
+      while (_recordAudioBuffer.isNotEmpty && (force || (_recording && !_disposed))) {
+        final chunk = _recordAudioBuffer.takeBytes();
+        if (chunk.isEmpty) break;
+        await client.request('callRecordPushAudio', {
+          'pcmBase64': base64Encode(chunk),
+          'sampleRate': _recordAudioSampleRate,
+          'channels': _recordAudioChannels,
+        });
+      }
     } catch (_) {
     } finally {
       _pushingRecordAudio = false;
@@ -1154,6 +1258,13 @@ class LiveCallController extends ChangeNotifier {
     _recordingVideo = false;
     _recordingPath = '';
     await LiveMediaBridge.stopCallRecordingLoopback();
+    // 等待已采集的尾段音频与在途帧写入完成后再封包索引头，确保文件完整。
+    final deadline = DateTime.now().add(const Duration(milliseconds: 600));
+    while ((_pushingRecordAudio || _pushingRecordVideo) &&
+        DateTime.now().isBefore(deadline)) {
+      await Future<void>.delayed(const Duration(milliseconds: 15));
+    }
+    await _drainRecordAudioBuffer(force: true);
     try {
       final res = await client.request('callRecordStop', const {});
       final p = (res['path'] as String?)?.trim() ?? '';
@@ -1165,13 +1276,20 @@ class LiveCallController extends ChangeNotifier {
     }
   }
 
-  /// 将本地 RTMP 解码画面与伴音通过离屏画布窗口真实发布到 LiveKit 房间，让所有远端设备都能实时看到画面与听到声音。
-  Future<void> _startRtmpLiveKitPublish() async {
+  /// 将本地 RTMP 解码流发布到 LiveKit 房间：
+  /// - 含视频流时自动清除旧的静默摄像头轨道并以原画分辨率 + 保持清晰度策略发布新视频轨道；
+  /// - 仅音频流时以纯音频模式启动桥接进程，不创建也不上报视频流以节省资源；
+  /// - 仅视频流时不发布 RTMP 伴音轨道，保留用户本地麦克风开关与音频流。
+  Future<void> _startRtmpLiveKitPublish({
+    required bool wantVideo,
+    required bool wantAudio,
+  }) async {
     if (_disposed ||
         !enableLiveKit ||
         !Platform.isWindows ||
         _rtmpStarting ||
-        _rtmpPublishing) {
+        _rtmpPublishing ||
+        (!wantVideo && !wantAudio)) {
       return;
     }
     final local = _room?.localParticipant;
@@ -1179,17 +1297,27 @@ class LiveCallController extends ChangeNotifier {
     if (local == null || bridgePort <= 0) return;
     _rtmpStarting = true;
     try {
+      if (wantVideo) {
+        if (_screenOn) {
+          await stopScreenShare();
+        }
+        // 顺序移除旧的摄像头轨道（包含之前关闭摄像头残留的静音发布），避免远端只读到旧的静音轨道而看不到画面。
+        await _disableCameraInternal(removePublication: true);
+      }
       final hwnd = await LiveMediaBridge.startRtmpBridge(
         port: bridgePort,
         chatId: chatId,
+        audioOnly: !wantVideo,
       );
-      if (_disposed || !rtmpHasVideoInput || hwnd.isEmpty) {
+      if (_disposed ||
+          (!rtmpHasVideoInput && !rtmpHasAudioInput) ||
+          hwnd.isEmpty) {
         await LiveMediaBridge.stopRtmpBridge();
         return;
       }
-      // 等待离屏 Win32 窗口完成注册，随后刷新 WebRTC 窗口列表以便 FindSource 命中该句柄。
-      await Future<void>.delayed(const Duration(milliseconds: 140));
-      if (_disposed || !rtmpHasVideoInput) {
+      // 等待离屏 Win32 窗口完成注册，再刷新窗口源列表以确保命中句柄。
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+      if (_disposed || (!rtmpHasVideoInput && !rtmpHasAudioInput)) {
         await LiveMediaBridge.stopRtmpBridge();
         return;
       }
@@ -1200,10 +1328,51 @@ class LiveCallController extends ChangeNotifier {
         );
       } catch (_) {}
 
-      final wantAudio = rtmpHasAudioInput;
+      final liveLocal = _room?.localParticipant;
+      if (_disposed || liveLocal == null) {
+        await LiveMediaBridge.stopRtmpBridge();
+        return;
+      }
+
+      if (!wantVideo) {
+        final audioTrack = await LiveMediaBridge.createRtmpAudioOnlyTrack(
+          sourceId: hwnd,
+        );
+        if (_disposed ||
+            audioTrack == null ||
+            !rtmpHasAudioInput ||
+            _room?.localParticipant == null) {
+          await audioTrack?.stop();
+          await LiveMediaBridge.stopRtmpBridge();
+          return;
+        }
+        _rtmpAudioTrack = audioTrack;
+        _rtmpAudioPub = await _room!.localParticipant!.publishAudioTrack(
+          audioTrack,
+        );
+        _rtmpPublishing = true;
+        _rtmpPublishedVideo = false;
+        _rtmpPublishedAudio = true;
+        _syncParticipantsFromRoom();
+        if (!_disposed) notifyListeners();
+        return;
+      }
+
+      final roomInfo = currentRtmpRoom;
+      final srcW = (roomInfo?.width ?? 0) >= 16 ? roomInfo!.width : null;
+      final srcH = (roomInfo?.height ?? 0) >= 16 ? roomInfo!.height : null;
+      final configuredKbps = _rtmpStatus.bitrateKbps.clamp(500, 20000);
+      final targetFps = (roomInfo != null && roomInfo.fps >= 15)
+          ? roomInfo.fps.round().clamp(15, 60)
+          : 30;
+
       final tracks = await LiveMediaBridge.createScreenAsCameraTrack(
         sourceId: hwnd,
         captureSystemAudio: wantAudio,
+        width: srcW,
+        height: srcH,
+        bitrateKbps: configuredKbps,
+        maxFrameRate: targetFps,
       );
       if (_disposed || !rtmpHasVideoInput || _room?.localParticipant == null) {
         await tracks.video.stop();
@@ -1211,18 +1380,34 @@ class LiveCallController extends ChangeNotifier {
         await LiveMediaBridge.stopRtmpBridge();
         return;
       }
+      tracks.video.mediaStreamTrack.enabled = true;
       _rtmpVideoTrack = tracks.video;
       _rtmpAudioTrack = tracks.audio;
+      final publishOptions = lk.VideoPublishOptions(
+        simulcast: false,
+        degradationPreference: lk.DegradationPreference.maintainResolution,
+        videoEncoding: lk.VideoEncoding(
+          maxBitrate: configuredKbps * 1000,
+          maxFramerate: targetFps,
+        ),
+      );
       _rtmpVideoPub = await _room!.localParticipant!.publishVideoTrack(
         tracks.video,
+        publishOptions: publishOptions,
       );
+      if (_rtmpVideoPub?.muted == true) {
+        await _rtmpVideoPub!.unmute();
+      }
       if (tracks.audio != null) {
         _rtmpAudioPub = await _room!.localParticipant!.publishAudioTrack(
           tracks.audio!,
         );
       }
       _rtmpPublishing = true;
+      _rtmpPublishedVideo = true;
       _rtmpPublishedAudio = tracks.audio != null;
+      // 原生视频轨道已就绪，停止 JPEG 预览轮询以减少 CPU 与延迟。
+      _stopRtmpFramePolling();
       _syncParticipantsFromRoom();
       if (!_disposed) notifyListeners();
     } catch (_) {
@@ -1232,16 +1417,18 @@ class LiveCallController extends ChangeNotifier {
     }
   }
 
-  Future<void> _restartRtmpLiveKitPublishWithAudio() async {
-    await _stopRtmpLiveKitPublish();
-    if (!_disposed && rtmpHasVideoInput) {
-      await _startRtmpLiveKitPublish();
-    }
-  }
-
   Future<void> _stopRtmpLiveKitPublish() async {
+    final hadActive =
+        _rtmpPublishing ||
+        _rtmpStarting ||
+        _rtmpVideoPub != null ||
+        _rtmpAudioPub != null ||
+        _rtmpVideoTrack != null ||
+        _rtmpAudioTrack != null;
     _rtmpPublishing = false;
+    _rtmpPublishedVideo = false;
     _rtmpPublishedAudio = false;
+    if (!hadActive) return;
     final local = _room?.localParticipant;
     final vPub = _rtmpVideoPub;
     final aPub = _rtmpAudioPub;
@@ -1435,8 +1622,14 @@ class LiveCallController extends ChangeNotifier {
     _rtmpPollTimer?.cancel();
     _rtmpFrameTimer?.cancel();
     _rtmpFrameTimer = null;
+    _rtmpSyncDebounceTimer?.cancel();
+    _rtmpSyncDebounceTimer = null;
     _priorityNoticeTimer?.cancel();
     _priorityNoticeTimer = null;
+    if (_recording) {
+      await stopRecording();
+    }
+    await _stopRtmpLiveKitPublish();
     await stopScreenShare();
     await _roomListener?.dispose();
     _roomListener = null;

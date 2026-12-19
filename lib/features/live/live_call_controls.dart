@@ -305,14 +305,27 @@ class LiveBottomControlsBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = strings;
-    final connecting = controller.state == LiveConnectionState.connecting;
+    final isConnecting = controller.state == LiveConnectionState.connecting;
+    final isReconnecting = controller.state == LiveConnectionState.reconnecting;
+    final isFailed = controller.state == LiveConnectionState.failed;
+    final isDisconnected =
+        controller.kickedDuplicate ||
+        controller.state == LiveConnectionState.ended;
+    final unavailable =
+        isConnecting || isReconnecting || isFailed || isDisconnected;
     final muted = controller.muted;
-    final micBg = connecting
+    final micBg = unavailable
         ? const Color(0x33ffffff)
         : (muted
               ? (mobile ? const Color(0xff5ba7e6) : const Color(0x2effffff))
               : const Color(0xff3bc471));
-    final micLabel = connecting
+    final micLabel = isDisconnected
+        ? s('liveDisconnected')
+        : isFailed
+        ? s('liveConnectionFailed')
+        : isReconnecting
+        ? s('liveReconnecting')
+        : isConnecting
         ? s('liveConnecting')
         : (muted
               ? s(mobile ? 'liveUnmute' : 'liveMuted')
@@ -360,11 +373,11 @@ class LiveBottomControlsBar extends StatelessWidget {
         if (compact) const SizedBox(width: 10),
         _RoundActionButton(
           key: const ValueKey('live_btn_camera'),
-          icon: controller.cameraOn
+          icon: (controller.cameraOn || controller.rtmpHasVideoInput)
               ? LiveVectorIconKind.videoCamera
               : LiveVectorIconKind.videoCameraOff,
           label: s(mobile ? 'liveCamera' : 'liveVideo'),
-          bg: controller.cameraOn
+          bg: (controller.cameraOn || controller.rtmpHasVideoInput)
               ? accent
               : (mobile ? const Color(0xff235275) : const Color(0x26ffffff)),
           disabled: cameraDisabled,
@@ -375,7 +388,7 @@ class LiveBottomControlsBar extends StatelessWidget {
         _CenterMicButton(
           key: const ValueKey('live_btn_mic'),
           muted: muted,
-          connecting: connecting,
+          connecting: isConnecting || isReconnecting,
           audioLevel: controller.audioLevel,
           bg: micBg,
           accent: accent,

@@ -238,7 +238,7 @@ class _VideoParticipantTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final isLocalRtmp = participant.isSelf && controller.rtmpHasVideoInput;
     final Widget surface;
-    if (isLocalRtmp) {
+    if (isLocalRtmp && participant.videoTrack == null) {
       final room = controller.currentRtmpRoom;
       surface = _RtmpVideoSurface(
         bytes: controller.rtmpPreviewBytes,
@@ -549,6 +549,8 @@ class LiveParticipantListCard extends StatelessWidget {
     required this.cardColor,
     required this.accent,
     required this.onInvite,
+    this.connectionState = LiveConnectionState.connected,
+    this.kickedDuplicate = false,
     this.pinnedVideoParticipantId,
     this.onTapParticipant,
     this.mobile = false,
@@ -560,6 +562,8 @@ class LiveParticipantListCard extends StatelessWidget {
   final Color cardColor;
   final Color accent;
   final VoidCallback onInvite;
+  final LiveConnectionState connectionState;
+  final bool kickedDuplicate;
   final String? pinnedVideoParticipantId;
   final ValueChanged<LiveParticipant>? onTapParticipant;
   final bool mobile;
@@ -593,6 +597,8 @@ class LiveParticipantListCard extends StatelessWidget {
             member: member,
             strings: strings,
             accent: accent,
+            connectionState: connectionState,
+            kickedDuplicate: kickedDuplicate,
             pinned: pinnedVideoParticipantId == member.id,
             onTap: hasVideo && onTapParticipant != null
                 ? () => onTapParticipant!(member)
@@ -609,6 +615,8 @@ class _ParticipantRow extends StatelessWidget {
     required this.member,
     required this.strings,
     required this.accent,
+    required this.connectionState,
+    required this.kickedDuplicate,
     required this.pinned,
     this.onTap,
   });
@@ -616,23 +624,48 @@ class _ParticipantRow extends StatelessWidget {
   final LiveParticipant member;
   final Strings strings;
   final Color accent;
+  final LiveConnectionState connectionState;
+  final bool kickedDuplicate;
   final bool pinned;
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    final status = member.speaking
-        ? strings('liveSpeaking')
-        : member.screenOn
-        ? strings('liveShareScreen')
-        : member.cameraOn
-        ? strings('liveVideo')
-        : strings('liveListening');
-    final statusColor = member.speaking
-        ? const Color(0xff52d17c)
-        : (member.screenOn || member.cameraOn
-              ? accent
-              : const Color(0x88ffffff));
+    final disconnected =
+        kickedDuplicate || connectionState == LiveConnectionState.ended;
+    final failed = connectionState == LiveConnectionState.failed;
+    final connecting = connectionState == LiveConnectionState.connecting;
+    final reconnecting =
+        connectionState == LiveConnectionState.reconnecting ||
+        member.connectionLost;
+
+    final String status;
+    final Color statusColor;
+    if (disconnected) {
+      status = strings('liveDisconnected');
+      statusColor = const Color(0xffef6c6c);
+    } else if (failed && member.isSelf) {
+      status = strings('liveConnectionFailed');
+      statusColor = const Color(0xffef6c6c);
+    } else if (connecting && member.isSelf) {
+      status = strings('liveConnecting');
+      statusColor = const Color(0x99ffffff);
+    } else if (reconnecting) {
+      status = strings('liveReconnecting');
+      statusColor = const Color(0xfff0b24a);
+    } else if (member.speaking) {
+      status = strings('liveSpeaking');
+      statusColor = const Color(0xff52d17c);
+    } else if (member.screenOn) {
+      status = strings('liveShareScreen');
+      statusColor = accent;
+    } else if (member.cameraOn) {
+      status = strings('liveVideo');
+      statusColor = accent;
+    } else {
+      status = strings('liveInCall');
+      statusColor = const Color(0x88ffffff);
+    }
 
     final row = SizedBox(
       height: 58,
@@ -826,7 +859,7 @@ class LiveFullscreenVideoView extends StatelessWidget {
   Widget build(BuildContext context) {
     final isLocalRtmp = participant.isSelf && controller.rtmpHasVideoInput;
     final Widget surface;
-    if (isLocalRtmp) {
+    if (isLocalRtmp && participant.videoTrack == null) {
       final room = controller.currentRtmpRoom;
       surface = _RtmpVideoSurface(
         bytes: controller.rtmpPreviewBytes,

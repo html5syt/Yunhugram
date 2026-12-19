@@ -87,12 +87,9 @@ fn decode_one(data: &[u8], pos: &mut usize, depth: usize) -> Option<AmfValue> {
             if *pos + 4 > data.len() {
                 return None;
             }
-            let count = u32::from_be_bytes([
-                data[*pos],
-                data[*pos + 1],
-                data[*pos + 2],
-                data[*pos + 3],
-            ]) as usize;
+            let count =
+                u32::from_be_bytes([data[*pos], data[*pos + 1], data[*pos + 2], data[*pos + 3]])
+                    as usize;
             *pos += 4;
             let safe_count = count.min(1024);
             let mut items = Vec::with_capacity(safe_count);
@@ -113,12 +110,9 @@ fn decode_one(data: &[u8], pos: &mut usize, depth: usize) -> Option<AmfValue> {
             if *pos + 4 > data.len() {
                 return None;
             }
-            let len = u32::from_be_bytes([
-                data[*pos],
-                data[*pos + 1],
-                data[*pos + 2],
-                data[*pos + 3],
-            ]) as usize;
+            let len =
+                u32::from_be_bytes([data[*pos], data[*pos + 1], data[*pos + 2], data[*pos + 3]])
+                    as usize;
             *pos += 4;
             if *pos + len > data.len() {
                 return None;

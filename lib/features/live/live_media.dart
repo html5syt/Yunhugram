@@ -57,12 +57,13 @@ class LiveMediaBridge {
   static Future<String> startRtmpBridge({
     required int port,
     required String chatId,
+    bool audioOnly = false,
   }) async {
     if (!Platform.isWindows || port <= 0) return '';
     try {
       final res = await _liveNativeChannel.invokeMethod<String>(
         'startRtmpBridge',
-        {'port': port, 'chatId': chatId},
+        {'port': port, 'chatId': chatId, 'audioOnly': audioOnly},
       );
       return (res ?? '').trim();
     } catch (_) {
@@ -240,10 +241,15 @@ class LiveMediaBridge {
       );
 
   /// 开启屏幕共享并将其包装为 `TrackSource.camera` 轨道（按约定视作摄像头画面发往服务端）。
+  /// 传入 `width`/`height`/`bitrateKbps` 时按原画分辨率与码率上报，不做默认降分辨率压缩。
   static Future<({lk.LocalVideoTrack video, lk.LocalAudioTrack? audio})>
   createScreenAsCameraTrack({
     String? sourceId,
     bool captureSystemAudio = false,
+    int? width,
+    int? height,
+    int? bitrateKbps,
+    int maxFrameRate = 30,
   }) async {
     if (Platform.isAndroid) {
       await _screenShareChannel.invokeMethod<void>('startForeground');
@@ -271,10 +277,28 @@ class LiveMediaBridge {
       }
     }
 
+    final hasCustomDims = (width ?? 0) >= 16 && (height ?? 0) >= 16;
+    final targetBitrate = ((bitrateKbps ?? 4000).clamp(500, 20000)) * 1000;
+    final params = hasCustomDims
+        ? lk.VideoParameters(
+            dimensions: lk.VideoDimensions(width!, height!),
+            encoding: lk.VideoEncoding(
+              maxBitrate: targetBitrate,
+              maxFramerate: maxFrameRate.clamp(15, 60),
+            ),
+          )
+        : lk.VideoParameters(
+            dimensions: lk.VideoParametersPresets.screenShareH1080FPS30.dimensions,
+            encoding: lk.VideoEncoding(
+              maxBitrate: targetBitrate,
+              maxFramerate: maxFrameRate.clamp(15, 60),
+            ),
+          );
     final options = lk.ScreenShareCaptureOptions(
       sourceId: sourceId,
       captureScreenAudio: captureSystemAudio && resolvedAudioHwnd == null,
-      maxFrameRate: 30,
+      maxFrameRate: maxFrameRate.clamp(15, 60).toDouble(),
+      params: params,
     );
     try {
       // ignore: invalid_use_of_internal_member
@@ -339,6 +363,41 @@ class LiveMediaBridge {
       }
       rethrow;
     }
+  }
+
+  /// 纯音频 RTMP 推流专用：仅采集桥接进程伴音轨道，立刻停止并丢弃临时画面轨道，绝不上报视频流。
+  static Future<lk.LocalAudioTrack?> createRtmpAudioOnlyTrack({
+    required String sourceId,
+  }) async {
+    if (!Platform.isWindows || sourceId.isEmpty || sourceId == '0') return null;
+    final options = lk.ScreenShareCaptureOptions(
+      sourceId: sourceId,
+      captureScreenAudio: true,
+      maxFrameRate: 5,
+    );
+    // ignore: invalid_use_of_internal_member
+    final stream = await lk.LocalTrack.createStream(options);
+    for (final vt in stream.getVideoTracks()) {
+      try {
+        await vt.stop();
+      } catch (_) {}
+    }
+    final audioTracks = stream.getAudioTracks();
+    if (audioTracks.isEmpty) {
+      await stream.dispose();
+      return null;
+    }
+    // ignore: invalid_use_of_internal_member
+    return lk.LocalAudioTrack(
+      lk.TrackSource.screenShareAudio,
+      stream,
+      audioTracks.first,
+      const lk.AudioCaptureOptions(
+        noiseSuppression: false,
+        echoCancellation: false,
+        autoGainControl: false,
+      ),
+    );
   }
 
   /// 停止 Android 屏幕共享前台服务。

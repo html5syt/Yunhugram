@@ -63,6 +63,7 @@ pub struct WsPushMessage {
 }
 
 /// 云湖 WebSocket 流式消息追加块（cmd = stream_message）。
+#[allow(dead_code)]
 #[derive(Clone, PartialEq, Message)]
 pub struct WsStreamMessage {
     #[prost(string, tag = "1")]

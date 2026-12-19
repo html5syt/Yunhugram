@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
@@ -444,6 +445,7 @@ class _LiveCallPageState extends State<LiveCallPage> {
 
   void _startVideoCaptureLoop() {
     _videoRecordTimer?.cancel();
+    unawaited(_captureStageFrame());
     _videoRecordTimer = Timer.periodic(
       const Duration(milliseconds: 100),
       (_) => unawaited(_captureStageFrame()),
@@ -454,10 +456,13 @@ class _LiveCallPageState extends State<LiveCallPage> {
     if (!mounted || !_ctrl.recording || !_ctrl.recordingVideo || _capturingVideoFrame) {
       return;
     }
-    final ro = _stageCaptureKey.currentContext?.findRenderObject();
-    if (ro is! RenderRepaintBoundary || ro.debugNeedsPaint) return;
     _capturingVideoFrame = true;
     try {
+      // 等待当前帧绘制完成后再截屏，避免因顶栏红点动画脏标记导致画面持续被跳过。
+      await SchedulerBinding.instance.endOfFrame;
+      if (!mounted || !_ctrl.recording || !_ctrl.recordingVideo) return;
+      final ro = _stageCaptureKey.currentContext?.findRenderObject();
+      if (ro is! RenderRepaintBoundary || !ro.hasSize || ro.size.isEmpty) return;
       final img = await ro.toImage(pixelRatio: 1.0);
       final bytes = await img.toByteData(format: ui.ImageByteFormat.rawRgba);
       final w = img.width;
@@ -817,9 +822,18 @@ class _LiveCallPageState extends State<LiveCallPage> {
             '{count}',
             '${_ctrl.participants.length}',
           );
-          final subtitle = _ctrl.elapsedSeconds > 0
-              ? '$countText  ${_formatDuration(_ctrl.elapsedSeconds)}'
-              : countText;
+          final subtitle = _ctrl.kickedDuplicate ||
+                  _ctrl.state == LiveConnectionState.ended
+              ? s('liveDisconnected')
+              : _ctrl.state == LiveConnectionState.connecting
+              ? s('liveConnecting')
+              : _ctrl.state == LiveConnectionState.reconnecting
+              ? s('liveReconnecting')
+              : _ctrl.state == LiveConnectionState.failed
+              ? s('liveConnectionFailed')
+              : (_ctrl.elapsedSeconds > 0
+                    ? '$countText  ${_formatDuration(_ctrl.elapsedSeconds)}'
+                    : countText);
           final hasStage = _ctrl.hasAnyVideoStage;
 
           final body = isMobile
@@ -966,9 +980,7 @@ class _LiveCallPageState extends State<LiveCallPage> {
     return ColoredBox(
       color: bgColor,
       child: SafeArea(
-        child: RepaintBoundary(
-          key: _stageCaptureKey,
-          child: Column(
+        child: Column(
           children: [
             LiveDesktopTitleBar(
               title: title,
@@ -1008,7 +1020,9 @@ class _LiveCallPageState extends State<LiveCallPage> {
                 ),
               ),
             Expanded(
-              child: hasStage
+              child: RepaintBoundary(
+                key: _stageCaptureKey,
+                child: hasStage
                   ? Row(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
@@ -1069,6 +1083,8 @@ class _LiveCallPageState extends State<LiveCallPage> {
                                     strings: s,
                                     cardColor: cardColor,
                                     accent: accent,
+                                    connectionState: _ctrl.state,
+                                    kickedDuplicate: _ctrl.kickedDuplicate,
                                     pinnedVideoParticipantId:
                                         _ctrl.pinnedVideoParticipantId,
                                     onTapParticipant: (member) =>
@@ -1093,6 +1109,8 @@ class _LiveCallPageState extends State<LiveCallPage> {
                             strings: s,
                             cardColor: cardColor,
                             accent: accent,
+                            connectionState: _ctrl.state,
+                            kickedDuplicate: _ctrl.kickedDuplicate,
                             pinnedVideoParticipantId:
                                 _ctrl.pinnedVideoParticipantId,
                             onTapParticipant: (member) =>
@@ -1102,6 +1120,7 @@ class _LiveCallPageState extends State<LiveCallPage> {
                         ),
                       ),
                     ),
+              ),
             ),
             if (!hasStage)
               LiveBottomControlsBar(
@@ -1116,7 +1135,6 @@ class _LiveCallPageState extends State<LiveCallPage> {
                 onHangUp: () => unawaited(_hangUpAndClose()),
               ),
           ],
-        ),
         ),
       ),
     );
@@ -1240,38 +1258,50 @@ class _LiveCallPageState extends State<LiveCallPage> {
                   ),
                 ),
               ),
-              if (hasStage)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
-                  child: SizedBox(
-                    height: 220,
-                    child: LiveVideoStageView(
-                      controller: _ctrl,
-                      strings: s,
-                      darkSurface: stageColor,
-                      accent: accent,
-                      compact: true,
-                      onFullscreenParticipant: (vp) =>
-                          unawaited(_enterFullscreen(vp)),
-                    ),
-                  ),
-                ),
               Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 14),
-                  child: Align(
-                    alignment: Alignment.topCenter,
-                    child: LiveParticipantListCard(
-                      participants: _ctrl.participants,
-                      strings: s,
-                      cardColor: cardColor,
-                      accent: accent,
-                      mobile: true,
-                      pinnedVideoParticipantId: _ctrl.pinnedVideoParticipantId,
-                      onTapParticipant: (member) =>
-                          _ctrl.togglePinVideo(member.id),
-                      onInvite: () => unawaited(_inviteUsers()),
-                    ),
+                child: RepaintBoundary(
+                  key: _stageCaptureKey,
+                  child: Column(
+                    children: [
+                      if (hasStage)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+                          child: SizedBox(
+                            height: 220,
+                            child: LiveVideoStageView(
+                              controller: _ctrl,
+                              strings: s,
+                              darkSurface: stageColor,
+                              accent: accent,
+                              compact: true,
+                              onFullscreenParticipant: (vp) =>
+                                  unawaited(_enterFullscreen(vp)),
+                            ),
+                          ),
+                        ),
+                      Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 14),
+                          child: Align(
+                            alignment: Alignment.topCenter,
+                            child: LiveParticipantListCard(
+                              participants: _ctrl.participants,
+                              strings: s,
+                              cardColor: cardColor,
+                              accent: accent,
+                              connectionState: _ctrl.state,
+                              kickedDuplicate: _ctrl.kickedDuplicate,
+                              mobile: true,
+                              pinnedVideoParticipantId:
+                                  _ctrl.pinnedVideoParticipantId,
+                              onTapParticipant: (member) =>
+                                  _ctrl.togglePinVideo(member.id),
+                              onInvite: () => unawaited(_inviteUsers()),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),

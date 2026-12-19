@@ -40,6 +40,8 @@ struct BridgeCanvasState {
   std::condition_variable audio_cv;
   std::deque<AudioChunk> audio_queue;
   std::atomic<bool> running{true};
+  std::atomic<bool> paint_pending{false};
+  bool audio_only = false;
 };
 
 bool RecvExact(SOCKET sock, void* buf, size_t len) {
@@ -78,6 +80,8 @@ LRESULT CALLBACK BridgeWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
   switch (msg) {
     case kMsgNewFrame: {
       if (st) {
+        st->paint_pending.store(false, std::memory_order_release);
+        if (st->audio_only) return 0;
         uint32_t w = 0;
         uint32_t h = 0;
         {
@@ -86,17 +90,9 @@ LRESULT CALLBACK BridgeWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
           h = st->height;
         }
         if (w >= 16 && h >= 16) {
-          // 限制离屏窗口尺寸不超过 1280x720，同时保持原画宽高比。
-          int tw = static_cast<int>(w);
-          int th = static_cast<int>(h);
-          if (tw > 1280) {
-            th = (th * 1280) / tw;
-            tw = 1280;
-          }
-          if (th > 720) {
-            tw = (tw * 720) / th;
-            th = 720;
-          }
+          // 保持推流原始分辨率，不做 1280x720 缩限，确保远端看到清晰原画。
+          const int tw = static_cast<int>(w);
+          const int th = static_cast<int>(h);
           RECT rc{};
           GetClientRect(hwnd, &rc);
           if ((rc.right - rc.left) != tw || (rc.bottom - rc.top) != th) {
@@ -130,10 +126,18 @@ LRESULT CALLBACK BridgeWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
           bmi.bmiHeader.biPlanes = 1;
           bmi.bmiHeader.biBitCount = 32;
           bmi.bmiHeader.biCompression = BI_RGB;
-          SetStretchBltMode(hdc, HALFTONE);
-          StretchDIBits(hdc, 0, 0, cw, ch, 0, 0, static_cast<int>(st->width),
-                        static_cast<int>(st->height), st->bgra.data(), &bmi,
-                        DIB_RGB_COLORS, SRCCOPY);
+          if (cw == static_cast<int>(st->width) &&
+              ch == static_cast<int>(st->height)) {
+            // 原分辨率 1:1 直写，避免软件重采样拖慢帧率并增加延迟。
+            SetDIBitsToDevice(hdc, 0, 0, st->width, st->height, 0, 0, 0,
+                              st->height, st->bgra.data(), &bmi,
+                              DIB_RGB_COLORS);
+          } else {
+            SetStretchBltMode(hdc, COLORONCOLOR);
+            StretchDIBits(hdc, 0, 0, cw, ch, 0, 0, static_cast<int>(st->width),
+                          static_cast<int>(st->height), st->bgra.data(), &bmi,
+                          DIB_RGB_COLORS, SRCCOPY);
+          }
           painted = true;
         }
       }
@@ -296,6 +300,13 @@ void RunTcpReaderThread(BridgeCanvasState* st, uint16_t port,
   addr.sin_port = htons(port);
   inet_pton(AF_INET, "127.0.0.1", &addr.sin_addr);
 
+  const int nodelay = 1;
+  setsockopt(sock, IPPROTO_TCP, TCP_NODELAY,
+             reinterpret_cast<const char*>(&nodelay), sizeof(nodelay));
+  const int rcvbuf = 4 * 1024 * 1024;
+  setsockopt(sock, SOL_SOCKET, SO_RCVBUF,
+             reinterpret_cast<const char*>(&rcvbuf), sizeof(rcvbuf));
+
   if (connect(sock, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0) {
     closesocket(sock);
     WSACleanup();
@@ -315,19 +326,22 @@ void RunTcpReaderThread(BridgeCanvasState* st, uint16_t port,
     const uint32_t a = ReadU32LE(hdr + 2);
     const uint32_t b = ReadU32LE(hdr + 6);
     const uint32_t len = ReadU32LE(hdr + 10);
-    if (len == 0 || len > 32 * 1024 * 1024) break;
+    if (len == 0 || len > 256 * 1024 * 1024) break;
     body.resize(len);
     if (!RecvExact(sock, body.data(), len)) break;
 
     if (kind == 1) {
-      if (a > 0 && b > 0 && len >= static_cast<size_t>(a) * b * 4) {
+      if (!st->audio_only && a > 0 && b > 0 &&
+          len >= static_cast<size_t>(a) * b * 4) {
         {
           std::lock_guard<std::mutex> lock(st->frame_mutex);
           st->width = a;
           st->height = b;
-          st->bgra = body;
+          st->bgra.swap(body);
         }
-        PostMessageW(st->hwnd, kMsgNewFrame, 0, 0);
+        if (!st->paint_pending.exchange(true, std::memory_order_acq_rel)) {
+          PostMessageW(st->hwnd, kMsgNewFrame, 0, 0);
+        }
       }
     } else if (kind == 2) {
       AudioChunk chunk;
@@ -357,7 +371,8 @@ void RunTcpReaderThread(BridgeCanvasState* st, uint16_t port,
 
 }  // namespace
 
-int RunRtmpBridgeHelper(uint16_t port, const std::string& chat_id) {
+int RunRtmpBridgeHelper(uint16_t port, const std::string& chat_id,
+                        bool audio_only) {
   HINSTANCE hinst = GetModuleHandleW(nullptr);
   constexpr wchar_t kClassName[] = L"YunhugramRtmpCanvas";
 
@@ -370,9 +385,11 @@ int RunRtmpBridgeHelper(uint16_t port, const std::string& chat_id) {
 
   const int off_x = GetSystemMetrics(SM_XVIRTUALSCREEN) +
                     GetSystemMetrics(SM_CXVIRTUALSCREEN) + 64;
+  const int init_w = audio_only ? 64 : 1280;
+  const int init_h = audio_only ? 64 : 720;
   HWND hwnd = CreateWindowExW(
       WS_EX_NOACTIVATE, kClassName, L"Yunhugram RTMP Stream",
-      WS_POPUP | WS_VISIBLE, off_x, 0, 1280, 720, nullptr, nullptr, hinst,
+      WS_POPUP | WS_VISIBLE, off_x, 0, init_w, init_h, nullptr, nullptr, hinst,
       nullptr);
   if (!hwnd) return 1;
 
@@ -380,6 +397,7 @@ int RunRtmpBridgeHelper(uint16_t port, const std::string& chat_id) {
 
   BridgeCanvasState state;
   state.hwnd = hwnd;
+  state.audio_only = audio_only;
   SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(&state));
   ShowWindow(hwnd, SW_SHOWNOACTIVATE);
   UpdateWindow(hwnd);
@@ -414,7 +432,8 @@ int RunRtmpBridgeHelper(uint16_t port, const std::string& chat_id) {
 RtmpBridgeManager::~RtmpBridgeManager() { Stop(); }
 
 std::string RtmpBridgeManager::Start(uint16_t port,
-                                     const std::string& chat_id) {
+                                     const std::string& chat_id,
+                                     bool audio_only) {
   Stop();
   if (port == 0) return {};
 
@@ -435,7 +454,8 @@ std::string RtmpBridgeManager::Start(uint16_t port,
 
   std::wstring wide_chat(chat_id.begin(), chat_id.end());
   std::wstring cmd = std::wstring(L"\"") + exe_path + L"\" --rtmp-bridge=" +
-                     std::to_wstring(port) + L" --chat=" + wide_chat;
+                     std::to_wstring(port) + L" --chat=" + wide_chat +
+                     (audio_only ? L" --audio-only" : L"");
   std::vector<wchar_t> cmd_buf(cmd.begin(), cmd.end());
   cmd_buf.push_back(L'\0');
 

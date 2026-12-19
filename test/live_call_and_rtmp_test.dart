@@ -9,6 +9,7 @@ import 'package:yunhugram/features/live/call_message_bubble.dart';
 import 'package:yunhugram/features/live/group_call_bar.dart';
 import 'package:yunhugram/features/live/live_active_bars.dart';
 import 'package:yunhugram/features/live/live_call_page.dart';
+import 'package:yunhugram/features/live/live_call_stage.dart';
 import 'package:yunhugram/features/live/live_controller.dart';
 import 'package:yunhugram/features/live/live_icons.dart';
 import 'package:yunhugram/features/live/live_models.dart';
@@ -547,4 +548,68 @@ void main() {
     await LiveSessionManager.instance.hangUpActive();
     await tester.pump();
   });
+
+  testWidgets(
+    'Item 6: 正常通话显示「通话中」并准确适配正在连接、重新连接中、连接失败与已断开状态',
+    (tester) async {
+      const selfMember = LiveParticipant(
+        id: 'u1',
+        name: '我自己',
+        isSelf: true,
+        muted: true,
+      );
+      const remoteOk = LiveParticipant(
+        id: 'u2',
+        name: '群友A',
+        muted: true,
+      );
+      const remoteLost = LiveParticipant(
+        id: 'u3',
+        name: '群友B',
+        muted: true,
+        connectionLost: true,
+      );
+
+      Widget buildCard(
+        LiveConnectionState state, {
+        bool kicked = false,
+        List<LiveParticipant> members = const [selfMember, remoteOk],
+      }) => _app(
+        size: const Size(420, 600),
+        child: LiveParticipantListCard(
+          participants: members,
+          strings: strings,
+          cardColor: const Color(0xff1c2733),
+          accent: const Color(0xff5288c1),
+          connectionState: state,
+          kickedDuplicate: kicked,
+          onInvite: () {},
+        ),
+      );
+
+      await tester.pumpWidget(
+        buildCard(
+          LiveConnectionState.connected,
+          members: const [selfMember, remoteOk, remoteLost],
+        ),
+      );
+      expect(find.text('接听中'), findsNothing);
+      expect(find.text('通话中'), findsNWidgets(2));
+      expect(find.text('重新连接中...'), findsOneWidget);
+
+      await tester.pumpWidget(buildCard(LiveConnectionState.connecting));
+      expect(find.text('正在连接...'), findsOneWidget);
+
+      await tester.pumpWidget(buildCard(LiveConnectionState.reconnecting));
+      expect(find.text('重新连接中...'), findsNWidgets(2));
+
+      await tester.pumpWidget(buildCard(LiveConnectionState.failed));
+      expect(find.text('连接失败'), findsOneWidget);
+
+      await tester.pumpWidget(
+        buildCard(LiveConnectionState.connected, kicked: true),
+      );
+      expect(find.text('已断开'), findsNWidgets(2));
+    },
+  );
 }

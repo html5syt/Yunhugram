@@ -10,7 +10,10 @@ use crate::{
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
 
 #[derive(Deserialize)]
 pub struct Configuration {
@@ -45,7 +48,10 @@ impl Engine {
             return Err(CoreError::new("configuration", "缺少设备或保存目录设置"));
         }
         let cache = Cache::default();
-        let rtmp = RtmpServerManager::new(updates.clone());
+        let rtmp = RtmpServerManager::with_storage(
+            updates.clone(),
+            std::path::PathBuf::from(&config.cache_dir).join("rtmp_config.json"),
+        );
         Ok(Self {
             net: Network::new()?,
             config,
@@ -83,22 +89,22 @@ impl Engine {
         match kind {
             "restoreSession" => {
                 let token = required(args, "token")?.to_owned();
-                if args["fast"] == true {
-                    if let Some(id) = args["cachedUser"]["id"].as_str().filter(|s| !s.is_empty()) {
-                        let user = User {
-                            id: id.to_owned(),
-                            name: args["cachedUser"]["name"]
-                                .as_str()
-                                .unwrap_or_default()
-                                .to_owned(),
-                            avatar_url: args["cachedUser"]["avatarUrl"]
-                                .as_str()
-                                .unwrap_or_default()
-                                .to_owned(),
-                            ..Default::default()
-                        };
-                        return Ok(self.open_fast_session(token, user));
-                    }
+                if args["fast"] == true
+                    && let Some(id) = args["cachedUser"]["id"].as_str().filter(|s| !s.is_empty())
+                {
+                    let user = User {
+                        id: id.to_owned(),
+                        name: args["cachedUser"]["name"]
+                            .as_str()
+                            .unwrap_or_default()
+                            .to_owned(),
+                        avatar_url: args["cachedUser"]["avatarUrl"]
+                            .as_str()
+                            .unwrap_or_default()
+                            .to_owned(),
+                        ..Default::default()
+                    };
+                    return Ok(self.open_fast_session(token, user));
                 }
                 self.open_session(token, args["accountId"].as_str()).await
             }
@@ -176,10 +182,10 @@ impl Engine {
                         json!({"device-id":self.config.device_id}),
                     )
                     .await;
-                if let Err(error) = result {
-                    if error.kind != "sessionExpired" {
-                        return Err(error);
-                    }
+                if let Err(error) = result
+                    && error.kind != "sessionExpired"
+                {
+                    return Err(error);
                 }
                 Ok(json!({"generation": self.clear_session()}))
             }

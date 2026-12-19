@@ -69,11 +69,12 @@ class LiveParticipant {
     this.isSelf = false,
     this.audioLevel = 0.0,
     this.signalQuality = LiveSignalQuality.excellent,
+    this.connectionLost = false,
     this.videoTrack,
   });
 
   final String id, name, avatar;
-  final bool muted, speaking, cameraOn, screenOn, isSelf;
+  final bool muted, speaking, cameraOn, screenOn, isSelf, connectionLost;
   final double audioLevel;
   final LiveSignalQuality signalQuality;
   final lk.VideoTrack? videoTrack;
@@ -89,6 +90,7 @@ class LiveParticipant {
     bool? screenOn,
     double? audioLevel,
     LiveSignalQuality? signalQuality,
+    bool? connectionLost,
     lk.VideoTrack? videoTrack,
     bool clearVideoTrack = false,
   }) => LiveParticipant(
@@ -101,6 +103,8 @@ class LiveParticipant {
     screenOn: screenOn ?? this.screenOn,
     isSelf: isSelf,
     audioLevel: audioLevel ?? this.audioLevel,
+    signalQuality: signalQuality ?? this.signalQuality,
+    connectionLost: connectionLost ?? this.connectionLost,
     videoTrack: clearVideoTrack ? null : (videoTrack ?? this.videoTrack),
   );
 }

@@ -1,14 +1,13 @@
 //! 应用内静态编解码器（Cisco OpenH264 + Symphonia AAC/MP3 + 纯 Rust JPEG）：
 //! 不依赖系统外部 ffmpeg 可执行文件，在 Windows / Android / iOS / macOS / Linux 全平台原生可用。
 use jpeg_encoder::{ColorType, Encoder as JpegEncoder};
-use openh264::{
-    decoder::Decoder as H264Decoder,
-    formats::YUVSource,
-};
+use openh264::{decoder::Decoder as H264Decoder, formats::YUVSource};
 use std::time::{Duration, Instant};
 use symphonia::core::{
     audio::SampleBuffer,
-    codecs::{CODEC_TYPE_AAC, CODEC_TYPE_MP3, CodecParameters, Decoder as AudioDecoder, DecoderOptions},
+    codecs::{
+        CODEC_TYPE_AAC, CODEC_TYPE_MP3, CodecParameters, Decoder as AudioDecoder, DecoderOptions,
+    },
     formats::Packet,
 };
 
@@ -30,7 +29,6 @@ pub struct RtmpFrameDecoder {
     audio_sample_rate: u32,
     audio_channels: u8,
     latest_jpeg: Vec<u8>,
-    latest_frame: Option<DecodedVideoFrame>,
     last_jpeg_at: Option<Instant>,
 }
 
@@ -45,17 +43,12 @@ impl RtmpFrameDecoder {
             audio_sample_rate: 48_000,
             audio_channels: 2,
             latest_jpeg: Vec::new(),
-            latest_frame: None,
             last_jpeg_at: None,
         }
     }
 
     pub fn latest_jpeg(&self) -> Vec<u8> {
         self.latest_jpeg.clone()
-    }
-
-    pub fn latest_frame(&self) -> Option<DecodedVideoFrame> {
-        self.latest_frame.clone()
     }
 
     pub fn audio_sample_rate(&self) -> u32 {
@@ -66,19 +59,23 @@ impl RtmpFrameDecoder {
         self.audio_channels
     }
 
-    pub fn reset(&mut self) {
-        self.h264 = H264Decoder::new().ok();
-        self.nalu_len_size = 4;
-        self.sps_pps_annexb.clear();
-        self.aac_decoder = None;
-        self.mp3_decoder = None;
-        self.latest_jpeg.clear();
-        self.latest_frame = None;
-        self.last_jpeg_at = None;
+    /// 喂入一条 RTMP FLV 视频标签（支持 H.264 AVCC 序列头与 NALU 帧），返回新解码出的 BGRA 画面。
+    #[cfg(test)]
+    pub fn push_flv_video_tag(
+        &mut self,
+        _timestamp_ms: u32,
+        payload: &[u8],
+    ) -> Option<DecodedVideoFrame> {
+        self.push_flv_video_tag_opts(_timestamp_ms, payload, true)
     }
 
-    /// 喂入一条 RTMP FLV 视频标签（支持 H.264 AVCC 序列头与 NALU 帧），返回新解码出的 BGRA 画面。
-    pub fn push_flv_video_tag(&mut self, _timestamp_ms: u32, payload: &[u8]) -> Option<DecodedVideoFrame> {
+    /// 按需解码 FLV 视频帧：`need_preview_jpeg` 为 false 时跳过预览 JPEG 压缩以降低延迟和 CPU 占用。
+    pub fn push_flv_video_tag_opts(
+        &mut self,
+        _timestamp_ms: u32,
+        payload: &[u8],
+        need_preview_jpeg: bool,
+    ) -> Option<DecodedVideoFrame> {
         if payload.len() < 5 {
             return None;
         }
@@ -117,33 +114,32 @@ impl RtmpFrameDecoder {
         let dec = self.h264.as_mut()?;
         let yuv = dec.decode(&annexb).ok()??;
         let (w, h) = yuv.dimensions();
-        if w == 0 || h == 0 || w > 4096 || h > 4096 {
+        let byte_len = w.checked_mul(h)?.checked_mul(4)?;
+        if byte_len == 0 {
             return None;
         }
 
-        let mut bgra = vec![0u8; w * h * 4];
+        let mut bgra = vec![0u8; byte_len];
         yuv.write_rgba8(&mut bgra);
-        // OpenH264 write_rgba8 输出 RGBA，转为 Win32/GDI 通用的 BGRA（同时保留 RGB 用于 JPEG）。
-        let need_jpeg = self
-            .last_jpeg_at
-            .is_none_or(|t| t.elapsed() >= Duration::from_millis(65));
-        if need_jpeg {
-            if let Some(jpg) = encode_rgba_preview_jpeg(&bgra, w, h, 960) {
+        // 仅在界面轮询预览时按需压缩 JPEG，避免推流热路径反复占用 CPU。
+        if need_preview_jpeg {
+            let due = self
+                .last_jpeg_at
+                .is_none_or(|t| t.elapsed() >= Duration::from_millis(90));
+            if due && let Some(jpg) = encode_rgba_preview_jpeg(&bgra, w, h, 960) {
                 self.latest_jpeg = jpg;
                 self.last_jpeg_at = Some(Instant::now());
             }
         }
         // 原地 RGBA -> BGRA
-        for px in bgra.chunks_exact_mut(4) {
+        for px in bgra.as_chunks_mut::<4>().0 {
             px.swap(0, 2);
         }
-        let frame = DecodedVideoFrame {
+        Some(DecodedVideoFrame {
             width: w as u32,
             height: h as u32,
             bgra,
-        };
-        self.latest_frame = Some(frame.clone());
-        Some(frame)
+        })
     }
 
     /// 喂入一条 RTMP FLV 音频标签（支持 AAC / MP3 / 原始 PCM），解码为交错 16-bit PCM 与电平值。
@@ -163,8 +159,10 @@ impl RtmpFrameDecoder {
                 self.audio_sample_rate = sr;
                 self.audio_channels = ch;
                 let pcm: Vec<i16> = payload[1..]
-                    .chunks_exact(2)
-                    .map(|c| i16::from_le_bytes([c[0], c[1]]))
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|&c| i16::from_le_bytes(c))
                     .collect();
                 let level = calc_pcm_level(&pcm);
                 Some((pcm, sr, ch, level))
@@ -324,7 +322,7 @@ fn encode_rgba_preview_jpeg(rgba: &[u8], w: usize, h: usize, max_w: usize) -> Op
     }
     let (tw, th, rgb) = if w <= max_w {
         let mut rgb = Vec::with_capacity(w * h * 3);
-        for px in rgba.chunks_exact(4).take(w * h) {
+        for px in rgba.as_chunks::<4>().0.iter().take(w * h) {
             rgb.push(px[0]);
             rgb.push(px[1]);
             rgb.push(px[2]);
@@ -348,7 +346,8 @@ fn encode_rgba_preview_jpeg(rgba: &[u8], w: usize, h: usize, max_w: usize) -> Op
     };
     let mut out = Vec::with_capacity(32 * 1024);
     let enc = JpegEncoder::new(&mut out, 78);
-    enc.encode(&rgb, tw as u16, th as u16, ColorType::Rgb).ok()?;
+    enc.encode(&rgb, tw as u16, th as u16, ColorType::Rgb)
+        .ok()?;
     Some(out)
 }
 
@@ -379,9 +378,18 @@ mod tests {
 
         // 拆出 Annex-B NALU 组装为标准 FLV AVC 序列头 + 帧标签喂入内置解码器。
         let nalus = split_annexb_nalus(&annexb);
-        let sps = nalus.iter().find(|n| !n.is_empty() && (n[0] & 0x1F) == 7).unwrap();
-        let pps = nalus.iter().find(|n| !n.is_empty() && (n[0] & 0x1F) == 8).unwrap();
-        let slice = nalus.iter().find(|n| !n.is_empty() && ((n[0] & 0x1F) == 5 || (n[0] & 0x1F) == 1)).unwrap();
+        let sps = nalus
+            .iter()
+            .find(|n| !n.is_empty() && (n[0] & 0x1F) == 7)
+            .unwrap();
+        let pps = nalus
+            .iter()
+            .find(|n| !n.is_empty() && (n[0] & 0x1F) == 8)
+            .unwrap();
+        let slice = nalus
+            .iter()
+            .find(|n| !n.is_empty() && ((n[0] & 0x1F) == 5 || (n[0] & 0x1F) == 1))
+            .unwrap();
 
         let mut seq_tag = vec![0x17, 0x00, 0x00, 0x00, 0x00];
         seq_tag.extend_from_slice(&[1, sps[1], sps[2], sps[3], 0xFF, 0xE1]);
@@ -397,7 +405,9 @@ mod tests {
 
         let mut dec = RtmpFrameDecoder::new();
         assert!(dec.push_flv_video_tag(0, &seq_tag).is_none());
-        let decoded = dec.push_flv_video_tag(33, &frame_tag).expect("decoded frame");
+        let decoded = dec
+            .push_flv_video_tag(33, &frame_tag)
+            .expect("decoded frame");
         assert_eq!(decoded.width, 64);
         assert_eq!(decoded.height, 64);
         assert_eq!(decoded.bgra.len(), 64 * 64 * 4);

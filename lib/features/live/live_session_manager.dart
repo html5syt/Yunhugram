@@ -33,7 +33,7 @@ class LiveSessionManager extends ChangeNotifier {
   int _participantCount = 1;
   bool _muted = true;
   bool _speaking = false;
-  bool _connecting = false;
+  LiveConnectionState _connectionState = LiveConnectionState.connected;
   bool _speakerphoneOn = true;
 
   void Function(String chatId, int chatType)? onFocusMainRequested;
@@ -55,7 +55,8 @@ class LiveSessionManager extends ChangeNotifier {
   int get participantCount => _participantCount;
   bool get muted => _muted;
   bool get speaking => _speaking;
-  bool get connecting => _connecting;
+  LiveConnectionState get connectionState => _connectionState;
+  bool get connecting => _connectionState == LiveConnectionState.connecting;
   bool get speakerphoneOn => _speakerphoneOn;
 
   /// 在桌面端通过独立 OS 窗口启动音视频通话，建立本机环回 JSON 通信以同步主窗口顶栏横幅。
@@ -125,7 +126,7 @@ class LiveSessionManager extends ChangeNotifier {
       _participantCount = 1;
       _muted = true;
       _speaking = false;
-      _connecting = true;
+      _connectionState = LiveConnectionState.connecting;
       notifyListeners();
       return true;
     } catch (_) {
@@ -163,7 +164,13 @@ class LiveSessionManager extends ChangeNotifier {
         _participantCount = (map['count'] as num?)?.toInt() ?? _participantCount;
         _muted = map['muted'] == true;
         _speaking = map['speaking'] == true;
-        _connecting = map['connecting'] == true;
+        final rawState = (map['connectionState'] as String?) ?? '';
+        _connectionState = LiveConnectionState.values.firstWhere(
+          (e) => e.name == rawState,
+          orElse: () => map['connecting'] == true
+              ? LiveConnectionState.connecting
+              : LiveConnectionState.connected,
+        );
         notifyListeners();
       } else if (type == 'closed') {
         final notice = (map['noticeKey'] as String?) ?? '';
@@ -188,7 +195,7 @@ class LiveSessionManager extends ChangeNotifier {
     _roomId = '';
     _title = '';
     _avatarUrl = '';
-    _connecting = false;
+    _connectionState = LiveConnectionState.ended;
     unawaited(_closeIpc());
     notifyListeners();
   }
@@ -286,7 +293,7 @@ class LiveSessionManager extends ChangeNotifier {
     _participantCount = ctrl.participants.length;
     _muted = ctrl.muted;
     _speaking = ctrl.participants.isNotEmpty && ctrl.participants.first.speaking;
-    _connecting = ctrl.state == LiveConnectionState.connecting;
+    _connectionState = ctrl.state;
     _speakerphoneOn = ctrl.settings.speakerphoneOn;
     notifyListeners();
   }
@@ -338,7 +345,7 @@ class LiveSessionManager extends ChangeNotifier {
     _roomId = '';
     _title = '';
     _avatarUrl = '';
-    _connecting = false;
+    _connectionState = LiveConnectionState.ended;
     notifyListeners();
   }
 

@@ -1,6 +1,11 @@
-//! 应用内通话本地录音与音视频录制器（纯 Rust WAV + OpenH264 H.264/MP4，无外部 ffmpeg 依赖）：
-//! - 音频模式：直接输出 48kHz 双声道 16-bit PCM WAV 文件；
-//! - 视频+音频模式：使用内置 Cisco OpenH264 编码横屏/竖屏 H.264 视频帧，并与 16-bit PCM 音频封装为标准 MP4 文件。
+//! 应用内通话本地录音与音视频录制器（纯 Rust WAV + OpenH264 H.264 + MP3 标准 MP4）：
+//! - 音频模式：直接输出 48kHz 双声道 16 位 PCM WAV 文件；
+//! - 音视频模式：使用内置 OpenH264 编码横屏／竖屏 H.264 画面，使用内置 MP3 编码伴音，
+//!   按标准 ISO MP4 格式（avc1 + mp4a/esds）写入文件，兼容各平台原生播放器。
+use crate::call_recorder_mp4::{
+    AUDIO_BITRATE_KBPS, AUDIO_CHANNELS, AUDIO_SAMPLE_RATE, MP3_SAMPLES_PER_FRAME, Mp4TrackTables,
+    write_mp4_header, write_mp4_moov,
+};
 use base64::Engine as _;
 use hound::{SampleFormat, WavSpec, WavWriter};
 use openh264::{
@@ -8,9 +13,10 @@ use openh264::{
     formats::{RgbaSliceU8, YUVBuffer},
 };
 use serde_json::{Value, json};
+use shine_rs::{Mp3Encoder, Mp3EncoderConfig, StereoMode};
 use std::{
     fs::File,
-    io::{BufWriter, Seek, SeekFrom, Write},
+    io::{BufWriter, Seek, Write},
     path::PathBuf,
     sync::{Arc, Mutex},
     time::Instant,
@@ -21,29 +27,36 @@ struct ActiveWav {
     samples_written: u64,
 }
 
+/// `Mp3Encoder` 内部仅持有自有堆缓冲区指针，且始终受会话互斥锁独占保护，可安全跨线程移交所有权。
+struct SendMp3Encoder(Mp3Encoder);
+
+// SAFETY: `SendMp3Encoder` 仅在 `Mutex<Option<RecorderSession>>` 独占锁定下访问，不存在跨线程共享引用。
+unsafe impl Send for SendMp3Encoder {}
+
 struct ActiveMp4 {
     file: BufWriter<File>,
     encoder: H264Encoder,
+    mp3_encoder: SendMp3Encoder,
+    mp3_pending: Vec<u8>,
     width: u32,
     height: u32,
     fps: u32,
+    started_at: Instant,
     mdat_size_pos: u64,
-    mdat_body_start: u64,
     sps: Vec<u8>,
     pps: Vec<u8>,
     video_offsets: Vec<u32>,
     video_sizes: Vec<u32>,
+    video_timestamps_ms: Vec<u64>,
     video_keyframes: Vec<u32>,
     audio_offsets: Vec<u32>,
-    audio_chunk_samples: Vec<u32>,
+    audio_sizes: Vec<u32>,
     audio_total_samples: u64,
-    audio_sample_rate: u32,
-    audio_channels: u16,
 }
 
 enum RecorderKind {
     Wav(ActiveWav),
-    Mp4(ActiveMp4),
+    Mp4(Box<ActiveMp4>),
 }
 
 struct RecorderSession {
@@ -53,7 +66,7 @@ struct RecorderSession {
     kind: RecorderKind,
 }
 
-/// 线程安全的通话本地录制管理器，由 Engine 持有并响应 Dart 录制控制命令。
+/// 线程安全的通话本地录制管理器，由核心引擎持有并响应界面录制控制命令。
 #[derive(Clone, Default)]
 pub struct CallRecorderManager {
     session: Arc<Mutex<Option<RecorderSession>>>,
@@ -64,11 +77,7 @@ impl CallRecorderManager {
         Self::default()
     }
 
-    pub fn is_active(&self) -> bool {
-        self.session.lock().map(|g| g.is_some()).unwrap_or(false)
-    }
-
-    /// 开始录制：根据 `record_video` 决定创建 WAV 音频文件或 OpenH264 MP4 视频文件。
+    /// 开始录制：根据 `record_video` 创建 WAV 音频文件或 H.264 + MP3 标准 MP4 视频文件。
     pub fn start(
         &self,
         path: &str,
@@ -77,69 +86,74 @@ impl CallRecorderManager {
         landscape: bool,
         fps: u32,
     ) -> Result<Value, String> {
-        let mut guard = self.session.lock().map_err(|_| "录制状态锁异常".to_owned())?;
+        let mut guard = self
+            .session
+            .lock()
+            .map_err(|_| "录制状态锁异常".to_owned())?;
         if guard.is_some() {
             return Err("当前已有正在进行的录音任务".to_owned());
         }
         let target = PathBuf::from(path);
-        if let Some(parent) = target.parent() {
-            if !parent.as_os_str().is_empty() {
-                std::fs::create_dir_all(parent)
-                    .map_err(|e| format!("无法创建保存目录：{e}"))?;
-            }
+        if let Some(parent) = target.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            std::fs::create_dir_all(parent).map_err(|e| format!("无法创建保存目录：{e}"))?;
         }
         let safe_fps = fps.clamp(5, 30);
+        let started_at = Instant::now();
         let kind = if record_video {
-            let (w, h) = if landscape { (1280u32, 720u32) } else { (720u32, 1280u32) };
+            let (w, h) = if landscape {
+                (1280u32, 720u32)
+            } else {
+                (720u32, 1280u32)
+            };
             let f = File::create(&target).map_err(|e| format!("无法创建视频文件：{e}"))?;
             let mut bw = BufWriter::new(f);
-            // 写入标准 ISO-BMFF ftyp box + mdat 占位头
-            let ftyp = make_box(b"ftyp", |buf| {
-                buf.extend_from_slice(b"isom");
-                buf.extend_from_slice(&0x0000_0200u32.to_be_bytes());
-                buf.extend_from_slice(b"isomiso2avc1mp41");
-            });
-            bw.write_all(&ftyp).map_err(|e| format!("写入文件头失败：{e}"))?;
-            let mdat_size_pos = ftyp.len() as u64;
-            bw.write_all(&0u32.to_be_bytes())
-                .and_then(|_| bw.write_all(b"mdat"))
-                .map_err(|e| format!("写入数据段头失败：{e}"))?;
-            let mdat_body_start = mdat_size_pos + 8;
+            let mdat_size_pos = write_mp4_header(&mut bw)?;
 
             let cfg = EncoderConfig::new()
                 .max_frame_rate(openh264::encoder::FrameRate::from_hz(safe_fps as f32))
                 .bitrate(openh264::encoder::BitRate::from_bps(1_800_000));
             let encoder = H264Encoder::with_api_config(openh264::OpenH264API::from_source(), cfg)
-                .map_err(|e| format!("初始化内置 H.264 编码器失败：{e:?}"))?;
+                .map_err(|e| format!("初始化内置视频编码器失败：{e:?}"))?;
 
-            RecorderKind::Mp4(ActiveMp4 {
+            let mp3_cfg = Mp3EncoderConfig::new()
+                .sample_rate(AUDIO_SAMPLE_RATE)
+                .bitrate(AUDIO_BITRATE_KBPS)
+                .channels(AUDIO_CHANNELS as u8)
+                .stereo_mode(StereoMode::JointStereo);
+            let mp3_encoder =
+                Mp3Encoder::new(mp3_cfg).map_err(|e| format!("初始化内置音频编码器失败：{e:?}"))?;
+
+            RecorderKind::Mp4(Box::new(ActiveMp4 {
                 file: bw,
                 encoder,
+                mp3_encoder: SendMp3Encoder(mp3_encoder),
+                mp3_pending: Vec::new(),
                 width: w,
                 height: h,
                 fps: safe_fps,
+                started_at,
                 mdat_size_pos,
-                mdat_body_start,
                 sps: Vec::new(),
                 pps: Vec::new(),
                 video_offsets: Vec::new(),
                 video_sizes: Vec::new(),
+                video_timestamps_ms: Vec::new(),
                 video_keyframes: Vec::new(),
                 audio_offsets: Vec::new(),
-                audio_chunk_samples: Vec::new(),
+                audio_sizes: Vec::new(),
                 audio_total_samples: 0,
-                audio_sample_rate: 48_000,
-                audio_channels: 2,
-            })
+            }))
         } else {
             let spec = WavSpec {
-                channels: 2,
-                sample_rate: 48_000,
+                channels: AUDIO_CHANNELS,
+                sample_rate: AUDIO_SAMPLE_RATE,
                 bits_per_sample: 16,
                 sample_format: SampleFormat::Int,
             };
-            let writer = WavWriter::create(&target, spec)
-                .map_err(|e| format!("无法创建音频文件：{e}"))?;
+            let writer =
+                WavWriter::create(&target, spec).map_err(|e| format!("无法创建音频文件：{e}"))?;
             RecorderKind::Wav(ActiveWav {
                 writer,
                 samples_written: 0,
@@ -149,7 +163,7 @@ impl CallRecorderManager {
         *guard = Some(RecorderSession {
             path: target.clone(),
             title: title.to_owned(),
-            started_at: Instant::now(),
+            started_at,
             kind,
         });
 
@@ -162,7 +176,7 @@ impl CallRecorderManager {
         }))
     }
 
-    /// 写入 16-bit 交错 PCM 音频片段（自动重采样/扩声道至 48kHz 双声道）。
+    /// 写入 16 位交错 PCM 音频片段（自动重采样／扩声道至 48kHz 双声道）。
     pub fn push_audio_pcm_base64(
         &self,
         pcm_b64: &str,
@@ -173,8 +187,10 @@ impl CallRecorderManager {
             .decode(pcm_b64)
             .map_err(|e| format!("音频数据解码失败：{e}"))?;
         let pcm: Vec<i16> = raw
-            .chunks_exact(2)
-            .map(|c| i16::from_le_bytes([c[0], c[1]]))
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|&c| i16::from_le_bytes(c))
             .collect();
         self.push_audio_pcm(&pcm, sample_rate, channels)
     }
@@ -189,7 +205,13 @@ impl CallRecorderManager {
             return Ok(json!({"ok": true}));
         }
         let stereo_48k = normalize_to_48k_stereo(pcm, sample_rate.max(8000), channels.clamp(1, 2));
-        let mut guard = self.session.lock().map_err(|_| "录制状态锁异常".to_owned())?;
+        if stereo_48k.is_empty() {
+            return Ok(json!({"ok": true}));
+        }
+        let mut guard = self
+            .session
+            .lock()
+            .map_err(|_| "录制状态锁异常".to_owned())?;
         let Some(sess) = guard.as_mut() else {
             return Ok(json!({"ok": false}));
         };
@@ -203,31 +225,21 @@ impl CallRecorderManager {
                 wav.samples_written += (stereo_48k.len() / 2) as u64;
             }
             RecorderKind::Mp4(mp4) => {
-                let offset = mp4
-                    .file
-                    .stream_position()
-                    .map_err(|e| format!("读取写入位置失败：{e}"))?;
-                if offset <= u32::MAX as u64 {
-                    let mut bytes = Vec::with_capacity(stereo_48k.len() * 2);
-                    for &s in &stereo_48k {
-                        bytes.extend_from_slice(&s.to_le_bytes());
-                    }
-                    mp4.file
-                        .write_all(&bytes)
-                        .map_err(|e| format!("写入视频音轨失败：{e}"))?;
-                    let frames = (stereo_48k.len() / 2) as u32;
-                    if frames > 0 {
-                        mp4.audio_offsets.push(offset as u32);
-                        mp4.audio_chunk_samples.push(frames);
-                        mp4.audio_total_samples += frames as u64;
-                    }
+                let chunks = mp4
+                    .mp3_encoder
+                    .0
+                    .encode_interleaved(&stereo_48k)
+                    .map_err(|e| format!("编码伴音失败：{e:?}"))?;
+                for chunk in chunks {
+                    mp4.mp3_pending.extend_from_slice(&chunk);
                 }
+                drain_mp3_frames(mp4)?;
             }
         }
         Ok(json!({"ok": true}))
     }
 
-    /// 写入一帧 RGBA 画面（按选定的横屏/竖屏目标尺寸居中缩放并用内置 OpenH264 编码进 MP4）。
+    /// 写入一帧 RGBA 画面（按选定的横屏／竖屏尺寸居中缩放并用内置 H.264 编码进 MP4）。
     pub fn push_video_rgba_base64(
         &self,
         rgba_b64: &str,
@@ -244,7 +256,10 @@ impl CallRecorderManager {
         if src_w == 0 || src_h == 0 || rgba.len() < (src_w as usize) * (src_h as usize) * 4 {
             return Ok(json!({"ok": false}));
         }
-        let mut guard = self.session.lock().map_err(|_| "录制状态锁异常".to_owned())?;
+        let mut guard = self
+            .session
+            .lock()
+            .map_err(|_| "录制状态锁异常".to_owned())?;
         let Some(sess) = guard.as_mut() else {
             return Ok(json!({"ok": false}));
         };
@@ -259,68 +274,17 @@ impl CallRecorderManager {
             mp4.width as usize,
             mp4.height as usize,
         );
-        let yuv = YUVBuffer::from_rgb_source(RgbaSliceU8::new(
-            &scaled,
-            (mp4.width as usize, mp4.height as usize),
-        ));
-        let bs = mp4
-            .encoder
-            .encode(&yuv)
-            .map_err(|e| format!("编码视频帧失败：{e:?}"))?;
-        let annexb = bs.to_vec();
-        let nalus = split_annexb(&annexb);
-        let mut avcc_sample = Vec::with_capacity(annexb.len() + 16);
-        let mut is_key = false;
-        for nalu in nalus {
-            if nalu.is_empty() {
-                continue;
-            }
-            let ntype = nalu[0] & 0x1F;
-            match ntype {
-                7 => {
-                    if mp4.sps.is_empty() {
-                        mp4.sps = nalu.to_vec();
-                    }
-                }
-                8 => {
-                    if mp4.pps.is_empty() {
-                        mp4.pps = nalu.to_vec();
-                    }
-                }
-                5 => {
-                    is_key = true;
-                    avcc_sample.extend_from_slice(&(nalu.len() as u32).to_be_bytes());
-                    avcc_sample.extend_from_slice(nalu);
-                }
-                1 => {
-                    avcc_sample.extend_from_slice(&(nalu.len() as u32).to_be_bytes());
-                    avcc_sample.extend_from_slice(nalu);
-                }
-                _ => {}
-            }
-        }
-        if !avcc_sample.is_empty() {
-            let offset = mp4
-                .file
-                .stream_position()
-                .map_err(|e| format!("读取写入位置失败：{e}"))?;
-            if offset <= u32::MAX as u64 {
-                mp4.file
-                    .write_all(&avcc_sample)
-                    .map_err(|e| format!("写入视频帧失败：{e}"))?;
-                mp4.video_offsets.push(offset as u32);
-                mp4.video_sizes.push(avcc_sample.len() as u32);
-                if is_key {
-                    mp4.video_keyframes.push(mp4.video_offsets.len() as u32);
-                }
-            }
-        }
+        let ts_ms = mp4.started_at.elapsed().as_millis() as u64;
+        encode_and_write_video_frame(mp4, &scaled, ts_ms)?;
         Ok(json!({"ok": true, "videoFrames": mp4.video_offsets.len()}))
     }
 
     /// 结束当前录制并补写完整 WAV / MP4 索引头。
     pub fn stop(&self) -> Result<Value, String> {
-        let mut guard = self.session.lock().map_err(|_| "录制状态锁异常".to_owned())?;
+        let mut guard = self
+            .session
+            .lock()
+            .map_err(|_| "录制状态锁异常".to_owned())?;
         let Some(sess) = guard.take() else {
             return Ok(json!({"active": false}));
         };
@@ -336,9 +300,9 @@ impl CallRecorderManager {
                 (0u64, samples)
             }
             RecorderKind::Mp4(mut mp4) => {
+                finalize_mp4(&mut mp4)?;
                 let vf = mp4.video_offsets.len() as u64;
                 let aus = mp4.audio_total_samples;
-                finalize_mp4(&mut mp4, &title)?;
                 (vf, aus)
             }
         };
@@ -355,16 +319,156 @@ impl CallRecorderManager {
     }
 }
 
+fn finalize_mp4(mp4: &mut ActiveMp4) -> Result<(), String> {
+    if mp4.video_offsets.is_empty() {
+        let blank = make_blank_rgba(mp4.width as usize, mp4.height as usize);
+        let ts_ms = mp4.started_at.elapsed().as_millis() as u64;
+        encode_and_write_video_frame(mp4, &blank, ts_ms)?;
+    }
+    if let Ok(tail) = mp4.mp3_encoder.0.finish()
+        && !tail.is_empty()
+    {
+        mp4.mp3_pending.extend_from_slice(&tail);
+        let _ = drain_mp3_frames(mp4);
+    }
+    let elapsed_ms = mp4.started_at.elapsed().as_millis() as u64;
+    let tables = Mp4TrackTables {
+        width: mp4.width,
+        height: mp4.height,
+        fps: mp4.fps,
+        elapsed_ms,
+        sps: &mp4.sps,
+        pps: &mp4.pps,
+        video_offsets: &mp4.video_offsets,
+        video_sizes: &mp4.video_sizes,
+        video_timestamps_ms: &mp4.video_timestamps_ms,
+        video_keyframes: &mp4.video_keyframes,
+        audio_offsets: &mp4.audio_offsets,
+        audio_sizes: &mp4.audio_sizes,
+        audio_total_samples: mp4.audio_total_samples,
+    };
+    write_mp4_moov(&mut mp4.file, mp4.mdat_size_pos, &tables)
+}
+
+fn encode_and_write_video_frame(
+    mp4: &mut ActiveMp4,
+    scaled_rgba: &[u8],
+    ts_ms: u64,
+) -> Result<(), String> {
+    let yuv = YUVBuffer::from_rgb_source(RgbaSliceU8::new(
+        scaled_rgba,
+        (mp4.width as usize, mp4.height as usize),
+    ));
+    let bs = mp4
+        .encoder
+        .encode(&yuv)
+        .map_err(|e| format!("编码视频帧失败：{e:?}"))?;
+    let annexb = bs.to_vec();
+    let nalus = split_annexb(&annexb);
+    let mut avcc_sample = Vec::with_capacity(annexb.len() + 16);
+    let mut is_key = false;
+    for nalu in nalus {
+        if nalu.is_empty() {
+            continue;
+        }
+        match nalu[0] & 0x1F {
+            7 if mp4.sps.is_empty() => mp4.sps = nalu.to_vec(),
+            8 if mp4.pps.is_empty() => mp4.pps = nalu.to_vec(),
+            5 => {
+                is_key = true;
+                avcc_sample.extend_from_slice(&(nalu.len() as u32).to_be_bytes());
+                avcc_sample.extend_from_slice(nalu);
+            }
+            1 => {
+                avcc_sample.extend_from_slice(&(nalu.len() as u32).to_be_bytes());
+                avcc_sample.extend_from_slice(nalu);
+            }
+            _ => {}
+        }
+    }
+    if !avcc_sample.is_empty() {
+        let offset = mp4
+            .file
+            .stream_position()
+            .map_err(|e| format!("读取写入位置失败：{e}"))?;
+        if offset <= u32::MAX as u64 {
+            mp4.file
+                .write_all(&avcc_sample)
+                .map_err(|e| format!("写入视频帧失败：{e}"))?;
+            mp4.video_offsets.push(offset as u32);
+            mp4.video_sizes.push(avcc_sample.len() as u32);
+            let monotonic_ts = mp4
+                .video_timestamps_ms
+                .last()
+                .map_or(ts_ms, |&prev| ts_ms.max(prev + 1));
+            mp4.video_timestamps_ms.push(monotonic_ts);
+            if is_key {
+                mp4.video_keyframes.push(mp4.video_offsets.len() as u32);
+            }
+        }
+    }
+    Ok(())
+}
+
+fn drain_mp3_frames(mp4: &mut ActiveMp4) -> Result<(), String> {
+    let mut cursor = 0usize;
+    while cursor + 4 <= mp4.mp3_pending.len() {
+        if mp4.mp3_pending[cursor] != 0xFF || (mp4.mp3_pending[cursor + 1] & 0xFE) != 0xFA {
+            cursor += 1;
+            continue;
+        }
+        let Some(frame_len) = mp3_frame_length(&mp4.mp3_pending[cursor..cursor + 4]) else {
+            cursor += 1;
+            continue;
+        };
+        if cursor + frame_len > mp4.mp3_pending.len() {
+            break;
+        }
+        let offset = mp4
+            .file
+            .stream_position()
+            .map_err(|e| format!("读取伴音写入位置失败：{e}"))?;
+        if offset <= u32::MAX as u64 {
+            mp4.file
+                .write_all(&mp4.mp3_pending[cursor..cursor + frame_len])
+                .map_err(|e| format!("写入伴音帧失败：{e}"))?;
+            mp4.audio_offsets.push(offset as u32);
+            mp4.audio_sizes.push(frame_len as u32);
+            mp4.audio_total_samples += MP3_SAMPLES_PER_FRAME as u64;
+        }
+        cursor += frame_len;
+    }
+    if cursor > 0 {
+        mp4.mp3_pending.drain(..cursor);
+    }
+    Ok(())
+}
+
+fn mp3_frame_length(hdr: &[u8]) -> Option<usize> {
+    const BITRATES: [u32; 16] = [
+        0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 0,
+    ];
+    const SAMPLE_RATES: [u32; 4] = [44_100, 48_000, 32_000, 0];
+    let bitrate_kbps = BITRATES[((hdr[2] >> 4) & 0x0F) as usize];
+    let sample_rate = SAMPLE_RATES[((hdr[2] >> 2) & 0x03) as usize];
+    let padding = ((hdr[2] >> 1) & 0x01) as usize;
+    if bitrate_kbps == 0 || sample_rate == 0 {
+        return None;
+    }
+    Some((144 * (bitrate_kbps as usize) * 1000) / (sample_rate as usize) + padding)
+}
+
 fn normalize_to_48k_stereo(pcm: &[i16], src_rate: u32, src_channels: u16) -> Vec<i16> {
     let ch = src_channels as usize;
     let src_frames = pcm.len() / ch;
     if src_frames == 0 {
         return Vec::new();
     }
-    if src_rate == 48_000 && ch == 2 {
+    if src_rate == AUDIO_SAMPLE_RATE && ch == 2 {
         return pcm[..src_frames * 2].to_vec();
     }
-    let dst_frames = ((src_frames as u64) * 48_000 / (src_rate as u64)).max(1) as usize;
+    let dst_frames =
+        ((src_frames as u64) * (AUDIO_SAMPLE_RATE as u64) / (src_rate as u64)).max(1) as usize;
     let mut out = Vec::with_capacity(dst_frames * 2);
     for i in 0..dst_frames {
         let src_idx = ((i as u64) * (src_frames as u64) / (dst_frames as u64))
@@ -381,20 +485,8 @@ fn normalize_to_48k_stereo(pcm: &[i16], src_rate: u32, src_channels: u16) -> Vec
     out
 }
 
-fn letterbox_scale_rgba(
-    src: &[u8],
-    sw: usize,
-    sh: usize,
-    dw: usize,
-    dh: usize,
-) -> Vec<u8> {
-    let mut dst = vec![0u8; dw * dh * 4];
-    for px in dst.chunks_exact_mut(4) {
-        px[0] = 13;
-        px[1] = 20;
-        px[2] = 28;
-        px[3] = 255;
-    }
+fn letterbox_scale_rgba(src: &[u8], sw: usize, sh: usize, dw: usize, dh: usize) -> Vec<u8> {
+    let mut dst = make_blank_rgba(dw, dh);
     if sw == 0 || sh == 0 {
         return dst;
     }
@@ -415,14 +507,22 @@ fn letterbox_scale_rgba(
     dst
 }
 
+fn make_blank_rgba(dw: usize, dh: usize) -> Vec<u8> {
+    let mut dst = vec![0u8; dw * dh * 4];
+    for px in dst.as_chunks_mut::<4>().0 {
+        px[0] = 13;
+        px[1] = 20;
+        px[2] = 28;
+        px[3] = 255;
+    }
+    dst
+}
+
 fn split_annexb(data: &[u8]) -> Vec<&[u8]> {
     let mut starts = Vec::new();
     let mut i = 0;
     while i + 3 < data.len() {
-        if data[i] == 0 && data[i + 1] == 0 && data[i + 2] == 1 {
-            starts.push((i, i + 3));
-            i += 3;
-        } else if i + 4 < data.len()
+        if i + 4 < data.len()
             && data[i] == 0
             && data[i + 1] == 0
             && data[i + 2] == 0
@@ -430,6 +530,9 @@ fn split_annexb(data: &[u8]) -> Vec<&[u8]> {
         {
             starts.push((i, i + 4));
             i += 4;
+        } else if data[i] == 0 && data[i + 1] == 0 && data[i + 2] == 1 {
+            starts.push((i, i + 3));
+            i += 3;
         } else {
             i += 1;
         }
@@ -449,286 +552,6 @@ fn split_annexb(data: &[u8]) -> Vec<&[u8]> {
     out
 }
 
-fn make_box<F: FnOnce(&mut Vec<u8>)>(kind: &[u8; 4], fill: F) -> Vec<u8> {
-    let mut buf = Vec::with_capacity(64);
-    buf.extend_from_slice(&0u32.to_be_bytes());
-    buf.extend_from_slice(kind);
-    fill(&mut buf);
-    let len = buf.len() as u32;
-    buf[0..4].copy_from_slice(&len.to_be_bytes());
-    buf
-}
-
-fn make_full_box<F: FnOnce(&mut Vec<u8>)>(
-    kind: &[u8; 4],
-    version: u8,
-    flags: u32,
-    fill: F,
-) -> Vec<u8> {
-    make_box(kind, |buf| {
-        buf.push(version);
-        buf.push(((flags >> 16) & 0xFF) as u8);
-        buf.push(((flags >> 8) & 0xFF) as u8);
-        buf.push((flags & 0xFF) as u8);
-        fill(buf);
-    })
-}
-
-fn finalize_mp4(mp4: &mut ActiveMp4, _title: &str) -> Result<(), String> {
-    mp4.file.flush().map_err(|e| format!("刷新视频数据失败：{e}"))?;
-    let mdat_end = mp4
-        .file
-        .stream_position()
-        .map_err(|e| format!("读取文件尾位置失败：{e}"))?;
-    let mdat_total = (mdat_end - mp4.mdat_size_pos).min(u32::MAX as u64) as u32;
-    mp4.file
-        .seek(SeekFrom::Start(mp4.mdat_size_pos))
-        .and_then(|_| mp4.file.write_all(&mdat_total.to_be_bytes()))
-        .and_then(|_| mp4.file.seek(SeekFrom::Start(mdat_end)))
-        .map_err(|e| format!("回写数据段长度失败：{e}"))?;
-
-    let video_timescale = 90_000u32;
-    let frame_delta = (video_timescale / mp4.fps.max(1)).max(1);
-    let video_dur_ms = (mp4.video_offsets.len() as u64) * 1000 / (mp4.fps.max(1) as u64);
-    let audio_dur_ms = mp4.audio_total_samples * 1000 / (mp4.audio_sample_rate.max(1) as u64);
-    let movie_dur_ms = video_dur_ms.max(audio_dur_ms).max(1000) as u32;
-
-    let moov = make_box(b"moov", |buf| {
-        buf.extend_from_slice(&make_full_box(b"mvhd", 0, 0, |b| {
-            b.extend_from_slice(&0u32.to_be_bytes()); // creation
-            b.extend_from_slice(&0u32.to_be_bytes()); // modification
-            b.extend_from_slice(&1000u32.to_be_bytes()); // timescale = 1000
-            b.extend_from_slice(&movie_dur_ms.to_be_bytes());
-            b.extend_from_slice(&0x0001_0000u32.to_be_bytes()); // rate 1.0
-            b.extend_from_slice(&0x0100u16.to_be_bytes()); // volume 1.0
-            b.extend_from_slice(&[0u8; 10]);
-            for &m in &[0x0001_0000u32, 0, 0, 0, 0x0001_0000, 0, 0, 0, 0x4000_0000] {
-                b.extend_from_slice(&m.to_be_bytes());
-            }
-            b.extend_from_slice(&[0u8; 24]);
-            b.extend_from_slice(&3u32.to_be_bytes()); // next track id
-        }));
-        if !mp4.video_offsets.is_empty() && !mp4.sps.is_empty() && !mp4.pps.is_empty() {
-            buf.extend_from_slice(&build_video_trak(mp4, video_timescale, frame_delta, movie_dur_ms));
-        }
-        if !mp4.audio_offsets.is_empty() {
-            buf.extend_from_slice(&build_audio_trak(mp4, movie_dur_ms));
-        }
-    });
-
-    mp4.file
-        .write_all(&moov)
-        .and_then(|_| mp4.file.flush())
-        .map_err(|e| format!("写入视频索引头失败：{e}"))?;
-    Ok(())
-}
-
-fn build_video_trak(mp4: &ActiveMp4, timescale: u32, delta: u32, movie_dur_ms: u32) -> Vec<u8> {
-    let media_dur = (mp4.video_offsets.len() as u32).saturating_mul(delta);
-    make_box(b"trak", |buf| {
-        buf.extend_from_slice(&make_full_box(b"tkhd", 0, 3, |b| {
-            b.extend_from_slice(&0u32.to_be_bytes());
-            b.extend_from_slice(&0u32.to_be_bytes());
-            b.extend_from_slice(&1u32.to_be_bytes()); // track_id = 1
-            b.extend_from_slice(&0u32.to_be_bytes());
-            b.extend_from_slice(&movie_dur_ms.to_be_bytes());
-            b.extend_from_slice(&[0u8; 8]);
-            b.extend_from_slice(&0u16.to_be_bytes());
-            b.extend_from_slice(&0u16.to_be_bytes());
-            b.extend_from_slice(&0u16.to_be_bytes());
-            b.extend_from_slice(&0u16.to_be_bytes());
-            for &m in &[0x0001_0000u32, 0, 0, 0, 0x0001_0000, 0, 0, 0, 0x4000_0000] {
-                b.extend_from_slice(&m.to_be_bytes());
-            }
-            b.extend_from_slice(&(mp4.width << 16).to_be_bytes());
-            b.extend_from_slice(&(mp4.height << 16).to_be_bytes());
-        }));
-        buf.extend_from_slice(&make_box(b"mdia", |b| {
-            b.extend_from_slice(&make_full_box(b"mdhd", 0, 0, |m| {
-                m.extend_from_slice(&0u32.to_be_bytes());
-                m.extend_from_slice(&0u32.to_be_bytes());
-                m.extend_from_slice(&timescale.to_be_bytes());
-                m.extend_from_slice(&media_dur.to_be_bytes());
-                m.extend_from_slice(&0x55C4u16.to_be_bytes());
-                m.extend_from_slice(&0u16.to_be_bytes());
-            }));
-            b.extend_from_slice(&make_full_box(b"hdlr", 0, 0, |h| {
-                h.extend_from_slice(&0u32.to_be_bytes());
-                h.extend_from_slice(b"vide");
-                h.extend_from_slice(&[0u8; 12]);
-                h.extend_from_slice(b"VideoHandler\0");
-            }));
-            b.extend_from_slice(&make_box(b"minf", |minf| {
-                minf.extend_from_slice(&make_full_box(b"vmhd", 0, 1, |v| {
-                    v.extend_from_slice(&[0u8; 8]);
-                }));
-                minf.extend_from_slice(&make_dinf());
-                minf.extend_from_slice(&make_box(b"stbl", |stbl| {
-                    let avcc = make_box(b"avcC", |c| {
-                        c.push(1);
-                        c.push(*mp4.sps.get(1).unwrap_or(&0x42));
-                        c.push(*mp4.sps.get(2).unwrap_or(&0x00));
-                        c.push(*mp4.sps.get(3).unwrap_or(&0x1F));
-                        c.push(0xFF);
-                        c.push(0xE1);
-                        c.extend_from_slice(&(mp4.sps.len() as u16).to_be_bytes());
-                        c.extend_from_slice(&mp4.sps);
-                        c.push(1);
-                        c.extend_from_slice(&(mp4.pps.len() as u16).to_be_bytes());
-                        c.extend_from_slice(&mp4.pps);
-                    });
-                    let avc1 = make_box(b"avc1", |a| {
-                        a.extend_from_slice(&[0u8; 6]);
-                        a.extend_from_slice(&1u16.to_be_bytes());
-                        a.extend_from_slice(&[0u8; 16]);
-                        a.extend_from_slice(&(mp4.width as u16).to_be_bytes());
-                        a.extend_from_slice(&(mp4.height as u16).to_be_bytes());
-                        a.extend_from_slice(&0x0048_0000u32.to_be_bytes());
-                        a.extend_from_slice(&0x0048_0000u32.to_be_bytes());
-                        a.extend_from_slice(&0u32.to_be_bytes());
-                        a.extend_from_slice(&1u16.to_be_bytes());
-                        a.extend_from_slice(&[0u8; 32]);
-                        a.extend_from_slice(&0x0018u16.to_be_bytes());
-                        a.extend_from_slice(&0xFFFFu16.to_be_bytes());
-                        a.extend_from_slice(&avcc);
-                    });
-                    stbl.extend_from_slice(&make_full_box(b"stsd", 0, 0, |s| {
-                        s.extend_from_slice(&1u32.to_be_bytes());
-                        s.extend_from_slice(&avc1);
-                    }));
-                    stbl.extend_from_slice(&make_full_box(b"stts", 0, 0, |s| {
-                        s.extend_from_slice(&1u32.to_be_bytes());
-                        s.extend_from_slice(&(mp4.video_offsets.len() as u32).to_be_bytes());
-                        s.extend_from_slice(&delta.to_be_bytes());
-                    }));
-                    if !mp4.video_keyframes.is_empty() {
-                        stbl.extend_from_slice(&make_full_box(b"stss", 0, 0, |s| {
-                            s.extend_from_slice(&(mp4.video_keyframes.len() as u32).to_be_bytes());
-                            for &k in &mp4.video_keyframes {
-                                s.extend_from_slice(&k.to_be_bytes());
-                            }
-                        }));
-                    }
-                    stbl.extend_from_slice(&make_full_box(b"stsc", 0, 0, |s| {
-                        s.extend_from_slice(&1u32.to_be_bytes());
-                        s.extend_from_slice(&1u32.to_be_bytes());
-                        s.extend_from_slice(&1u32.to_be_bytes());
-                        s.extend_from_slice(&1u32.to_be_bytes());
-                    }));
-                    stbl.extend_from_slice(&make_full_box(b"stsz", 0, 0, |s| {
-                        s.extend_from_slice(&0u32.to_be_bytes());
-                        s.extend_from_slice(&(mp4.video_sizes.len() as u32).to_be_bytes());
-                        for &sz in &mp4.video_sizes {
-                            s.extend_from_slice(&sz.to_be_bytes());
-                        }
-                    }));
-                    stbl.extend_from_slice(&make_full_box(b"stco", 0, 0, |s| {
-                        s.extend_from_slice(&(mp4.video_offsets.len() as u32).to_be_bytes());
-                        for &off in &mp4.video_offsets {
-                            s.extend_from_slice(&off.to_be_bytes());
-                        }
-                    }));
-                }));
-            }));
-        }));
-    })
-}
-
-fn build_audio_trak(mp4: &ActiveMp4, movie_dur_ms: u32) -> Vec<u8> {
-    let media_dur = mp4.audio_total_samples.min(u32::MAX as u64) as u32;
-    let frame_bytes = (mp4.audio_channels as u32) * 2;
-    make_box(b"trak", |buf| {
-        buf.extend_from_slice(&make_full_box(b"tkhd", 0, 3, |b| {
-            b.extend_from_slice(&0u32.to_be_bytes());
-            b.extend_from_slice(&0u32.to_be_bytes());
-            b.extend_from_slice(&2u32.to_be_bytes()); // track_id = 2
-            b.extend_from_slice(&0u32.to_be_bytes());
-            b.extend_from_slice(&movie_dur_ms.to_be_bytes());
-            b.extend_from_slice(&[0u8; 8]);
-            b.extend_from_slice(&0u16.to_be_bytes());
-            b.extend_from_slice(&0u16.to_be_bytes());
-            b.extend_from_slice(&0x0100u16.to_be_bytes()); // volume 1.0
-            b.extend_from_slice(&0u16.to_be_bytes());
-            for &m in &[0x0001_0000u32, 0, 0, 0, 0x0001_0000, 0, 0, 0, 0x4000_0000] {
-                b.extend_from_slice(&m.to_be_bytes());
-            }
-            b.extend_from_slice(&0u32.to_be_bytes());
-            b.extend_from_slice(&0u32.to_be_bytes());
-        }));
-        buf.extend_from_slice(&make_box(b"mdia", |b| {
-            b.extend_from_slice(&make_full_box(b"mdhd", 0, 0, |m| {
-                m.extend_from_slice(&0u32.to_be_bytes());
-                m.extend_from_slice(&0u32.to_be_bytes());
-                m.extend_from_slice(&mp4.audio_sample_rate.to_be_bytes());
-                m.extend_from_slice(&media_dur.to_be_bytes());
-                m.extend_from_slice(&0x55C4u16.to_be_bytes());
-                m.extend_from_slice(&0u16.to_be_bytes());
-            }));
-            b.extend_from_slice(&make_full_box(b"hdlr", 0, 0, |h| {
-                h.extend_from_slice(&0u32.to_be_bytes());
-                h.extend_from_slice(b"soun");
-                h.extend_from_slice(&[0u8; 12]);
-                h.extend_from_slice(b"SoundHandler\0");
-            }));
-            b.extend_from_slice(&make_box(b"minf", |minf| {
-                minf.extend_from_slice(&make_full_box(b"smhd", 0, 0, |v| {
-                    v.extend_from_slice(&[0u8; 4]);
-                }));
-                minf.extend_from_slice(&make_dinf());
-                minf.extend_from_slice(&make_box(b"stbl", |stbl| {
-                    // sowt = 16-bit little-endian signed PCM
-                    let sowt = make_box(b"sowt", |a| {
-                        a.extend_from_slice(&[0u8; 6]);
-                        a.extend_from_slice(&1u16.to_be_bytes());
-                        a.extend_from_slice(&[0u8; 8]);
-                        a.extend_from_slice(&mp4.audio_channels.to_be_bytes());
-                        a.extend_from_slice(&16u16.to_be_bytes());
-                        a.extend_from_slice(&0u16.to_be_bytes());
-                        a.extend_from_slice(&0u16.to_be_bytes());
-                        a.extend_from_slice(&(mp4.audio_sample_rate << 16).to_be_bytes());
-                    });
-                    stbl.extend_from_slice(&make_full_box(b"stsd", 0, 0, |s| {
-                        s.extend_from_slice(&1u32.to_be_bytes());
-                        s.extend_from_slice(&sowt);
-                    }));
-                    stbl.extend_from_slice(&make_full_box(b"stts", 0, 0, |s| {
-                        s.extend_from_slice(&1u32.to_be_bytes());
-                        s.extend_from_slice(&media_dur.to_be_bytes());
-                        s.extend_from_slice(&1u32.to_be_bytes());
-                    }));
-                    stbl.extend_from_slice(&make_full_box(b"stsc", 0, 0, |s| {
-                        s.extend_from_slice(&(mp4.audio_chunk_samples.len() as u32).to_be_bytes());
-                        for (idx, &count) in mp4.audio_chunk_samples.iter().enumerate() {
-                            s.extend_from_slice(&((idx + 1) as u32).to_be_bytes());
-                            s.extend_from_slice(&count.to_be_bytes());
-                            s.extend_from_slice(&1u32.to_be_bytes());
-                        }
-                    }));
-                    stbl.extend_from_slice(&make_full_box(b"stsz", 0, 0, |s| {
-                        s.extend_from_slice(&frame_bytes.to_be_bytes());
-                        s.extend_from_slice(&media_dur.to_be_bytes());
-                    }));
-                    stbl.extend_from_slice(&make_full_box(b"stco", 0, 0, |s| {
-                        s.extend_from_slice(&(mp4.audio_offsets.len() as u32).to_be_bytes());
-                        for &off in &mp4.audio_offsets {
-                            s.extend_from_slice(&off.to_be_bytes());
-                        }
-                    }));
-                }));
-            }));
-        }));
-    })
-}
-
-fn make_dinf() -> Vec<u8> {
-    make_box(b"dinf", |d| {
-        d.extend_from_slice(&make_full_box(b"dref", 0, 0, |r| {
-            r.extend_from_slice(&1u32.to_be_bytes());
-            r.extend_from_slice(&make_full_box(b"url ", 0, 1, |_| {}));
-        }));
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -738,12 +561,11 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("yh_rec_test_{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
 
-        // 1. WAV audio recording
         let wav_path = dir.join("call.wav");
         let mgr = CallRecorderManager::new();
         mgr.start(wav_path.to_str().unwrap(), "会议录音", false, true, 15)
             .unwrap();
-        let pcm = vec![1000i16; 4800];
+        let pcm = vec![1000i16; 9600];
         mgr.push_audio_pcm(&pcm, 48000, 2).unwrap();
         let res = mgr.stop().unwrap();
         assert!(res["bytes"].as_u64().unwrap() > 44);
@@ -751,9 +573,8 @@ mod tests {
         assert_eq!(&raw_wav[0..4], b"RIFF");
         assert_eq!(&raw_wav[8..12], b"WAVE");
 
-        // 2. MP4 video+audio recording
         let mp4_path = dir.join("call.mp4");
-        mgr.start(mp4_path.to_str().unwrap(), "视频会议", true, true, 15)
+        mgr.start(mp4_path.to_str().unwrap(), "视频会议", true, true, 10)
             .unwrap();
         let rgba = vec![80u8; 64 * 64 * 4];
         mgr.push_video_rgba(&rgba, 64, 64).unwrap();
@@ -761,12 +582,22 @@ mod tests {
         mgr.push_audio_pcm(&pcm, 48000, 2).unwrap();
         let mp4_res = mgr.stop().unwrap();
         assert_eq!(mp4_res["videoFrames"].as_u64().unwrap(), 2);
+        assert!(mp4_res["audioSamples"].as_u64().unwrap() >= MP3_SAMPLES_PER_FRAME as u64);
         assert!(mp4_res["bytes"].as_u64().unwrap() > 500);
         let raw_mp4 = std::fs::read(&mp4_path).unwrap();
         assert_eq!(&raw_mp4[4..8], b"ftyp");
         assert!(raw_mp4.windows(4).any(|w| w == b"moov"));
         assert!(raw_mp4.windows(4).any(|w| w == b"avc1"));
-        assert!(raw_mp4.windows(4).any(|w| w == b"sowt"));
+        assert!(raw_mp4.windows(4).any(|w| w == b"mp4a"));
+        assert!(raw_mp4.windows(4).any(|w| w == b"esds"));
+
+        let short_mp4 = dir.join("short.mp4");
+        mgr.start(short_mp4.to_str().unwrap(), "极短录制", true, false, 10)
+            .unwrap();
+        let short_res = mgr.stop().unwrap();
+        assert_eq!(short_res["videoFrames"].as_u64().unwrap(), 1);
+        let short_bytes = std::fs::read(&short_mp4).unwrap();
+        assert!(short_bytes.windows(4).any(|w| w == b"avc1"));
 
         let _ = std::fs::remove_dir_all(&dir);
     }

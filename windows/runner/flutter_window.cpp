@@ -421,6 +421,7 @@ void FlutterWindow::RegisterLiveNativeChannel() {
         if (method == "startRtmpBridge") {
           int port = 0;
           std::string chat_id;
+          bool audio_only = false;
           if (const auto* map =
                   std::get_if<flutter::EncodableMap>(call.arguments())) {
             const auto pit = map->find(flutter::EncodableValue("port"));
@@ -432,13 +433,19 @@ void FlutterWindow::RegisterLiveNativeChannel() {
               }
             }
             chat_id = ReadStringArg(*map, "chatId", "");
+            const auto ao = map->find(flutter::EncodableValue("audioOnly"));
+            if (ao != map->end()) {
+              if (const auto* bv = std::get_if<bool>(&ao->second)) {
+                audio_only = *bv;
+              }
+            }
           }
           if (port <= 0 || port > 65535) {
             result->Success(flutter::EncodableValue(""));
             return;
           }
-          const std::string hwnd =
-              rtmp_bridge_.Start(static_cast<uint16_t>(port), chat_id);
+          const std::string hwnd = rtmp_bridge_.Start(
+              static_cast<uint16_t>(port), chat_id, audio_only);
           result->Success(flutter::EncodableValue(hwnd));
           return;
         }

@@ -93,6 +93,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
 
   uint16_t rtmp_bridge_port = 0;
   std::string rtmp_bridge_chat;
+  bool rtmp_bridge_audio_only = false;
   for (const auto& arg : command_line_arguments) {
     if (arg.rfind("--rtmp-bridge=", 0) == 0) {
       try {
@@ -103,10 +104,13 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
       } catch (...) {}
     } else if (arg.rfind("--chat=", 0) == 0) {
       rtmp_bridge_chat = arg.substr(7);
+    } else if (arg == "--audio-only") {
+      rtmp_bridge_audio_only = true;
     }
   }
   if (rtmp_bridge_port > 0) {
-    const int code = RunRtmpBridgeHelper(rtmp_bridge_port, rtmp_bridge_chat);
+    const int code = RunRtmpBridgeHelper(rtmp_bridge_port, rtmp_bridge_chat,
+                                         rtmp_bridge_audio_only);
     ::OleUninitialize();
     return code;
   }
