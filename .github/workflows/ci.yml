@@ -98,9 +98,21 @@ jobs:
           cache: true
 
       - name: Build Android debug APK
+        env:
+          GRADLE_OPTS: "-Dorg.gradle.workers.max=2 -Dorg.gradle.internal.http.connectionTimeout=60000 -Dorg.gradle.internal.http.socketTimeout=60000"
         run: |
+          set -euo pipefail
           flutter pub get --enforce-lockfile
-          flutter build apk --debug --no-pub
+          for attempt in 1 2 3; do
+            if flutter build apk --debug --no-pub; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              exit 1
+            fi
+            echo "::warning::Android debug build failed on attempt $attempt, retrying in 15s..."
+            sleep 15
+          done
           mkdir -p artifacts
           cp build/app/outputs/flutter-apk/app-debug.apk "artifacts/${APP_NAME}-android-debug.apk"
 
@@ -213,9 +225,11 @@ jobs:
 
       - name: Build macOS and unsigned iOS debug
         run: |
+          set -euo pipefail
           flutter config --enable-macos-desktop
           flutter pub get --enforce-lockfile
           flutter build macos --debug --no-pub
+          IPHONEOS_DEPLOYMENT_TARGET=13.0 cargo build --manifest-path rust/Cargo.toml --target aarch64-apple-ios --release --locked --jobs 4
           flutter build ios --debug --no-codesign --no-pub
           mkdir -p artifacts
           MACOS_APP="$(find build/macos/Build/Products/Debug -maxdepth 1 -name '*.app' -print -quit)"

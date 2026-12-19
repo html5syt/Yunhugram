@@ -122,11 +122,23 @@ jobs:
           echo "ANDROID_KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
 
       - name: Build signed Android APK
+        env:
+          GRADLE_OPTS: "-Dorg.gradle.workers.max=2 -Dorg.gradle.internal.http.connectionTimeout=60000 -Dorg.gradle.internal.http.socketTimeout=60000"
         run: |
+          set -euo pipefail
           VERSION='${{ needs.release_metadata.outputs.app_version }}'
           BUILD_NAME='${{ needs.release_metadata.outputs.version }}'
           flutter pub get --enforce-lockfile
-          flutter build apk --release --no-pub --build-name="$BUILD_NAME" --dart-define=APP_VERSION="$VERSION"
+          for attempt in 1 2 3; do
+            if flutter build apk --release --no-pub --build-name="$BUILD_NAME" --dart-define=APP_VERSION="$VERSION"; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              exit 1
+            fi
+            echo "::warning::Android release build failed on attempt $attempt, retrying in 15s..."
+            sleep 15
+          done
           SIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)"
           "$SIGNER" verify --verbose build/app/outputs/flutter-apk/app-release.apk
           mkdir -p artifacts
@@ -254,11 +266,13 @@ jobs:
 
       - name: Build macOS release and unsigned iOS
         run: |
+          set -euo pipefail
           VERSION='${{ needs.release_metadata.outputs.app_version }}'
           BUILD_NAME='${{ needs.release_metadata.outputs.version }}'
           flutter config --enable-macos-desktop
           flutter pub get --enforce-lockfile
           flutter build macos --release --no-pub --build-name="$BUILD_NAME" --dart-define=APP_VERSION="$VERSION"
+          IPHONEOS_DEPLOYMENT_TARGET=13.0 cargo build --manifest-path rust/Cargo.toml --target aarch64-apple-ios --release --locked --jobs 4
           flutter build ios --release --no-codesign --no-pub --build-name="$BUILD_NAME" --dart-define=APP_VERSION="$VERSION"
           mkdir -p artifacts
           MACOS_APP="$(find build/macos/Build/Products/Release -maxdepth 1 -name '*.app' -print -quit)"

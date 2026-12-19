@@ -22,6 +22,10 @@ Future<void> main(List<String> args) async {
     if (input.config.code.targetOS == OS.android) {
       // Android 15+ 的 16 KB 内存页设备需要共享库按 16 KB 对齐。
       environment['RUSTFLAGS'] = '-C link-arg=-Wl,-z,max-page-size=16384';
+    } else if (input.config.code.targetOS == OS.iOS) {
+      environment['IPHONEOS_DEPLOYMENT_TARGET'] = '13.0';
+    } else if (input.config.code.targetOS == OS.macOS) {
+      environment['MACOSX_DEPLOYMENT_TARGET'] = '10.15';
     }
     await RustBuilder(
       assetName: 'core/bindings.dart',
