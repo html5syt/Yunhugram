@@ -119,8 +119,7 @@ jobs:
           umask 077
           KEYSTORE_PATH="$RUNNER_TEMP/yunhugram-release.jks"
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
-          printf 'ANDROID_KEYSTORE_PATH=%s
-' "$KEYSTORE_PATH" >> "$GITHUB_ENV"
+          echo "ANDROID_KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
 
       - name: Build signed Android APK
         run: |
