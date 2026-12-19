@@ -170,13 +170,12 @@ impl Engine {
                         },
                     )
                 } else {
-                    let text_kind = if args["contentType"].as_i64() == Some(3)
-                        || args["markdown"] == true
-                    {
-                        3
-                    } else {
-                        1
-                    };
+                    let text_kind =
+                        if args["contentType"].as_i64() == Some(3) || args["markdown"] == true {
+                            3
+                        } else {
+                            1
+                        };
                     (
                         text_kind,
                         MessageContent {
@@ -358,8 +357,14 @@ impl Engine {
                     return Ok(json!({"list": [], "hasMore": false, "nextTime": 0}));
                 }
                 let size = args["size"].as_i64().unwrap_or(30).clamp(1, 50);
-                let time = args["time"].as_i64().filter(|&t| t > 0).unwrap_or(9_999_999_999_999);
-                let kind_filter = args["type"].as_str().filter(|s| !s.is_empty()).unwrap_or("all");
+                let time = args["time"]
+                    .as_i64()
+                    .filter(|&t| t > 0)
+                    .unwrap_or(9_999_999_999_999);
+                let kind_filter = args["type"]
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("all");
                 let direction = args["direction"].as_i64().unwrap_or(1);
                 let data = self
                     .net
@@ -380,13 +385,13 @@ impl Engine {
                 let list = data["list"].as_array().cloned().unwrap_or_default();
                 let mut min_time: Option<i64> = None;
                 for item in &list {
-                    if let Some(ts) = item["time"].as_i64() {
-                        if ts > 0 {
-                            min_time = Some(match min_time {
-                                Some(cur) => cur.min(ts),
-                                None => ts,
-                            });
-                        }
+                    if let Some(ts) = item["time"].as_i64()
+                        && ts > 0
+                    {
+                        min_time = Some(match min_time {
+                            Some(cur) => cur.min(ts),
+                            None => ts,
+                        });
                     }
                 }
                 let has_more = (list.len() as i64) >= size && min_time.is_some();

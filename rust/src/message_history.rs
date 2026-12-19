@@ -120,7 +120,6 @@ impl History {
         fs::rename(temp, path).map_err(storage)
     }
 
-
     fn enrich_recalled(&self, kind: i32, id: &str, messages: &mut [MessageData]) -> Result<()> {
         let Some(existing) = self.read(kind, id)? else {
             return Ok(());
@@ -131,10 +130,10 @@ impl History {
             .map(|m| (m.msg_id.as_str(), m))
             .collect();
         for message in messages.iter_mut() {
-            if message.recall_timestamp > 0 {
-                if let Some(prev) = known.get(message.msg_id.as_str()) {
-                    preserve_recalled_content(message, prev);
-                }
+            if message.recall_timestamp > 0
+                && let Some(prev) = known.get(message.msg_id.as_str())
+            {
+                preserve_recalled_content(message, prev);
             }
         }
         Ok(())
@@ -245,7 +244,6 @@ fn hash(id: &str) -> String {
         .map(|b| format!("{b:02x}"))
         .collect()
 }
-
 
 fn has_visible_content(content: &crate::protocol::MessageContent) -> bool {
     !content.text.is_empty()
@@ -426,7 +424,6 @@ impl Engine {
         .await
     }
 
-
     pub async fn enrich_recalled_messages(
         &self,
         kind: i32,
@@ -573,13 +570,18 @@ mod tests {
         record_ws_push_message(&cache_dir, owner, "recall_message", &recall, true).unwrap();
 
         let root = dir.join("message-history").join(hash(owner));
-        let history = History { root: root.clone(), owner: owner.into() };
+        let history = History {
+            root: root.clone(),
+            owner: owner.into(),
+        };
         let mut server_stub = vec![MessageData {
             msg_id: "m_bg_1".into(),
             recall_timestamp: 1_700_000_005_000,
             ..Default::default()
         }];
-        history.enrich_recalled(2, "group_999", &mut server_stub).unwrap();
+        history
+            .enrich_recalled(2, "group_999", &mut server_stub)
+            .unwrap();
         assert_eq!(
             server_stub[0].content.as_ref().unwrap().text,
             "这是一条未打开群里的撤回测试消息"

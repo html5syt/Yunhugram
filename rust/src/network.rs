@@ -176,7 +176,10 @@ impl Network {
                     let end = (offset + CHUNK).min(buf.len());
                     let slice = buf[offset..end].to_vec();
                     cb(end as u64, total);
-                    Some((std::result::Result::<Vec<u8>, std::io::Error>::Ok(slice), (buf, end, cb)))
+                    Some((
+                        std::result::Result::<Vec<u8>, std::io::Error>::Ok(slice),
+                        (buf, end, cb),
+                    ))
                 },
             );
             request

@@ -45,7 +45,11 @@ impl Engine {
             "getGroupLiveRooms" => {
                 let group_id = required(args, "chatId")?;
                 self.net
-                    .json("v1/group/live-room", &self.token, json!({"groupId": group_id}))
+                    .json(
+                        "v1/group/live-room",
+                        &self.token,
+                        json!({"groupId": group_id}),
+                    )
                     .await
             }
             "joinLiveRoom" => {
@@ -207,7 +211,11 @@ impl Engine {
             "getLiveStreamInfo" => {
                 let room_id = required(args, "roomId")?;
                 self.net
-                    .json("v1/live/stream-info", &self.token, json!({"roomId": room_id}))
+                    .json(
+                        "v1/live/stream-info",
+                        &self.token,
+                        json!({"roomId": room_id}),
+                    )
                     .await
             }
             "rtmpRegisterRoom" => {

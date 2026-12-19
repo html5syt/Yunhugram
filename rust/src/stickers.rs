@@ -26,7 +26,10 @@ impl Engine {
     pub async fn sticker_command(&mut self, kind: &str, args: &Value) -> Result<Value> {
         match kind {
             "getExpressions" => {
-                let data = self.net.json("v1/expression/list", &self.token, json!({})).await?;
+                let data = self
+                    .net
+                    .json("v1/expression/list", &self.token, json!({}))
+                    .await?;
                 let items = data["expression"]
                     .as_array()
                     .map(|arr| {
@@ -77,10 +80,7 @@ impl Engine {
                     .ok_or_else(|| CoreError::new("request", "聊天对象类别无效"))?
                     as i32;
                 let image = required(args, "image")?.to_owned();
-                let expression_id = args["expressionId"]
-                    .as_str()
-                    .unwrap_or_default()
-                    .to_owned();
+                let expression_id = args["expressionId"].as_str().unwrap_or_default().to_owned();
                 let sticker_item_id = args["stickerItemId"].as_i64().unwrap_or(0);
                 let sticker_pack_id = args["stickerPackId"].as_i64().unwrap_or(0);
                 let msg_id = uuid::Uuid::new_v4().simple().to_string();

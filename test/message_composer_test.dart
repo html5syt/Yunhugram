@@ -282,6 +282,7 @@ void main() {
     final drag = await tester.startGesture(
       tester.getCenter(viewport) - const Offset(0, 80),
     );
+    await drag.moveBy(const Offset(0, 20));
     await drag.moveBy(const Offset(0, 38));
     await tester.pump();
     expect(tester.getRect(newest).bottom, greaterThan(multipleLines.top));

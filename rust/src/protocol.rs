@@ -73,7 +73,8 @@ mod tests {
         let fr_req = FriendRequestListRequest {
             pagination: Some(RequestPagination { size: 20, page: 1 }),
         };
-        let fr_decoded = FriendRequestListRequest::decode(fr_req.encode_to_vec().as_slice()).unwrap();
+        let fr_decoded =
+            FriendRequestListRequest::decode(fr_req.encode_to_vec().as_slice()).unwrap();
         assert_eq!(fr_decoded.pagination.unwrap().size, 20);
 
         // FriendRequestItem: field 21 = ignore

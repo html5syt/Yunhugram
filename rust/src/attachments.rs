@@ -63,11 +63,10 @@ pub async fn prepare(engine: &Engine, args: &Value) -> Result<(i32, MessageConte
             let mut last_percent = u64::MAX;
             let mut last_sent = 0u64;
             Box::new(move |sent: u64, total: u64| {
-                let percent = if total == 0 {
-                    100
-                } else {
-                    (sent.saturating_mul(100) / total).min(100)
-                };
+                let percent = sent
+                    .saturating_mul(100)
+                    .checked_div(total)
+                    .map_or(100, |v| v.min(100));
                 if sent == 0
                     || sent >= total
                     || percent != last_percent
@@ -88,15 +87,8 @@ pub async fn prepare(engine: &Engine, args: &Value) -> Result<(i32, MessageConte
                 }
             }) as Box<dyn FnMut(u64, u64) + Send>
         });
-    let key = upload_with_progress(
-        &engine.net,
-        &engine.token,
-        grant,
-        bytes,
-        ext,
-        progress_cb,
-    )
-    .await?;
+    let key =
+        upload_with_progress(&engine.net, &engine.token, grant, bytes, ext, progress_cb).await?;
     let mut content = MessageContent::default();
     match kind {
         "image" => content.image_url = key,
@@ -146,7 +138,6 @@ fn read_local(path: &str) -> Result<(Vec<u8>, String)> {
     Ok((bytes, name.into()))
 }
 
-
 fn detect_audio_ext<'a>(bytes: &[u8], extension: &'a str) -> Option<&'a str> {
     if bytes.get(4..8) == Some(b"ftyp") {
         return Some("m4a");
@@ -174,8 +165,14 @@ mod tests {
 
     #[test]
     fn recognizes_common_recorded_audio_formats() {
-        assert_eq!(detect_audio_ext(b"\x00\x00\x00\x18ftypM4A ", "m4a"), Some("m4a"));
-        assert_eq!(detect_audio_ext(b"RIFF\x24\x00\x00\x00WAVEfmt ", "wav"), Some("wav"));
+        assert_eq!(
+            detect_audio_ext(b"\x00\x00\x00\x18ftypM4A ", "m4a"),
+            Some("m4a")
+        );
+        assert_eq!(
+            detect_audio_ext(b"RIFF\x24\x00\x00\x00WAVEfmt ", "wav"),
+            Some("wav")
+        );
         assert_eq!(detect_audio_ext(b"OggS\x00\x02", "ogg"), Some("ogg"));
         assert_eq!(detect_audio_ext(b"ID3\x04\x00", "mp3"), Some("mp3"));
         assert_eq!(detect_audio_ext(b"nope", "txt"), None);

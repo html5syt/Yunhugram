@@ -257,7 +257,10 @@ mod tests {
                 .text,
             "你好"
         );
-        assert_eq!(SendMessage::decode(bytes.as_slice()).unwrap().parent_id, "p1");
+        assert_eq!(
+            SendMessage::decode(bytes.as_slice()).unwrap().parent_id,
+            "p1"
+        );
         let recall = RecallMessage {
             msg_id: vec!["m1".into()],
             chat_id: "c".into(),

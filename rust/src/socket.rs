@@ -1,5 +1,9 @@
 //! 云湖 WebSocket 登录、连接保活与自动重连；更新通过共享队列返回 Dart。
-use crate::{message_history, network::WS_URL, protocol::{MsgInput, WsPushMessage, WsWrapper}};
+use crate::{
+    message_history,
+    network::WS_URL,
+    protocol::{MsgInput, WsPushMessage, WsWrapper},
+};
 use futures_util::{SinkExt, StreamExt};
 use prost::Message;
 use serde_json::{Value, json};
@@ -11,7 +15,10 @@ use std::{
     },
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
-use tokio::{sync::{Notify, mpsc}, task::JoinHandle};
+use tokio::{
+    sync::{Notify, mpsc},
+    task::JoinHandle,
+};
 use tokio_tungstenite::{connect_async, tungstenite::Message as Frame};
 
 pub type Updates = Arc<Mutex<VecDeque<Value>>>;
@@ -55,10 +62,13 @@ impl Timeouts {
     }
 }
 
+type ActiveRetry = Arc<Mutex<Option<(u64, Arc<Notify>)>>>;
+type ActiveOutgoing = Arc<Mutex<Option<(u64, String, mpsc::UnboundedSender<String>)>>>;
+
 /// 连接控制不进入 HTTP 队列，且只作用于发起请求的会话。
 #[derive(Clone, Default)]
 pub struct RetryControl {
-    active: Arc<Mutex<Option<(u64, Arc<Notify>)>>>,
+    active: ActiveRetry,
 }
 
 impl RetryControl {
@@ -73,11 +83,11 @@ impl RetryControl {
     }
 
     pub fn retry_now(&self, generation: u64) {
-        if let Some((current, retry)) = &*self.active.lock().unwrap() {
-            if *current == generation {
-                // 不保留通知，避免已开始的连接被重复点击打断。
-                retry.notify_waiters();
-            }
+        if let Some((current, retry)) = &*self.active.lock().unwrap()
+            && *current == generation
+        {
+            // 不保留通知，避免已开始的连接被重复点击打断。
+            retry.notify_waiters();
         }
     }
 }
@@ -85,7 +95,7 @@ impl RetryControl {
 /// 供实时草稿等低延迟控制消息直接写入 WebSocket 发送队列，避免被 HTTP 请求排队阻塞。
 #[derive(Clone, Default)]
 pub struct SocketSender {
-    active: Arc<Mutex<Option<(u64, String, mpsc::UnboundedSender<String>)>>>,
+    active: ActiveOutgoing,
 }
 
 impl SocketSender {
@@ -146,6 +156,7 @@ impl Drop for Connection {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn start(
     queue: Updates,
     user_id: String,
@@ -160,11 +171,22 @@ pub fn start(
 ) -> Connection {
     let (outgoing, rx) = mpsc::unbounded_channel();
     let task = tokio::spawn(run(
-        queue, user_id, token, device, platform, cache_dir, anti_recall, generation, retry, timeouts, rx,
+        queue,
+        user_id,
+        token,
+        device,
+        platform,
+        cache_dir,
+        anti_recall,
+        generation,
+        retry,
+        timeouts,
+        rx,
     ));
     Connection { task, outgoing }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn run(
     queue: Updates,
     user_id: String,
@@ -243,22 +265,22 @@ async fn run(
                                                     | "edit_message"
                                                     | "recall_message"
                                                     | "blocked_message"
-                                            ) {
-                                                if let Ok(push) = WsPushMessage::decode(any.value.as_slice()) {
-                                                    let dir = cache_dir.clone();
-                                                    let uid = user_id.clone();
-                                                    let cmd_owned = cmd_str.to_owned();
-                                                    let keep = anti_recall.load(Ordering::Relaxed);
-                                                    tokio::task::spawn_blocking(move || {
-                                                        let _ = message_history::record_ws_push_message(
-                                                            &dir,
-                                                            &uid,
-                                                            &cmd_owned,
-                                                            &push,
-                                                            keep,
-                                                        );
-                                                    });
-                                                }
+                                            ) && let Ok(push) =
+                                                WsPushMessage::decode(any.value.as_slice())
+                                            {
+                                                let dir = cache_dir.clone();
+                                                let uid = user_id.clone();
+                                                let cmd_owned = cmd_str.to_owned();
+                                                let keep = anti_recall.load(Ordering::Relaxed);
+                                                tokio::task::spawn_blocking(move || {
+                                                    let _ = message_history::record_ws_push_message(
+                                                        &dir,
+                                                        &uid,
+                                                        &cmd_owned,
+                                                        &push,
+                                                        keep,
+                                                    );
+                                                });
                                             }
                                         }
                                         cmd
@@ -271,19 +293,19 @@ async fn run(
                                     last = tokio::time::Instant::now();
                                     if let Ok(v) = serde_json::from_str::<Value>(&text) {
                                         let cmd = v["cmd"].as_str().map(str::to_owned);
-                                        if cmd.as_deref() == Some("draft_input") {
-                                            if let Some(chat_id) = v["data"]["chatId"].as_str() {
-                                                let input = v["data"]["input"].as_str().unwrap_or_default();
-                                                publish(
-                                                    &queue,
-                                                    json!({
-                                                        "@type": "updateDraft",
-                                                        "chatId": chat_id,
-                                                        "input": input,
-                                                        "generation": generation,
-                                                    }),
-                                                );
-                                            }
+                                        if cmd.as_deref() == Some("draft_input")
+                                            && let Some(chat_id) = v["data"]["chatId"].as_str()
+                                        {
+                                            let input = v["data"]["input"].as_str().unwrap_or_default();
+                                            publish(
+                                                &queue,
+                                                json!({
+                                                    "@type": "updateDraft",
+                                                    "chatId": chat_id,
+                                                    "input": input,
+                                                    "generation": generation,
+                                                }),
+                                            );
                                         }
                                         cmd
                                     } else {

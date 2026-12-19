@@ -20,7 +20,9 @@ pub struct Client {
 }
 
 /// 创建独立客户端，不使用进程级全局网络状态。
-/// 安全前提：config 必须指向有效且以 NUL 结束的 UTF-8 字符串。
+///
+/// # Safety
+/// `config` 必须指向有效且以 NUL 结束的 UTF-8 字符串。
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn yh_create(config: *const c_char) -> *mut Client {
     if config.is_null() {
@@ -41,12 +43,8 @@ pub unsafe extern "C" fn yh_create(config: *const c_char) -> *mut Client {
     let queue = Arc::new(Mutex::new(VecDeque::new()));
     let retry = RetryControl::default();
     let socket_sender = SocketSender::default();
-    let Ok(mut engine) = Engine::new(
-        config,
-        queue.clone(),
-        retry.clone(),
-        socket_sender.clone(),
-    ) else {
+    let Ok(mut engine) = Engine::new(config, queue.clone(), retry.clone(), socket_sender.clone())
+    else {
         return std::ptr::null_mut();
     };
     let (sender, mut receiver) = mpsc::channel::<Value>(64);
@@ -71,7 +69,9 @@ pub unsafe extern "C" fn yh_create(config: *const c_char) -> *mut Client {
 }
 
 /// 非阻塞地提交请求；返回 0 表示已接受，负数表示参数错误或队列已满。
-/// 安全前提：client 必须是仍有效的 yh_create 结果；command 是有效 NUL 结束 UTF-8 字符串。
+///
+/// # Safety
+/// `client` 必须是仍有效的 `yh_create` 结果；`command` 必须是指向有效 NUL 结束 UTF-8 字符串的指针。
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn yh_send(client: *mut Client, command: *const c_char) -> i32 {
     if client.is_null() || command.is_null() {
@@ -93,19 +93,19 @@ pub unsafe extern "C" fn yh_send(client: *mut Client, command: *const c_char) ->
         );
         return 0;
     }
-    if value["@type"] == "syncDraft" {
-        if let (Some(generation), Some(chat_id)) = (
+    if value["@type"] == "syncDraft"
+        && let (Some(generation), Some(chat_id)) = (
             value["@generation"].as_u64(),
             value["chatId"].as_str().filter(|s| !s.is_empty()),
-        ) {
-            let input = value["input"].as_str().unwrap_or_default();
-            let sent = client.socket_sender.send_draft(generation, chat_id, input);
-            publish(
-                &client.queue,
-                json!({"@type":"response","@extra":value["@extra"],"data":{"sent":sent}}),
-            );
-            return 0;
-        }
+        )
+    {
+        let input = value["input"].as_str().unwrap_or_default();
+        let sent = client.socket_sender.send_draft(generation, chat_id, input);
+        publish(
+            &client.queue,
+            json!({"@type":"response","@extra":value["@extra"],"data":{"sent":sent}}),
+        );
+        return 0;
     }
     if client.sender.try_send(value).is_ok() {
         0
@@ -115,7 +115,9 @@ pub unsafe extern "C" fn yh_send(client: *mut Client, command: *const c_char) ->
 }
 
 /// 立即取出一项结果；无结果返回空指针，不等待网络。
-/// 安全前提：client 必须仍有效；非空返回值由调用方恰好释放一次。
+///
+/// # Safety
+/// `client` 必须仍有效；非空返回值须由调用方通过 `yh_free` 恰好释放一次。
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn yh_receive(client: *mut Client) -> *mut c_char {
     if client.is_null() {
@@ -132,7 +134,9 @@ pub unsafe extern "C" fn yh_receive(client: *mut Client) -> *mut c_char {
 }
 
 /// 释放 yh_receive 返回的字符串。
-/// 安全前提：value 只能是本库返回且尚未释放的指针。
+///
+/// # Safety
+/// `value` 只能是本库通过 `yh_receive` 返回且尚未释放的指针。
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn yh_free(value: *mut c_char) {
     if !value.is_null() {
@@ -141,7 +145,9 @@ pub unsafe extern "C" fn yh_free(value: *mut c_char) {
 }
 
 /// 关闭客户端，不在界面线程等待网络任务结束。
-/// 安全前提：client 只能关闭一次；关闭后不得再次发送或读取。
+///
+/// # Safety
+/// `client` 只能由 `yh_create` 返回并恰好关闭一次；关闭后不得再次发送或读取。
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn yh_destroy(client: *mut Client) {
     if !client.is_null() {

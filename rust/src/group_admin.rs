@@ -266,7 +266,7 @@ impl Engine {
             }
             "setGroupShopEntry" => {
                 let entry_position = args["entryPosition"].as_i64().unwrap_or(0);
-                if !matches!(entry_position, 0 | 1 | 2) {
+                if !matches!(entry_position, 0..=2) {
                     return Err(CoreError::new("request", "商城入口位置无效"));
                 }
                 self.net
