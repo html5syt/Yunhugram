@@ -9,6 +9,7 @@ import '../../../ui/dialogs.dart';
 import '../../../ui/progress.dart';
 import '../../../ui/theme/theme.dart';
 import '../../home/models.dart';
+import '../../../ui/toast.dart';
 
 /// 弹出邀请好友或机器人加入群聊的选择面板（对应云湖 `/v1/group/invite`）。
 Future<bool> showGroupInviteSheet({
@@ -34,10 +35,10 @@ Future<bool> showGroupInviteSheet({
       'chatId': picked.id,
       'chatType': targetType,
     });
-    if (context.mounted) await noticeTg(context, strings, strings('inviteSent'));
+    if (context.mounted) showTgToast(context, strings('inviteSent'));
     return true;
   } on ClientError catch (e) {
-    if (context.mounted) await noticeTg(context, strings, e.message);
+    if (context.mounted) showTgToast(context, e.message, error: true);
     return false;
   }
 }

@@ -4,7 +4,10 @@ import 'package:flutter/widgets.dart';
 import '../../l10n/strings.dart';
 import '../../ui/button.dart';
 import '../../ui/painting/desktop_text.dart';
+import '../../ui/progress.dart';
 import '../../ui/theme/theme.dart';
+import 'chat_search_controller.dart';
+import 'chat_search_results.dart';
 import 'message.dart';
 
 /// 复刻 Telegram 聊天内搜索条：平滑展开于顶栏下方，支持关键词筛选与上下跳转。
@@ -20,17 +23,29 @@ class ChatSearchBar extends StatelessWidget {
     required this.onPrev,
     required this.onNext,
     required this.onClose,
+    this.loading = false,
+    this.loadingMore = false,
+    this.hasMore = false,
+    this.results = const [],
+    this.showResultsList = false,
+    this.onToggleResultsList,
+    this.onSelectHit,
+    this.onLoadMore,
+    this.onSubmit,
     super.key,
   });
 
   static const double height = 46;
 
-  final bool visible, desktop;
+  final bool visible, desktop, loading, loadingMore, hasMore, showResultsList;
   final TextEditingController controller;
   final FocusNode focusNode;
   final Strings strings;
   final int matchCount, activeMatch;
+  final List<ChatSearchHit> results;
   final VoidCallback onPrev, onNext, onClose;
+  final VoidCallback? onToggleResultsList, onLoadMore, onSubmit;
+  final ValueChanged<int>? onSelectHit;
 
   @override
   Widget build(BuildContext context) {
@@ -56,9 +71,18 @@ class ChatSearchBar extends StatelessWidget {
               desktop: desktop,
               matchCount: matchCount,
               activeMatch: activeMatch,
+              loading: loading,
+              loadingMore: loadingMore,
+              hasMore: hasMore,
+              results: results,
+              showResultsList: showResultsList,
               onPrev: onPrev,
               onNext: onNext,
               onClose: onClose,
+              onToggleResultsList: onToggleResultsList,
+              onSelectHit: onSelectHit,
+              onLoadMore: onLoadMore,
+              onSubmit: onSubmit,
             ),
     );
   }
@@ -91,18 +115,30 @@ class _SearchBarContent extends StatelessWidget {
     required this.desktop,
     required this.matchCount,
     required this.activeMatch,
+    required this.loading,
+    required this.loadingMore,
+    required this.hasMore,
+    required this.results,
+    required this.showResultsList,
     required this.onPrev,
     required this.onNext,
     required this.onClose,
+    this.onToggleResultsList,
+    this.onSelectHit,
+    this.onLoadMore,
+    this.onSubmit,
     super.key,
   });
 
   final TextEditingController controller;
   final FocusNode focusNode;
   final Strings strings;
-  final bool desktop;
+  final bool desktop, loading, loadingMore, hasMore, showResultsList;
   final int matchCount, activeMatch;
+  final List<ChatSearchHit> results;
   final VoidCallback onPrev, onNext, onClose;
+  final VoidCallback? onToggleResultsList, onLoadMore, onSubmit;
+  final ValueChanged<int>? onSelectHit;
 
   @override
   Widget build(BuildContext context) {
@@ -115,9 +151,11 @@ class _SearchBarContent extends StatelessWidget {
     final style = desktop ? tgDesktopText(13, ink) : Tg.text(15, color: ink);
     final counter = controller.text.trim().isEmpty
         ? ''
+        : loading && matchCount == 0
+        ? ''
         : matchCount == 0
         ? strings('noResults')
-        : '${activeMatch + 1} / $matchCount';
+        : '${activeMatch + 1} / $matchCount${hasMore ? '+' : ''}';
 
     final bar = DecoratedBox(
       decoration: BoxDecoration(
@@ -167,19 +205,28 @@ class _SearchBarContent extends StatelessWidget {
                       textInputAction: TextInputAction.search,
                       selectAllOnFocus: false,
                       onTapOutside: (_) {},
-                      onSubmitted: (_) => onNext(),
+                      onSubmitted: (_) => (onSubmit ?? onNext)(),
                     ),
                   ],
                 ),
               ),
+              if (loading)
+                const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 8),
+                  child: TgProgress(size: 15),
+                ),
               if (counter.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 6),
-                  child: Text(
-                    counter,
-                    style: desktop
-                        ? tgDesktopText(12, muted)
-                        : Tg.text(13, color: muted),
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: results.isNotEmpty ? onToggleResultsList : null,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+                    child: Text(
+                      counter,
+                      style: desktop
+                          ? tgDesktopText(12, muted)
+                          : Tg.text(13, color: muted),
+                    ),
                   ),
                 ),
               _StepButton(
@@ -212,19 +259,36 @@ class _SearchBarContent extends StatelessWidget {
           ),
         ),
       );
+    final content = Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        bar,
+        if (showResultsList && results.isNotEmpty && onSelectHit != null)
+          ChatSearchResultsList(
+            results: results,
+            activeIndex: activeMatch,
+            query: controller.text,
+            desktop: desktop,
+            loadingMore: loadingMore,
+            hasMore: hasMore,
+            onSelect: onSelectHit!,
+            onLoadMore: onLoadMore ?? () {},
+          ),
+      ],
+    );
     return CallbackShortcuts(
       bindings: {
         const SingleActivator(LogicalKeyboardKey.escape): onClose,
-        const SingleActivator(LogicalKeyboardKey.enter): onNext,
+        const SingleActivator(LogicalKeyboardKey.enter): onSubmit ?? onNext,
         const SingleActivator(LogicalKeyboardKey.enter, shift: true): onPrev,
       },
       child: desktop
-          ? bar
+          ? content
           : Padding(
               padding: const EdgeInsets.fromLTRB(8, 4, 8, 2),
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(18),
-                child: bar,
+                child: content,
               ),
             ),
     );

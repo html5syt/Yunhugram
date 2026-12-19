@@ -26,6 +26,7 @@ class LiveSessionManager extends ChangeNotifier {
   bool _active = false;
   bool _detachedDesktop = false;
   String _chatId = '';
+  int _chatType = 2;
   String _roomId = '';
   String _title = '';
   String _avatarUrl = '';
@@ -35,7 +36,8 @@ class LiveSessionManager extends ChangeNotifier {
   bool _connecting = false;
   bool _speakerphoneOn = true;
 
-  VoidCallback? onFocusMainRequested;
+  void Function(String chatId, int chatType)? onFocusMainRequested;
+  void Function(String noticeKey)? onCallNotice;
   VoidCallback? onReopenMobileSheet;
 
   bool get hasActiveCall => _active;
@@ -46,6 +48,7 @@ class LiveSessionManager extends ChangeNotifier {
   LiveCallController? get inProcessController => _inProcessController;
 
   String get chatId => _chatId;
+  int get chatType => _chatType;
   String get roomId => _roomId;
   String get title => _title;
   String get avatarUrl => _avatarUrl;
@@ -115,6 +118,7 @@ class LiveSessionManager extends ChangeNotifier {
       _active = true;
       _detachedDesktop = true;
       _chatId = chatId;
+      _chatType = chatType;
       _roomId = roomId;
       _title = title;
       _avatarUrl = chatAvatar.isNotEmpty ? chatAvatar : selfAvatar;
@@ -162,10 +166,16 @@ class LiveSessionManager extends ChangeNotifier {
         _connecting = map['connecting'] == true;
         notifyListeners();
       } else if (type == 'closed') {
+        final notice = (map['noticeKey'] as String?) ?? '';
         _onDetachedDisconnected();
+        if (notice.isNotEmpty) {
+          onCallNotice?.call(notice);
+        }
       } else if (type == 'focusMain') {
+        final targetId = (map['chatId'] as String?)?.trim() ?? _chatId;
+        final targetType = (map['chatType'] as num?)?.toInt() ?? _chatType;
         focusDesktopWindow();
-        onFocusMainRequested?.call();
+        onFocusMainRequested?.call(targetId, targetType);
       }
     } catch (_) {}
   }
@@ -210,6 +220,7 @@ class LiveSessionManager extends ChangeNotifier {
     String selfAvatar = '',
     String chatAvatar = '',
     String initialRoomId = '',
+    String preferredMicId = '',
     List<String> inviteUserIds = const [],
     bool enableLiveKit = true,
   }) {
@@ -235,6 +246,7 @@ class LiveSessionManager extends ChangeNotifier {
       selfName: selfName,
       selfAvatar: selfAvatar,
       initialRoomId: initialRoomId,
+      initialPreferredMicId: preferredMicId,
       enableLiveKit: enableLiveKit,
     );
     _inProcessController = ctrl;
@@ -260,7 +272,11 @@ class LiveSessionManager extends ChangeNotifier {
     final ctrl = _inProcessController;
     if (ctrl == null) return;
     if (ctrl.state == LiveConnectionState.ended) {
+      final notice = ctrl.exitNoticeKey;
       _clearInProcess(deferDispose: true);
+      if (notice != null && notice.isNotEmpty) {
+        onCallNotice?.call(notice);
+      }
       return;
     }
     _active = true;

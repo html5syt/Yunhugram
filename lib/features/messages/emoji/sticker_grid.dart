@@ -7,6 +7,7 @@ import '../../../ui/dialogs.dart';
 import '../../../ui/progress.dart';
 import '../../../ui/theme/theme.dart';
 import '../media/photo.dart';
+import '../../../ui/toast.dart';
 
 /// 选中个人收藏表情时传出的结构化数据。
 typedef StickerPick = ({
@@ -96,7 +97,7 @@ class _ChatStickerGridState extends State<ChatStickerGrid> {
         await widget.client.request('toppingExpression', {'id': id});
         if (mounted) await _load();
       } on ClientError catch (e) {
-        if (mounted) await noticeTg(context, s, e.message);
+        if (mounted) showTgToast(context, e.message, error: true);
       }
       return;
     }
@@ -121,7 +122,7 @@ class _ChatStickerGridState extends State<ChatStickerGrid> {
           ];
         });
       } on ClientError catch (e) {
-        if (mounted) await noticeTg(context, s, e.message);
+        if (mounted) showTgToast(context, e.message, error: true);
       }
     }
   }

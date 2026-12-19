@@ -16,9 +16,11 @@ class HomeAdaptive extends StatefulWidget {
     required this.searching,
     required this.onBack,
     this.detailsUseWindowInsets = false,
+    this.detailTopBar,
     super.key,
   });
   final Widget left, placeholder;
+  final Widget? detailTopBar;
   final Widget Function(bool back) details;
   final bool selected, searching, detailsUseWindowInsets;
   final VoidCallback onBack;
@@ -94,8 +96,16 @@ class _HomeAdaptiveState extends State<HomeAdaptive> {
           children: [
             SizedBox(width: left, child: list),
             Expanded(
-              child:
-                  pane ?? _HomeInsets(bottom: true, child: widget.placeholder),
+              child: Column(
+                children: [
+                  if (widget.detailTopBar != null) widget.detailTopBar!,
+                  Expanded(
+                    child:
+                        pane ??
+                        _HomeInsets(bottom: true, child: widget.placeholder),
+                  ),
+                ],
+              ),
             ),
           ],
         ),

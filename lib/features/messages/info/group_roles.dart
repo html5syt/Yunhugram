@@ -116,13 +116,21 @@ Future<void> showGroupTags(
   String sender,
   List<String> tags, {
   String? roleLabel,
+  List<({String text, String? color})>? tagItems,
 }) => showTgPanel<void>(context, (panel) {
   final p = TgTheme.of(panel);
+  final isDark = p.brightness == Brightness.dark;
   final hasRole = roleLabel != null && roleLabel.trim().isNotEmpty;
-  final cleanTags = tags
-      .map((t) => t.trim())
-      .where((t) => t.isNotEmpty)
-      .toList(growable: false);
+  final cleanTags = tagItems != null
+      ? [
+          for (final item in tagItems)
+            if (item.text.trim().isNotEmpty)
+              (text: item.text.trim(), color: parseGroupTagColor(item.color)),
+        ]
+      : [
+          for (final t in tags)
+            if (t.trim().isNotEmpty) (text: t.trim(), color: null),
+        ];
   return Column(
     mainAxisSize: MainAxisSize.min,
     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -187,11 +195,15 @@ Future<void> showGroupTags(
             for (final tag in cleanTags)
               DecoratedBox(
                 decoration: BoxDecoration(
-                  color: p.groupedSurface,
+                  color: tag.color != null
+                      ? tag.color!.withValues(alpha: isDark ? 0.22 : 0.14)
+                      : p.groupedSurface,
                   borderRadius: BorderRadius.circular(10),
                   border: Border.all(
-                    color: p.divider.withValues(alpha: 0.8),
-                    width: 0.75,
+                    color: tag.color != null
+                        ? tag.color!.withValues(alpha: isDark ? 0.58 : 0.44)
+                        : p.divider.withValues(alpha: 0.8),
+                    width: 0.85,
                   ),
                 ),
                 child: Padding(
@@ -199,9 +211,30 @@ Future<void> showGroupTags(
                     horizontal: 10,
                     vertical: 6,
                   ),
-                  child: Text(
-                    tag,
-                    style: Tg.text(14, color: p.panel.ink),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (tag.color != null) ...[
+                        DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: tag.color,
+                            shape: BoxShape.circle,
+                          ),
+                          child: const SizedBox.square(dimension: 7),
+                        ),
+                        const SizedBox(width: 6),
+                      ],
+                      Text(
+                        tag.text,
+                        style: Tg.text(
+                          14,
+                          color: tag.color ?? p.panel.ink,
+                          weight: tag.color != null
+                              ? FontWeight.w600
+                              : FontWeight.w400,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),

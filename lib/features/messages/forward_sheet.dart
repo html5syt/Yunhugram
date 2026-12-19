@@ -11,6 +11,7 @@ import '../../ui/theme/theme.dart';
 import '../home/models.dart';
 import 'controller.dart';
 import 'message.dart';
+import '../../ui/toast.dart';
 
 /// 复刻 Telegram 转发对象选择弹层，支持按会话名称筛选并单选转发。
 Future<void> showForwardSheet({
@@ -27,9 +28,9 @@ Future<void> showForwardSheet({
   if (target == null || !context.mounted) return;
   try {
     await model.forward(message, [(chatId: target.id, chatType: target.type)]);
-    if (context.mounted) await noticeTg(context, strings, strings('forwarded'));
+    if (context.mounted) showTgToast(context, strings('forwarded'));
   } on ClientError catch (e) {
-    if (context.mounted) await noticeTg(context, strings, e.message);
+    if (context.mounted) showTgToast(context, e.message, error: true);
   }
 }
 
@@ -51,10 +52,10 @@ Future<bool> showForwardBatchSheet({
     for (final message in messages) {
       await model.forward(message, [(chatId: target.id, chatType: target.type)]);
     }
-    if (context.mounted) await noticeTg(context, strings, strings('forwarded'));
+    if (context.mounted) showTgToast(context, strings('forwarded'));
     return true;
   } on ClientError catch (e) {
-    if (context.mounted) await noticeTg(context, strings, e.message);
+    if (context.mounted) showTgToast(context, e.message, error: true);
     return false;
   }
 }

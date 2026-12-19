@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:livekit_client/livekit_client.dart' as lk;
 
 import '../../core/client.dart';
+import '../../core/ui_sounds.dart';
 import 'live_media.dart';
 import 'live_models.dart';
 
@@ -23,6 +24,7 @@ class LiveCallController extends ChangeNotifier {
     required this.selfName,
     this.selfAvatar = '',
     this.initialRoomId = '',
+    this.initialPreferredMicId = '',
     this.enableLiveKit = true,
   }) : _roomId = initialRoomId,
        _title = initialTitle {
@@ -49,6 +51,7 @@ class LiveCallController extends ChangeNotifier {
   final String initialTitle;
   final String selfId, selfName, selfAvatar;
   final String initialRoomId;
+  final String initialPreferredMicId;
   final bool enableLiveKit;
 
   StreamSubscription<Map<String, dynamic>>? _updateSub;
@@ -64,15 +67,22 @@ class LiveCallController extends ChangeNotifier {
   Timer? _durationTimer;
   Timer? _pttReleaseTimer;
   Timer? _rtmpPollTimer;
+  Timer? _rtmpFrameTimer;
   bool _disposed = false;
+  bool _appliedInitialMic = false;
+  bool _fetchingRtmpFrame = false;
 
   String _roomId;
   String _title;
+  String _roomOwnerId = '';
   String _joinToken = '';
   String _serverUrl = 'wss://livekit.jwznb.com';
   LiveConnectionState _state = LiveConnectionState.connecting;
   String? _error;
   String? _priorityNotice;
+  String? _exitNoticeKey;
+  String? _pinnedVideoParticipantId;
+  Uint8List? _rtmpPreviewBytes;
 
   bool _muted = true;
   bool _cameraOn = false;
@@ -90,10 +100,17 @@ class LiveCallController extends ChangeNotifier {
 
   String get roomId => _roomId;
   String get title => _title;
+  String get roomOwnerId => _roomOwnerId;
+  /// 当前用户是否为该语音/视频房间房主（允许在挂断时选择关闭房间）。
+  bool get isRoomOwner =>
+      selfId.isNotEmpty && _roomOwnerId.isNotEmpty && _roomOwnerId == selfId;
   String get serverUrl => _serverUrl;
   LiveConnectionState get state => _state;
   String? get error => _error;
   String? get priorityNotice => _priorityNotice;
+  String? get exitNoticeKey => _exitNoticeKey;
+  String? get pinnedVideoParticipantId => _pinnedVideoParticipantId;
+  Uint8List? get rtmpPreviewBytes => _rtmpPreviewBytes;
   bool get muted => _muted;
   bool get cameraOn => _cameraOn;
   bool get screenOn => _screenOn;
@@ -150,8 +167,34 @@ class LiveCallController extends ChangeNotifier {
       rtmpStreamReadyMuted ||
       _participants.any((p) => p.videoTrack != null);
 
-  /// 当前正在展示的主视频轨道（优先远端视频，其次本地共享/摄像头）。
+  /// 所有当前开启了视频画面（摄像头、屏幕共享或本地 RTMP 推流）的参与者。
+  List<LiveParticipant> get videoParticipants => [
+    for (final p in _participants)
+      if (p.videoTrack != null || (p.isSelf && rtmpHasVideoInput)) p,
+  ];
+
+  /// 固定或取消固定某个视频参与者画面（对齐 Telegram 多人视频切换逻辑）。
+  void togglePinVideo(String participantId) {
+    if (_disposed) return;
+    if (_pinnedVideoParticipantId == participantId) {
+      _pinnedVideoParticipantId = null;
+    } else {
+      _pinnedVideoParticipantId = participantId;
+    }
+    notifyListeners();
+  }
+
+  /// 当前正在展示的主视频轨道（优先用户手动固定，其次远端视频，再次本地共享/摄像头）。
   LiveParticipant? get primaryVideoParticipant {
+    final pinned = _pinnedVideoParticipantId;
+    if (pinned != null && pinned.isNotEmpty) {
+      for (final p in _participants) {
+        if (p.id == pinned &&
+            (p.videoTrack != null || (p.isSelf && rtmpHasVideoInput))) {
+          return p;
+        }
+      }
+    }
     for (final p in _participants) {
       if (!p.isSelf && p.videoTrack != null) return p;
     }
@@ -171,14 +214,17 @@ class LiveCallController extends ChangeNotifier {
     }
     _state = LiveConnectionState.connecting;
     _error = null;
+    _exitNoticeKey = null;
     notifyListeners();
+    unawaited(TgUiSounds.instance.startCallConnecting());
 
     if (enableLiveKit) {
-      unawaited(refreshAudioDevices());
+      await refreshAudioDevices();
     }
 
     try {
       final Map<String, dynamic> res;
+      final creatingNew = _roomId.isEmpty;
       if (_roomId.isNotEmpty && inviteUserIds.isEmpty) {
         res = await client.request('joinLiveRoom', {
           'roomId': _roomId,
@@ -196,20 +242,26 @@ class LiveCallController extends ChangeNotifier {
       if (_disposed) return;
       final rid = (res['roomId'] as String?)?.trim() ?? '';
       if (rid.isNotEmpty) _roomId = rid;
+      if (creatingNew && selfId.isNotEmpty) {
+        _roomOwnerId = selfId;
+      }
       _joinToken = (res['joinToken'] as String?)?.trim() ?? '';
       final url = (res['serverUrl'] as String?)?.trim() ?? '';
       if (url.isNotEmpty) _serverUrl = url;
 
+      unawaited(_fetchRoomOwner());
       await _registerRtmpRoute();
       await _connectLiveKitRoom();
 
-      if (_disposed) return;
+      if (_disposed || _state == LiveConnectionState.ended) return;
       _state = LiveConnectionState.connected;
+      unawaited(TgUiSounds.instance.playCallJoined());
       _startTimers();
       _syncParticipantsFromRoom();
       notifyListeners();
     } on ClientError catch (e) {
       if (_disposed) return;
+      unawaited(TgUiSounds.instance.playCallFailed());
       _error = e.message;
       _state = LiveConnectionState.connected;
       await _registerRtmpRoute();
@@ -217,6 +269,7 @@ class LiveCallController extends ChangeNotifier {
       notifyListeners();
     } catch (e) {
       if (_disposed) return;
+      unawaited(TgUiSounds.instance.playCallFailed());
       _error = e.toString();
       _state = LiveConnectionState.connected;
       await _registerRtmpRoute();
@@ -247,18 +300,24 @@ class LiveCallController extends ChangeNotifier {
         ..on<lk.RoomReconnectingEvent>((_) {
           if (_disposed) return;
           _state = LiveConnectionState.reconnecting;
+          unawaited(TgUiSounds.instance.startCallConnecting());
           notifyListeners();
         })
         ..on<lk.RoomReconnectedEvent>((_) {
           if (_disposed) return;
           _state = LiveConnectionState.connected;
+          unawaited(TgUiSounds.instance.stopCallConnecting());
           _syncParticipantsFromRoom();
           notifyListeners();
         })
-        ..on<lk.RoomDisconnectedEvent>((_) {
-          if (_disposed || _state == LiveConnectionState.ended) return;
+        ..on<lk.ParticipantConnectionQualityUpdatedEvent>((_) {
+          if (_disposed) return;
           _syncParticipantsFromRoom();
           notifyListeners();
+        })
+        ..on<lk.RoomDisconnectedEvent>((event) {
+          if (_disposed || _state == LiveConnectionState.ended) return;
+          _handleRemoteDisconnect(event.reason);
         });
 
       await room.connect(_serverUrl, _joinToken);
@@ -272,6 +331,63 @@ class LiveCallController extends ChangeNotifier {
       _error = e.toString();
     }
   }
+
+
+  Future<void> _fetchRoomOwner() async {
+    if (_disposed || _roomId.isEmpty) return;
+    try {
+      final info = await client.request('getLiveRoomInfo', {'roomId': _roomId});
+      if (_disposed) return;
+      final room = info['room'];
+      if (room is Map) {
+        final owner = (room['userId'] ?? room['createBy'] ?? '').toString().trim();
+        if (owner.isNotEmpty) {
+          _roomOwnerId = owner;
+        }
+        final roomTitle = (room['title'] ?? '').toString().trim();
+        if (roomTitle.isNotEmpty && _title.isEmpty) {
+          _title = roomTitle;
+        }
+        notifyListeners();
+      }
+    } catch (_) {}
+  }
+
+  /// 处理服务端主动断开（例如同账号在另一客户端加入房间导致被踢出、房主关闭房间等）：
+  /// 优雅清理本地资源并退出通话，绝不向服务端发送 hangUp/close 以免误踢新设备。
+  void _handleRemoteDisconnect(lk.DisconnectReason? reason) {
+    if (_disposed || _state == LiveConnectionState.ended) return;
+    switch (reason) {
+      case lk.DisconnectReason.duplicateIdentity:
+        _exitNoticeKey = 'liveKickedDuplicate';
+      case lk.DisconnectReason.roomDeleted:
+        _exitNoticeKey = 'liveEndedByHost';
+      case lk.DisconnectReason.participantRemoved:
+        _exitNoticeKey = 'liveRemovedFromCall';
+      default:
+        _syncParticipantsFromRoom();
+        notifyListeners();
+        return;
+    }
+    _state = LiveConnectionState.ended;
+    unawaited(TgUiSounds.instance.playCallLeft());
+    unawaited(_cleanupResources());
+    notifyListeners();
+  }
+
+  @visibleForTesting
+  void handleRemoteDisconnectForTest(lk.DisconnectReason reason) =>
+      _handleRemoteDisconnect(reason);
+
+
+  static LiveSignalQuality _mapSignalQuality(lk.ConnectionQuality? q) =>
+      switch (q) {
+        lk.ConnectionQuality.excellent => LiveSignalQuality.excellent,
+        lk.ConnectionQuality.good => LiveSignalQuality.good,
+        lk.ConnectionQuality.poor ||
+        lk.ConnectionQuality.lost => LiveSignalQuality.poor,
+        _ => LiveSignalQuality.unknown,
+      };
 
   void _syncParticipantsFromRoom() {
     final room = _room;
@@ -298,6 +414,7 @@ class LiveCallController extends ChangeNotifier {
         screenOn: _screenOn,
         isSelf: true,
         audioLevel: _audioLevel,
+        signalQuality: _mapSignalQuality(local?.connectionQuality),
         videoTrack: localVideo,
       ),
     );
@@ -323,6 +440,7 @@ class LiveCallController extends ChangeNotifier {
           cameraOn: hasCam,
           screenOn: hasScreen,
           audioLevel: remote.audioLevel,
+          signalQuality: _mapSignalQuality(remote.connectionQuality),
           videoTrack: vTrack,
         ),
       );
@@ -384,6 +502,8 @@ class LiveCallController extends ChangeNotifier {
       }
     });
     _rtmpPollTimer?.cancel();
+    _stopRtmpFramePolling();
+    unawaited(TgUiSounds.instance.stopCallConnecting());
     _rtmpPollTimer = Timer.periodic(const Duration(seconds: 2), (_) {
       if (!_disposed && _rtmpStatus.running) {
         unawaited(refreshRtmpStatus());
@@ -429,6 +549,11 @@ class LiveCallController extends ChangeNotifier {
     } else if (_priorityNotice == 'livePriorityBlockedByRtmp') {
       _priorityNotice = null;
     }
+    if (rtmpHasVideoInput) {
+      _ensureRtmpFramePolling();
+    } else {
+      _stopRtmpFramePolling();
+    }
     _syncParticipantsFromRoom();
     notifyListeners();
   }
@@ -450,6 +575,26 @@ class LiveCallController extends ChangeNotifier {
     if (_disposed) return;
     _audioOutputs = outputs;
     _audioInputs = inputs;
+    if (!_appliedInitialMic && initialPreferredMicId.isNotEmpty && inputs.isNotEmpty) {
+      _appliedInitialMic = true;
+      LiveAudioDevice? matched;
+      final prefLower = initialPreferredMicId.toLowerCase();
+      for (final d in inputs) {
+        if (d.id == initialPreferredMicId ||
+            d.label.toLowerCase() == prefLower ||
+            d.label.toLowerCase().contains(prefLower) ||
+            prefLower.contains(d.label.toLowerCase())) {
+          matched = d;
+          break;
+        }
+      }
+      if (matched != null) {
+        _settings = _settings.copyWith(
+          microphoneId: matched.id,
+          microphone: matched.label,
+        );
+      }
+    }
     notifyListeners();
   }
 
@@ -459,8 +604,8 @@ class LiveCallController extends ChangeNotifier {
       speakerId: device?.id ?? '',
       speaker: device?.label ?? '',
     );
-    if (enableLiveKit && device != null) {
-      await LiveMediaBridge.selectAudioOutput(device);
+    if (enableLiveKit) {
+      await LiveMediaBridge.selectAudioOutput(device, room: _room);
     }
     if (!_disposed) notifyListeners();
   }
@@ -481,9 +626,10 @@ class LiveCallController extends ChangeNotifier {
       microphoneId: device?.id ?? '',
       microphone: device?.label ?? '',
     );
-    if (enableLiveKit && device != null) {
+    if (enableLiveKit) {
       await LiveMediaBridge.selectAudioInput(
         device,
+        room: _room,
         local: _room?.localParticipant,
         settings: _settings,
       );
@@ -719,6 +865,9 @@ class LiveCallController extends ChangeNotifier {
   void toggleRecording() {
     if (_disposed) return;
     _recording = !_recording;
+    if (_recording) {
+      unawaited(TgUiSounds.instance.playRecordStart());
+    }
     notifyListeners();
   }
 
@@ -748,6 +897,43 @@ class LiveCallController extends ChangeNotifier {
         _applyRtmpStatus(RtmpServerStatus.fromJson(res));
       }
     } catch (_) {}
+  }
+
+
+  void _ensureRtmpFramePolling() {
+    if (_rtmpFrameTimer != null || _disposed) return;
+    _rtmpFrameTimer = Timer.periodic(const Duration(milliseconds: 90), (_) {
+      if (_disposed || !rtmpHasVideoInput) {
+        _stopRtmpFramePolling();
+        return;
+      }
+      if (_fetchingRtmpFrame) return;
+      unawaited(_pollRtmpPreviewFrame());
+    });
+  }
+
+  void _stopRtmpFramePolling() {
+    _rtmpFrameTimer?.cancel();
+    _rtmpFrameTimer = null;
+    if (_rtmpPreviewBytes != null) {
+      _rtmpPreviewBytes = null;
+    }
+  }
+
+  Future<void> _pollRtmpPreviewFrame() async {
+    _fetchingRtmpFrame = true;
+    try {
+      final res = await client.request('rtmpReadLatestFrame', {'chatId': chatId});
+      if (_disposed) return;
+      final b64 = (res['previewJpegBase64'] as String?) ?? '';
+      if (b64.isNotEmpty) {
+        _rtmpPreviewBytes = base64Decode(b64);
+        notifyListeners();
+      }
+    } catch (_) {
+    } finally {
+      _fetchingRtmpFrame = false;
+    }
   }
 
   Future<void> refreshRtmpStatus() async {
@@ -822,6 +1008,7 @@ class LiveCallController extends ChangeNotifier {
   Future<void> hangUp() async {
     if (_state == LiveConnectionState.ended) return;
     _state = LiveConnectionState.ended;
+    unawaited(TgUiSounds.instance.playCallLeft());
     await _cleanupResources();
     if (_roomId.isNotEmpty) {
       try {
@@ -834,6 +1021,7 @@ class LiveCallController extends ChangeNotifier {
   Future<void> endCallForAll() async {
     if (_state == LiveConnectionState.ended) return;
     _state = LiveConnectionState.ended;
+    unawaited(TgUiSounds.instance.playCallLeft());
     await _cleanupResources();
     if (_roomId.isNotEmpty) {
       try {

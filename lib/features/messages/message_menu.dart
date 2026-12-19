@@ -76,9 +76,6 @@ Future<void> openMessageFullscreen({
   } else if (message.html != null) {
     format = ChatDocumentFormat.html;
     source = message.html!;
-  } else if (looksLikeChatMarkdown(message.text)) {
-    format = ChatDocumentFormat.markdown;
-    source = message.text;
   } else {
     format = ChatDocumentFormat.text;
     source = message.text.isNotEmpty
@@ -254,7 +251,7 @@ Future<void> showMessageContextMenu({
             showTgToast(context, strings('addedToExpressions'));
           }
         } on ClientError catch (e) {
-          if (context.mounted) await noticeTg(context, strings, e.message);
+          if (context.mounted) showTgToast(context, e.message, error: true);
         }
       }
     case 'saveAs':
@@ -271,11 +268,11 @@ Future<void> showMessageContextMenu({
                 media.kind == ChatAttachmentKind.video,
           );
           if (saved != null && context.mounted) {
-            await noticeTg(context, strings, strings('saved'));
+            showTgToast(context, strings('saved'));
           }
         } catch (_) {
           if (context.mounted) {
-            await noticeTg(context, strings, strings('failed'));
+            showTgToast(context, strings('failed'), error: true);
           }
         } finally {
           transfer.close();
@@ -304,7 +301,7 @@ Future<void> showMessageContextMenu({
       try {
         await model.recall(message);
       } on ClientError catch (e) {
-        if (context.mounted) await noticeTg(context, strings, e.message);
+        if (context.mounted) showTgToast(context, e.message, error: true);
       }
     case 'delete':
       if (!await confirmTg(
@@ -320,7 +317,7 @@ Future<void> showMessageContextMenu({
       try {
         await model.deleteForMe(message);
       } on ClientError catch (e) {
-        if (context.mounted) await noticeTg(context, strings, e.message);
+        if (context.mounted) showTgToast(context, e.message, error: true);
       }
   }
 }

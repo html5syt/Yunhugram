@@ -8,11 +8,11 @@ import '../../app/controller.dart';
 import '../../l10n/strings.dart';
 import '../../ui/avatar.dart';
 import '../../ui/button.dart';
-import '../../ui/dialogs.dart';
 import '../../ui/painting/desktop_text.dart';
 import '../../ui/theme/theme.dart';
 import 'accounts.dart';
 import 'page.dart';
+import '../../ui/toast.dart';
 
 /// 桌面设置弹窗中的平铺单行项（统一 22px 图标与悬停底色，复刻 Telegram Desktop 风格）。
 class DesktopSettingsRow extends StatefulWidget {
@@ -127,13 +127,13 @@ class _DesktopSettingsAboutSectionState
       // 无法调起外部浏览器时给出提示。
     }
     final s = widget.strings;
-    if (mounted) await noticeTg(context, s, s('openChatLinkFailed'));
+    if (mounted) showTgToast(context, s('openChatLinkFailed'), error: true);
   }
 
   Future<void> _copyEmail() async {
     await Clipboard.setData(const ClipboardData(text: _email));
     final s = widget.strings;
-    if (mounted) await noticeTg(context, s, s('aboutContactCopied'));
+    if (mounted) showTgToast(context, s('aboutContactCopied'));
   }
 
   @override

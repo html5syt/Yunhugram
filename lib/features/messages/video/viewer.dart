@@ -7,8 +7,8 @@ import 'package:video_player/video_player.dart';
 
 import '../../../l10n/calendar.dart';
 import '../../../l10n/strings.dart';
-import '../../../ui/motion.dart';
 import '../../../ui/platform.dart';
+import '../../../ui/controls/media_zoom.dart';
 import '../../../ui/progress.dart';
 import '../../../ui/theme/theme.dart';
 import '../attachment_kind.dart';
@@ -28,11 +28,6 @@ Future<void> openChatVideo(
   ChatMedia media, {
   ({String sender, DateTime sentAt})? details,
 }) async {
-  final uri = media.uri!;
-  final desktop = tgIsDesktopLayout(context);
-  final duration = TgMotion.of(context, TgMotion.modal);
-  final navigator = Navigator.of(context, rootNavigator: true);
-  final theme = InheritedTheme.capture(from: context, to: navigator.context);
   if (!(Platform.isAndroid ||
       Platform.isIOS ||
       Platform.isWindows ||
@@ -40,28 +35,28 @@ Future<void> openChatVideo(
     await openChatMedia(context, s, media, details: details);
     return;
   }
-  if (desktop) {
-    final opened = await openNativeMediaViewer(
-      media: media,
-      strings: s,
-      details: details,
-      isVideo: true,
+  if (!MediaViewerGuard.tryAcquire()) return;
+  try {
+    final uri = media.uri!;
+    final desktop = tgIsDesktopLayout(context);
+    final reduced = MediaQuery.disableAnimationsOf(context);
+    final duration = Duration(milliseconds: reduced ? 0 : 140);
+    final navigator = Navigator.of(context, rootNavigator: true);
+    final theme = InheritedTheme.capture(from: context, to: navigator.context);
+    await navigator.push<void>(
+      PageRouteBuilder(
+        opaque: !desktop,
+        transitionDuration: duration,
+        reverseTransitionDuration: Duration(milliseconds: reduced ? 0 : 140),
+        pageBuilder: (_, _, _) =>
+            theme.wrap(_VideoPage(media, uri, s, details: details)),
+        transitionsBuilder: (_, animation, _, child) =>
+            FadeTransition(opacity: animation, child: child),
+      ),
     );
-    if (opened || !context.mounted) return;
+  } finally {
+    MediaViewerGuard.release(clearCooldown: true);
   }
-  await navigator.push<void>(
-    PageRouteBuilder(
-      opaque: !desktop,
-      transitionDuration: duration,
-      reverseTransitionDuration: MediaQuery.disableAnimationsOf(context)
-          ? Duration.zero
-          : const Duration(milliseconds: 200),
-      pageBuilder: (_, _, _) =>
-          theme.wrap(_VideoPage(media, uri, s, details: details)),
-      transitionsBuilder: (_, animation, _, child) =>
-          FadeTransition(opacity: animation, child: child),
-    ),
-  );
 }
 
 /// 为桌面独立查看器窗口构建视频播放页。
@@ -304,9 +299,7 @@ class _VideoPageState extends State<_VideoPage> {
                   ],
                 ),
               ),
-              _ => GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                excludeFromSemantics: true,
+              _ => TgMediaZoom(
                 onTap: desktop
                     ? _togglePlay
                     : () => setState(() => _controls = !_controls),

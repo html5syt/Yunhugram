@@ -47,6 +47,7 @@ class SystemTrayService {
     required String settingsLabel,
     required String quitLabel,
     required String tooltip,
+    String accountLabel = '',
   }) async {
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.windows) return;
     try {
@@ -62,6 +63,7 @@ class SystemTrayService {
         'settingsLabel': settingsLabel,
         'quitLabel': quitLabel,
         'tooltip': tooltip,
+        'accountLabel': accountLabel,
       });
     } on MissingPluginException {
       // 测试环境或不支持托盘的平台忽略。

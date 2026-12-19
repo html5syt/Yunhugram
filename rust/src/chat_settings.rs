@@ -155,8 +155,11 @@ fn group_edit(group: GroupInfo, changes: &Value) -> Result<EditGroupRequest> {
         avatar_url: group.avatar_url,
         direct_join: changed_flag(changes, "directJoin", group.direct_join)?,
         history_msg: changed_flag(changes, "historyMsg", group.history_msg)?,
-        category_name: group.category_name,
-        category_id: group.category_id,
+        category_name: changed_text(changes, "categoryName", group.category_name)?,
+        category_id: match changes.get("categoryId") {
+            None => group.category_id,
+            Some(v) => v.as_u64().ok_or_else(invalid_change)?,
+        },
         private: changed_flag(changes, "private", group.private)?,
         hide_group_members: changed_flag(changes, "hideGroupMembers", group.hide_group_members)?,
     })

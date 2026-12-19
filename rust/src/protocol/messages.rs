@@ -158,6 +158,24 @@ pub struct MessageListRequest {
     #[prost(string, tag = "5")]
     pub chat_id: String,
 }
+
+#[derive(Clone, PartialEq, Message)]
+pub struct MsgListBySeqRequest {
+    #[prost(int32, tag = "2")]
+    pub size: i32,
+    #[prost(int32, tag = "3")]
+    pub sequence: i32,
+    #[prost(int32, tag = "4")]
+    pub chat_type: i32,
+    #[prost(string, tag = "5")]
+    pub chat_id: String,
+    #[prost(int32, tag = "6")]
+    pub before_size: i32,
+    #[prost(int32, tag = "7")]
+    pub after_size: i32,
+    #[prost(string, tag = "8")]
+    pub msg_id: String,
+}
 #[derive(Clone, PartialEq, Message)]
 pub struct SendMessage {
     #[prost(string, tag = "2")]

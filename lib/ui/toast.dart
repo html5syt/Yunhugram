@@ -6,50 +6,40 @@ import 'platform.dart';
 import 'theme/theme.dart';
 
 OverlayEntry? _activeToast;
-Timer? _activeToastTimer;
 
 /// 复刻 Telegram 非打断性底部悬浮提示（Desktop `Ui::Toast` / Android `Bulletin`）：
 /// 不抢夺焦点、不遮挡操作，淡入上浮并在指定时间后自动消失。
 void showTgToast(
   BuildContext context,
   String message, {
-  Duration duration = const Duration(milliseconds: 2200),
+  Duration? duration,
   bool error = false,
 }) {
   final overlay = Overlay.maybeOf(context, rootOverlay: true);
   if (overlay == null || message.isEmpty) return;
-  _activeToastTimer?.cancel();
   _activeToast?.remove();
   _activeToast = null;
 
   final desktop = tgIsDesktopLayout(context);
   final reduced = MediaQuery.disableAnimationsOf(context);
-  final controller = ValueNotifier<bool>(true);
+  final stay = duration ?? Duration(milliseconds: error ? 2800 : 2200);
 
   late final OverlayEntry entry;
   entry = OverlayEntry(
-    builder: (ctx) => _TgToastLayer(
+    builder: (_) => _TgToastLayer(
       message: message,
       desktop: desktop,
       error: error,
       reduced: reduced,
-      visible: controller,
+      duration: stay,
       onHidden: () {
         if (_activeToast == entry) _activeToast = null;
         if (entry.mounted) entry.remove();
-        scheduleMicrotask(controller.dispose);
       },
     ),
   );
   _activeToast = entry;
   overlay.insert(entry);
-  _activeToastTimer = Timer(duration, () {
-    if (entry.mounted) {
-      controller.value = false;
-    } else {
-      controller.dispose();
-    }
-  });
 }
 
 class _TgToastLayer extends StatefulWidget {
@@ -58,7 +48,7 @@ class _TgToastLayer extends StatefulWidget {
     required this.desktop,
     required this.error,
     required this.reduced,
-    required this.visible,
+    required this.duration,
     required this.onHidden,
   });
 
@@ -66,7 +56,7 @@ class _TgToastLayer extends StatefulWidget {
   final bool desktop;
   final bool error;
   final bool reduced;
-  final ValueNotifier<bool> visible;
+  final Duration duration;
   final VoidCallback onHidden;
 
   @override
@@ -75,6 +65,7 @@ class _TgToastLayer extends StatefulWidget {
 
 class _TgToastLayerState extends State<_TgToastLayer>
     with SingleTickerProviderStateMixin {
+  Timer? _hideTimer;
   late final _anim = AnimationController(
     vsync: this,
     duration: widget.reduced
@@ -88,24 +79,20 @@ class _TgToastLayerState extends State<_TgToastLayer>
   @override
   void initState() {
     super.initState();
-    widget.visible.addListener(_onVisibilityChanged);
     _anim.addStatusListener((status) {
       if (status == AnimationStatus.dismissed) {
         widget.onHidden();
       }
     });
     _anim.forward();
-  }
-
-  void _onVisibilityChanged() {
-    if (!widget.visible.value && mounted) {
-      _anim.reverse();
-    }
+    _hideTimer = Timer(widget.duration, () {
+      if (mounted) _anim.reverse();
+    });
   }
 
   @override
   void dispose() {
-    widget.visible.removeListener(_onVisibilityChanged);
+    _hideTimer?.cancel();
     _anim.dispose();
     super.dispose();
   }
@@ -205,7 +192,11 @@ class _ToastBadgePainter extends CustomPainter {
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round;
     if (error) {
-      canvas.drawLine(Offset(c.dx, c.dy - 4.2), Offset(c.dx, c.dy + 1.0), stroke);
+      canvas.drawLine(
+        Offset(c.dx, c.dy - 4.2),
+        Offset(c.dx, c.dy + 1.0),
+        stroke,
+      );
       canvas.drawCircle(
         Offset(c.dx, c.dy + 3.8),
         0.9,

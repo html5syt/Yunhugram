@@ -445,12 +445,19 @@ void main() {
       expect(position.pixels, pixels);
       await tester.tap(find.byKey(const ValueKey('desktop_menu_button')));
       await tester.pumpAndSettle();
+      expect(find.text('添加群聊'), findsOneWidget);
       await tester.tap(find.text('联系人').last);
       await tester.pumpAndSettle();
+      // 桌面端联系人以居中浮窗（Telegram PeerListBox 风格）显示，不替换左侧栏
+      expect(find.byKey(const ValueKey('desktop_contacts_search')), findsOneWidget);
+      expect(find.text('添加联系人'), findsOneWidget);
+      expect(find.text('关闭'), findsOneWidget);
       expect(
         tester.getTopLeft(find.text('联系人').first).dx,
-        closeTo(barRect.left + 24, 1),
+        greaterThan(barRect.left + 80),
       );
+      await tester.tap(find.text('关闭'));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('desktop_menu_button')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('个人资料').last);
@@ -459,7 +466,11 @@ void main() {
         find.byKey(const ValueKey('profile_qr')).hitTestable(),
         findsOneWidget,
       );
-      // 桌面端从菜单打开个人资料时应以居中浮窗显示并保留标题。
+      expect(
+        find.byKey(const ValueKey('desktop_profile_close')).hitTestable(),
+        findsOneWidget,
+      );
+      // 桌面端从菜单打开个人资料时应以居中浮窗显示。
       expect(find.text('个人资料'), findsWidgets);
       await tester.pumpWidget(const SizedBox());
       c.dispose();

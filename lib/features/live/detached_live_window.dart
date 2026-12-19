@@ -72,6 +72,7 @@ class _DetachedLiveWindowAppState extends State<DetachedLiveWindowApp> {
           ? l.selfAvatar
           : ((_app.user?['avatarUrl'] as String?) ?? ''),
       initialRoomId: l.roomId,
+      initialPreferredMicId: _app.preferences.preferredMicId,
     );
     ctrl.addListener(_pushIpcState);
     _live = ctrl;
@@ -128,6 +129,19 @@ class _DetachedLiveWindowAppState extends State<DetachedLiveWindowApp> {
   void _pushIpcState() {
     final ctrl = _live;
     if (ctrl == null) return;
+    if (ctrl.state == LiveConnectionState.ended && !_closing) {
+      _closing = true;
+      _sendIpc({
+        'type': 'closed',
+        if (ctrl.exitNoticeKey != null) 'noticeKey': ctrl.exitNoticeKey,
+      });
+      unawaited(
+        Future<void>.delayed(const Duration(milliseconds: 80)).then((_) {
+          closeDesktopWindow();
+        }),
+      );
+      return;
+    }
     _sendIpc({
       'type': 'state',
       'roomId': ctrl.roomId,
@@ -219,7 +233,7 @@ class _DetachedLiveWindowAppState extends State<DetachedLiveWindowApp> {
               initialRoomId: widget.launch.roomId,
               externalController: ctrl,
               detachedWindow: true,
-              onFocusMain: () => _sendIpc({'type': 'focusMain'}),
+              onFocusMain: () => _sendIpc({'type': 'focusMain', 'chatId': widget.launch.chatId, 'chatType': widget.launch.chatType}),
               onWindowClosed: () => unawaited(_hangUpAndExit()),
             );
           },

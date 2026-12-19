@@ -10,6 +10,73 @@
 #include "flutter_window.h"
 #include "utils.h"
 
+namespace {
+constexpr ULONG_PTR kYunhuDeepLinkCopyDataId = 0x5948444C;  // 'YHDL'
+
+void RegisterYunhuProtocol() {
+  wchar_t exe_path[MAX_PATH] = {0};
+  const DWORD len = GetModuleFileNameW(nullptr, exe_path, MAX_PATH);
+  if (len == 0 || len >= MAX_PATH) return;
+
+  HKEY root_key = nullptr;
+  if (RegCreateKeyExW(HKEY_CURRENT_USER, L"Software\\Classes\\yunhu", 0,
+                      nullptr, 0, KEY_WRITE, nullptr, &root_key,
+                      nullptr) == ERROR_SUCCESS) {
+    const std::wstring desc = L"URL:Yunhugram Protocol";
+    RegSetValueExW(root_key, nullptr, 0, REG_SZ,
+                   reinterpret_cast<const BYTE*>(desc.c_str()),
+                   static_cast<DWORD>((desc.size() + 1) * sizeof(wchar_t)));
+    const std::wstring empty;
+    RegSetValueExW(root_key, L"URL Protocol", 0, REG_SZ,
+                   reinterpret_cast<const BYTE*>(empty.c_str()),
+                   sizeof(wchar_t));
+    RegCloseKey(root_key);
+  }
+
+  HKEY icon_key = nullptr;
+  if (RegCreateKeyExW(HKEY_CURRENT_USER,
+                      L"Software\\Classes\\yunhu\\DefaultIcon", 0,
+                      nullptr, 0, KEY_WRITE, nullptr, &icon_key,
+                      nullptr) == ERROR_SUCCESS) {
+    const std::wstring icon = std::wstring(L"\"") + exe_path + L"\",0";
+    RegSetValueExW(icon_key, nullptr, 0, REG_SZ,
+                   reinterpret_cast<const BYTE*>(icon.c_str()),
+                   static_cast<DWORD>((icon.size() + 1) * sizeof(wchar_t)));
+    RegCloseKey(icon_key);
+  }
+
+  HKEY cmd_key = nullptr;
+  if (RegCreateKeyExW(
+          HKEY_CURRENT_USER,
+          L"Software\\Classes\\yunhu\\shell\\open\\command", 0,
+          nullptr, 0, KEY_WRITE, nullptr, &cmd_key, nullptr) == ERROR_SUCCESS) {
+    const std::wstring cmd = std::wstring(L"\"") + exe_path + L"\" \"%1\"";
+    RegSetValueExW(cmd_key, nullptr, 0, REG_SZ,
+                   reinterpret_cast<const BYTE*>(cmd.c_str()),
+                   static_cast<DWORD>((cmd.size() + 1) * sizeof(wchar_t)));
+    RegCloseKey(cmd_key);
+  }
+}
+
+bool ForwardDeepLinkToExistingWindow(const std::string& url) {
+  HWND target = FindWindowW(L"FLUTTER_RUNNER_WIN32_WINDOW", L"Yunhugram");
+  if (!target) return false;
+  COPYDATASTRUCT cds{};
+  cds.dwData = kYunhuDeepLinkCopyDataId;
+  cds.cbData = static_cast<DWORD>(url.size());
+  cds.lpData = const_cast<char*>(url.data());
+  const LRESULT res = SendMessageTimeoutW(
+      target, WM_COPYDATA, 0, reinterpret_cast<LPARAM>(&cds),
+      SMTO_ABORTIFHUNG, 2000, nullptr);
+  if (res == 0) return false;
+  if (IsIconic(target)) {
+    ShowWindow(target, SW_RESTORE);
+  }
+  SetForegroundWindow(target);
+  return true;
+}
+}  // namespace
+
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                       _In_ wchar_t *command_line, _In_ int show_command) {
   if (!::AttachConsole(ATTACH_PARENT_PROCESS) && ::IsDebuggerPresent()) {
@@ -39,6 +106,18 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
         return arg.rfind("--live-window=", 0) == 0;
       });
   const bool is_secondary = detached_chat || media_viewer || live_window;
+  if (!is_secondary) {
+    RegisterYunhuProtocol();
+    for (const auto& arg : command_line_arguments) {
+      if (arg.rfind("yunhu://", 0) == 0 || arg.rfind("YUNHU://", 0) == 0) {
+        if (ForwardDeepLinkToExistingWindow(arg)) {
+          ::OleUninitialize();
+          return EXIT_SUCCESS;
+        }
+        break;
+      }
+    }
+  }
 
   project.set_dart_entrypoint_arguments(std::move(command_line_arguments));
 

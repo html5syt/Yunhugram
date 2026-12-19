@@ -8,7 +8,6 @@ import '../../app/controller.dart';
 import '../../core/client.dart';
 import '../../l10n/strings.dart';
 import '../../ui/button.dart';
-import '../../ui/dialogs.dart';
 import '../../ui/glass/glass_action.dart';
 import '../../ui/glass/glass_sampling.dart';
 import '../../ui/progress.dart';
@@ -18,6 +17,7 @@ import 'qr_art.dart';
 import 'qr_export.dart';
 import 'scan_page.dart';
 import 'subpage.dart';
+import '../../ui/toast.dart';
 
 part 'qr_scene.dart';
 part 'qr_motion.dart';
@@ -166,18 +166,14 @@ class _ProfileQrPageState extends State<_ProfileQrPage>
       if (save) {
         final saved = await saveProfileQr(png, origin);
         if (mounted && saved) {
-          await noticeTg(context, widget.strings, widget.strings('qrSaved'));
+          showTgToast(context, widget.strings('qrSaved'));
         }
       } else {
         await shareProfileQr(png, origin);
       }
     } catch (_) {
       if (mounted) {
-        await noticeTg(
-          context,
-          widget.strings,
-          widget.strings(save ? 'qrSaveFailed' : 'shareFailure'),
-        );
+        showTgToast(context, widget.strings(save ? 'qrSaveFailed' : 'shareFailure'), error: true);
       }
     } finally {
       if (mounted) setState(() => _exporting = false);

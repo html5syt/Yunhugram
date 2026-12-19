@@ -54,15 +54,7 @@ ChatMessage parseChatMessage(
   final text = isPost ? postCombined : rawText;
   final postIsMarkdown =
       isPost && (postType == '2' || postTitle.isNotEmpty || looksLikeChatMarkdown(text));
-  final unknownTextIsMarkdown =
-      kind != 1 &&
-      kind != 8 &&
-      kind != 14 &&
-      text.trim().isNotEmpty &&
-      looksLikeChatMarkdown(text);
-  final markdown = (kind == 3 || postIsMarkdown || unknownTextIsMarkdown)
-      ? text
-      : null;
+  final markdown = (kind == 3 || postIsMarkdown) ? text : null;
   final html = kind == 8 ? text : null;
   final htmlPreview = html == null
       ? null
@@ -148,7 +140,7 @@ ChatMessage parseChatMessage(
     senderId: (sender?['chatId'] as String?) ?? '',
     senderAvatar: local ? '' : (sender?['avatarUrl'] as String?) ?? '',
     quoteId: (data['quoteMsgId'] as String?) ?? '',
-    quoteText: local ? '' : ((content?['parent'] as String?) ?? '').trim(),
+    quoteText: local ? '' : sanitizeQuotePreview((content?['parent'] as String?) ?? ''),
     edited: ((data['editTimestamp'] as num?) ?? 0) > 0,
     outgoing: data['direction'] == 'right',
     recalled: (data['recallTimestamp'] as num) > 0,
@@ -211,6 +203,99 @@ List<String> chatMessageTags(ChatMessage message) => [
 ];
 
 /// 同日、同一发送者的相邻消息可连在一起。Android 最多五分钟，桌面少于十五分钟。
+/// 清洗引用消息预览：过滤 HTML 标签、实体与 A2UI 原文 JSON，避免底层源码暴露在引用条中。
+String sanitizeQuotePreview(String raw) {
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty) return '';
+  var prefix = '';
+  var body = trimmed;
+  for (final sep in const [': ', '：']) {
+    final idx = trimmed.indexOf(sep);
+    if (idx > 0 && idx < 40) {
+      final candidate = trimmed.substring(idx + sep.length).trim();
+      if (candidate.isNotEmpty) {
+        prefix = trimmed.substring(0, idx).trim();
+        body = candidate;
+        break;
+      }
+    }
+  }
+  var cleanBody = body;
+  if (_looksLikeRawA2uiPayload(cleanBody)) {
+    cleanBody = _extractA2uiQuoteSummary(cleanBody) ?? '[卡片消息]';
+  } else if (cleanBody.contains('<') && cleanBody.contains('>')) {
+    final parsed = readChatHtml(cleanBody)
+        .map((n) => n.textContent.trim())
+        .where((s) => s.isNotEmpty)
+        .join(' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    if (parsed.isNotEmpty) {
+      cleanBody = parsed;
+    } else {
+      cleanBody = cleanBody
+          .replaceAll(RegExp(r'<[^>]+>'), ' ')
+          .replaceAll('&amp;', '&')
+          .replaceAll('&lt;', '<')
+          .replaceAll('&gt;', '>')
+          .replaceAll('&quot;', '"')
+          .replaceAll('&#39;', "'")
+          .replaceAll(RegExp(r'\s+'), ' ')
+          .trim();
+    }
+  }
+  if (cleanBody.isEmpty) cleanBody = '[富文本消息]';
+  return prefix.isEmpty ? cleanBody : '$prefix: $cleanBody';
+}
+
+bool _looksLikeRawA2uiPayload(String text) {
+  final s = text.trimLeft();
+  if (!(s.startsWith('{') || s.startsWith('['))) return false;
+  return s.contains('"surfaceUpdate"') ||
+      s.contains('"beginRendering"') ||
+      s.contains('"dataModelUpdate"') ||
+      s.contains('"components"') ||
+      s.contains('"formJson"') ||
+      s.contains('"surfaceId"');
+}
+
+String? _extractA2uiQuoteSummary(String raw) {
+  final lines = raw.split('\n');
+  for (final line in lines) {
+    final t = line.trim();
+    if (t.isEmpty) continue;
+    try {
+      final decoded = jsonDecode(t);
+      final found = _findReadableTextInJson(decoded);
+      if (found != null && found.isNotEmpty) {
+        return found.length > 80 ? '${found.substring(0, 80)}…' : found;
+      }
+    } catch (_) {}
+  }
+  return null;
+}
+
+String? _findReadableTextInJson(Object? node) {
+  if (node is Map) {
+    for (final key in const ['literalString', 'title', 'label', 'text', 'caption']) {
+      final v = node[key];
+      if (v is String && v.trim().isNotEmpty && !_looksLikeRawA2uiPayload(v)) {
+        return v.trim().replaceAll(RegExp(r'\s+'), ' ');
+      }
+    }
+    for (final v in node.values) {
+      final hit = _findReadableTextInJson(v);
+      if (hit != null) return hit;
+    }
+  } else if (node is List) {
+    for (final item in node) {
+      final hit = _findReadableTextInJson(item);
+      if (hit != null) return hit;
+    }
+  }
+  return null;
+}
+
 bool joinsMessage(
   ChatMessage a,
   ChatMessage? b, {
@@ -221,16 +306,10 @@ bool joinsMessage(
       a.outgoing != b.outgoing ||
       !a.supported ||
       !b.supported ||
+      a.call != null ||
+      b.call != null ||
       a.buttons.isNotEmpty ||
       b.buttons.isNotEmpty ||
-      a.markdown != null ||
-      a.media != null ||
-      b.media != null ||
-      a.a2ui != null ||
-      b.a2ui != null ||
-      b.markdown != null ||
-      a.quoteText.isNotEmpty ||
-      b.quoteText.isNotEmpty ||
       a.recalled ||
       b.recalled) {
     return false;

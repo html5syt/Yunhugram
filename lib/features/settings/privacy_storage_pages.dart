@@ -7,12 +7,12 @@ import 'package:path_provider/path_provider.dart';
 import '../../app/controller.dart';
 import '../../l10n/strings.dart';
 import '../../ui/controls/switch_mark.dart';
-import '../../ui/dialogs.dart';
 import '../messages/emoji/preferences.dart';
 import '../profile/subpage.dart';
 import 'card.dart';
 import 'page.dart';
 import 'row.dart';
+import '../../ui/toast.dart';
 
 /// 隐私与安全设置页：外链确认、清除本地近期表情记录与账号安全退出。
 class PrivacySecurityPage extends StatelessWidget {
@@ -52,7 +52,7 @@ class PrivacySecurityPage extends StatelessWidget {
                 onTap: () async {
                   await ChatEmojiPreferences.instance.clearRecent();
                   if (context.mounted) {
-                    await noticeTg(context, s, s('recentEmojiCleared'));
+                    showTgToast(context, s('recentEmojiCleared'));
                   }
                 },
               ),
@@ -136,10 +136,10 @@ class _StoragePreferencesSectionState extends State<StoragePreferencesSection> {
       PaintingBinding.instance.imageCache.clearLiveImages();
       if (mounted) {
         setState(() => _cacheBytes = 0);
-        await noticeTg(context, s, s('cacheCleared'));
+        showTgToast(context, s('cacheCleared'));
       }
     } catch (_) {
-      if (mounted) await noticeTg(context, s, s('cacheCleared'));
+      if (mounted) showTgToast(context, s('cacheCleared'));
     } finally {
       if (mounted) setState(() => _clearing = false);
     }

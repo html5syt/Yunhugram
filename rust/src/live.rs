@@ -2,7 +2,10 @@
 use crate::{
     engine::{Engine, required},
     network::{CoreError, Result},
+    protocol::{MessageContent, SendMessage, StatusResponse},
 };
+use prost::Message;
+use reqwest::Method;
 use serde_json::{Value, json};
 
 pub const LIVEKIT_WSS_URL: &str = "wss://livekit.jwznb.com";
@@ -60,69 +63,90 @@ impl Engine {
                 }))
             }
             "createOrInviteLiveRoom" => {
-                let chat_id = required(args, "chatId")?;
-                let chat_type = args["chatType"].as_i64().unwrap_or(2);
-                let title = args["title"].as_str().unwrap_or("").trim();
-                let room_id = args["roomId"].as_str().unwrap_or("").trim();
+                let chat_id = required(args, "chatId")?.to_owned();
+                let chat_type = args["chatType"].as_i64().unwrap_or(2) as i32;
+                let title = args["title"].as_str().unwrap_or("").trim().to_owned();
+                let existing_room = args["roomId"].as_str().unwrap_or("").trim().to_owned();
                 let user_ids: Vec<String> = args["userIds"]
                     .as_array()
                     .map(|arr| {
                         arr.iter()
-                            .filter_map(|v| v.as_str().map(str::to_owned))
+                            .filter_map(|v| v.as_str().map(str::trim))
+                            .filter(|s| !s.is_empty())
+                            .map(str::to_owned)
                             .collect()
                     })
                     .unwrap_or_default();
 
-                let mut body = json!({
-                    "chatId": chat_id,
-                    "chatType": chat_type,
-                    "userIds": user_ids,
-                });
-                if !title.is_empty() {
-                    body["title"] = json!(title);
-                }
-                if !room_id.is_empty() {
-                    body["roomId"] = json!(room_id);
-                }
-
-                let res = match self.net.json("v1/live/invite", &self.token, body).await {
-                    Ok(v) => v,
-                    Err(_) if !room_id.is_empty() => json!({"roomId": room_id}),
-                    Err(e) => {
-                        if user_ids.is_empty() {
-                            self.net
-                                .json(
-                                    "v1/live/add",
-                                    &self.token,
-                                    json!({"roomId": room_id, "chatId": chat_id, "title": title}),
-                                )
-                                .await
-                                .map_err(|_| e)?
-                        } else {
-                            return Err(e);
-                        }
+                // 云湖协议规则：新建音视频房间通过发送 content_type = 13 的通话消息创建，msg_id 即为 roomId；
+                // 对已有房间邀请成员使用 v1/live/invite（userIds 为逗号分隔字符串）。
+                let resolved_room = if !existing_room.is_empty() {
+                    existing_room
+                } else {
+                    let msg_id = uuid::Uuid::new_v4().simple().to_string();
+                    let room_label = if title.is_empty() {
+                        "语音通话".to_owned()
+                    } else {
+                        title.clone()
+                    };
+                    let request = SendMessage {
+                        msg_id: msg_id.clone(),
+                        chat_id: chat_id.clone(),
+                        chat_type,
+                        content: Some(MessageContent {
+                            room_name: room_label,
+                            call_status_text: "等待接通".to_owned(),
+                            ..Default::default()
+                        }),
+                        content_type: 13,
+                        command_id: 0,
+                        parent_id: String::new(),
+                    };
+                    let _: StatusResponse = self
+                        .net
+                        .protobuf(
+                            "v1/msg/send-message",
+                            &self.token,
+                            Method::POST,
+                            request.encode_to_vec(),
+                        )
+                        .await?;
+                    if !title.is_empty() {
+                        let _ = self
+                            .net
+                            .json(
+                                "v1/live/title-edit",
+                                &self.token,
+                                json!({"roomId": msg_id, "title": title}),
+                            )
+                            .await;
                     }
+                    msg_id
                 };
-                let resolved_room = res["roomId"]
-                    .as_str()
-                    .filter(|s| !s.is_empty())
-                    .or_else(|| res["room"]["roomId"].as_str().filter(|s| !s.is_empty()))
-                    .unwrap_or(room_id)
-                    .to_owned();
-                let mut token = res["joinToken"].as_str().unwrap_or_default().to_owned();
-                if token.is_empty() && !resolved_room.is_empty() {
-                    if let Ok(add) = self
+
+                if !user_ids.is_empty() && !resolved_room.is_empty() {
+                    let _ = self
                         .net
                         .json(
-                            "v1/live/add",
+                            "v1/live/invite",
                             &self.token,
-                            json!({"roomId": resolved_room, "chatId": chat_id}),
+                            json!({
+                                "roomId": resolved_room,
+                                "userIds": user_ids.join(","),
+                            }),
                         )
-                        .await
-                    {
-                        token = add["joinToken"].as_str().unwrap_or_default().to_owned();
-                    }
+                        .await;
                 }
+
+                let add = self
+                    .net
+                    .json(
+                        "v1/live/add",
+                        &self.token,
+                        json!({"roomId": resolved_room, "chatId": chat_id}),
+                    )
+                    .await?;
+                let token = add["joinToken"].as_str().unwrap_or_default().to_owned();
                 Ok(json!({
                     "roomId": resolved_room,
                     "chatId": chat_id,

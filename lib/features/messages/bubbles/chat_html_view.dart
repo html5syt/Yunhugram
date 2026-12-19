@@ -4,11 +4,10 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:html/dom.dart' as dom;
 import 'package:html/parser.dart' as html_parser;
-import 'package:url_launcher/url_launcher.dart';
+import '../../../core/deep_link.dart';
+import '../../../ui/controls/selectable_area.dart';
 
 import '../../../l10n/strings.dart';
-import '../../../ui/dialogs.dart';
-import '../../../ui/theme/preferences.dart';
 import '../../../ui/theme/theme.dart';
 import '../attachment_kind.dart';
 import 'bubble_markdown.dart';
@@ -44,7 +43,7 @@ class _ChatHtmlRichViewState extends State<ChatHtmlRichView> {
     'title',
     'head',
   };
-  static final _bareUrlPattern = RegExp(r'https?://[^\s<>()\[\]"]+');
+  static final _bareUrlPattern = RegExp(r'(?:https?|yunhu)://[^\s<>()\[\]"]+');
 
   final _recognizers = <TapGestureRecognizer>[];
 
@@ -66,23 +65,8 @@ class _ChatHtmlRichViewState extends State<ChatHtmlRichView> {
     return r;
   }
 
-  Future<void> _openLink(BuildContext context, Uri uri) async {
-    final ask = TgPreferences.readOf(context).confirmBeforeOpenLinks;
-    if (ask) {
-      final ok = await confirmTg(
-        context,
-        strings,
-        strings('openChatLink'),
-        uri.toString(),
-        action: 'openChatLink',
-      );
-      if (!ok || !context.mounted) return;
-    }
-    if (!await launchUrl(uri, mode: LaunchMode.externalApplication) &&
-        context.mounted) {
-      await noticeTg(context, strings, strings('openChatLinkFailed'));
-    }
-  }
+  Future<void> _openLink(BuildContext context, Uri uri) =>
+      openChatLink(context, strings, uri);
 
   Uri? _resolveElementHref(dom.Element el) =>
       parseChatLinkHref(
@@ -121,8 +105,10 @@ class _ChatHtmlRichViewState extends State<ChatHtmlRichView> {
     final hasHeader = author.isNotEmpty || subtitle.isNotEmpty;
     return ColoredBox(
       color: palette.surface,
-      child: ListView(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
+      child: TgSelectableArea(
+        strings: strings,
+        child: ListView(
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
         children: [
           if (hasHeader)
             Padding(
@@ -161,7 +147,8 @@ class _ChatHtmlRichViewState extends State<ChatHtmlRichView> {
             )
           else
             ...children,
-        ],
+          ],
+        ),
       ),
     );
   }

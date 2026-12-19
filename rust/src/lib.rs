@@ -18,6 +18,7 @@ mod profile;
 mod profile_activity;
 mod protocol;
 mod rtmp_amf;
+mod rtmp_decoder;
 mod rtmp_server;
 mod session;
 mod share;

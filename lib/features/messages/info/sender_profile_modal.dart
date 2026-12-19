@@ -9,7 +9,6 @@ import '../../../l10n/strings.dart';
 import '../../../ui/avatar.dart';
 import '../../../ui/button.dart';
 import '../../../ui/controls/menu.dart';
-import '../../../ui/dialogs.dart';
 import '../../../ui/desktop/desktop_box.dart';
 import '../../../ui/motion.dart';
 import '../../../ui/painting/desktop_text.dart';
@@ -258,7 +257,7 @@ class _SenderProfileDialogState extends State<_SenderProfileDialog> {
             widget.onChanged?.call();
           }
         } on ClientError catch (e) {
-          if (mounted) await noticeTg(context, s, e.message);
+          if (mounted) showTgToast(context, e.message, error: true);
         } finally {
           if (mounted) setState(() => _savingMute = false);
         }

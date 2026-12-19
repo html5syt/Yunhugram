@@ -75,7 +75,7 @@ impl Engine {
                     .await?;
                 let count = result.members.len() as i32;
                 Ok(json!({"members": result.members,
-                    "hasMore": count == size && (result.total <= 0 || page.saturating_mul(size) < result.total)
+                    "hasMore": count == size && (result.total <= 0 || i64::from(page.saturating_mul(size)) < result.total)
                 }))
             }
             "editGroupMember" => {

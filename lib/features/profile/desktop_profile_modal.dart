@@ -13,7 +13,7 @@ import '../home/controller.dart';
 import 'page.dart';
 import 'qr_page.dart';
 
-/// 仿照 Telegram Desktop 在居中浮窗中展示个人资料（宽 396px，支持按 Esc 或点击遮罩关闭）。
+/// 参照 Telegram Desktop 在居中浮窗中展示个人资料（宽 396px，右上悬浮关闭键，支持按 Esc 或点击遮罩关闭）。
 Future<void> showDesktopProfileModal(
   BuildContext context,
   AppController app,
@@ -29,45 +29,55 @@ Future<void> showDesktopProfileModal(
     barrierColor: const Color(0x66000000),
     transitionDuration: TgMotion.of(context, TgMotion.modal),
     pageBuilder: (dialogContext, _, _) => DesktopFloatingModalFrame(
-      title: strings('profile'),
       closeLabel: strings('close'),
       onClose: () => Navigator.pop(dialogContext),
-      headerTrailing: app.user == null
-          ? null
-          : SizedBox.square(
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: ProfileView(
+              app: app,
+              strings: strings,
+              active: true,
+              bottomPadding: 16,
+              onOpenQr: app.user == null
+                  ? null
+                  : () => openProfileQr(
+                      dialogContext,
+                      app,
+                      strings,
+                      app.user!,
+                      () => home.refresh(force: true),
+                    ),
+              onSettings: () {
+                Navigator.pop(dialogContext);
+                onSettings();
+              },
+              onAddContact: onAddContact,
+              onContactsChanged: () => home.refresh(force: true),
+            ),
+          ),
+          PositionedDirectional(
+            top: 8,
+            end: 8,
+            child: SizedBox.square(
               dimension: 40,
               child: TgButton(
-                key: const ValueKey('profile_qr'),
-                label: strings('profileQr'),
+                key: const ValueKey('desktop_profile_close'),
+                label: strings('close'),
                 radius: 20,
                 padding: EdgeInsets.zero,
-                onPressed: () => openProfileQr(
-                  dialogContext,
-                  app,
-                  strings,
-                  app.user!,
-                  () => home.refresh(force: true),
-                ),
+                onPressed: () => Navigator.pop(dialogContext),
                 child: Center(
                   child: TgIcon(
-                    'msg_qr_scan',
+                    'miniplayer_close',
                     size: 20,
                     color: TgTheme.of(dialogContext).secondaryText,
                   ),
                 ),
               ),
             ),
-      child: ProfileView(
-        app: app,
-        strings: strings,
-        active: true,
-        bottomPadding: 16,
-        onSettings: () {
-          Navigator.pop(dialogContext);
-          onSettings();
-        },
-        onAddContact: onAddContact,
-        onContactsChanged: () => home.refresh(force: true),
+          ),
+        ],
       ),
     ),
     transitionBuilder: (_, animation, _, child) {
@@ -110,7 +120,7 @@ class DesktopFloatingModalFrame extends StatelessWidget {
     final dark = palette.brightness == Brightness.dark;
     final size = MediaQuery.sizeOf(context);
     final width = math.min(396.0, math.max(320.0, size.width - 48));
-    final height = math.min(680.0, math.max(420.0, size.height - 64));
+    final height = math.min(660.0, math.max(420.0, size.height - 64));
 
     return CallbackShortcuts(
       bindings: {const SingleActivator(LogicalKeyboardKey.escape): onClose},

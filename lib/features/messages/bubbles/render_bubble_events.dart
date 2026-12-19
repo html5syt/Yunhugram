@@ -249,36 +249,26 @@ extension _BubbleInteraction on RenderMessageBubble {
     }
     final colors = _colors!;
     if (layout.desktop case final outline?) {
+      final desktopFill = _recalledMarked
+          ? Color.alphaBlend(
+              _recalledBorder.withValues(alpha: _dark ? 0.14 : 0.08),
+              colors.fill,
+            )
+          : colors.fill;
       paintDesktopBubble(
         canvas,
         outline,
         _paint,
-        fill: colors.fill,
+        fill: desktopFill,
         shadow: _shadow!,
         tail: _tail,
         right: layout.right,
         joinedBelow: data.joinBelow,
+        borderColor: _recalledMarked
+            ? _recalledBorder.withValues(alpha: 0.72)
+            : null,
+        borderWidth: _recalledMarked ? 1.35 : 0,
       );
-      if (_recalledMarked) {
-        final rr = RRect.fromRectAndRadius(
-          outline.outerRect,
-          Radius.circular(_cornerRadius.clamp(4, 18)),
-        );
-        canvas.drawRRect(
-          rr,
-          Paint()
-            ..isAntiAlias = true
-            ..color = _recalledBorder.withValues(alpha: _dark ? 0.14 : 0.08),
-        );
-        canvas.drawRRect(
-          rr,
-          Paint()
-            ..isAntiAlias = true
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.35
-            ..color = _recalledBorder.withValues(alpha: 0.72),
-        );
-      }
     } else if (_surface case final surface?) {
       surface.paintBubble(canvas, this, layout.android!, colors.gradient!);
       if (_recalledMarked) {

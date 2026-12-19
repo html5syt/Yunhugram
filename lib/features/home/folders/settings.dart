@@ -11,6 +11,7 @@ import '../controller.dart';
 import 'editor.dart';
 import 'rows.dart';
 import 'store.dart';
+import '../../../ui/toast.dart';
 
 /// 本地聊天文件夹管理页，支持新建、编辑、排序与删除。
 class FolderSettings extends StatelessWidget {
@@ -31,7 +32,7 @@ class FolderSettings extends StatelessWidget {
       await home.folders.replace(value);
     } catch (_) {
       if (context.mounted) {
-        await noticeTg(context, strings, strings('folderSaveFailed'));
+        showTgToast(context, strings('folderSaveFailed'), error: true);
       }
     }
   }

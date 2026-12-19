@@ -94,6 +94,14 @@ LRESULT CALLBACK ChildResizeHitTestProc(HWND hwnd, UINT message, WPARAM wparam,
   if (message == WM_NCHITTEST && PointOnResizeEdge(GetParent(hwnd), lparam)) {
     return HTTRANSPARENT;
   }
+  if (message == WM_SYSCOMMAND && (wparam & 0xFFF0) == SC_KEYMENU &&
+      lparam == 0) {
+    // 屏蔽单独按 Alt 触发 Windows 隐式系统菜单循环，避免滚轮滚动暂时失效。
+    return 0;
+  }
+  if (message == WM_MENUCHAR) {
+    return MAKELRESULT(0, MNC_CLOSE);
+  }
   auto orig = reinterpret_cast<WNDPROC>(GetPropW(hwnd, kChildOrigProcProp));
   if (orig) {
     return CallWindowProcW(orig, hwnd, message, wparam, lparam);
@@ -577,6 +585,8 @@ void FlutterWindow::RegisterTrayAndNotificationChannels() {
                 Utf8ToWide(ReadStringArg(*map, "quitLabel", "退出 Yunhugram"));
             cfg.tooltip =
                 Utf8ToWide(ReadStringArg(*map, "tooltip", "Yunhugram"));
+            cfg.account_label =
+                Utf8ToWide(ReadStringArg(*map, "accountLabel", ""));
             tray_.Sync(cfg);
           }
           result->Success();
@@ -791,6 +801,40 @@ bool FlutterWindow::OnCreate() {
           result->Success();
           return;
         }
+        if (method == "setFullscreen") {
+          if (const auto* fs = std::get_if<bool>(call.arguments()); fs && hwnd) {
+            if (*fs && !is_fullscreen_) {
+              pre_fullscreen_placement_.length = sizeof(WINDOWPLACEMENT);
+              GetWindowPlacement(hwnd, &pre_fullscreen_placement_);
+              pre_fullscreen_style_ = GetWindowLongPtr(hwnd, GWL_STYLE);
+              MONITORINFO mi{sizeof(MONITORINFO)};
+              if (GetMonitorInfoW(
+                      MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mi)) {
+                SetWindowLongPtr(
+                    hwnd, GWL_STYLE,
+                    (pre_fullscreen_style_ & ~(WS_CAPTION | WS_THICKFRAME)) |
+                        WS_POPUP);
+                SetWindowPos(
+                    hwnd, HWND_TOP, mi.rcMonitor.left, mi.rcMonitor.top,
+                    mi.rcMonitor.right - mi.rcMonitor.left,
+                    mi.rcMonitor.bottom - mi.rcMonitor.top,
+                    SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
+                is_fullscreen_ = true;
+              }
+            } else if (!*fs && is_fullscreen_) {
+              SetWindowLongPtr(hwnd, GWL_STYLE, pre_fullscreen_style_);
+              SetWindowPlacement(hwnd, &pre_fullscreen_placement_);
+              SetWindowPos(
+                  hwnd, nullptr, 0, 0, 0, 0,
+                  SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER |
+                      SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
+              is_fullscreen_ = false;
+              NotifyMaximizedState(hwnd);
+            }
+          }
+          result->Success();
+          return;
+        }
         if (method == "toggleMaximize") {
           if (hwnd) {
             ShowWindow(hwnd, IsZoomed(hwnd) ? SW_RESTORE : SW_MAXIMIZE);
@@ -936,6 +980,17 @@ bool FlutterWindow::OnCreate() {
   RegisterAudioChannel();
   RegisterCameraChannel();
   RegisterTrayAndNotificationChannels();
+  deep_link_channel_ =
+      std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+          flutter_controller_->engine()->messenger(), "yunhugram/deep_link",
+          &flutter::StandardMethodCodec::GetInstance());
+  deep_link_channel_->SetMethodCallHandler([](const auto& call, auto result) {
+    if (call.method_name() == "getInitialLink") {
+      result->Success(flutter::EncodableValue());
+      return;
+    }
+    result->NotImplemented();
+  });
 
   child_hwnd_ = flutter_controller_->view()->GetNativeWindow();
   SetChildContent(child_hwnd_);
@@ -1071,6 +1126,30 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
         return 1;
       }
       break;
+
+    case WM_COPYDATA: {
+      const auto* cds = reinterpret_cast<const COPYDATASTRUCT*>(lparam);
+      if (cds && cds->dwData == 0x5948444C && cds->lpData && cds->cbData > 0 && cds->cbData < 4096) {
+        std::string url(reinterpret_cast<const char*>(cds->lpData), cds->cbData);
+        if (deep_link_channel_) {
+          deep_link_channel_->InvokeMethod(
+              "openDeepLink",
+              std::make_unique<flutter::EncodableValue>(url));
+        }
+        return TRUE;
+      }
+      break;
+    }
+
+    case WM_SYSCOMMAND:
+      if ((wparam & 0xFFF0) == SC_KEYMENU && lparam == 0) {
+        // 屏蔽单独按 Alt / F10 进入系统菜单焦点模式，保留 Alt+Space / Alt+F4 等系统快捷键。
+        return 0;
+      }
+      break;
+
+    case WM_MENUCHAR:
+      return MAKELRESULT(0, MNC_CLOSE);
 
     case WM_CLOSE:
       if (!is_secondary_window_ && !force_quit_ && tray_.ShouldHideOnClose()) {

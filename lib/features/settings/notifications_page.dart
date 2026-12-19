@@ -10,11 +10,11 @@ import '../../l10n/strings.dart';
 import '../../ui/controls/selection_marks.dart';
 import '../../ui/controls/slider.dart';
 import '../../ui/controls/switch_mark.dart';
-import '../../ui/dialogs.dart';
 import '../../ui/theme/theme.dart';
 import '../profile/subpage.dart';
 import 'card.dart';
 import 'row.dart';
+import '../../ui/toast.dart';
 
 /// 完整的「通知与声音」设置页：支持 Android 权限申请、通知范围、内容隐私、桌面独立悬浮通知窗口设置与测试通知。
 class NotificationsSettingsPage extends StatefulWidget {
@@ -343,7 +343,7 @@ class _NotificationsSettingsPageState extends State<NotificationsSettingsPage> {
                 onTap: () async {
                   await widget.app.resetNotificationPreferences();
                   if (context.mounted) {
-                    await noticeTg(context, s, s('saved'));
+                    showTgToast(context, s('saved'));
                   }
                 },
               ),

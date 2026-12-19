@@ -5,11 +5,11 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:markdown/markdown.dart' as md;
-import 'package:url_launcher/url_launcher.dart';
+import '../../../core/deep_link.dart';
+import '../../../ui/controls/selectable_area.dart';
 
 import '../../../l10n/strings.dart';
 import '../../../ui/bar.dart';
-import '../../../ui/dialogs.dart';
 import '../../../ui/desktop/desktop_box.dart';
 import '../../../ui/platform.dart';
 import '../../../ui/theme/theme.dart';
@@ -17,6 +17,7 @@ import '../../profile/subpage.dart';
 import 'bubble_markdown.dart';
 import 'chat_html.dart';
 import 'chat_html_view.dart';
+import '../../../ui/toast.dart';
 
 List<md.Node> _parse(String source) => md.Document(
   extensionSet: md.ExtensionSet.gitHubFlavored,
@@ -157,14 +158,17 @@ class _ChatDocumentViewState extends State<ChatDocumentView> {
       );
       return ColoredBox(
         color: palette.surface,
-        child: !desktop || !widget.centerOnDesktop
-            ? list
-            : Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 820),
-                  child: list,
+        child: TgSelectableArea(
+          strings: widget.strings,
+          child: !desktop || !widget.centerOnDesktop
+              ? list
+              : Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 820),
+                    child: list,
+                  ),
                 ),
-              ),
+        ),
       );
     },
   );
@@ -204,7 +208,7 @@ Future<void> openChatDocument(
                 onTap: () async {
                   await Clipboard.setData(ClipboardData(text: source));
                   if (pageContext.mounted) {
-                    await noticeTg(pageContext, strings, strings('copied'));
+                    showTgToast(pageContext, strings('copied'));
                   }
                 },
               ),
@@ -263,26 +267,7 @@ class _DocumentBlockState extends State<_DocumentBlock> {
     return _links.putIfAbsent(
       uri,
       () => TapGestureRecognizer()
-        ..onTap = () async {
-          if (!await confirmTg(
-                context,
-                widget.strings,
-                widget.strings('openChatLink'),
-                uri.toString(),
-                action: 'openChatLink',
-              ) ||
-              !mounted) {
-            return;
-          }
-          if (!await launchUrl(uri, mode: LaunchMode.externalApplication) &&
-              mounted) {
-            await noticeTg(
-              context,
-              widget.strings,
-              widget.strings('openChatLinkFailed'),
-            );
-          }
-        },
+        ..onTap = () => openChatLink(context, widget.strings, uri),
     );
   }
 

@@ -10,7 +10,6 @@ import '../../../ui/bar.dart';
 import '../../../ui/button.dart';
 import '../../../ui/controls/detail_row.dart';
 import '../../../ui/controls/menu.dart';
-import '../../../ui/dialogs.dart';
 import '../../../ui/theme/theme.dart';
 import '../../../ui/toast.dart';
 import '../../home/models.dart';
@@ -136,7 +135,7 @@ class _MobileSenderProfilePageState extends State<MobileSenderProfilePage> {
         widget.onChanged?.call();
       }
     } on ClientError catch (e) {
-      if (mounted) await noticeTg(context, widget.strings, e.message);
+      if (mounted) showTgToast(context, e.message, error: true);
     } finally {
       if (mounted) setState(() => _savingMute = false);
     }

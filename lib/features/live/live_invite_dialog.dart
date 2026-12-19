@@ -105,14 +105,23 @@ class _LiveInviteDialogState extends State<_LiveInviteDialog> {
           'page': 1,
           'size': 80,
         });
-        for (final row in (res['list'] as List? ?? const [])) {
-          if (row is! Map<String, dynamic>) continue;
-          final id = (row['userId'] as String?) ?? (row['id'] as String?) ?? '';
+        final rawRows = (res['members'] as List?) ??
+            (res['list'] as List?) ??
+            const [];
+        for (final row in rawRows) {
+          if (row is! Map) continue;
+          final info = row['userInfo'] is Map ? row['userInfo'] as Map : row;
+          final id = ((info['userId'] ?? info['id'] ?? row['userId'] ?? row['id']) ?? '')
+              .toString()
+              .trim();
           if (id.isEmpty || id == widget.selfId || !seen.add(id)) continue;
-          final name = (row['nickname'] as String?)?.trim().isNotEmpty == true
-              ? (row['nickname'] as String).trim()
-              : (row['name'] as String?)?.trim() ?? id;
-          final avatar = (row['avatarUrl'] as String?) ?? '';
+          final nick = (info['nickname'] ?? row['nickname'] ?? '').toString().trim();
+          final fallback = (info['name'] ?? row['name'] ?? '').toString().trim();
+          final name = nick.isNotEmpty
+              ? nick
+              : (fallback.isNotEmpty ? fallback : id);
+          final avatar =
+              ((info['avatarUrl'] ?? row['avatarUrl']) ?? '').toString();
           found.add((id: id, name: name, avatar: avatar));
         }
       } else {
@@ -152,19 +161,26 @@ class _LiveInviteDialogState extends State<_LiveInviteDialog> {
               )
               .toList(growable: false);
 
-    const cardBg = Color(0xff1c2733);
-    const sectionBg = Color(0xff17212b);
-    const primary = Color(0xfff1f5f9);
-    const muted = Color(0xff7d90a5);
-    const accent = Color(0xff4da6ff);
+    final palette = TgTheme.of(context);
+    final isDark = palette.brightness == Brightness.dark;
+    final cardBg = palette.panel.surface;
+    final sectionBg = palette.groupedSurface;
+    final primary = palette.primaryText;
+    final muted = palette.secondaryText;
+    final accent = palette.accentText;
+    final divider = palette.divider;
 
     return Center(
       child: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: width, maxHeight: maxH),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(12),
-          child: ColoredBox(
-            color: cardBg,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: cardBg,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: isDark ? const Color(0x22ffffff) : divider, width: 0.7),
+            ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -212,7 +228,7 @@ class _LiveInviteDialogState extends State<_LiveInviteDialog> {
                   padding: const EdgeInsets.fromLTRB(18, 4, 18, 10),
                   child: Row(
                     children: [
-                      const TgIcon('msg_search', size: 18, color: muted),
+                      TgIcon('msg_search', size: 18, color: muted),
                       const SizedBox(width: 10),
                       Expanded(
                         child: Stack(
@@ -250,7 +266,7 @@ class _LiveInviteDialogState extends State<_LiveInviteDialog> {
                 ),
                 Expanded(
                   child: _loading
-                      ? const Center(child: TgProgress(color: accent))
+                      ? Center(child: TgProgress(color: accent))
                       : filtered.isEmpty
                       ? Center(
                           child: Text(

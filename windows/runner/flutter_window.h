@@ -61,12 +61,17 @@ class FlutterWindow : public Win32Window {
       audio_channel_;
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
       camera_channel_;
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
+      deep_link_channel_;
   SystemTrayManager tray_;
   DesktopNotificationManager notifications_;
   DesktopMediaOverlay media_overlay_;
   WindowsAudioCapture audio_capture_;
   WindowsCameraCapture camera_capture_;
   bool is_maximized_ = false;
+  bool is_fullscreen_ = false;
+  LONG_PTR pre_fullscreen_style_ = 0;
+  WINDOWPLACEMENT pre_fullscreen_placement_{sizeof(WINDOWPLACEMENT)};
   bool is_focused_ = true;
   bool custom_theme_applied_ = false;
   HWND child_hwnd_ = nullptr;

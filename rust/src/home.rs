@@ -2,7 +2,10 @@
 use crate::{
     engine::{Engine, required},
     network::{CoreError, Result},
-    protocol::{ContactResponse, ConversationResponse, ListRequest},
+    protocol::{
+        ClientsResponse, ContactResponse, ConversationListRequest, ConversationResponse,
+        FriendRequestListRequest, ListRequest, RequestListResponse, RequestPagination,
+    },
 };
 use prost::Message;
 use reqwest::Method;
@@ -12,7 +15,7 @@ impl Engine {
     pub async fn home_command(&mut self, kind: &str, args: &Value) -> Result<Value> {
         match kind {
             "getBotCommands" => self.list_bot_commands(args).await,
-            "getMessages" | "getLocalMessages" | "sendMessage" | "sendChatAttachment" | "editMessage" | "recallMessage" | "recallMessagesBatch" | "deleteMessage" | "forwardMessage" | "getMessageEditHistory" | "submitA2ui" | "reportMessageButton" => self.message_command(kind, args).await,
+            "getMessages" | "getLocalMessages" | "getMessagesAround" | "searchChatMessages" | "sendMessage" | "sendChatAttachment" | "editMessage" | "recallMessage" | "recallMessagesBatch" | "deleteMessage" | "forwardMessage" | "getMessageEditHistory" | "submitA2ui" | "reportMessageButton" => self.message_command(kind, args).await,
             "exportMessageHistory" | "validateMessageHistory" | "importMessageHistory" => self.history_backup(kind, args).await,
             "purgeRecalledMessages" => self.purge_recalled_messages().await,
             "getChatUser" | "getGroupInfo" | "getGroupMembers" | "getChatBoard" | "setChatMuted" | "editGroupMember" => {
@@ -34,7 +37,10 @@ impl Engine {
             | "unrelateGroupTag"
             | "setGroupAutoDelete"
             | "setGroupKeyword"
-            | "setGroupStopUpload" => self.group_admin_command(kind, args).await,
+            | "setGroupStopUpload"
+            | "setGroupRecommend"
+            | "setGroupShopEntry"
+            | "getGroupCategories" => self.group_admin_command(kind, args).await,
             "getExpressions" | "addExpression" | "deleteExpression" | "toppingExpression" | "sendSticker" => {
                 self.sticker_command(kind, args).await
             }
@@ -216,6 +222,13 @@ impl Engine {
                 Ok(json!({"created":response.status.is_some()}))
             }
             "getSelf" => Ok(json!(self.user)),
+            "getOnlineDevices" => {
+                let response: ClientsResponse = self
+                    .net
+                    .protobuf("v1/user/clients", &self.token, Method::GET, Vec::new())
+                    .await?;
+                Ok(json!({"devices": response.devices}))
+            }
             "getConversations" => {
                 let response: ConversationResponse = self
                     .net
@@ -248,6 +261,99 @@ impl Engine {
                 Ok(json!({"list":data}))
             }
             "addContact" => self.net.json("v1/friend/apply",&self.token,json!({"chatId":required(args,"chatId")?,"chatType":args["chatType"],"remark":args["remark"].as_str().unwrap_or_default()})).await,
+            "getFriendRequests" => {
+                let page = args["page"]
+                    .as_i64()
+                    .and_then(|n| i32::try_from(n).ok())
+                    .filter(|&n| n > 0)
+                    .unwrap_or(1);
+                let size = args["size"]
+                    .as_i64()
+                    .and_then(|n| i32::try_from(n).ok())
+                    .filter(|&n| (1..=100).contains(&n))
+                    .unwrap_or(50);
+                let req = FriendRequestListRequest {
+                    pagination: Some(RequestPagination { size, page }),
+                };
+                let response: RequestListResponse = self
+                    .net
+                    .protobuf(
+                        "v1/friend/request-list",
+                        &self.token,
+                        Method::POST,
+                        req.encode_to_vec(),
+                    )
+                    .await?;
+                // 依据官方协议：agree == 0 且 ignore == 1 的请求已被忽略，客户端不予展示。
+                let requests: Vec<_> = response
+                    .requests
+                    .into_iter()
+                    .filter(|item| !(item.result == 0 && item.ignore == 1))
+                    .collect();
+                Ok(json!({
+                    "requests": requests,
+                    "total": response.total,
+                    "pending": response.pending,
+                }))
+            }
+            "agreeFriendApply" => {
+                let id = args["id"]
+                    .as_i64()
+                    .ok_or_else(|| CoreError::new("request", "申请编号无效"))?;
+                let agree = args["agree"].as_i64().unwrap_or(1);
+                // 官方客户端只发送 1（通过）或 2（拒绝），不发送 3/4。
+                if !matches!(agree, 1 | 2) {
+                    return Err(CoreError::new("request", "处理结果无效"));
+                }
+                self.net
+                    .json(
+                        "v1/friend/agree-apply",
+                        &self.token,
+                        json!({"id": id, "agree": agree}),
+                    )
+                    .await
+            }
+            "agreeGroupInvite" => {
+                let id = args["id"]
+                    .as_i64()
+                    .ok_or_else(|| CoreError::new("request", "申请编号无效"))?;
+                let agree = args["agree"].as_i64().unwrap_or(1);
+                // 官方客户端只发送 1（通过）或 2（拒绝），不发送 3/4。
+                if !matches!(agree, 1 | 2) {
+                    return Err(CoreError::new("request", "处理结果无效"));
+                }
+                self.net
+                    .json(
+                        "v1/group/agree-invite",
+                        &self.token,
+                        json!({"id": id, "agree": agree}),
+                    )
+                    .await
+            }
+            "ignoreFriendApply" => {
+                let id = args["id"]
+                    .as_i64()
+                    .ok_or_else(|| CoreError::new("request", "申请编号无效"))?;
+                self.net
+                    .json(
+                        "v1/friend/ignore-apply",
+                        &self.token,
+                        json!({"id": id, "ignore": 1}),
+                    )
+                    .await
+            }
+            "deleteFriendRequest" => {
+                let id = args["id"]
+                    .as_i64()
+                    .ok_or_else(|| CoreError::new("request", "请求编号无效"))?;
+                self.net
+                    .json(
+                        "v1/friend/delete-request",
+                        &self.token,
+                        json!({"id": id}),
+                    )
+                    .await
+            }
             "search" => {
                 self.net
                     .json(
@@ -320,7 +426,11 @@ impl Engine {
 
 /// 会话接口的全量请求必须省略摘要；发送空字符串会成功但返回空列表。
 fn conversation_list_body() -> Vec<u8> {
-    ListRequest { md5: None }.encode_to_vec()
+    ConversationListRequest {
+        pagination: None,
+        hash: None,
+    }
+    .encode_to_vec()
 }
 
 #[cfg(test)]

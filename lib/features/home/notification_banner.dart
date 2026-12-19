@@ -13,6 +13,17 @@ import '../../ui/theme/window_chrome.dart';
 import 'controller.dart';
 import 'models.dart';
 
+/// 格式化托盘菜单与悬停提示中展示的当前账号标识（如 `昵称 (ID: 123456)`）。
+String formatTrayAccountLabel(Map<String, dynamic>? user) {
+  if (user == null) return '';
+  final name = ((user['name'] ?? user['nickname']) as String? ?? '').trim();
+  final id = ((user['id'] ?? user['userId'])?.toString() ?? '').trim();
+  if (name.isNotEmpty && id.isNotEmpty) return '$name (ID: $id)';
+  if (name.isNotEmpty) return name;
+  if (id.isNotEmpty) return 'ID: $id';
+  return '';
+}
+
 /// 跨平台消息通知与桌面系统托盘协调器：
 /// - 移动端/竖屏不绘制应用内自定义通知横幅，统一经系统通知通道发送（并自动检查 Android 13+ 通知权限）；
 /// - 桌面端不局限在主窗口内绘制横幅，而是调用独立置顶桌面悬浮通知窗口或系统通知，并同步系统托盘状态与未读提示。
@@ -165,9 +176,13 @@ class _HomeNotificationOverlayState extends State<HomeNotificationOverlay>
     final prefs = app?.preferences ?? TgPreferences.readOf(context);
     final s = Strings(app?.locale ?? const Locale('zh'));
     final unread = _computeUnreadBadge(widget.home.conversations.value, prefs);
-    final tooltip = unread > 0
-        ? s('trayUnreadTooltip').replaceFirst('{count}', '$unread')
+    final accountLabel = formatTrayAccountLabel(app?.user);
+    final baseTooltip = accountLabel.isNotEmpty
+        ? 'Yunhugram ($accountLabel)'
         : 'Yunhugram';
+    final tooltip = unread > 0
+        ? '$baseTooltip - ${s('trayUnreadTooltip').replaceFirst('Yunhugram - ', '').replaceFirst('{count}', '$unread')}'
+        : baseTooltip;
     unawaited(
       SystemTrayService.instance.sync(
         enabled: prefs.showTrayIcon,
@@ -181,6 +196,7 @@ class _HomeNotificationOverlayState extends State<HomeNotificationOverlay>
         settingsLabel: s('settings'),
         quitLabel: s('trayQuitApp'),
         tooltip: tooltip,
+        accountLabel: accountLabel,
       ),
     );
   }

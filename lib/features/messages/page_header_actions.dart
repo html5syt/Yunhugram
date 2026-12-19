@@ -3,7 +3,8 @@ part of 'page.dart';
 /// 聊天顶栏更多菜单与群聊子面板跳转逻辑（移动端与桌面端共用业务能力，外观各自遵循原版）。
 extension _MessagePageHeaderActions on _MessagePageState {
   Future<void> _loadLiveRooms() async {
-    if (widget.peer.type != 2) return;
+    if (widget.peer.type != 2 || _loadingLiveRooms) return;
+    _loadingLiveRooms = true;
     try {
       final res = await widget.client.request('getGroupLiveRooms', {
         'chatId': widget.peer.id,
@@ -17,6 +18,8 @@ extension _MessagePageHeaderActions on _MessagePageState {
       _update(() => _liveRooms = rooms);
     } on ClientError {
       // 拉取群音视频房间失败时保持当前横幅状态，不影响聊天记录。
+    } finally {
+      _loadingLiveRooms = false;
     }
   }
 

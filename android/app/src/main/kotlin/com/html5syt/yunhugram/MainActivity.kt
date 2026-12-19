@@ -12,6 +12,8 @@ import io.flutter.plugin.common.StandardMethodCodec
 /** 负责系统分享、保存附件、系统通知及运行时权限等平台操作。 */
 class MainActivity : FlutterActivity() {
     private val notifications by lazy { NotificationBridge(this) }
+    private var deepLinkChannel: MethodChannel? = null
+    private var pendingDeepLink: String? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -21,6 +23,8 @@ class MainActivity : FlutterActivity() {
         registerScreenShare(flutterEngine, this)
         notifications.register(flutterEngine)
         notifications.handleIntent(intent)
+        registerDeepLink(flutterEngine)
+        handleDeepLinkIntent(intent)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "yunhugram/sharing")
             .setMethodCallHandler { call, result ->
                 val target = when (call.argument<String>("target")) {
@@ -66,6 +70,7 @@ class MainActivity : FlutterActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         notifications.handleIntent(intent)
+        handleDeepLinkIntent(intent)
     }
 
     override fun onRequestPermissionsResult(
@@ -111,5 +116,31 @@ class MainActivity : FlutterActivity() {
                     result.error("save", "无法保存二维码图片", null)
                 }
             }
+    }
+
+    private fun registerDeepLink(engine: FlutterEngine) {
+        val channel = MethodChannel(engine.dartExecutor.binaryMessenger, "yunhugram/deep_link")
+        deepLinkChannel = channel
+        channel.setMethodCallHandler { call, result ->
+            if (call.method == "getInitialLink") {
+                val link = pendingDeepLink
+                pendingDeepLink = null
+                result.success(link)
+            } else {
+                result.notImplemented()
+            }
+        }
+    }
+
+    private fun handleDeepLinkIntent(intent: Intent?) {
+        val data = intent?.data ?: return
+        if (!"yunhu".equals(data.scheme, ignoreCase = true)) return
+        val url = data.toString()
+        val channel = deepLinkChannel
+        if (channel != null) {
+            channel.invokeMethod("openDeepLink", url)
+        } else {
+            pendingDeepLink = url
+        }
     }
 }

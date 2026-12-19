@@ -10,7 +10,6 @@ import '../../l10n/strings.dart';
 import '../../ui/composer/composer.dart';
 import '../../ui/composer/markdown_controller.dart';
 import '../../ui/controls/menu.dart';
-import '../../ui/dialogs.dart';
 import '../../ui/desktop/desktop_box.dart';
 import '../../ui/desktop/desktop_drop.dart';
 import '../../ui/theme/preferences.dart';
@@ -29,6 +28,7 @@ import 'attachment_kind.dart';
 import 'package:intl/intl.dart';
 
 import 'chat_search_bar.dart';
+import 'chat_search_controller.dart';
 import 'clipboard_image.dart';
 import 'chat_shells.dart';
 import 'desktop_info_sidebar.dart';
@@ -59,6 +59,8 @@ import 'history/history.dart';
 import 'input_edge.dart';
 import 'voice/voice_button.dart';
 import 'voice/voice_recording.dart';
+import '../../ui/toast.dart';
+import '../../ui/dialogs.dart';
 
 part 'page_composer.dart';
 part 'page_selection.dart';
@@ -125,13 +127,18 @@ class _MessagePageState extends State<MessagePage> {
   final _selectedIds = <String>{};
   bool _chatSearching = false, _desktopInfoOpen = false, _showingBoards = false;
   int? _boardsInitialIndex;
-  List<int> _searchMatches = const [];
-  int _activeMatch = 0;
+  late final _chatSearch = ChatSearchController(
+    client: widget.client,
+    peer: widget.peer,
+    localMessages: () => _model.messages,
+  );
   bool _commandMenuOpen = false, _commandLoadFailed = false, _applyingRemoteDraft = false;
   Future<void>? _commandLoad;
   StreamSubscription<List<String>>? _dropSub;
   StreamSubscription<Map<String, dynamic>>? _liveSub;
   List<LiveRoomInfo> _liveRooms = const [];
+  Timer? _liveRoomsTimer;
+  bool _loadingLiveRooms = false;
   bool get _botChat => widget.peer.type == 3 || widget.peer.type == 2;
   void _update(VoidCallback fn) => setState(fn);
 
@@ -219,6 +226,10 @@ class _MessagePageState extends State<MessagePage> {
 
     if (widget.peer.type == 2) {
       unawaited(_loadLiveRooms());
+      _liveRoomsTimer = Timer.periodic(
+        const Duration(seconds: 10),
+        (_) => unawaited(_loadLiveRooms()),
+      );
       final board = _board = ChatBoard(
         widget.client,
         widget.peer,
@@ -294,7 +305,7 @@ class _MessagePageState extends State<MessagePage> {
     if (!mounted) return;
     if (items.isEmpty) {
       if (skippedTooLarge) {
-        await noticeTg(context, s, s('attachmentSizeLimit'));
+        showTgToast(context, s('attachmentSizeLimit'), error: true);
       }
       return;
     }
@@ -303,7 +314,7 @@ class _MessagePageState extends State<MessagePage> {
         widget.onSent?.call();
       }
     } on ClientError catch (e) {
-      if (mounted) await noticeTg(context, s, e.message);
+      if (mounted) showTgToast(context, e.message, error: true);
     }
   }
 
@@ -336,9 +347,11 @@ class _MessagePageState extends State<MessagePage> {
     HardwareKeyboard.instance.removeHandler(_onHistoryKeyEvent);
     unawaited(_dropSub?.cancel());
     unawaited(_liveSub?.cancel());
+    _liveRoomsTimer?.cancel();
     _inputFocus.removeListener(_inputFocusChanged);
     _inputFocus.dispose();
     _recording.dispose();
+    _chatSearch.dispose();
     _chatSearchInput.dispose();
     _chatSearchFocus.dispose();
     _jumpToIndex.dispose();
@@ -576,7 +589,7 @@ class _MessagePageState extends State<MessagePage> {
         widget.onSent?.call();
       }
     } on ClientError catch (error) {
-      if (mounted) await noticeTg(context, widget.strings, error.message);
+      if (mounted) showTgToast(context, error.message, error: true);
     }
   }
 

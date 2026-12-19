@@ -5,10 +5,10 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../l10n/strings.dart';
 import '../../ui/button.dart';
-import '../../ui/dialogs.dart';
 import '../../ui/theme/theme.dart';
 import 'card.dart';
 import 'row.dart';
+import '../../ui/toast.dart';
 
 /// 替代 Telegram 帮助区的「关于云湖」分组，沿用原版图标配色与圆角分组样式。
 class SettingsAbout extends StatefulWidget {
@@ -41,13 +41,13 @@ class _SettingsAboutState extends State<SettingsAbout> {
       // 系统无法调起外部浏览器时统一弹出下方提示。
     }
     final s = widget.strings;
-    if (mounted) await noticeTg(context, s, s('openChatLinkFailed'));
+    if (mounted) showTgToast(context, s('openChatLinkFailed'), error: true);
   }
 
   Future<void> _copyContact() async {
     await Clipboard.setData(const ClipboardData(text: _email));
     final s = widget.strings;
-    if (mounted) await noticeTg(context, s, s('aboutContactCopied'));
+    if (mounted) showTgToast(context, s('aboutContactCopied'));
   }
 
   @override

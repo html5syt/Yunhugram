@@ -6,7 +6,6 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import '../features/auth/account_conflict_page.dart';
 import '../features/auth/page.dart';
 import '../features/home/models.dart';
-import '../features/live/live_active_bars.dart';
 import '../features/home/page.dart';
 import '../features/messages/page.dart';
 import '../l10n/strings.dart';
@@ -68,7 +67,6 @@ class YunhugramApp extends StatelessWidget {
               ? Column(
                   children: [
                     DesktopWindowTitleBar(title: windowTitle),
-                    DesktopActiveCallBar(strings: Strings(controller.locale)),
                     Expanded(child: navigator!),
                   ],
                 )

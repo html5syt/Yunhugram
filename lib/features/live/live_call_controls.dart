@@ -272,6 +272,7 @@ class LiveBottomControlsBar extends StatelessWidget {
     required this.onToggleSpeaker,
     required this.onMessages,
     required this.onHangUp,
+    this.floatingPill = false,
     super.key,
   });
 
@@ -284,6 +285,7 @@ class LiveBottomControlsBar extends StatelessWidget {
   final VoidCallback onToggleSpeaker;
   final VoidCallback onMessages;
   final VoidCallback onHangUp;
+  final bool floatingPill;
 
   @override
   Widget build(BuildContext context) {
@@ -304,77 +306,114 @@ class LiveBottomControlsBar extends StatelessWidget {
     final screenDisabled = !controller.canEnableScreenShare && !controller.screenOn;
     final cameraDisabled = !controller.canEnableCamera && !controller.cameraOn;
 
+    final compact = floatingPill;
+    final row = Row(
+      mainAxisSize: compact ? MainAxisSize.min : MainAxisSize.max,
+      mainAxisAlignment: compact
+          ? MainAxisAlignment.center
+          : MainAxisAlignment.spaceEvenly,
+      crossAxisAlignment:
+          compact ? CrossAxisAlignment.center : CrossAxisAlignment.start,
+      children: [
+        if (mobile)
+          _RoundActionButton(
+            key: const ValueKey('live_btn_speaker'),
+            icon: controller.settings.speakerphoneOn
+                ? LiveVectorIconKind.speakerOn
+                : LiveVectorIconKind.speakerOff,
+            label: s(
+              controller.settings.speakerphoneOn
+                  ? 'liveSpeaker'
+                  : 'liveEarpiece',
+            ),
+            bg: controller.settings.speakerphoneOn
+                ? const Color(0xff5ba7e6)
+                : const Color(0x2effffff),
+            compact: compact,
+            onTap: onToggleSpeaker,
+          )
+        else
+          _RoundActionButton(
+            key: const ValueKey('live_btn_screen'),
+            icon: LiveVectorIconKind.screenShare,
+            label: s('liveScreen'),
+            bg: controller.screenOn ? accent : const Color(0x26ffffff),
+            disabled: screenDisabled,
+            compact: compact,
+            onTap: onScreenShare,
+          ),
+        if (compact) const SizedBox(width: 10),
+        _RoundActionButton(
+          key: const ValueKey('live_btn_camera'),
+          icon: controller.cameraOn
+              ? LiveVectorIconKind.videoCamera
+              : LiveVectorIconKind.videoCameraOff,
+          label: s(mobile ? 'liveCamera' : 'liveVideo'),
+          bg: controller.cameraOn
+              ? accent
+              : (mobile ? const Color(0xff235275) : const Color(0x26ffffff)),
+          disabled: cameraDisabled,
+          compact: compact,
+          onTap: onToggleCamera,
+        ),
+        if (compact) const SizedBox(width: 10),
+        _CenterMicButton(
+          key: const ValueKey('live_btn_mic'),
+          muted: muted,
+          connecting: connecting,
+          audioLevel: controller.audioLevel,
+          bg: micBg,
+          accent: accent,
+          label: micLabel,
+          compact: compact,
+          onTap: () => unawaited(controller.toggleMute()),
+        ),
+        if (compact) const SizedBox(width: 10),
+        _RoundActionButton(
+          key: const ValueKey('live_btn_messages'),
+          icon: LiveVectorIconKind.chatBubble,
+          label: s('liveMessages'),
+          bg: mobile ? const Color(0xff235275) : const Color(0x26ffffff),
+          compact: compact,
+          onTap: onMessages,
+        ),
+        if (compact) const SizedBox(width: 10),
+        _RoundActionButton(
+          key: const ValueKey('live_btn_hangup'),
+          icon: LiveVectorIconKind.hangUp,
+          label: s('liveHangUp'),
+          bg: const Color(0xff9c3439),
+          compact: compact,
+          onTap: onHangUp,
+        ),
+      ],
+    );
+
+    if (compact) {
+      return DecoratedBox(
+        key: const ValueKey('live_floating_controls_pill'),
+        decoration: BoxDecoration(
+          color: const Color(0xcc1a1f26),
+          borderRadius: BorderRadius.circular(28),
+          border: Border.all(color: const Color(0x24ffffff), width: 0.6),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x55000000),
+              blurRadius: 14,
+              offset: Offset(0, 4),
+            ),
+          ],
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          child: row,
+        ),
+      );
+    }
+
     return Padding(
       padding: EdgeInsets.fromLTRB(12, 10, 12, mobile ? 14 : 18),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (mobile)
-            _RoundActionButton(
-              key: const ValueKey('live_btn_speaker'),
-              icon: controller.settings.speakerphoneOn
-                  ? LiveVectorIconKind.speakerOn
-                  : LiveVectorIconKind.speakerOff,
-              label: s(
-                controller.settings.speakerphoneOn
-                    ? 'liveSpeaker'
-                    : 'liveEarpiece',
-              ),
-              bg: controller.settings.speakerphoneOn
-                  ? const Color(0xff5ba7e6)
-                  : const Color(0x2effffff),
-              onTap: onToggleSpeaker,
-            )
-          else
-            _RoundActionButton(
-              key: const ValueKey('live_btn_screen'),
-              icon: LiveVectorIconKind.screenShare,
-              label: s('liveScreen'),
-              bg: controller.screenOn
-                  ? accent
-                  : const Color(0x26ffffff),
-              disabled: screenDisabled,
-              onTap: onScreenShare,
-            ),
-          _RoundActionButton(
-            key: const ValueKey('live_btn_camera'),
-            icon: controller.cameraOn
-                ? LiveVectorIconKind.videoCamera
-                : LiveVectorIconKind.videoCameraOff,
-            label: s(mobile ? 'liveCamera' : 'liveVideo'),
-            bg: controller.cameraOn
-                ? accent
-                : (mobile ? const Color(0xff235275) : const Color(0x26ffffff)),
-            disabled: cameraDisabled,
-            onTap: onToggleCamera,
-          ),
-          _CenterMicButton(
-            key: const ValueKey('live_btn_mic'),
-            muted: muted,
-            connecting: connecting,
-            audioLevel: controller.audioLevel,
-            bg: micBg,
-            accent: accent,
-            label: micLabel,
-            onTap: () => unawaited(controller.toggleMute()),
-          ),
-          _RoundActionButton(
-            key: const ValueKey('live_btn_messages'),
-            icon: LiveVectorIconKind.chatBubble,
-            label: s('liveMessages'),
-            bg: mobile ? const Color(0xff235275) : const Color(0x26ffffff),
-            onTap: onMessages,
-          ),
-          _RoundActionButton(
-            key: const ValueKey('live_btn_hangup'),
-            icon: LiveVectorIconKind.hangUp,
-            label: s('liveHangUp'),
-            bg: const Color(0xff9c3439),
-            onTap: onHangUp,
-          ),
-        ],
-      ),
+      child: row,
     );
   }
 }
@@ -386,6 +425,7 @@ class _RoundActionButton extends StatelessWidget {
     required this.bg,
     required this.onTap,
     this.disabled = false,
+    this.compact = false,
     super.key,
   });
 
@@ -394,48 +434,58 @@ class _RoundActionButton extends StatelessWidget {
   final Color bg;
   final VoidCallback onTap;
   final bool disabled;
+  final bool compact;
 
   @override
-  Widget build(BuildContext context) => Opacity(
-    opacity: disabled ? 0.42 : 1.0,
-    child: SizedBox(
-      width: 62,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          TgButton(
-            label: label,
-            radius: 26,
-            padding: EdgeInsets.zero,
-            onPressed: onTap,
-            child: Container(
-              width: 50,
-              height: 50,
-              decoration: BoxDecoration(color: bg, shape: BoxShape.circle),
-              child: Center(
-                child: LiveVectorIcon(
-                  icon,
-                  size: 22,
-                  color: const Color(0xffffffff),
-                ),
+  Widget build(BuildContext context) {
+    final dim = compact ? 42.0 : 50.0;
+    final btn = TgButton(
+      label: label,
+      radius: dim / 2,
+      padding: EdgeInsets.zero,
+      onPressed: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOut,
+        width: dim,
+        height: dim,
+        decoration: BoxDecoration(color: bg, shape: BoxShape.circle),
+        child: Center(
+          child: LiveVectorIcon(
+            icon,
+            size: compact ? 20 : 22,
+            color: const Color(0xffffffff),
+          ),
+        ),
+      ),
+    );
+    return AnimatedOpacity(
+      duration: const Duration(milliseconds: 160),
+      opacity: disabled ? 0.42 : 1.0,
+      child: compact
+          ? btn
+          : SizedBox(
+              width: 62,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  btn,
+                  const SizedBox(height: 6),
+                  Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: Tg.text(11.5, color: const Color(0xccffffff)),
+                  ),
+                ],
               ),
             ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            textAlign: TextAlign.center,
-            style: Tg.text(11.5, color: const Color(0xccffffff)),
-          ),
-        ],
-      ),
-    ),
-  );
+    );
+  }
 }
 
-class _CenterMicButton extends StatelessWidget {
+class _CenterMicButton extends StatefulWidget {
   const _CenterMicButton({
     required this.muted,
     required this.connecting,
@@ -444,6 +494,7 @@ class _CenterMicButton extends StatelessWidget {
     required this.accent,
     required this.label,
     required this.onTap,
+    this.compact = false,
     super.key,
   });
 
@@ -454,70 +505,117 @@ class _CenterMicButton extends StatelessWidget {
   final Color accent;
   final String label;
   final VoidCallback onTap;
+  final bool compact;
+
+  @override
+  State<_CenterMicButton> createState() => _CenterMicButtonState();
+}
+
+class _CenterMicButtonState extends State<_CenterMicButton>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _spin = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1100),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.connecting) _spin.repeat();
+  }
+
+  @override
+  void didUpdateWidget(_CenterMicButton oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.connecting && !_spin.isAnimating) {
+      _spin.repeat();
+    } else if (!widget.connecting && _spin.isAnimating) {
+      _spin.stop();
+    }
+  }
+
+  @override
+  void dispose() {
+    _spin.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final glowScale = muted ? 0.0 : audioLevel.clamp(0.0, 1.0);
+    final glowScale = widget.muted ? 0.0 : widget.audioLevel.clamp(0.0, 1.0);
+    final outer = widget.compact ? 48.0 : 58.0;
+    final core = widget.compact ? 44.0 : 52.0;
+    final btn = TgButton(
+      label: widget.label,
+      radius: outer / 2,
+      padding: EdgeInsets.zero,
+      onPressed: widget.onTap,
+      child: SizedBox(
+        width: outer,
+        height: outer,
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 140),
+              curve: Curves.easeOut,
+              width: core + glowScale * (widget.compact ? 10 : 14),
+              height: core + glowScale * (widget.compact ? 10 : 14),
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: glowScale > 0.02
+                    ? widget.bg.withValues(alpha: 0.28)
+                    : const Color(0x00000000),
+              ),
+            ),
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 180),
+              curve: Curves.easeOut,
+              width: core,
+              height: core,
+              decoration: BoxDecoration(
+                color: widget.bg,
+                shape: BoxShape.circle,
+              ),
+              child: Center(
+                child: LiveVectorIcon(
+                  widget.muted
+                      ? LiveVectorIconKind.micOff
+                      : LiveVectorIconKind.micOn,
+                  size: widget.compact ? 21 : 25,
+                  color: const Color(0xffffffff),
+                ),
+              ),
+            ),
+            if (widget.connecting)
+              AnimatedBuilder(
+                animation: _spin,
+                builder: (_, _) => CustomPaint(
+                  size: Size.square(core + 4),
+                  painter: _ConnectingArcPainter(
+                    progress: _spin.value,
+                    color: const Color(0xddffffff),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (widget.compact) return btn;
     return SizedBox(
       width: 74,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          TgButton(
-            label: label,
-            radius: 30,
-            padding: EdgeInsets.zero,
-            onPressed: onTap,
-            child: SizedBox(
-              width: 58,
-              height: 58,
-              child: Stack(
-                alignment: Alignment.center,
-                children: [
-                  if (glowScale > 0.02)
-                    Container(
-                      width: 52 + glowScale * 14,
-                      height: 52 + glowScale * 14,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: const Color(0xff3bc471)
-                            .withValues(alpha: 0.25 + glowScale * 0.25),
-                      ),
-                    ),
-                  Container(
-                    width: 54,
-                    height: 54,
-                    decoration: BoxDecoration(
-                      color: bg,
-                      shape: BoxShape.circle,
-                      border: connecting
-                          ? Border.all(
-                              color: accent,
-                              width: 2.5,
-                            )
-                          : null,
-                    ),
-                    child: Center(
-                      child: LiveVectorIcon(
-                        muted
-                            ? LiveVectorIconKind.micOff
-                            : LiveVectorIconKind.micOn,
-                        size: 24,
-                        color: const Color(0xffffffff),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 6),
+          btn,
+          const SizedBox(height: 4),
           Text(
-            label,
+            widget.label,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             textAlign: TextAlign.center,
-            style: Tg.text(11.5, color: const Color(0xddffffff)),
+            style: Tg.text(11.5, color: const Color(0xccffffff)),
           ),
         ],
       ),
@@ -525,8 +623,29 @@ class _CenterMicButton extends StatelessWidget {
   }
 }
 
-/// 移动端通话右上角 `⋮` 弹出菜单（对照 Telegram Android `image-12.jpg`）：
-/// 包含音频、噪音抑制（含副标题状态）、修改标题、分享屏幕、开始录制、以其他方式直播、结束视频聊天。
+class _ConnectingArcPainter extends CustomPainter {
+  const _ConnectingArcPainter({required this.progress, required this.color});
+  final double progress;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Rect.fromLTWH(1.5, 1.5, size.width - 3, size.height - 3);
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.2
+      ..strokeCap = StrokeCap.round
+      ..isAntiAlias = true;
+    final start = progress * 6.283185307179586;
+    canvas.drawArc(rect, start, 1.85, false, paint);
+  }
+
+  @override
+  bool shouldRepaint(_ConnectingArcPainter old) =>
+      old.progress != progress || old.color != color;
+}
+
 Future<String?> showMobileLiveMenu({
   required BuildContext context,
   required LiveCallController controller,

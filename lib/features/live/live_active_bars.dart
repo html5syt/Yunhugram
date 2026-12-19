@@ -28,15 +28,10 @@ class DesktopActiveCallBar extends StatelessWidget {
         }
         final p = TgTheme.of(context);
         final s = strings;
-        final bg = p.brightness == Brightness.dark
-            ? Color.alphaBlend(
-                p.accentText.withValues(alpha: 0.24),
-                const Color(0xff17212b),
-              )
-            : Color.alphaBlend(
-                p.accentText.withValues(alpha: 0.85),
-                const Color(0xff1e88e5),
-              );
+        final isDark = p.brightness == Brightness.dark;
+        final bg = isDark ? const Color(0xff1d2834) : p.panel.surface;
+        final fg = isDark ? const Color(0xffffffff) : p.primaryText;
+        final borderCol = p.divider;
         final title = mgr.connecting
             ? s('liveConnecting')
             : (mgr.title.isNotEmpty ? mgr.title : s('liveVideoChat'));
@@ -47,8 +42,8 @@ class DesktopActiveCallBar extends StatelessWidget {
             color: bg,
             border: Border(
               bottom: BorderSide(
-                color: const Color(0x26000000),
-                width: 0.5,
+                color: borderCol,
+                width: 0.6,
               ),
             ),
           ),
@@ -69,7 +64,7 @@ class DesktopActiveCallBar extends StatelessWidget {
                           ? LiveVectorIconKind.micOff
                           : LiveVectorIconKind.micOn,
                       size: 18,
-                      color: const Color(0xffffffff),
+                      color: fg,
                     ),
                   ),
                   const SizedBox(width: 6),
@@ -91,7 +86,7 @@ class DesktopActiveCallBar extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                           style: Tg.text(
                             13.5,
-                            color: const Color(0xffffffff),
+                            color: fg,
                             weight: FontWeight.w600,
                           ),
                         ),
@@ -105,10 +100,10 @@ class DesktopActiveCallBar extends StatelessWidget {
                     radius: 14,
                     padding: const EdgeInsets.all(6),
                     onPressed: () => unawaited(mgr.hangUpActive()),
-                    child: const LiveVectorIcon(
+                    child: LiveVectorIcon(
                       LiveVectorIconKind.hangUp,
                       size: 19,
-                      color: Color(0xffffffff),
+                      color: p.errorText,
                     ),
                   ),
                 ],

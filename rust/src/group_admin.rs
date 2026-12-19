@@ -251,6 +251,40 @@ impl Engine {
                     )
                     .await
             }
+            "setGroupRecommend" => {
+                let hide = if args["recommend"] == true { 0 } else { 1 };
+                self.net
+                    .json(
+                        "v1/group/switch",
+                        &self.token,
+                        json!({
+                            "groupId": required(args, "groupId")?,
+                            "hide": hide,
+                        }),
+                    )
+                    .await
+            }
+            "setGroupShopEntry" => {
+                let entry_position = args["entryPosition"].as_i64().unwrap_or(0);
+                if !matches!(entry_position, 0 | 1 | 2) {
+                    return Err(CoreError::new("request", "商城入口位置无效"));
+                }
+                self.net
+                    .json(
+                        "v1/group/edit-shop-entry",
+                        &self.token,
+                        json!({
+                            "groupId": required(args, "groupId")?,
+                            "entryPosition": entry_position,
+                        }),
+                    )
+                    .await
+            }
+            "getGroupCategories" => {
+                self.net
+                    .json_with_method("v1/group/category", &self.token, Method::GET, Value::Null)
+                    .await
+            }
             _ => Err(CoreError::new("request", "未知的群管理操作")),
         }
     }

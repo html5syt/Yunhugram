@@ -32,27 +32,33 @@ Future<void> openChatMedia(
   List<ChatMediaItem>? gallery,
   int initialIndex = 0,
 }) async {
-  if (tgIsDesktopLayout(context)) {
-    final opened = await openNativeMediaViewer(
-      media: media,
-      strings: s,
-      details: details,
-      gallery: gallery,
-      initialIndex: initialIndex,
+  if (!MediaViewerGuard.tryAcquire()) return;
+  var openedNative = false;
+  try {
+    if (tgIsDesktopLayout(context)) {
+      openedNative = await openNativeMediaViewer(
+        media: media,
+        strings: s,
+        details: details,
+        gallery: gallery,
+        initialIndex: initialIndex,
+      );
+      if (openedNative || !context.mounted) return;
+    }
+    await pushMediaViewer<void>(
+      context,
+      origin: origin,
+      builder: (_) => ChatMediaViewerPage(
+        s,
+        media,
+        details,
+        gallery: gallery,
+        initialIndex: initialIndex,
+      ),
     );
-    if (opened || !context.mounted) return;
+  } finally {
+    MediaViewerGuard.release(clearCooldown: !openedNative);
   }
-  await pushMediaViewer<void>(
-    context,
-    origin: origin,
-    builder: (_) => ChatMediaViewerPage(
-      s,
-      media,
-      details,
-      gallery: gallery,
-      initialIndex: initialIndex,
-    ),
-  );
 }
 
 /// 独立媒体查看器页（可供应用内弹层或 Windows 独立查看器窗口直接复用）。

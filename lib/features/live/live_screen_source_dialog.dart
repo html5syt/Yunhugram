@@ -45,21 +45,81 @@ class _LiveScreenSourceDialogState extends State<_LiveScreenSourceDialog> {
   String? _selectedId;
   bool _loading = true;
   bool _shareSystemAudio = false;
+  StreamSubscription<rtc.DesktopCapturerSource>? _thumbSub;
+  StreamSubscription<rtc.DesktopCapturerSource>? _addedSub;
+  StreamSubscription<rtc.DesktopCapturerSource>? _removedSub;
+  Timer? _refreshTimer;
 
   @override
   void initState() {
     super.initState();
+    _bindCapturerEvents();
     unawaited(_loadSources());
+    // 部分平台（如 Windows WGC/GDI）首帧缩略图异步到达，补一次轻量定时刷新确保无需点击即可呈现预览。
+    _refreshTimer = Timer(const Duration(milliseconds: 450), () {
+      if (mounted) unawaited(_refreshThumbnails());
+    });
   }
 
-  Future<void> _loadSources() async {
-    final list = await LiveMediaBridge.listDesktopScreenSources();
-    if (!mounted) return;
-    // 显示器排在前，窗口排在后，与 Telegram Desktop 选择器一致。
+  void _bindCapturerEvents() {
+    if (!LiveMediaBridge.isDesktop) return;
+    try {
+      _thumbSub = rtc.desktopCapturer.onThumbnailChanged.stream.listen((_) {
+        if (mounted) setState(() {});
+      });
+      _addedSub = rtc.desktopCapturer.onAdded.stream.listen((src) {
+        if (!mounted) return;
+        if (_sources.any((s) => s.id == src.id)) return;
+        setState(() {
+          _sources = [..._sources, src];
+          _sortSources(_sources);
+        });
+      });
+      _removedSub = rtc.desktopCapturer.onRemoved.stream.listen((src) {
+        if (!mounted) return;
+        setState(() {
+          _sources = _sources.where((s) => s.id != src.id).toList();
+          if (_selectedId == src.id) {
+            _selectedId = _sources.isNotEmpty ? _sources.first.id : null;
+          }
+        });
+      });
+    } catch (_) {}
+  }
+
+  void _sortSources(List<rtc.DesktopCapturerSource> list) {
     list.sort((a, b) {
       if (a.type == b.type) return 0;
       return a.type == rtc.SourceType.Screen ? -1 : 1;
     });
+  }
+
+  Future<void> _refreshThumbnails() async {
+    if (!LiveMediaBridge.isDesktop || !mounted) return;
+    try {
+      await rtc.desktopCapturer.updateSources(
+        types: const [rtc.SourceType.Screen, rtc.SourceType.Window],
+      );
+      if (mounted) setState(() {});
+    } catch (_) {}
+  }
+
+  @override
+  void dispose() {
+    _refreshTimer?.cancel();
+    unawaited(_thumbSub?.cancel());
+    unawaited(_addedSub?.cancel());
+    unawaited(_removedSub?.cancel());
+    super.dispose();
+  }
+
+  Future<void> _loadSources() async {
+    final list = List<rtc.DesktopCapturerSource>.from(
+      await LiveMediaBridge.listDesktopScreenSources(),
+    );
+    if (!mounted) return;
+    // 显示器排在前，窗口排在后，与 Telegram Desktop 选择器一致。
+    _sortSources(list);
     setState(() {
       _sources = list;
       _loading = false;
@@ -74,9 +134,9 @@ class _LiveScreenSourceDialogState extends State<_LiveScreenSourceDialog> {
     final screen = MediaQuery.sizeOf(context);
     final width = math.min(680.0, math.max(360.0, screen.width - 40));
     final height = math.min(510.0, math.max(340.0, screen.height - 60));
-    const cardBg = Color(0xff1c2530);
-    const primary = Color(0xfff1f5f9);
-    const muted = Color(0xff8e9fb2);
+    final cardBg = p.panel.surface;
+    final primary = p.primaryText;
+    final muted = p.secondaryText;
     final accent = p.accentText;
 
     return Center(
@@ -112,8 +172,8 @@ class _LiveScreenSourceDialogState extends State<_LiveScreenSourceDialog> {
                           radius: 14,
                           padding: const EdgeInsets.all(6),
                           onPressed: () => Navigator.pop(context),
-                          child: const TgIcon(
-                            'ic_close',
+                          child: LiveVectorIcon(
+                            LiveVectorIconKind.close,
                             size: 16,
                             color: muted,
                           ),
@@ -286,7 +346,7 @@ class _SourceCard extends StatelessWidget {
       onDoubleTap: onDoubleTap,
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: selected ? accent : const Color(0xff131a22),
+          color: selected ? accent : TgTheme.of(context).groupedSurface,
           borderRadius: BorderRadius.circular(8),
           border: Border.all(
             color: selected ? accent : const Color(0x1fffffff),
@@ -301,7 +361,7 @@ class _SourceCard extends StatelessWidget {
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(5),
                   child: ColoredBox(
-                    color: const Color(0xff0b1016),
+                    color: TgTheme.of(context).brightness == Brightness.dark ? const Color(0xff0b1016) : const Color(0xffe6ebf1),
                     child: thumb != null && thumb.isNotEmpty
                         ? Image.memory(
                             thumb,
@@ -328,7 +388,7 @@ class _SourceCard extends StatelessWidget {
                 textAlign: TextAlign.center,
                 style: Tg.text(
                   12,
-                  color: const Color(0xffffffff),
+                  color: selected ? const Color(0xffffffff) : TgTheme.of(context).primaryText,
                   weight: selected ? FontWeight.w600 : FontWeight.w400,
                 ),
               ),
@@ -359,13 +419,35 @@ class _CheckSquare extends StatelessWidget {
       dimension: 18,
       child: checked
           ? const Center(
-              child: TgIcon(
-                'ic_done',
-                size: 13,
-                color: Color(0xffffffff),
+              child: CustomPaint(
+                size: Size(12, 12),
+                painter: _CheckmarkPainter(),
               ),
             )
           : null,
     ),
   );
+}
+
+class _CheckmarkPainter extends CustomPainter {
+  const _CheckmarkPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = const Color(0xffffffff)
+      ..strokeWidth = 2.0
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round
+      ..style = PaintingStyle.stroke
+      ..isAntiAlias = true;
+    final path = Path()
+      ..moveTo(size.width * 0.16, size.height * 0.52)
+      ..lineTo(size.width * 0.42, size.height * 0.78)
+      ..lineTo(size.width * 0.86, size.height * 0.24);
+    canvas.drawPath(path, paint);
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }

@@ -10,6 +10,7 @@ import '../../../ui/load_state.dart';
 import '../../../ui/theme/theme.dart';
 import '../../profile/subpage.dart';
 import 'group_invite_sheet.dart';
+import '../../../ui/toast.dart';
 
 /// 群内机器人列表与管理页，支持邀请机器人入群及移除机器人。
 class GroupBotsPage extends StatefulWidget {
@@ -94,7 +95,7 @@ class _GroupBotsPageState extends State<GroupBotsPage> {
       });
       if (mounted) await _load();
     } on ClientError catch (e) {
-      if (mounted) await noticeTg(context, s, e.message);
+      if (mounted) showTgToast(context, e.message, error: true);
     }
   }
 

@@ -13,6 +13,7 @@ import 'bubbles/inline_action.dart';
 import 'message.dart';
 import 'media/page.dart';
 import 'video/viewer.dart';
+import '../../ui/toast.dart';
 
 /// 汇总单条消息下方展示的内联按钮行，包含机器人按钮、媒体与文档操作。
 List<List<InlineAction>> messageActions(
@@ -41,7 +42,7 @@ Future<void> activateMessageAction(
         try {
           await model.voice.toggle(message.id, uri);
         } on Exception {
-          if (context.mounted) await noticeTg(context, s, s('voicePlayFailed'));
+          if (context.mounted) showTgToast(context, s('voicePlayFailed'), error: true);
         }
       } else if (media.kind == ChatAttachmentKind.video) {
         await openChatVideo(
@@ -85,7 +86,7 @@ Future<void> activateMessageAction(
       try {
         await model.reportButton(message, action.value);
       } on ClientError catch (e) {
-        if (context.mounted) await noticeTg(context, s, e.message);
+        if (context.mounted) showTgToast(context, e.message, error: true);
       }
       return;
     case InlineActionKind.copy:
@@ -109,7 +110,7 @@ Future<void> activateMessageAction(
       }
       if (!await launchUrl(uri, mode: LaunchMode.externalApplication) &&
           context.mounted) {
-        await noticeTg(context, s, s('openChatLinkFailed'));
+        showTgToast(context, s('openChatLinkFailed'), error: true);
       }
   }
 }

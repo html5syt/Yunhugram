@@ -1,11 +1,11 @@
 import 'package:flutter/widgets.dart';
 
 import '../../../l10n/strings.dart';
-import '../../../ui/dialogs.dart';
 import '../controller.dart';
 import 'bot_command.dart';
 import 'bot_command_sheet.dart';
 import 'bot_form.dart';
+import '../../../ui/toast.dart';
 
 /// 弹出机器人指令列表，并在选择直发或表单指令后直接发送，普通指令交回输入栏。
 Future<ChatBotCommand?> pickAndRunBotCommand({
@@ -17,11 +17,11 @@ Future<ChatBotCommand?> pickAndRunBotCommand({
   required VoidCallback? onSent,
 }) async {
   if (commands == null) {
-    await noticeTg(context, strings, strings('botCommandsLoadFailed'));
+    showTgToast(context, strings('botCommandsLoadFailed'), error: true);
     return null;
   }
   if (commands.isEmpty) {
-    await noticeTg(context, strings, strings('noBotCommands'));
+    showTgToast(context, strings('noBotCommands'), error: true);
     return null;
   }
   inputFocus.unfocus();

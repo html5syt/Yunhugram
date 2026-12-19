@@ -16,6 +16,7 @@ import '../../ui/desktop/desktop_box.dart';
 import '../profile/subpage.dart';
 import '../settings/about.dart';
 import '../settings/accounts.dart';
+import '../../ui/toast.dart';
 
 /// 复刻 Telegram Desktop 左侧滑出主菜单抽屉（274 像素宽、清爽抬头、统一 20px 图标与多账号折叠切换）。
 Future<void> showDesktopMainDrawer({
@@ -27,6 +28,7 @@ Future<void> showDesktopMainDrawer({
   required VoidCallback onOpenSettings,
   required VoidCallback onOpenQr,
   required VoidCallback onCreateGroup,
+  required VoidCallback onAddGroup,
   required VoidCallback onCreateBot,
 }) {
   return showGeneralDialog<void>(
@@ -55,6 +57,10 @@ Future<void> showDesktopMainDrawer({
       onCreateGroup: () {
         Navigator.pop(dialogContext);
         onCreateGroup();
+      },
+      onAddGroup: () {
+        Navigator.pop(dialogContext);
+        onAddGroup();
       },
       onCreateBot: () {
         Navigator.pop(dialogContext);
@@ -88,6 +94,7 @@ class _DesktopDrawerBody extends StatefulWidget {
     required this.onOpenSettings,
     required this.onOpenQr,
     required this.onCreateGroup,
+    required this.onAddGroup,
     required this.onCreateBot,
   });
 
@@ -98,6 +105,7 @@ class _DesktopDrawerBody extends StatefulWidget {
       onOpenSettings,
       onOpenQr,
       onCreateGroup,
+      onAddGroup,
       onCreateBot;
   final ValueChanged<int> onSelectTab;
 
@@ -302,7 +310,6 @@ class _DesktopDrawerBodyState extends State<_DesktopDrawerBody> {
                             _DrawerRow(
                               title: s('profile'),
                               ink: ink,
-                              selected: widget.activeTab == 4,
                               leading: TgIcon(
                                 'msg_openprofile',
                                 size: 20,
@@ -313,7 +320,6 @@ class _DesktopDrawerBodyState extends State<_DesktopDrawerBody> {
                             _DrawerRow(
                               title: s('contacts'),
                               ink: ink,
-                              selected: widget.activeTab == 1,
                               leading: TgIcon(
                                 'msg_contacts',
                                 size: 20,
@@ -330,6 +336,16 @@ class _DesktopDrawerBodyState extends State<_DesktopDrawerBody> {
                                 color: iconColor,
                               ),
                               onTap: widget.onCreateGroup,
+                            ),
+                            _DrawerRow(
+                              title: s('addGroup'),
+                              ink: ink,
+                              leading: TgIcon(
+                                'msg_contact_add',
+                                size: 20,
+                                color: iconColor,
+                              ),
+                              onTap: widget.onAddGroup,
                             ),
                             _DrawerRow(
                               title: s('createBot'),
@@ -466,7 +482,7 @@ class _DesktopDrawerBodyState extends State<_DesktopDrawerBody> {
       await widget.app.switchAccount(id);
       if (mounted) widget.onClose();
     } on ClientError catch (e) {
-      if (mounted) await noticeTg(context, s, e.message);
+      if (mounted) showTgToast(context, e.message, error: true);
     }
   }
 

@@ -7,8 +7,7 @@ extension _MessagePageSelection on _MessagePageState {
       _chatSearching = !_chatSearching;
       if (!_chatSearching) {
         _chatSearchInput.clear();
-        _searchMatches = const [];
-        _activeMatch = 0;
+        _chatSearch.clear();
         _jumpToIndex.value = null;
       }
     });
@@ -17,23 +16,64 @@ extension _MessagePageSelection on _MessagePageState {
 
   void _updateChatSearch() {
     if (!_chatSearching) return;
-    final hits = findChatMessageMatches(_model.messages, _chatSearchInput.text);
-    _update(() {
-      _searchMatches = hits;
-      _activeMatch = 0;
-    });
-    if (hits.isEmpty) {
+    final raw = _chatSearchInput.text;
+    if (raw.trim().isEmpty) {
+      _chatSearch.clear();
       _jumpToIndex.value = null;
-    } else {
-      _focusMessageIndex(hits.first);
+      return;
+    }
+    _chatSearch.setQuery(
+      raw,
+      onFocusHit: (hit) => unawaited(_jumpToSearchHit(hit)),
+    );
+  }
+
+  void _submitChatSearch() {
+    if (!_chatSearching) return;
+    final raw = _chatSearchInput.text.trim();
+    if (raw.isEmpty) return;
+    if (raw == _chatSearch.query && _chatSearch.results.isNotEmpty) {
+      unawaited(_stepSearchMatch(1));
+      return;
+    }
+    _chatSearch.setQuery(
+      raw,
+      immediate: true,
+      onFocusHit: (hit) => unawaited(_jumpToSearchHit(hit)),
+    );
+  }
+
+  Future<void> _stepSearchMatch(int delta) async {
+    final hit = await _chatSearch.step(delta);
+    if (hit != null && mounted) {
+      await _jumpToSearchHit(hit);
     }
   }
 
-  void _stepSearchMatch(int delta) {
-    if (_searchMatches.isEmpty) return;
-    final next = (_activeMatch + delta) % _searchMatches.length;
-    _update(() => _activeMatch = next);
-    _focusMessageIndex(_searchMatches[next]);
+  Future<void> _selectSearchHit(int index) async {
+    final hit = _chatSearch.selectIndex(index);
+    if (hit != null && mounted) {
+      await _jumpToSearchHit(hit);
+    }
+  }
+
+  /// 定位到服务端搜索命中的历史消息：本地已有则直接滚动高亮，否则调用按序号拉取上下文接口瞬时跳转。
+  Future<void> _jumpToSearchHit(ChatSearchHit hit) async {
+    if (!mounted) return;
+    var idx = _model.messages.indexWhere((m) => m.id == hit.id);
+    if (idx < 0 && hit.sequence > 0) {
+      idx = await _model.loadAround(hit.id, hit.sequence);
+    }
+    var pages = 0;
+    while (idx < 0 && _model.hasMore && pages < 6 && mounted) {
+      pages++;
+      await _model.load(older: true);
+      if (!mounted) return;
+      idx = _model.messages.indexWhere((m) => m.id == hit.id);
+    }
+    if (idx >= 0 && mounted) {
+      _focusMessageIndex(idx);
+    }
   }
 
   void _focusMessageIndex(int index) {
@@ -233,7 +273,7 @@ extension _MessagePageSelection on _MessagePageState {
       await _model.recallBatch(items);
       if (mounted) _clearSelection();
     } on ClientError catch (e) {
-      if (mounted) await noticeTg(context, widget.strings, e.message);
+      if (mounted) showTgToast(context, e.message, error: true);
     }
   }
 
@@ -259,7 +299,7 @@ extension _MessagePageSelection on _MessagePageState {
       }
       if (mounted) _clearSelection();
     } on ClientError catch (e) {
-      if (mounted) await noticeTg(context, widget.strings, e.message);
+      if (mounted) showTgToast(context, e.message, error: true);
     }
   }
 
@@ -279,17 +319,30 @@ extension _MessagePageSelection on _MessagePageState {
     );
   }
 
-  Widget _searchBar({required bool desktop}) => ChatSearchBar(
-    visible: _chatSearching,
-    controller: _chatSearchInput,
-    focusNode: _chatSearchFocus,
-    strings: widget.strings,
-    desktop: desktop,
-    matchCount: _searchMatches.length,
-    activeMatch: _activeMatch,
-    onPrev: () => _stepSearchMatch(1),
-    onNext: () => _stepSearchMatch(-1),
-    onClose: _toggleChatSearch,
+  Widget _searchBar({required bool desktop}) => ListenableBuilder(
+    listenable: _chatSearch,
+    builder: (_, _) => ChatSearchBar(
+      visible: _chatSearching,
+      controller: _chatSearchInput,
+      focusNode: _chatSearchFocus,
+      strings: widget.strings,
+      desktop: desktop,
+      matchCount: _chatSearch.results.length,
+      activeMatch: _chatSearch.activeIndex,
+      loading: _chatSearch.loading,
+      loadingMore: _chatSearch.loadingMore,
+      hasMore: _chatSearch.hasMore,
+      results: _chatSearch.results,
+      showResultsList: _chatSearch.listExpanded,
+      onToggleResultsList: () =>
+          _chatSearch.setListExpanded(!_chatSearch.listExpanded),
+      onSelectHit: (index) => unawaited(_selectSearchHit(index)),
+      onLoadMore: () => unawaited(_chatSearch.loadMore()),
+      onSubmit: _submitChatSearch,
+      onPrev: () => unawaited(_stepSearchMatch(1)),
+      onNext: () => unawaited(_stepSearchMatch(-1)),
+      onClose: _toggleChatSearch,
+    ),
   );
 
 }

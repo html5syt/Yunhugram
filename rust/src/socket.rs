@@ -278,13 +278,30 @@ async fn run(
                             };
                             if let Some(cmd)=command {
                                 // 只有收到已登录账号可获得的确认或推送，才显示已连接。
-                                if cmd == "bot_board_message" {
+                                if matches!(cmd.as_str(), "bot_board_message" | "bot_board_message_dismiss") {
                                     publish(&queue, json!({"@type":"updateChatBoard","generation":generation}));
                                 }
-                                if cmd.starts_with("live_") {
+                                if cmd.starts_with("live_") || cmd == "group_live_invite_add" {
                                     publish(&queue, json!({"@type":"updateLive","cmd":cmd,"generation":generation}));
                                 }
-                                if matches!(cmd.as_str(),"login_ack"|"heartbeat_ack"|"push_message"|"invite_apply"|"edit_message"|"recall_message"|"file_send_message"|"bot_board_message"|"draft_input") {
+                                if matches!(
+                                    cmd.as_str(),
+                                    "login_ack"
+                                        | "heartbeat_ack"
+                                        | "push_message"
+                                        | "stream_message"
+                                        | "blocked_message"
+                                        | "invite_apply"
+                                        | "edit_message"
+                                        | "recall_message"
+                                        | "file_send_message"
+                                        | "bot_board_message"
+                                        | "bot_board_message_dismiss"
+                                        | "group_live_invite_add"
+                                        | "updateChatName"
+                                        | "updateChatAvatar"
+                                        | "draft_input"
+                                ) {
                                     if !online {
                                         online = true;
                                         was_online = true;

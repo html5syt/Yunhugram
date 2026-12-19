@@ -24,6 +24,7 @@ struct TrayConfig {
   std::wstring settings_label = L"设置";
   std::wstring quit_label = L"退出 Yunhugram";
   std::wstring tooltip = L"Yunhugram";
+  std::wstring account_label;
 };
 
 /// 复刻 Telegram Desktop 的 Windows 系统托盘图标、右键菜单、任务栏未读数角标与聊天头像系统通知。

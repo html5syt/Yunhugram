@@ -270,6 +270,13 @@ typedef DetachedLiveLaunch = ({
   String? accountId,
 });
 
+Future<void> setDesktopWindowFullscreen(bool fullscreen) async {
+  if (!Platform.isWindows) return;
+  try {
+    await _channel.invokeMethod<void>('setFullscreen', fullscreen);
+  } catch (_) {}
+}
+
 void setDesktopAlwaysOnTop(bool pinned) {
   if (!Platform.isWindows) return;
   _channel.invokeMethod<void>('setAlwaysOnTop', pinned).catchError((_) {});

@@ -15,6 +15,7 @@ import '../../home/models.dart';
 import '../../profile/subpage.dart';
 import 'group_invite_sheet.dart';
 import 'member_actions.dart';
+import '../../../ui/toast.dart';
 
 String memberRole(Strings strings, int permission) =>
     strings(switch (permission) {
@@ -201,7 +202,7 @@ class _ChatMembersPageState extends State<ChatMembersPage> {
         });
       }
     } on ClientError catch (error) {
-      if (mounted) await noticeTg(context, s, error.message);
+      if (mounted) showTgToast(context, error.message, error: true);
     } finally {
       _editing = false;
     }

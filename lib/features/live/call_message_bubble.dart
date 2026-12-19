@@ -5,10 +5,12 @@ import '../../ui/button.dart';
 import '../../ui/desktop/desktop_chat_metrics.dart';
 import '../../ui/theme/preferences.dart';
 import '../../ui/theme/theme.dart';
+import '../messages/bubbles/bubble_outline.dart';
 import '../messages/message.dart';
 import 'live_models.dart';
 
-/// 信息流中语音/视频通话消息（contentType == 13）的 Telegram 样式气泡卡片，对齐桌面宽栏左对齐与常规气泡边距。
+/// 信息流中语音/视频通话消息（contentType == 13）的 Telegram 样式气泡卡片，
+/// 对齐桌面宽栏左对齐、常规气泡边距以及 Telegram 原版气泡尾尖轮廓。
 class CallMessageBubble extends StatelessWidget {
   const CallMessageBubble({
     required this.message,
@@ -30,7 +32,8 @@ class CallMessageBubble extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = TgTheme.of(context);
-    final alignLeftWide = TgPreferences.of(context).alignMessagesLeftWide;
+    final prefs = TgPreferences.of(context);
+    final alignLeftWide = prefs.alignMessagesLeftWide;
     final desktopColors = desktop
         ? palette.desktopBubbles(message.outgoing)
         : null;
@@ -73,20 +76,14 @@ class CallMessageBubble extends StatelessWidget {
                 : AlignmentDirectional.centerStart,
             child: ConstrainedBox(
               constraints: const BoxConstraints(minWidth: 204, maxWidth: 280),
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: colors.fill,
-                  borderRadius: BorderRadius.circular(14),
-                  boxShadow: desktop
-                      ? [
-                          BoxShadow(
-                            color:
-                                desktopColors?.shadow ?? const Color(0x14000000),
-                            blurRadius: 3,
-                            offset: const Offset(0, 1),
-                          ),
-                        ]
+              child: CustomPaint(
+                painter: _CallBubbleTailPainter(
+                  fill: colors.fill,
+                  shadow: desktop
+                      ? (desktopColors?.shadow ?? const Color(0x14000000))
                       : null,
+                  outgoing: right,
+                  cornerRadius: prefs.bubbleRadius.clamp(8.0, 17.0),
                 ),
                 child: TgButton(
                   label: '${call.title} ${call.statusText}',
@@ -137,10 +134,10 @@ class CallMessageBubble extends StatelessWidget {
                                     call.statusText,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
-                                    style: Tg.text(12, color: colors.time),
+                                    style: Tg.text(12.5, color: colors.time),
                                   ),
                                 ),
-                                const SizedBox(width: 10),
+                                const SizedBox(width: 8),
                                 Text(
                                   message.time,
                                   style: Tg.text(11.5, color: colors.time),
@@ -160,4 +157,52 @@ class CallMessageBubble extends StatelessWidget {
       },
     );
   }
+}
+
+/// 复用 Telegram 标准消息气泡轮廓 `bubbleOutline` 绘制带尾尖的通话气泡背景与底缘阴影。
+class _CallBubbleTailPainter extends CustomPainter {
+  const _CallBubbleTailPainter({
+    required this.fill,
+    required this.shadow,
+    required this.outgoing,
+    required this.cornerRadius,
+  });
+
+  final Color fill;
+  final Color? shadow;
+  final bool outgoing;
+  final double cornerRadius;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    final path = bubbleOutline(
+      rect,
+      outgoing: outgoing,
+      joinedAbove: false,
+      joinedBelow: false,
+      cornerRadius: cornerRadius,
+    );
+    if (shadow != null && shadow!.a > 0) {
+      canvas.drawPath(
+        path.shift(const Offset(0, 1.5)),
+        Paint()
+          ..color = shadow!
+          ..isAntiAlias = true,
+      );
+    }
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = fill
+        ..isAntiAlias = true,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_CallBubbleTailPainter old) =>
+      old.fill != fill ||
+      old.shadow != shadow ||
+      old.outgoing != outgoing ||
+      old.cornerRadius != cornerRadius;
 }

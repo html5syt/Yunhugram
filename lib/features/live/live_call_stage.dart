@@ -1,15 +1,18 @@
+import 'dart:typed_data';
+
 import 'package:flutter/widgets.dart';
 import 'package:livekit_client/livekit_client.dart' as lk;
 
 import '../../l10n/strings.dart';
 import '../../ui/avatar.dart';
 import '../../ui/button.dart';
+import '../../ui/controls/media_zoom.dart';
 import '../../ui/theme/theme.dart';
 import 'live_controller.dart';
 import 'live_icons.dart';
 import 'live_models.dart';
 
-/// 渲染视频通话主画面区：真实 LiveKit 远端/本地视频轨道、RTMP 外部推流画面状态以及优先级互斥提示条。
+/// 渲染视频通话主画面区：支持单路/多路视频网格、点击固定或切换焦点画面、RTMP 真实外部画面渲染及优先级互斥提示条。
 class LiveVideoStageView extends StatelessWidget {
   const LiveVideoStageView({
     required this.controller,
@@ -17,6 +20,8 @@ class LiveVideoStageView extends StatelessWidget {
     required this.darkSurface,
     required this.accent,
     this.compact = false,
+    this.edgeToEdge = false,
+    this.onFullscreenParticipant,
     super.key,
   });
 
@@ -25,74 +30,133 @@ class LiveVideoStageView extends StatelessWidget {
   final Color darkSurface;
   final Color accent;
   final bool compact;
+  final bool edgeToEdge;
+  final ValueChanged<LiveParticipant>? onFullscreenParticipant;
 
   @override
   Widget build(BuildContext context) {
     final s = strings;
-    final videoParticipant = controller.primaryVideoParticipant;
+    final videos = controller.videoParticipants;
+    final pinnedId = controller.pinnedVideoParticipantId;
     final rtmpActive = controller.rtmpHasVideoInput;
     final rtmpWaiting = controller.rtmpStreamReadyMuted;
     final noticeKey = controller.priorityNotice;
 
+    LiveParticipant? pinnedParticipant;
+    if (pinnedId != null && pinnedId.isNotEmpty) {
+      for (final p in videos) {
+        if (p.id == pinnedId) {
+          pinnedParticipant = p;
+          break;
+        }
+      }
+    }
+
     Widget content;
-    if (rtmpActive) {
-      final room = controller.currentRtmpRoom;
-      content = _RtmpLiveStage(
-        title: s('liveRtmpCameraActive'),
-        subtitle: room != null
-            ? '${room.width}x${room.height}  ${room.videoFrames} 帧'
-            : '',
-        audioMixed: controller.rtmpAudioMixedWithMic,
-        audioActive: controller.rtmpHasAudioInput,
-        strings: s,
-        accent: accent,
-      );
-    } else if (videoParticipant != null && videoParticipant.videoTrack != null) {
-      content = Stack(
-        fit: StackFit.expand,
-        children: [
-          lk.VideoTrackRenderer(
-            videoParticipant.videoTrack!,
-            fit: lk.VideoViewFit.contain,
-          ),
-          Positioned(
-            left: 12,
-            bottom: 12,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: const Color(0xa6000000),
-                borderRadius: BorderRadius.circular(12),
+    if (videos.isNotEmpty) {
+      if (pinnedParticipant != null && videos.length > 1) {
+        final others = videos.where((p) => p.id != pinnedParticipant!.id).toList();
+        content = Column(
+          children: [
+            Expanded(
+              child: _VideoParticipantTile(
+                participant: pinnedParticipant,
+                controller: controller,
+                strings: s,
+                accent: accent,
+                pinned: true,
+                showPinBadge: true,
+                onTap: () => controller.togglePinVideo(pinnedParticipant!.id),
+                onFullscreen: onFullscreenParticipant == null ? null : () => onFullscreenParticipant!(pinnedParticipant!),
               ),
+            ),
+            SizedBox(
+              height: compact ? 74 : 96,
               child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 5,
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (videoParticipant.isSelf && controller.screenOn) ...[
-                      const LiveVectorIcon(
-                        LiveVectorIconKind.screenShare,
-                        size: 14,
-                        color: Color(0xffffffff),
+                padding: const EdgeInsets.only(top: 6),
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  itemCount: others.length,
+                  separatorBuilder: (_, _) => const SizedBox(width: 6),
+                  itemBuilder: (_, idx) {
+                    final item = others[idx];
+                    return AspectRatio(
+                      aspectRatio: 16 / 10,
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(10),
+                        child: _VideoParticipantTile(
+                          participant: item,
+                          controller: controller,
+                          strings: s,
+                          accent: accent,
+                          pinned: false,
+                          showPinBadge: false,
+                          mini: true,
+                          onTap: () => controller.togglePinVideo(item.id),
+                        ),
                       ),
-                      const SizedBox(width: 6),
-                    ],
-                    Text(
-                      videoParticipant.name,
-                      style: Tg.text(
-                        12.5,
-                        color: const Color(0xffffffff),
-                        weight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
+                    );
+                  },
                 ),
               ),
             ),
+          ],
+        );
+      } else if (videos.length == 1) {
+        final single = videos.first;
+        content = _VideoParticipantTile(
+          participant: single,
+          controller: controller,
+          strings: s,
+          accent: accent,
+          pinned: false,
+          showPinBadge: false,
+          onTap: null,
+          onFullscreen: onFullscreenParticipant == null ? null : () => onFullscreenParticipant!(single),
+        );
+      } else {
+        // 多人同时开启视频：采用 Telegram 风格自适应网格布局，点击任意画面即可放大固定。
+        final cols = videos.length <= 2 ? (compact ? 1 : 2) : 2;
+        content = GridView.builder(
+          padding: const EdgeInsets.all(6),
+          physics: videos.length <= 4
+              ? const NeverScrollableScrollPhysics()
+              : const BouncingScrollPhysics(),
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: cols,
+            mainAxisSpacing: 6,
+            crossAxisSpacing: 6,
+            childAspectRatio: compact ? 1.55 : 1.38,
           ),
-        ],
+          itemCount: videos.length,
+          itemBuilder: (_, idx) {
+            final item = videos[idx];
+            return ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: _VideoParticipantTile(
+                participant: item,
+                controller: controller,
+                strings: s,
+                accent: accent,
+                pinned: false,
+                showPinBadge: true,
+                onTap: () => controller.togglePinVideo(item.id),
+                onFullscreen: onFullscreenParticipant == null ? null : () => onFullscreenParticipant!(item),
+              ),
+            );
+          },
+        );
+      }
+    } else if (rtmpActive) {
+      content = _RtmpVideoSurface(
+        bytes: controller.rtmpPreviewBytes,
+        room: controller.currentRtmpRoom,
+        title: s('liveRtmpCameraActive'),
+        subtitle: controller.currentRtmpRoom != null
+            ? '${controller.currentRtmpRoom!.width}x${controller.currentRtmpRoom!.height}  ${controller.currentRtmpRoom!.videoFrames} 帧'
+            : '',
+        accent: accent,
       );
     } else if (controller.screenOn || controller.cameraOn) {
       content = _LocalSourceFallbackStage(
@@ -101,28 +165,30 @@ class LiveVideoStageView extends StatelessWidget {
         accent: accent,
       );
     } else if (rtmpWaiting) {
-      content = _RtmpLiveStage(
+      content = _RtmpVideoSurface(
+        bytes: null,
+        room: controller.currentRtmpRoom,
         title: s('liveRtmpCameraMuted'),
         subtitle: s('liveRtmpWaiting'),
-        audioMixed: controller.rtmpAudioMixedWithMic,
-        audioActive: controller.rtmpHasAudioInput,
-        strings: s,
         accent: accent,
       );
     } else {
       content = const SizedBox.shrink();
     }
 
+    final radius = edgeToEdge ? 0.0 : (compact ? 14.0 : 12.0);
     return ClipRRect(
-      borderRadius: BorderRadius.circular(compact ? 14 : 16),
+      borderRadius: BorderRadius.circular(radius),
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: darkSurface,
-          borderRadius: BorderRadius.circular(compact ? 14 : 16),
-          border: Border.all(
-            color: const Color(0x1fffffff),
-            width: 0.5,
-          ),
+          borderRadius: BorderRadius.circular(radius),
+          border: edgeToEdge
+              ? null
+              : Border.all(
+                  color: const Color(0x1fffffff),
+                  width: 0.5,
+                ),
         ),
         child: Stack(
           fit: StackFit.expand,
@@ -141,19 +207,19 @@ class LiveVideoStageView extends StatelessWidget {
             if (controller.rtmpAudioMixedWithMic)
               Positioned(
                 right: 12,
-                bottom: 12,
+                top: noticeKey != null ? 44 : 10,
                 child: _StatusBannerPill(
                   text: s('liveRtmpAudioMixed'),
                   color: const Color(0xd91d5c40),
                 ),
               )
-            else if (controller.rtmpHasAudioInput)
+            else if (controller.rtmpHasAudioInput && !rtmpActive)
               Positioned(
                 right: 12,
-                bottom: 12,
+                top: noticeKey != null ? 44 : 10,
                 child: _StatusBannerPill(
                   text: s('liveRtmpAudioActive'),
-                  color: const Color(0xd91c4e80),
+                  color: const Color(0xd91d5c40),
                 ),
               ),
           ],
@@ -163,66 +229,272 @@ class LiveVideoStageView extends StatelessWidget {
   }
 }
 
-class _RtmpLiveStage extends StatelessWidget {
-  const _RtmpLiveStage({
-    required this.title,
-    required this.subtitle,
-    required this.audioMixed,
-    required this.audioActive,
+class _VideoParticipantTile extends StatelessWidget {
+  const _VideoParticipantTile({
+    required this.participant,
+    required this.controller,
     required this.strings,
     required this.accent,
+    required this.pinned,
+    required this.showPinBadge,
+    this.mini = false,
+    this.onTap,
+    this.onFullscreen,
   });
 
-  final String title;
-  final String subtitle;
-  final bool audioMixed;
-  final bool audioActive;
+  final LiveParticipant participant;
+  final LiveCallController controller;
   final Strings strings;
   final Color accent;
+  final bool pinned;
+  final bool showPinBadge;
+  final bool mini;
+  final VoidCallback? onTap;
+  final VoidCallback? onFullscreen;
 
   @override
-  Widget build(BuildContext context) => Center(
-    child: Padding(
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
+  Widget build(BuildContext context) {
+    final isLocalRtmp = participant.isSelf && controller.rtmpHasVideoInput;
+    final Widget surface;
+    if (isLocalRtmp) {
+      final room = controller.currentRtmpRoom;
+      surface = _RtmpVideoSurface(
+        bytes: controller.rtmpPreviewBytes,
+        room: room,
+        title: strings('liveRtmpCameraActive'),
+        subtitle: room != null
+            ? '${room.width}x${room.height}  ${room.videoFrames} 帧'
+            : '',
+        accent: accent,
+      );
+    } else if (participant.videoTrack != null) {
+      surface = lk.VideoTrackRenderer(
+        participant.videoTrack!,
+        fit: lk.VideoViewFit.contain,
+      );
+    } else {
+      surface = const SizedBox.shrink();
+    }
+
+    final tile = DecoratedBox(
+      decoration: BoxDecoration(
+        color: const Color(0xff0b1118),
+        border: participant.speaking
+            ? Border.all(color: const Color(0xff52d17c), width: 2)
+            : null,
+      ),
+      child: Stack(
+        fit: StackFit.expand,
         children: [
-          DecoratedBox(
-            decoration: BoxDecoration(
-              color: accent.withValues(alpha: 0.18),
-              shape: BoxShape.circle,
-            ),
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: LiveVectorIcon(
-                LiveVectorIconKind.videoCamera,
-                size: 32,
-                color: accent,
+          surface,
+          // 左下角讲话人名称 + 共享/摄像头标记（对齐 Telegram Desktop image-2.png）
+          Positioned(
+            left: mini ? 6 : 12,
+            bottom: mini ? 6 : 12,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: const Color(0x99000000),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Padding(
+                padding: EdgeInsets.symmetric(
+                  horizontal: mini ? 6 : 9,
+                  vertical: mini ? 3 : 4,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (participant.screenOn) ...[
+                      LiveVectorIcon(
+                        LiveVectorIconKind.screenShare,
+                        size: mini ? 11 : 13,
+                        color: const Color(0xffffffff),
+                      ),
+                      const SizedBox(width: 5),
+                    ],
+                    Text(
+                      participant.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Tg.text(
+                        mini ? 11 : 12.5,
+                        color: const Color(0xffffffff),
+                        weight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    LiveSignalQualityIcon(
+                      quality: participant.signalQuality,
+                      size: mini ? 11 : 13,
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
-          const SizedBox(height: 12),
-          Text(
-            title,
-            textAlign: TextAlign.center,
-            style: Tg.text(
-              15,
-              color: const Color(0xffffffff),
-              weight: FontWeight.w600,
+          // 右下角静音/发言状态图标（对齐 Telegram Desktop image-2.png）
+          Positioned(
+            right: mini ? 6 : 12,
+            bottom: mini ? 6 : 12,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: mini ? 4 : 8,
+              children: [
+                DecoratedBox(
+                  decoration: const BoxDecoration(
+                    color: Color(0x88000000),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Padding(
+                    padding: EdgeInsets.all(mini ? 4 : 6),
+                    child: LiveVectorIcon(
+                      participant.muted
+                          ? LiveVectorIconKind.micOff
+                          : LiveVectorIconKind.micOn,
+                      size: mini ? 12 : 15,
+                      color: participant.speaking
+                          ? const Color(0xff52d17c)
+                          : const Color(0xd9ffffff),
+                    ),
+                  ),
+                ),
+                if (!mini && onFullscreen != null)
+                  SizedBox.square(
+                    dimension: 30,
+                    child: TgButton(
+                      key: ValueKey('live_fullscreen_${participant.id}'),
+                      label: strings('liveFullscreen'),
+                      radius: 15,
+                      padding: EdgeInsets.zero,
+                      onPressed: onFullscreen,
+                      child: const DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: Color(0x99000000),
+                          shape: BoxShape.circle,
+                        ),
+                        child: Center(
+                          child: LiveVectorIcon(
+                            LiveVectorIconKind.fullscreen,
+                            size: 16,
+                            color: Color(0xffffffff),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
             ),
           ),
-          if (subtitle.isNotEmpty) ...[
-            const SizedBox(height: 4),
-            Text(
-              subtitle,
-              textAlign: TextAlign.center,
-              style: Tg.text(12.5, color: const Color(0x99ffffff)),
+          if (showPinBadge)
+            Positioned(
+              right: 10,
+              top: 10,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: pinned ? accent : const Color(0x88000000),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      LiveVectorIcon(
+                        LiveVectorIconKind.pinWindow,
+                        size: 12,
+                        color: const Color(0xffffffff),
+                        filled: pinned,
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        strings(pinned ? 'liveUnpinVideo' : 'livePinVideo'),
+                        style: Tg.text(
+                          11,
+                          color: const Color(0xffffffff),
+                          weight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             ),
-          ],
         ],
       ),
-    ),
-  );
+    );
+
+    if (onTap == null) return tile;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: tile,
+    );
+  }
+}
+
+class _RtmpVideoSurface extends StatelessWidget {
+  const _RtmpVideoSurface({
+    required this.bytes,
+    required this.room,
+    required this.title,
+    required this.subtitle,
+    required this.accent,
+  });
+
+  final Uint8List? bytes;
+  final RtmpRoomStatus? room;
+  final String title;
+  final String subtitle;
+  final Color accent;
+
+  @override
+  Widget build(BuildContext context) {
+    if (bytes != null && bytes!.isNotEmpty) {
+      return Image.memory(
+        bytes!,
+        fit: BoxFit.contain,
+        gaplessPlayback: true,
+        width: double.infinity,
+        height: double.infinity,
+      );
+    }
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            LiveVectorIcon(
+              LiveVectorIconKind.videoCamera,
+              size: 40,
+              color: accent,
+            ),
+            const SizedBox(height: 10),
+            Text(
+              title,
+              textAlign: TextAlign.center,
+              style: Tg.text(
+                14.5,
+                color: const Color(0xffffffff),
+                weight: FontWeight.w600,
+              ),
+            ),
+            if (subtitle.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text(
+                subtitle,
+                textAlign: TextAlign.center,
+                style: Tg.text(12.5, color: const Color(0x99ffffff)),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 class _LocalSourceFallbackStage extends StatelessWidget {
@@ -241,27 +513,18 @@ class _LocalSourceFallbackStage extends StatelessWidget {
     child: Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        DecoratedBox(
-          decoration: BoxDecoration(
-            color: accent.withValues(alpha: 0.2),
-            shape: BoxShape.circle,
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: LiveVectorIcon(
-              isScreen
-                  ? LiveVectorIconKind.screenShare
-                  : LiveVectorIconKind.videoCamera,
-              size: 30,
-              color: accent,
-            ),
-          ),
+        LiveVectorIcon(
+          isScreen
+              ? LiveVectorIconKind.screenShare
+              : LiveVectorIconKind.videoCamera,
+          size: 40,
+          color: accent,
         ),
         const SizedBox(height: 10),
         Text(
           label,
           style: Tg.text(
-            14,
+            14.5,
             color: const Color(0xffffffff),
             weight: FontWeight.w600,
           ),
@@ -277,24 +540,27 @@ class _StatusBannerPill extends StatelessWidget {
   final Color color;
 
   @override
-  Widget build(BuildContext context) => DecoratedBox(
-    decoration: BoxDecoration(
-      color: color,
-      borderRadius: BorderRadius.circular(10),
-    ),
-    child: Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      child: Text(
-        text,
-        maxLines: 2,
-        overflow: TextOverflow.ellipsis,
-        style: Tg.text(12, color: const Color(0xffffffff)),
+  Widget build(BuildContext context) => Center(
+    child: DecoratedBox(
+      decoration: BoxDecoration(
+        color: color,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        child: Text(
+          text,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          textAlign: TextAlign.center,
+          style: Tg.text(12, color: const Color(0xffffffff)),
+        ),
       ),
     ),
   );
 }
 
-/// 复刻 Telegram 通话成员卡片列表（包含实时麦克风/视频/屏幕共享图标及“邀请用户”入口）。
+/// 成员卡片：参照 Telegram Desktop `image-2.png` 顶部对齐与深蓝卡片样式（支持点击带视频成员切换主画面）。
 class LiveParticipantListCard extends StatelessWidget {
   const LiveParticipantListCard({
     required this.participants,
@@ -302,6 +568,8 @@ class LiveParticipantListCard extends StatelessWidget {
     required this.cardColor,
     required this.accent,
     required this.onInvite,
+    this.pinnedVideoParticipantId,
+    this.onTapParticipant,
     this.mobile = false,
     super.key,
   });
@@ -311,34 +579,48 @@ class LiveParticipantListCard extends StatelessWidget {
   final Color cardColor;
   final Color accent;
   final VoidCallback onInvite;
+  final String? pinnedVideoParticipantId;
+  final ValueChanged<LiveParticipant>? onTapParticipant;
   final bool mobile;
 
   @override
-  Widget build(BuildContext context) {
-    final s = strings;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: cardColor,
-        borderRadius: BorderRadius.circular(14),
-      ),
-      child: ListView(
+  Widget build(BuildContext context) => ClipRRect(
+    borderRadius: BorderRadius.circular(mobile ? 16 : 12),
+    child: ColoredBox(
+      color: cardColor,
+      child: ListView.separated(
         shrinkWrap: true,
         padding: const EdgeInsets.symmetric(vertical: 6),
-        children: [
-          for (final member in participants)
-            _ParticipantRow(
-              member: member,
-              strings: s,
-              accent: accent,
-            ),
-          _InviteRow(
-            label: s(mobile ? 'liveInviteMembers' : 'liveInviteUsers'),
-            onTap: onInvite,
+        itemCount: participants.length + 1,
+        separatorBuilder: (_, _) => const Padding(
+          padding: EdgeInsets.only(left: 64),
+          child: ColoredBox(
+            color: Color(0x14ffffff),
+            child: SizedBox(height: 0.5),
           ),
-        ],
+        ),
+        itemBuilder: (_, index) {
+          if (index == 0) {
+            return _InviteRow(
+              label: strings('liveInviteMembers'),
+              onTap: onInvite,
+            );
+          }
+          final member = participants[index - 1];
+          final hasVideo = member.videoTrack != null || member.cameraOn || member.screenOn;
+          return _ParticipantRow(
+            member: member,
+            strings: strings,
+            accent: accent,
+            pinned: pinnedVideoParticipantId == member.id,
+            onTap: hasVideo && onTapParticipant != null
+                ? () => onTapParticipant!(member)
+                : null,
+          );
+        },
       ),
-    );
-  }
+    ),
+  );
 }
 
 class _ParticipantRow extends StatelessWidget {
@@ -346,35 +628,46 @@ class _ParticipantRow extends StatelessWidget {
     required this.member,
     required this.strings,
     required this.accent,
+    required this.pinned,
+    this.onTap,
   });
 
   final LiveParticipant member;
   final Strings strings;
   final Color accent;
+  final bool pinned;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    final s = strings;
     final status = member.speaking
-        ? s('liveSpeaking')
-        : s('liveListening');
+        ? strings('liveSpeaking')
+        : member.screenOn
+        ? strings('liveShareScreen')
+        : member.cameraOn
+        ? strings('liveVideo')
+        : strings('liveListening');
     final statusColor = member.speaking
         ? const Color(0xff52d17c)
-        : accent;
-    return SizedBox(
+        : (member.screenOn || member.cameraOn
+              ? accent
+              : const Color(0x88ffffff));
+
+    final row = SizedBox(
       height: 58,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12),
         child: Row(
           children: [
-            Container(
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 180),
               padding: const EdgeInsets.all(2),
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
                 border: Border.all(
                   color: member.speaking
                       ? const Color(0xff52d17c)
-                      : const Color(0x00000000),
+                      : (pinned ? accent : const Color(0x00000000)),
                   width: 2,
                 ),
               ),
@@ -432,6 +725,11 @@ class _ParticipantRow extends StatelessWidget {
                 ],
               ),
             ),
+            LiveSignalQualityIcon(
+              quality: member.signalQuality,
+              size: 15,
+            ),
+            const SizedBox(width: 10),
             LiveVectorIcon(
               member.muted
                   ? LiveVectorIconKind.micOff
@@ -444,6 +742,12 @@ class _ParticipantRow extends StatelessWidget {
           ],
         ),
       ),
+    );
+    if (onTap == null) return row;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: row,
     );
   }
 }
@@ -505,10 +809,8 @@ class _InvitePersonPainter extends CustomPainter {
       ..strokeJoin = StrokeJoin.round;
     final w = size.width;
     final h = size.height;
-    // 加号
     canvas.drawLine(Offset(w * 0.10, h * 0.50), Offset(w * 0.34, h * 0.50), p);
     canvas.drawLine(Offset(w * 0.22, h * 0.38), Offset(w * 0.22, h * 0.62), p);
-    // 头像与肩部弧线
     canvas.drawCircle(Offset(w * 0.64, h * 0.32), w * 0.16, p);
     final shoulder = Path()
       ..moveTo(w * 0.38, h * 0.80)
@@ -518,4 +820,132 @@ class _InvitePersonPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_InvitePersonPainter old) => old.color != color;
+}
+
+/// 特定用户画面的全屏展示视图：支持像图片一样自由缩放与拖拽，左下角始终保留用户标识与信号质量，右下角提供退出全屏按钮。
+class LiveFullscreenVideoView extends StatelessWidget {
+  const LiveFullscreenVideoView({
+    required this.participant,
+    required this.controller,
+    required this.strings,
+    required this.accent,
+    required this.onExitFullscreen,
+    super.key,
+  });
+
+  final LiveParticipant participant;
+  final LiveCallController controller;
+  final Strings strings;
+  final Color accent;
+  final VoidCallback onExitFullscreen;
+
+  @override
+  Widget build(BuildContext context) {
+    final isLocalRtmp = participant.isSelf && controller.rtmpHasVideoInput;
+    final Widget surface;
+    if (isLocalRtmp) {
+      final room = controller.currentRtmpRoom;
+      surface = _RtmpVideoSurface(
+        bytes: controller.rtmpPreviewBytes,
+        room: room,
+        title: strings('liveRtmpCameraActive'),
+        subtitle: room != null
+            ? '${room.width}x${room.height}  ${room.videoFrames} 帧'
+            : '',
+        accent: accent,
+      );
+    } else if (participant.videoTrack != null) {
+      surface = lk.VideoTrackRenderer(
+        participant.videoTrack!,
+        fit: lk.VideoViewFit.contain,
+      );
+    } else {
+      surface = const SizedBox.shrink();
+    }
+
+    return ColoredBox(
+      color: const Color(0xff000000),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          TgMediaZoom(
+            child: SizedBox.expand(child: surface),
+          ),
+          // 左下角保留用户标识 + 信号质量（与小窗左下角圆圈样式一致）
+          Positioned(
+            left: 18,
+            bottom: 18,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: const Color(0xb3000000),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 11,
+                  vertical: 6,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    LiveVectorIcon(
+                      participant.screenOn
+                          ? LiveVectorIconKind.screenShare
+                          : LiveVectorIconKind.videoCamera,
+                      size: 14,
+                      color: const Color(0xffffffff),
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      participant.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Tg.text(
+                        13.5,
+                        color: const Color(0xffffffff),
+                        weight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(width: 7),
+                    LiveSignalQualityIcon(
+                      quality: participant.signalQuality,
+                      size: 14,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          // 右下角退出全屏按钮
+          Positioned(
+            right: 18,
+            bottom: 18,
+            child: SizedBox.square(
+              dimension: 40,
+              child: TgButton(
+                key: const ValueKey('live_exit_fullscreen'),
+                label: strings('liveExitFullscreen'),
+                radius: 20,
+                padding: EdgeInsets.zero,
+                onPressed: onExitFullscreen,
+                child: const DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: Color(0xb3000000),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Center(
+                    child: LiveVectorIcon(
+                      LiveVectorIconKind.exitFullscreen,
+                      size: 20,
+                      color: Color(0xffffffff),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }

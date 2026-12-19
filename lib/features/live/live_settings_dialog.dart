@@ -117,10 +117,13 @@ class _LiveSettingsDialogState extends State<_LiveSettingsDialog> {
     final s = widget.strings;
     final screen = MediaQuery.sizeOf(context);
     final width = math.min(368.0, math.max(300.0, screen.width - 36));
-    const cardBg = Color(0xff1c2733);
-    const primary = Color(0xfff1f5f9);
-    const accent = Color(0xff4da6ff);
-    const danger = Color(0xffe56b6f);
+    final palette = TgTheme.of(context);
+    final isDark = palette.brightness == Brightness.dark;
+    final cardBg = palette.panel.surface;
+    final primary = palette.primaryText;
+    final accent = palette.accentText;
+    final danger = palette.errorText;
+    final trackOff = isDark ? const Color(0xff334455) : palette.divider;
 
     return Center(
       child: KeyboardListener(
@@ -188,7 +191,7 @@ class _LiveSettingsDialogState extends State<_LiveSettingsDialog> {
                           ),
                         ),
                         const SizedBox(height: 16),
-                        _AudioLevelBars(level: widget.controller.audioLevel),
+                        _AudioLevelBars(level: widget.controller.audioLevel, accent: accent, inactive: trackOff),
                         const SizedBox(height: 18),
                         _ToggleRow(
                           key: const ValueKey('live_settings_noise'),
@@ -205,30 +208,47 @@ class _LiveSettingsDialogState extends State<_LiveSettingsDialog> {
                           onChanged: (v) =>
                               _update((cur) => cur.copyWith(pushToTalk: v)),
                         ),
-                        const SizedBox(height: 12),
-                        _ValueRow(
-                          label: _capturingShortcut
-                              ? s('livePressShortcutPrompt')
-                              : s('liveEditShortcut'),
-                          value: st.shortcutLabel,
-                          onTap: () {
-                            setState(() => _capturingShortcut = true);
-                            _keyFocus.requestFocus();
-                          },
-                        ),
-                        const SizedBox(height: 16),
-                        Text(
-                          s('liveReleaseDelay').replaceFirst(
-                            '{ms}',
-                            '${st.releaseDelayMs}',
-                          ),
-                          style: Tg.text(13.5, color: primary),
-                        ),
-                        const SizedBox(height: 10),
-                        _DelaySlider(
-                          valueMs: st.releaseDelayMs,
-                          onChanged: (ms) =>
-                              _update((cur) => cur.copyWith(releaseDelayMs: ms)),
+                        AnimatedSize(
+                          duration: TgMotion.of(context, TgMotion.control),
+                          curve: TgMotion.desktopEaseOut,
+                          alignment: Alignment.topCenter,
+                          child: st.pushToTalk
+                              ? Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                                  children: [
+                                    const SizedBox(height: 12),
+                                    _ValueRow(
+                                      key: const ValueKey('live_settings_ptt_shortcut'),
+                                      label: _capturingShortcut
+                                          ? s('livePressShortcutPrompt')
+                                          : s('liveEditShortcut'),
+                                      value: st.shortcutLabel,
+                                      onTap: () {
+                                        setState(() => _capturingShortcut = true);
+                                        _keyFocus.requestFocus();
+                                      },
+                                    ),
+                                    const SizedBox(height: 16),
+                                    Text(
+                                      s('liveReleaseDelay').replaceFirst(
+                                        '{ms}',
+                                        '${st.releaseDelayMs}',
+                                      ),
+                                      style: Tg.text(13.5, color: primary),
+                                    ),
+                                    const SizedBox(height: 10),
+                                    _DelaySlider(
+                                      valueMs: st.releaseDelayMs,
+                                      accent: accent,
+                                      trackOff: trackOff,
+                                      onChanged: (ms) => _update(
+                                        (cur) => cur.copyWith(releaseDelayMs: ms),
+                                      ),
+                                    ),
+                                  ],
+                                )
+                              : const SizedBox.shrink(),
                         ),
                         const SizedBox(height: 18),
                         Align(
@@ -314,7 +334,7 @@ class _ValueRow extends StatelessWidget {
         Expanded(
           child: Text(
             label,
-            style: Tg.text(14, color: const Color(0xfff1f5f9)),
+            style: Tg.text(14, color: TgTheme.of(context).primaryText),
           ),
         ),
         const SizedBox(width: 12),
@@ -357,7 +377,7 @@ class _ToggleRow extends StatelessWidget {
         Expanded(
           child: Text(
             label,
-            style: Tg.text(14, color: const Color(0xfff1f5f9)),
+            style: Tg.text(14, color: TgTheme.of(context).primaryText),
           ),
         ),
         const SizedBox(width: 12),
@@ -367,7 +387,7 @@ class _ToggleRow extends StatelessWidget {
           height: 22,
           padding: const EdgeInsets.all(2),
           decoration: BoxDecoration(
-            color: value ? const Color(0xff4da6ff) : const Color(0xff384858),
+            color: value ? TgTheme.of(context).accentText : (TgTheme.of(context).brightness == Brightness.dark ? const Color(0xff384858) : TgTheme.of(context).divider),
             borderRadius: BorderRadius.circular(11),
           ),
           alignment: value ? Alignment.centerRight : Alignment.centerLeft,
@@ -385,22 +405,26 @@ class _ToggleRow extends StatelessWidget {
 }
 
 class _AudioLevelBars extends StatelessWidget {
-  const _AudioLevelBars({required this.level});
+  const _AudioLevelBars({required this.level, required this.accent, required this.inactive});
   final double level;
+  final Color accent;
+  final Color inactive;
 
   @override
   Widget build(BuildContext context) => SizedBox(
     height: 18,
     child: CustomPaint(
-      painter: _AudioBarsPainter(level),
+      painter: _AudioBarsPainter(level, accent, inactive),
       size: const Size(double.infinity, 18),
     ),
   );
 }
 
 class _AudioBarsPainter extends CustomPainter {
-  const _AudioBarsPainter(this.level);
+  const _AudioBarsPainter(this.level, this.accent, this.inactive);
   final double level;
+  final Color accent;
+  final Color inactive;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -411,7 +435,7 @@ class _AudioBarsPainter extends CustomPainter {
     for (var i = 0; i < count; i++) {
       final active = i < activeCount;
       final paint = Paint()
-        ..color = active ? const Color(0xff4da6ff) : const Color(0xff2b3b4c)
+        ..color = active ? accent : inactive
         ..isAntiAlias = true;
       final rect = RRect.fromRectAndRadius(
         Rect.fromLTWH(i * (barW + gap), 4, barW, size.height - 8),
@@ -426,8 +450,10 @@ class _AudioBarsPainter extends CustomPainter {
 }
 
 class _DelaySlider extends StatelessWidget {
-  const _DelaySlider({required this.valueMs, required this.onChanged});
+  const _DelaySlider({required this.valueMs, required this.accent, required this.trackOff, required this.onChanged});
   final int valueMs;
+  final Color accent;
+  final Color trackOff;
   final ValueChanged<int> onChanged;
 
   static const _maxMs = 400;
@@ -464,11 +490,11 @@ class _DelaySlider extends StatelessWidget {
                         children: [
                           Expanded(
                             flex: math.max(1, (ratio * 1000).round()),
-                            child: const ColoredBox(color: Color(0xff4da6ff)),
+                            child: ColoredBox(color: accent),
                           ),
                           Expanded(
                             flex: math.max(1, ((1 - ratio) * 1000).round()),
-                            child: const ColoredBox(color: Color(0xff334455)),
+                            child: ColoredBox(color: trackOff),
                           ),
                         ],
                       ),
@@ -478,12 +504,12 @@ class _DelaySlider extends StatelessWidget {
               ),
               Positioned(
                 left: thumbX,
-                child: const DecoratedBox(
+                child: DecoratedBox(
                   decoration: BoxDecoration(
-                    color: Color(0xff4da6ff),
+                    color: accent,
                     shape: BoxShape.circle,
                   ),
-                  child: SizedBox.square(dimension: 16),
+                  child: const SizedBox.square(dimension: 16),
                 ),
               ),
             ],

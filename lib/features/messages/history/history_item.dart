@@ -138,11 +138,7 @@ extension _MessageHistoryItem on MessageHistoryState {
                                           ChatAttachmentKind.audio) {
                                         if (uri == null) {
                                           if (context.mounted) {
-                                            await noticeTg(
-                                              context,
-                                              strings,
-                                              strings('voicePlayFailed'),
-                                            );
+                                            showTgToast(context, strings('voicePlayFailed'), error: true);
                                           }
                                           return;
                                         }
@@ -154,11 +150,7 @@ extension _MessageHistoryItem on MessageHistoryState {
                                           );
                                         } on Exception {
                                           if (context.mounted) {
-                                            await noticeTg(
-                                              context,
-                                              strings,
-                                              strings('voicePlayFailed'),
-                                            );
+                                            showTgToast(context, strings('voicePlayFailed'), error: true);
                                           }
                                         }
                                         return;
@@ -182,28 +174,47 @@ extension _MessageHistoryItem on MessageHistoryState {
                                             .activate(media);
                                         return;
                                       }
-                                      final gallery = media.kind ==
+                                      final keepRecalled =
+                                          TgPreferences.readOf(
+                                            context,
+                                          ).antiRecall;
+                                      final galleryEntries = media.kind ==
                                               ChatAttachmentKind.image
                                           ? [
                                               for (final item
                                                   in model.messages.reversed)
-                                                if (!item.recalled &&
+                                                if ((!item.recalled ||
+                                                        keepRecalled) &&
                                                     item.media?.kind ==
                                                         ChatAttachmentKind
                                                             .image &&
                                                     item.media?.uri != null)
                                                   (
-                                                    media: item.media!,
-                                                    sender: item.sender,
-                                                    sentAt: item.sentAt,
+                                                    id: item.id,
+                                                    item: (
+                                                      media: item.media!,
+                                                      sender: item.sender,
+                                                      sentAt: item.sentAt,
+                                                    ),
                                                   ),
                                             ]
                                           : null;
-                                      final start = gallery == null
+                                      final gallery = galleryEntries == null
+                                          ? null
+                                          : [
+                                              for (final g in galleryEntries)
+                                                g.item,
+                                            ];
+                                      var start = galleryEntries == null
                                           ? 0
-                                          : gallery.indexWhere(
-                                              (g) => g.media.uri == media.uri,
+                                          : galleryEntries.indexWhere(
+                                              (g) => g.id == message.id,
                                             );
+                                      if (start < 0 && gallery != null) {
+                                        start = gallery.indexWhere(
+                                          (g) => g.media.uri == media.uri,
+                                        );
+                                      }
                                       await openChatMedia(
                                         context,
                                         strings,
@@ -245,30 +256,11 @@ extension _MessageHistoryItem on MessageHistoryState {
                                   : (href) async {
                                       final link = parseChatLinkHref(href);
                                       if (link == null) return;
-                                      final ask = TgPreferences.readOf(
+                                      await openChatLink(
                                         context,
-                                      ).confirmBeforeOpenLinks;
-                                      if (ask) {
-                                        final ok = await confirmTg(
-                                          context,
-                                          strings,
-                                          strings('openChatLink'),
-                                          link.toString(),
-                                          action: 'openChatLink',
-                                        );
-                                        if (!ok || !context.mounted) return;
-                                      }
-                                      if (!await launchUrl(
-                                            link,
-                                            mode: LaunchMode.externalApplication,
-                                          ) &&
-                                          context.mounted) {
-                                        await noticeTg(
-                                          context,
-                                          strings,
-                                          strings('openChatLinkFailed'),
-                                        );
-                                      }
+                                        strings,
+                                        link,
+                                      );
                                     },
                               highlightPulse:
                                   widget.highlightedMessage?.value?.id ==
@@ -342,6 +334,7 @@ extension _MessageHistoryItem on MessageHistoryState {
                                         strings,
                                         message.sender,
                                         messageTags,
+                                        tagItems: chatMessageTagItems(message),
                                         roleLabel:
                                             roleBadge.kind ==
                                                     GroupRoleKind.owner ||

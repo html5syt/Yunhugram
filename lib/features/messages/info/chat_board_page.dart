@@ -9,7 +9,6 @@ import '../../../ui/controls/menu.dart';
 import '../history/history_rows.dart';
 import '../history/history_sliver.dart';
 import '../history/history_top_layer.dart';
-import '../../../ui/dialogs.dart';
 import '../../../ui/toast.dart';
 import '../../../ui/motion.dart';
 import '../../../ui/page_route.dart';
@@ -424,11 +423,7 @@ class _ChatBoardsPageState extends State<ChatBoardsPage> {
                                 ClipboardData(text: activeRaw),
                               );
                               if (context.mounted) {
-                                await noticeTg(
-                                  context,
-                                  widget.strings,
-                                  widget.strings('copied'),
-                                );
+                                showTgToast(context, widget.strings('copied'));
                               }
                             },
                             child: Center(

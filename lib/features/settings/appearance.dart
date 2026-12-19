@@ -5,7 +5,6 @@ import '../../core/client.dart';
 import '../../l10n/strings.dart';
 import '../../ui/button.dart';
 import '../../ui/controls/slider.dart';
-import '../../ui/dialogs.dart';
 import '../../ui/platform.dart';
 import '../../ui/theme/theme.dart';
 import '../../ui/theme/theme_reveal.dart';
@@ -16,6 +15,7 @@ import 'wallpaper_section.dart';
 import 'card.dart';
 import 'chat_messages_section.dart';
 import 'row.dart';
+import '../../ui/toast.dart';
 
 /// 聊天设置（外观）页，复刻 Telegram 四套内置主题卡片、强调色盘、气泡预览与自动夜间切换。
 class AppearancePage extends StatefulWidget {
@@ -41,7 +41,7 @@ class _AppearancePageState extends State<AppearancePage> {
     try {
       await change();
     } on ClientError catch (error) {
-      if (mounted) await noticeTg(context, s, error.message);
+      if (mounted) showTgToast(context, error.message, error: true);
     } finally {
       if (mounted) setState(() => _saving = false);
     }

@@ -8,6 +8,7 @@ import '../../../ui/controls/field.dart';
 import '../../../ui/controls/switch_mark.dart';
 import '../../../ui/theme/theme.dart';
 import 'bot_command.dart';
+import '../../../ui/toast.dart';
 
 /// 解析并弹出机器人指令表单，供用户填写后提交。
 Future<Map<String, Object>?> showBotForm(
@@ -19,7 +20,8 @@ Future<Map<String, Object>?> showBotForm(
   try {
     fields = BotFormField.parse(command.form);
   } on FormatException {
-    return noticeTg(context, s, s('unsupportedBotForm')).then((_) => null);
+    showTgToast(context, s('unsupportedBotForm'), error: true);
+    return Future<Map<String, Object>?>.value(null);
   }
   return showTgPanel<Map<String, Object>>(
     context,

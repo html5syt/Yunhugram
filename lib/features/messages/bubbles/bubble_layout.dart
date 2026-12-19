@@ -354,6 +354,7 @@ BubbleLayout measureDesktopBubble(
   double textSize = 16.0,
   double cornerRadius = 16.0,
   bool alignLeftWide = false,
+  bool forceAlignLeft = false,
 }) {
   const pad = 11.0, vertical = 8.0, dateDx = 2.0, dateDy = 5.0;
   const maxWidth = TgDesktopChatMetrics.messageMaxWidth;
@@ -361,9 +362,9 @@ BubbleLayout measureDesktopBubble(
   const avatarSkip = TgDesktopChatMetrics.avatarSkip;
   // 遵循 Telegram Desktop 样式：右侧发出消息贴近右边距（16px），不再多留头像位宽。
   const rightEdgeMargin = left;
-  final wide = alignLeftWide && width >= TgDesktopChatMetrics.wideThreshold;
+  final wide = forceAlignLeft || (alignLeftWide && width >= TgDesktopChatMetrics.wideThreshold);
   final right = data.outgoing && !wide;
-  final hasAvatar = TgDesktopChatMetrics.usesAvatar(
+  final hasAvatar = wide || TgDesktopChatMetrics.usesAvatar(
     width,
     group: data.group,
     outgoing: data.outgoing,

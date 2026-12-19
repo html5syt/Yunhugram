@@ -48,12 +48,13 @@ class MessageBubble extends LeafRenderObjectWidget {
     this.highlightPulse = 0,
     this.joinAbove = false,
     this.joinBelow = false,
+    this.forceAlignLeft = false,
     super.key,
   });
 
   final ChatMessage data;
   final Strings strings;
-  final bool group, joinAbove, joinBelow, desktop;
+  final bool group, joinAbove, joinBelow, desktop, forceAlignLeft;
   final String? desktopTime;
   final String senderRole;
   final GroupRoleKind senderRoleKind;
@@ -230,6 +231,7 @@ class MessageBubble extends LeafRenderObjectWidget {
       textSize: prefs.messageTextSize,
       cornerRadius: prefs.bubbleRadius,
       alignLeftWide: prefs.alignMessagesLeftWide,
+      forceAlignLeft: forceAlignLeft,
       tail: joinBelow ? null : tail,
     );
   }

@@ -49,13 +49,21 @@ class LiveMediaBridge {
     }
   }
 
-  /// 切换音频输出设备（桌面端切换扬声器，移动端同步外放开关）。
-  static Future<void> selectAudioOutput(LiveAudioDevice device) async {
-    if (device.id.isEmpty) return;
+  /// 切换音频输出设备（传 null 或空 ID 时恢复系统默认设备）。
+  static Future<void> selectAudioOutput(
+    LiveAudioDevice? device, {
+    lk.Room? room,
+  }) async {
+    final targetId = (device == null || device.id.isEmpty) ? 'default' : device.id;
+    final targetLabel = (device == null || device.label.isEmpty)
+        ? 'Default'
+        : device.label;
+    final mediaDev = lk.MediaDevice(targetId, targetLabel, 'audiooutput', null);
     try {
-      await lk.Hardware.instance.selectAudioOutput(
-        lk.MediaDevice(device.id, device.label, 'audiooutput', null),
-      );
+      if (room != null) {
+        await room.setAudioOutputDevice(mediaDev);
+      }
+      await lk.Hardware.instance.selectAudioOutput(mediaDev);
     } catch (_) {}
   }
 
@@ -70,23 +78,32 @@ class LiveMediaBridge {
     } catch (_) {}
   }
 
-  /// 切换音频输入设备（麦克风），若当前已开麦则实时重启音频采集轨道生效。
+  /// 切换音频输入设备（传 null 时恢复默认麦克风）；若当前已开麦则立即重启音频采集轨道生效。
   static Future<void> selectAudioInput(
-    LiveAudioDevice device, {
+    LiveAudioDevice? device, {
+    lk.Room? room,
     lk.LocalParticipant? local,
     required LiveCallSettings settings,
   }) async {
-    if (device.id.isEmpty) return;
+    final targetId = (device == null || device.id.isEmpty) ? 'default' : device.id;
+    final targetLabel = (device == null || device.label.isEmpty)
+        ? 'Default'
+        : device.label;
+    final mediaDev = lk.MediaDevice(targetId, targetLabel, 'audioinput', null);
     try {
+      if (room != null) {
+        await room.setAudioInputDevice(mediaDev);
+      }
       if (Platform.isWindows || Platform.isMacOS) {
-        await lk.Hardware.instance.selectAudioInput(
-          lk.MediaDevice(device.id, device.label, 'audioinput', null),
-        );
+        await lk.Hardware.instance.selectAudioInput(mediaDev);
       }
       final track = _localMicTrack(local);
       if (track != null) {
         final opts = buildAudioOptions(
-          settings.copyWith(microphoneId: device.id, microphone: device.label),
+          settings.copyWith(
+            microphoneId: device?.id ?? '',
+            microphone: device?.label ?? '',
+          ),
         );
         if (!track.muted) {
           await track.restartTrack(opts);

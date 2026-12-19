@@ -10,6 +10,7 @@ import '../../../ui/dialogs.dart';
 import '../../../ui/load_state.dart';
 import '../../../ui/theme/theme.dart';
 import '../../profile/subpage.dart';
+import '../../../ui/toast.dart';
 
 /// 群标签管理页：查看群内所有标签，群主与管理员可新建、编辑和删除标签。
 class GroupTagsManagePage extends StatefulWidget {
@@ -189,7 +190,7 @@ class _GroupTagsManagePageState extends State<GroupTagsManagePage> {
       }
       if (mounted) await _load();
     } on ClientError catch (e) {
-      if (mounted) await noticeTg(context, s, e.message);
+      if (mounted) showTgToast(context, e.message, error: true);
     }
   }
 
@@ -210,7 +211,7 @@ class _GroupTagsManagePageState extends State<GroupTagsManagePage> {
       await widget.client.request('deleteGroupTag', {'id': tag['id']});
       if (mounted) await _load();
     } on ClientError catch (e) {
-      if (mounted) await noticeTg(context, s, e.message);
+      if (mounted) showTgToast(context, e.message, error: true);
     }
   }
 

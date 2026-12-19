@@ -6,6 +6,9 @@ import 'package:livekit_client/livekit_client.dart' as lk;
 /// 当前摄像头出流画面来源（优先级：外部推流 > 屏幕共享 > 摄像头）。
 enum LiveVideoSource { none, camera, screenShare, rtmp }
 
+/// 参与者网络信号质量等级（由 LiveKit 实时连接质量映射）。
+enum LiveSignalQuality { unknown, poor, good, excellent }
+
 /// 本机可选音频输入或输出设备。
 class LiveAudioDevice {
   const LiveAudioDevice({
@@ -65,12 +68,14 @@ class LiveParticipant {
     this.screenOn = false,
     this.isSelf = false,
     this.audioLevel = 0.0,
+    this.signalQuality = LiveSignalQuality.excellent,
     this.videoTrack,
   });
 
   final String id, name, avatar;
   final bool muted, speaking, cameraOn, screenOn, isSelf;
   final double audioLevel;
+  final LiveSignalQuality signalQuality;
   final lk.VideoTrack? videoTrack;
 
   bool get hasVideo => videoTrack != null || cameraOn || screenOn;
@@ -83,6 +88,7 @@ class LiveParticipant {
     bool? cameraOn,
     bool? screenOn,
     double? audioLevel,
+    LiveSignalQuality? signalQuality,
     lk.VideoTrack? videoTrack,
     bool clearVideoTrack = false,
   }) => LiveParticipant(
@@ -207,13 +213,15 @@ class RtmpServerStatus {
     this.bindIp = '127.0.0.1',
     this.requestedPort = 0,
     this.boundPort = 0,
+    this.portAdjusted = false,
+    this.portNotice = '',
     this.bitrateKbps = 2500,
     this.activeCallCount = 0,
     this.rooms = const [],
   });
 
-  final bool running;
-  final String bindIp;
+  final bool running, portAdjusted;
+  final String bindIp, portNotice;
   final int requestedPort, boundPort, bitrateKbps, activeCallCount;
   final List<RtmpRoomStatus> rooms;
 
@@ -230,6 +238,8 @@ class RtmpServerStatus {
         bindIp: (map['bindIp'] as String?) ?? '127.0.0.1',
         requestedPort: (map['requestedPort'] as num?)?.toInt() ?? 0,
         boundPort: (map['boundPort'] as num?)?.toInt() ?? 0,
+        portAdjusted: map['portAdjusted'] == true,
+        portNotice: (map['portNotice'] as String?) ?? '',
         bitrateKbps: (map['bitrateKbps'] as num?)?.toInt() ?? 2500,
         activeCallCount: (map['activeCallCount'] as num?)?.toInt() ?? 0,
         rooms: [

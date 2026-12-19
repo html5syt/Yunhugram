@@ -8,7 +8,6 @@ import '../../../ui/avatar.dart';
 import '../../../ui/bar.dart';
 import '../../../ui/button.dart';
 import '../../../ui/controls/detail_row.dart';
-import '../../../ui/dialogs.dart';
 import '../../../ui/load_state.dart';
 import '../../../ui/desktop/desktop_box.dart';
 import '../../../ui/motion.dart';
@@ -22,6 +21,7 @@ import '../../profile/subpage.dart';
 import '../attachment_kind.dart';
 import '../media/page.dart';
 import '../message.dart';
+import '../../contacts/requests_page.dart';
 import 'chat_board.dart';
 import 'chat_members.dart';
 import 'chat_settings.dart';
@@ -29,6 +29,7 @@ import 'group_bots_page.dart';
 import 'group_invite_sheet.dart';
 import 'group_tags_page.dart';
 import 'shared_media_section.dart';
+import '../../../ui/toast.dart';
 
 /// 打开私聊或群聊资料页，展示头像展开/收起动画、简介、成员、机器人、群标签、通知、群看板与共享媒体。
 Future<void> openChatInfo(
@@ -156,7 +157,7 @@ class _ChatInfoPageState extends State<_ChatInfoPage> {
       _data = {..._data!, 'doNotDisturb': !muted};
       widget.onChanged?.call();
     } on ClientError catch (error) {
-      if (mounted) await noticeTg(context, widget.strings, error.message);
+      if (mounted) showTgToast(context, error.message, error: true);
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -281,7 +282,7 @@ class _ChatInfoPageState extends State<_ChatInfoPage> {
           divider: muted != null || _group,
           onTap: () async {
             await Clipboard.setData(ClipboardData(text: peer.id));
-            if (context.mounted) await noticeTg(context, s, s('copied'));
+            if (context.mounted) showTgToast(context, s('copied'));
           },
         ),
         if (muted != null)
@@ -329,6 +330,22 @@ class _ChatInfoPageState extends State<_ChatInfoPage> {
             onTap: () => _openMembers(permission),
           ),
         if (_group) ...[
+          if (canManage)
+            TgDetailRow(
+              title: s('groupJoinRequests'),
+              leading: TgIcon('msg_contacts', color: palette.secondaryText),
+              divider: true,
+              onTap: () => openFriendRequestsPage(
+                context: context,
+                client: widget.client,
+                strings: s,
+                filterGroupId: peer.id,
+                onChanged: () {
+                  _load();
+                  widget.onChanged?.call();
+                },
+              ),
+            ),
           TgDetailRow(
             title: s('inviteToGroup'),
             leading: TgIcon('msg_contact_add', color: palette.secondaryText),

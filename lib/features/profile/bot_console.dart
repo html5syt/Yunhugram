@@ -15,6 +15,7 @@ import '../../ui/controls/section_row.dart';
 import '../../ui/theme/theme.dart';
 import '../home/bot_panel.dart';
 import 'subpage.dart';
+import '../../ui/toast.dart';
 
 /// 机器人控制台显示自己的机器人，复用已有创建入口和自绘列表行。
 class OwnedBotsPage extends StatefulWidget {
@@ -201,7 +202,7 @@ class _BotDetails extends StatelessWidget {
             divider: true,
             onTap: () async {
               await Clipboard.setData(ClipboardData(text: id));
-              if (context.mounted) await noticeTg(context, s, s('botIdCopied'));
+              if (context.mounted) showTgToast(context, s('botIdCopied'));
             },
           ),
           if (intro.isNotEmpty)

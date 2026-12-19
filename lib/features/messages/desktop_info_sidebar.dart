@@ -5,13 +5,13 @@ import '../../l10n/strings.dart';
 import '../../ui/avatar.dart';
 import '../../ui/button.dart';
 import '../../ui/controls/detail_row.dart';
-import '../../ui/dialogs.dart';
 import '../../ui/painting/desktop_text.dart';
 import '../../ui/theme/theme.dart';
 import '../home/models.dart';
 import 'info/chat_board.dart';
 import 'info/shared_media_section.dart';
 import 'message.dart';
+import '../../ui/toast.dart';
 
 /// 复刻 Telegram Desktop 宽屏右侧 324 像素可滑出聊天资料侧栏（`Info::Wrap::Side`）。
 class DesktopChatInfoSidebar extends StatelessWidget {
@@ -168,7 +168,7 @@ class DesktopChatInfoSidebar extends StatelessWidget {
                     onTap: () async {
                       await Clipboard.setData(ClipboardData(text: peer.id));
                       if (context.mounted) {
-                        await noticeTg(context, strings, strings('copied'));
+                        showTgToast(context, strings('copied'));
                       }
                     },
                   ),

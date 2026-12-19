@@ -14,18 +14,20 @@ class AddContactPanel extends StatefulWidget {
     required this.client,
     required this.strings,
     this.target,
+    this.initialType = 1,
     super.key,
   });
   final CoreClient client;
   final Strings strings;
   final ContactTarget? target;
+  final int initialType;
   @override
   State<AddContactPanel> createState() => _AddContactPanelState();
 }
 
 class _AddContactPanelState extends State<AddContactPanel> {
   final _id = TextEditingController(), _remark = TextEditingController();
-  int _type = 1;
+  late int _type = widget.initialType.clamp(1, 3);
   bool _busy = false;
   String? _error;
   @override
@@ -69,7 +71,7 @@ class _AddContactPanelState extends State<AddContactPanel> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          s('addContact'),
+          s(widget.target == null && _type == 2 ? 'addGroup' : 'addContact'),
           style: Tg.text(20, color: palette.panel.ink, weight: FontWeight.w600),
         ),
         const SizedBox(height: 16),

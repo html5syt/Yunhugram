@@ -16,6 +16,42 @@ import 'transfer.dart';
 
 const _windowChannel = MethodChannel('yunhugram/window');
 
+/// 防止用户短时间内连续点击图片/视频导致重复弹出多个查看器窗口或路由。
+class MediaViewerGuard {
+  static bool _busy = false;
+  static DateTime? _lastLaunchAt;
+  static const _cooldown = Duration(milliseconds: 280);
+
+  /// 若当前已有查看器正在打开或处于防抖窗口内则返回 false。
+  static bool tryAcquire() {
+    if (_busy) return false;
+    final now = DateTime.now();
+    if (_lastLaunchAt != null && now.difference(_lastLaunchAt!) < _cooldown) {
+      return false;
+    }
+    _busy = true;
+    _lastLaunchAt = now;
+    return true;
+  }
+
+  static void release({bool clearCooldown = false}) {
+    _busy = false;
+    if (clearCooldown) _lastLaunchAt = null;
+  }
+}
+
+File? _existingCachedImageFile(Uri uri) {
+  try {
+    final hash = uri.toString().hashCode.toUnsigned(32).toRadixString(16);
+    final dir = Directory(
+      '${Directory.systemTemp.path}${Platform.pathSeparator}yunhugram_cache',
+    );
+    final file = File('${dir.path}${Platform.pathSeparator}media_$hash.img');
+    if (file.existsSync() && file.lengthSync() > 0) return file;
+  } catch (_) {}
+  return null;
+}
+
 /// 独立媒体查看器窗口的跨进程启动数据。
 class DesktopMediaWindowPayload {
   const DesktopMediaWindowPayload({
@@ -215,26 +251,6 @@ bool shouldUseStandaloneFullscreenViewer({
   bool animatedWebpOrApng = false,
 }) => isVideo || kind == ChatAttachmentKind.video || animatedWebpOrApng;
 
-Future<bool> _launchStandaloneMediaViewer(
-  DesktopMediaWindowPayload payload,
-) async {
-  final root = await getTemporaryDirectory();
-  final file = File(
-    '${root.path}${Platform.pathSeparator}'
-    'yh_media_${DateTime.now().microsecondsSinceEpoch}.json',
-  );
-  await file.writeAsString(jsonEncode(payload.toJson()), encoding: utf8);
-  final ok =
-      await _windowChannel.invokeMethod<bool>('openMediaViewer', file.path) ??
-      false;
-  if (!ok) {
-    try {
-      if (await file.exists()) await file.delete();
-    } catch (_) {}
-  }
-  return ok;
-}
-
 /// 在 Windows 桌面端统一以全屏覆盖整个显示器的方式打开图片与视频查看器：
 /// - 静态图与 GIF 使用进程内原生半透明全屏覆盖层（毫秒级响应）；
 /// - 视频与动态 WebP/APNG 使用同尺寸无边框置顶全屏窗口（首帧就绪后再展示，杜绝白屏闪烁）。
@@ -259,16 +275,9 @@ Future<bool> openNativeMediaViewer({
     return false;
   }
   try {
+    // 视频和动态图直接走进程内全屏半透明查看器，避免拉起新进程导致弹出延迟。
     if (videoMode) {
-      return await _launchStandaloneMediaViewer(
-        DesktopMediaWindowPayload(
-          media: media,
-          localeCode: strings.locale.languageCode,
-          sender: details?.sender ?? '',
-          sentAtMs: details?.sentAt.millisecondsSinceEpoch ?? 0,
-          isVideo: true,
-        ),
-      );
+      return false;
     }
     final entries = gallery != null && gallery.isNotEmpty
         ? gallery
@@ -280,38 +289,34 @@ Future<bool> openNativeMediaViewer({
             ),
           ];
     final safeIndex = initialIndex.clamp(0, entries.length - 1);
-    final paths = await Future.wait([
-      for (final item in entries)
-        item.media.uri == null
-            ? Future<String?>.value(null)
-            : _cacheImageFile(item.media.uri!),
-    ]);
+    final targetUri = entries[safeIndex].media.uri;
+    if (targetUri == null) return false;
+    // 若点击的图片尚未落到本地磁盘缓存，立即回退到进程内查看器直接复用内存图片，杜绝等待网络下载阻塞弹出。
+    final targetFile = _existingCachedImageFile(targetUri);
+    if (targetFile == null) {
+      // 后台预热缓存供下次瞬开。
+      // ignore: unawaited_futures
+      _cacheImageFile(targetUri);
+      return false;
+    }
+    if (_isAnimatedWebpOrApng(targetFile.path)) {
+      return false;
+    }
     final payloadItems = <Map<String, String>>[];
     var mappedIndex = 0;
     for (var i = 0; i < entries.length; i++) {
-      final path = paths[i];
-      if (path == null || path.isEmpty) continue;
+      final uri = entries[i].media.uri;
+      if (uri == null) continue;
+      final cached = i == safeIndex ? targetFile : _existingCachedImageFile(uri);
+      if (cached == null) continue;
       if (i == safeIndex) mappedIndex = payloadItems.length;
       payloadItems.add({
-        'path': path,
+        'path': cached.path,
         'sender': entries[i].sender,
         'subtitle': _formatMediaTime(entries[i].sentAt),
       });
     }
     if (payloadItems.isEmpty) return false;
-    if (_isAnimatedWebpOrApng(payloadItems[mappedIndex]['path']!)) {
-      return await _launchStandaloneMediaViewer(
-        DesktopMediaWindowPayload(
-          media: media,
-          localeCode: strings.locale.languageCode,
-          sender: details?.sender ?? '',
-          sentAtMs: details?.sentAt.millisecondsSinceEpoch ?? 0,
-          gallery: entries,
-          initialIndex: safeIndex,
-          isVideo: false,
-        ),
-      );
-    }
     return await _windowChannel.invokeMethod<bool>('openMediaOverlay', {
           'items': payloadItems,
           'initialIndex': mappedIndex,

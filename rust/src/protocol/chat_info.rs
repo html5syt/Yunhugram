@@ -50,12 +50,16 @@ pub struct GroupInfo {
     pub limited_msg_type: String,
     #[prost(string, tag = "23")]
     pub owner: String,
+    #[prost(bool, tag = "24")]
+    pub recommandation: bool,
     #[prost(string, tag = "28")]
     pub my_group_nickname: String,
+    #[prost(string, tag = "29")]
+    pub group_code: String,
     #[prost(bool, tag = "30")]
     pub hide_group_members: bool,
-    #[prost(int32, tag = "32")]
-    pub auto_delete_message: i32,
+    #[prost(int64, tag = "32")]
+    pub auto_delete_message: i64,
     #[prost(bool, tag = "33")]
     pub deny_members_upload_to_group_disk: bool,
 }
@@ -108,8 +112,8 @@ pub struct GroupMembersResponse {
     pub status: Option<Status>,
     #[prost(message, repeated, tag = "2")]
     pub members: Vec<GroupMember>,
-    #[prost(int32, tag = "3")]
-    pub total: i32,
+    #[prost(int64, tag = "3")]
+    pub total: i64,
 }
 
 #[derive(Clone, PartialEq, Message, Serialize)]

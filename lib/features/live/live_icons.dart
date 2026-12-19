@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
+import 'live_models.dart';
+
 /// 复刻 Telegram 原版视频通话专属矢量图标（屏幕共享、窗口置顶、侧栏切换、挂断、话筒/扬声器）。
 enum LiveVectorIconKind {
   screenShare,
@@ -16,6 +18,9 @@ enum LiveVectorIconKind {
   hangUp,
   chatBubble,
   noiseSuppression,
+  close,
+  fullscreen,
+  exitFullscreen,
 }
 
 class LiveVectorIcon extends StatelessWidget {
@@ -89,6 +94,12 @@ class _LiveVectorIconPainter extends CustomPainter {
         _paintChatBubble(canvas, w, h, fill);
       case LiveVectorIconKind.noiseSuppression:
         _paintNoiseWave(canvas, w, h, stroke, off: !filled);
+      case LiveVectorIconKind.close:
+        _paintClose(canvas, w, h, stroke);
+      case LiveVectorIconKind.fullscreen:
+        _paintFullscreen(canvas, w, h, stroke, exit: false);
+      case LiveVectorIconKind.exitFullscreen:
+        _paintFullscreen(canvas, w, h, stroke, exit: true);
     }
   }
 
@@ -309,7 +320,152 @@ class _LiveVectorIconPainter extends CustomPainter {
     }
   }
 
+  void _paintClose(Canvas canvas, double w, double h, Paint stroke) {
+    final p = w * 0.24;
+    canvas.drawLine(Offset(p, p), Offset(w - p, h - p), stroke);
+    canvas.drawLine(Offset(w - p, p), Offset(p, h - p), stroke);
+  }
+
+
+  void _paintFullscreen(
+    Canvas c,
+    double w,
+    double h,
+    Paint stroke, {
+    required bool exit,
+  }) {
+    final s = w * 0.22;
+    if (!exit) {
+      // 四角向外展开箭头框（进入全屏）
+      final m = w * 0.16;
+      c.drawPath(
+        Path()
+          ..moveTo(m, m + s)
+          ..lineTo(m, m)
+          ..lineTo(m + s, m),
+        stroke,
+      );
+      c.drawPath(
+        Path()
+          ..moveTo(w - m - s, m)
+          ..lineTo(w - m, m)
+          ..lineTo(w - m, m + s),
+        stroke,
+      );
+      c.drawPath(
+        Path()
+          ..moveTo(m, h - m - s)
+          ..lineTo(m, h - m)
+          ..lineTo(m + s, h - m),
+        stroke,
+      );
+      c.drawPath(
+        Path()
+          ..moveTo(w - m - s, h - m)
+          ..lineTo(w - m, h - m)
+          ..lineTo(w - m, h - m - s),
+        stroke,
+      );
+    } else {
+      // 四角向内收拢（退出全屏）
+      final m = w * 0.36;
+      final out = w * 0.14;
+      c.drawPath(
+        Path()
+          ..moveTo(out, m)
+          ..lineTo(m, m)
+          ..lineTo(m, out),
+        stroke,
+      );
+      c.drawPath(
+        Path()
+          ..moveTo(w - out, m)
+          ..lineTo(w - m, m)
+          ..lineTo(w - m, out),
+        stroke,
+      );
+      c.drawPath(
+        Path()
+          ..moveTo(out, h - m)
+          ..lineTo(m, h - m)
+          ..lineTo(m, h - out),
+        stroke,
+      );
+      c.drawPath(
+        Path()
+          ..moveTo(w - out, h - m)
+          ..lineTo(w - m, h - m)
+          ..lineTo(w - m, h - out),
+        stroke,
+      );
+    }
+  }
+
   @override
   bool shouldRepaint(_LiveVectorIconPainter old) =>
       old.kind != kind || old.color != color || old.filled != filled;
+}
+
+/// Telegram 风格 Wi-Fi 信号质量自绘图标（绿：优秀、黄：一般、红：较差、灰：未知）。
+class LiveSignalQualityIcon extends StatelessWidget {
+  const LiveSignalQualityIcon({
+    required this.quality,
+    this.size = 15,
+    super.key,
+  });
+
+  final LiveSignalQuality quality;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => SizedBox.square(
+    dimension: size,
+    child: CustomPaint(painter: _LiveSignalPainter(quality)),
+  );
+}
+
+class _LiveSignalPainter extends CustomPainter {
+  const _LiveSignalPainter(this.quality);
+  final LiveSignalQuality quality;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final (Color activeColor, int litArcs) = switch (quality) {
+      LiveSignalQuality.excellent => (const Color(0xff4cd964), 3),
+      LiveSignalQuality.good => (const Color(0xfff5b942), 2),
+      LiveSignalQuality.poor => (const Color(0xffff5252), 1),
+      LiveSignalQuality.unknown => (const Color(0x88ffffff), 0),
+    };
+    const dimColor = Color(0x38ffffff);
+    final cx = size.width * 0.5;
+    final cy = size.height * 0.78;
+    final dotR = math.max(1.1, size.width * 0.085);
+    canvas.drawCircle(
+      Offset(cx, cy),
+      dotR,
+      Paint()..color = litArcs > 0 ? activeColor : dimColor,
+    );
+    final strokeWidth = math.max(1.3, size.width * 0.11);
+    final radii = [size.width * 0.24, size.width * 0.42, size.width * 0.60];
+    const startAngle = -math.pi * 0.78;
+    const sweepAngle = math.pi * 0.56;
+    for (var i = 0; i < radii.length; i++) {
+      final lit = i < litArcs;
+      final paint = Paint()
+        ..color = lit ? activeColor : dimColor
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = strokeWidth
+        ..strokeCap = StrokeCap.round;
+      canvas.drawArc(
+        Rect.fromCircle(center: Offset(cx, cy), radius: radii[i]),
+        startAngle,
+        sweepAngle,
+        false,
+        paint,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_LiveSignalPainter old) => old.quality != quality;
 }

@@ -3,8 +3,8 @@ use crate::{
     engine::{Engine, required},
     network::{CoreError, Result},
     protocol::{
-        ButtonReportRequest, MessageContent, MessageList, MessageListRequest, RecallMessage,
-        SendMessage, StatusResponse,
+        ButtonReportRequest, MessageContent, MessageList, MessageListRequest, MsgListBySeqRequest,
+        RecallMessage, SendMessage, StatusResponse,
     },
 };
 use prost::Message;
@@ -351,6 +351,79 @@ impl Engine {
                         json!({"msgId": msg_id, "page": page, "size": size}),
                     )
                     .await
+            }
+            "searchChatMessages" => {
+                let word = args["word"].as_str().unwrap_or_default().trim();
+                if word.is_empty() {
+                    return Ok(json!({"list": [], "hasMore": false, "nextTime": 0}));
+                }
+                let size = args["size"].as_i64().unwrap_or(30).clamp(1, 50);
+                let time = args["time"].as_i64().filter(|&t| t > 0).unwrap_or(9_999_999_999_999);
+                let kind_filter = args["type"].as_str().filter(|s| !s.is_empty()).unwrap_or("all");
+                let direction = args["direction"].as_i64().unwrap_or(1);
+                let data = self
+                    .net
+                    .json(
+                        "v1/search/chat-search",
+                        &self.token,
+                        json!({
+                            "word": word,
+                            "chatId": chat_id,
+                            "chatType": chat_type,
+                            "type": kind_filter,
+                            "size": size,
+                            "time": time,
+                            "direction": direction,
+                        }),
+                    )
+                    .await?;
+                let list = data["list"].as_array().cloned().unwrap_or_default();
+                let mut min_time: Option<i64> = None;
+                for item in &list {
+                    if let Some(ts) = item["time"].as_i64() {
+                        if ts > 0 {
+                            min_time = Some(match min_time {
+                                Some(cur) => cur.min(ts),
+                                None => ts,
+                            });
+                        }
+                    }
+                }
+                let has_more = (list.len() as i64) >= size && min_time.is_some();
+                let next_time = min_time.map(|t| t.saturating_sub(1)).unwrap_or(0);
+                Ok(json!({
+                    "list": list,
+                    "hasMore": has_more,
+                    "nextTime": next_time,
+                }))
+            }
+            "getMessagesAround" => {
+                let msg_id = required(args, "msgId")?;
+                let sequence = args["sequence"]
+                    .as_i64()
+                    .and_then(|v| i32::try_from(v).ok())
+                    .unwrap_or(0);
+                let before_size = args["beforeSize"].as_i64().unwrap_or(15).clamp(0, 30) as i32;
+                let after_size = args["afterSize"].as_i64().unwrap_or(15).clamp(0, 30) as i32;
+                let request = MsgListBySeqRequest {
+                    size: 0,
+                    sequence,
+                    chat_type,
+                    chat_id: chat_id.clone(),
+                    before_size,
+                    after_size,
+                    msg_id: msg_id.into(),
+                };
+                let response: MessageList = self
+                    .net
+                    .protobuf(
+                        "v1/msg/list-message-by-mid-seq",
+                        &self.token,
+                        Method::POST,
+                        request.encode_to_vec(),
+                    )
+                    .await?;
+                Ok(json!({"list": response.data}))
             }
             _ => Err(CoreError::new("request", "未知的消息操作")),
         }

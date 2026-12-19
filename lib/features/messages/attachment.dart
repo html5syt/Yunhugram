@@ -12,6 +12,7 @@ import '../../ui/theme/theme.dart';
 
 import 'attachment_kind.dart';
 import 'gallery/panel.dart';
+import '../../ui/toast.dart';
 
 export 'attachment_kind.dart' show ChatAttachment;
 
@@ -86,7 +87,7 @@ Future<List<ChatAttachment>> _pickFile(
   final bytes = await file.length();
   if (!context.mounted) return const [];
   if (bytes <= 0 || bytes > maxChatAttachmentBytes) {
-    await noticeTg(context, s, s('attachmentSizeLimit'));
+    showTgToast(context, s('attachmentSizeLimit'), error: true);
     return const [];
   }
   final confirmed = await showTgPanel<bool>(context, (panel) {

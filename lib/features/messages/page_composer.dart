@@ -16,7 +16,7 @@ extension _MessagePageComposer on _MessagePageState {
             widget.onSent?.call();
           }
         } on ClientError catch (e) {
-          if (mounted) await noticeTg(context, widget.strings, e.message);
+          if (mounted) showTgToast(context, e.message, error: true);
         }
       }
       return;
@@ -70,11 +70,11 @@ extension _MessagePageComposer on _MessagePageState {
         widget.onSent?.call();
       }
     } on ClientError catch (e) {
-      if (mounted) await noticeTg(context, s, e.message);
+      if (mounted) showTgToast(context, e.message, error: true);
     } on PlatformException {
-      if (mounted) await noticeTg(context, s, s('attachmentOpenFailed'));
+      if (mounted) showTgToast(context, s('attachmentOpenFailed'), error: true);
     } on FileSystemException {
-      if (mounted) await noticeTg(context, s, s('attachmentOpenFailed'));
+      if (mounted) showTgToast(context, s('attachmentOpenFailed'), error: true);
     } finally {
       _choosingAttachment = false;
     }
@@ -144,7 +144,7 @@ extension _MessagePageComposer on _MessagePageState {
         widget.onSent?.call();
       }
     } on ClientError catch (e) {
-      if (mounted) await noticeTg(context, widget.strings, e.message);
+      if (mounted) showTgToast(context, e.message, error: true);
     }
   }
 

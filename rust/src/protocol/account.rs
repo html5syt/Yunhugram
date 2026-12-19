@@ -40,6 +40,9 @@ pub struct User {
     pub coin: Option<f64>,
     #[prost(bool, tag = "9")]
     pub is_vip: bool,
+    #[prost(double, optional, tag = "13")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub token_count: Option<f64>,
 }
 
 #[derive(Clone, PartialEq, Message)]
@@ -55,10 +58,31 @@ pub struct ProfileUserResponse {
 #[derive(Clone, PartialEq, Message, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProfileStats {
-    #[prost(int32, optional, tag = "11")]
-    pub online_day: Option<i32>,
-    #[prost(int32, optional, tag = "12")]
-    pub continuous_online_day: Option<i32>,
+    #[prost(int64, optional, tag = "11")]
+    pub online_day: Option<i64>,
+    #[prost(int64, optional, tag = "12")]
+    pub continuous_online_day: Option<i64>,
+}
+
+#[derive(Clone, PartialEq, Message)]
+pub struct ClientsResponse {
+    #[prost(message, optional, tag = "1")]
+    pub status: Option<Status>,
+    #[prost(message, repeated, tag = "2")]
+    pub devices: Vec<ClientsInfo>,
+}
+
+#[derive(Clone, PartialEq, Message, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClientsInfo {
+    #[prost(string, tag = "1")]
+    pub user_id: String,
+    #[prost(string, tag = "3")]
+    pub platform: String,
+    #[prost(string, tag = "4")]
+    pub device_id: String,
+    #[prost(int64, tag = "5")]
+    pub login_timestamp: i64,
 }
 #[derive(Clone, PartialEq, Message)]
 pub struct EditNicknameRequest {

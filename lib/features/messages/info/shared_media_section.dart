@@ -4,13 +4,13 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../l10n/strings.dart';
 import '../../../ui/button.dart';
 import '../../../ui/controls/detail_row.dart';
-import '../../../ui/dialogs.dart';
 import '../../../ui/theme/theme.dart';
 import '../attachment_kind.dart';
 import '../media/page.dart';
 import '../media/photo.dart';
 import '../message.dart';
 import '../video/viewer.dart';
+import '../../../ui/toast.dart';
 
 /// 复刻 Telegram 聊天资料页下方的共享媒体分类面板（图片、视频、文件、语音、链接）。
 class SharedMediaSection extends StatefulWidget {
@@ -218,7 +218,7 @@ class _SharedMediaSectionState extends State<SharedMediaSection> {
               if (uri == null) return;
               if (!await launchUrl(uri, mode: LaunchMode.externalApplication) &&
                   context.mounted) {
-                await noticeTg(context, s, s('openChatLinkFailed'));
+                showTgToast(context, s('openChatLinkFailed'), error: true);
               }
             },
           ),

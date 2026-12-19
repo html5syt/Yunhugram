@@ -1,6 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
-import 'package:url_launcher/url_launcher.dart';
+import '../../core/deep_link.dart';
 
 import '../../core/client.dart';
 import '../../l10n/strings.dart';
@@ -8,10 +8,11 @@ import '../../ui/avatar.dart';
 import '../../ui/bar.dart';
 import '../../ui/button.dart';
 import '../../ui/controls/menu.dart';
-import '../../ui/page_route.dart';
+import '../../ui/desktop/desktop_box.dart';
 import '../../ui/platform.dart';
 import '../../ui/progress.dart';
 import '../../ui/service_label.dart';
+import '../../ui/theme/preferences.dart';
 import '../../ui/theme/theme.dart';
 import '../../ui/toast.dart';
 import 'bubbles/bubble.dart';
@@ -34,8 +35,11 @@ Future<void> openEditHistoryPage({
   required Strings strings,
   required MessageController model,
   required ChatMessage message,
-}) => pushTgPage<void>(
+}) => pushTgAdaptivePage<void>(
   context,
+  desktopWidth: 620,
+  desktopHeight: 680,
+  label: strings('editHistory'),
   (_) => _EditHistoryChatPage(model: model, message: message, strings: strings),
 );
 
@@ -343,12 +347,24 @@ class _EditHistoryChatPageState extends State<_EditHistoryChatPage> {
                     final item = versions[index];
                     final exactTime = formatExactTimestamp(item.timestamp);
                     final msg = item.message;
+                    final alignLeft =
+                        desktop && TgPreferences.of(itemContext).alignMessagesLeftWide;
+                    final alignRight = msg.outgoing && !alignLeft;
+                    final avatarSize = desktop ? 33.0 : 36.0;
+                    final avatar = TgAvatar(
+                      id: msg.senderId.isNotEmpty ? msg.senderId : msg.sender,
+                      name: msg.sender,
+                      url: msg.senderAvatar,
+                      size: avatarSize,
+                    );
                     final bubble = MessageBubble(
                       key: ValueKey('edit_ver_${msg.id}_$_newestFirst'),
                       data: msg,
                       strings: s,
-                      group: group,
+                      // 左侧展示头像时统一开启头像占位，避免私聊与左对齐自发消息气泡盖住头像。
+                      group: group || !alignRight,
                       desktop: desktop,
+                      forceAlignLeft: alignLeft,
                       tail: desktop ? _tail : null,
                       timeTooltip: exactTime,
                       onHoverTip: desktop
@@ -357,31 +373,38 @@ class _EditHistoryChatPageState extends State<_EditHistoryChatPage> {
                       onOpenLink: (href) {
                         final uri = Uri.tryParse(href);
                         if (uri != null) {
-                          launchUrl(uri, mode: LaunchMode.externalApplication);
+                          openChatLink(itemContext, s, uri);
                         }
                       },
                       onContextMenu: (pos) =>
                           _showBubbleMenu(itemContext, pos, msg),
                     );
-                    final wrapped = group && !msg.outgoing
+                    final wrapped = alignRight
                         ? Stack(
                             children: [
-                              bubble,
-                              PositionedDirectional(
-                                start: desktop ? 16 : 6,
-                                bottom: desktop ? 8 : 4,
-                                child: TgAvatar(
-                                  id: msg.senderId.isNotEmpty
-                                      ? msg.senderId
-                                      : msg.sender,
-                                  name: msg.sender,
-                                  url: msg.senderAvatar,
-                                  size: desktop ? 33 : 36,
+                              Padding(
+                                padding: EdgeInsetsDirectional.only(
+                                  end: desktop ? 42 : 44,
                                 ),
+                                child: bubble,
+                              ),
+                              PositionedDirectional(
+                                end: desktop ? 14 : 6,
+                                bottom: desktop ? 6 : 4,
+                                child: avatar,
                               ),
                             ],
                           )
-                        : bubble;
+                        : Stack(
+                            children: [
+                              bubble,
+                              PositionedDirectional(
+                                start: desktop ? 14 : 6,
+                                bottom: desktop ? 6 : 4,
+                                child: avatar,
+                              ),
+                            ],
+                          );
                     return Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [

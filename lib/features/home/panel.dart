@@ -25,11 +25,13 @@ import 'search_motion.dart';
 import 'toolbar.dart';
 import '../contacts/page.dart';
 import '../contacts/add_panel.dart';
+import '../contacts/desktop_contacts_modal.dart';
 import '../../ui/dialogs.dart';
 import '../contacts/invitations.dart';
 import '../profile/desktop_profile_modal.dart';
 import '../profile/page.dart';
 import '../profile/qr_page.dart';
+import '../../ui/toast.dart';
 
 /// 把底栏和渐隐叠在当前页上。列表分别加载数据并保存滚动位置。
 class HomePanel extends StatelessWidget {
@@ -107,6 +109,7 @@ class HomePanel extends StatelessWidget {
     );
     final desktop = tgIsDesktopLayout(context);
     if (desktop) {
+      final desktopTab = (tab == 1 || tab == 4) ? 0 : tab;
       final desktopPages = _pages(context, palette, 0);
       return Row(
         key: const ValueKey('home_panel_desktop'),
@@ -115,15 +118,34 @@ class HomePanel extends StatelessWidget {
           DesktopSidebar(
             home: home,
             strings: strings,
-            activeTab: tab,
+            activeTab: desktopTab,
             onMenuTap: () => showDesktopMainDrawer(
               context: context,
               app: app,
               strings: strings,
-              activeTab: tab,
+              activeTab: desktopTab,
               onSelectTab: (nextTab) {
                 if (nextTab == 4) {
-                  showDesktopProfileModal(context, app, home, strings, onSettings: onSettings, onAddContact: () => _addContact(context));
+                  showDesktopProfileModal(
+                    context,
+                    app,
+                    home,
+                    strings,
+                    onSettings: onSettings,
+                    onAddContact: () => _addContact(context),
+                  );
+                  return;
+                }
+                if (nextTab == 1) {
+                  showDesktopContactsModal(
+                    context: context,
+                    home: home,
+                    strings: strings,
+                    initialSortName: sortName,
+                    onSortChanged: (_) => onSort(),
+                    onOpen: onOpen,
+                    onAddContact: () => _addContact(context),
+                  );
                   return;
                 }
                 onTab(nextTab);
@@ -147,6 +169,7 @@ class HomePanel extends StatelessWidget {
                 );
                 if (groupId != null) await home.refresh(force: true);
               },
+              onAddGroup: () => _addContact(context, initialType: 2),
               onCreateBot: () async {
                 final created = await showTgPanel<bool>(
                   context,
@@ -178,28 +201,27 @@ class HomePanel extends StatelessWidget {
           Expanded(
             child: Column(
               children: [
-                if (tab != 4 || searching)
-                  Focus(
-                    canRequestFocus: false,
-                    skipTraversal: true,
-                    onKeyEvent: (_, event) =>
-                        searching &&
-                            focus.hasFocus &&
-                            !(input.value.isComposingRangeValid &&
-                                !input.value.composing.isCollapsed)
-                        ? search.handleDesktopKey(event)
-                        : KeyEventResult.ignored,
-                    child: _toolbar(tab, searching),
-                  ),
+                Focus(
+                  canRequestFocus: false,
+                  skipTraversal: true,
+                  onKeyEvent: (_, event) =>
+                      searching &&
+                          focus.hasFocus &&
+                          !(input.value.isComposingRangeValid &&
+                              !input.value.composing.isCollapsed)
+                      ? search.handleDesktopKey(event)
+                      : KeyEventResult.ignored,
+                  child: _toolbar(desktopTab, searching),
+                ),
                 Expanded(
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
                       _searchOverlay(
-                        IndexedStack(index: tab, children: desktopPages),
+                        IndexedStack(index: desktopTab, children: desktopPages),
                         searchView,
                       ),
-                      _desktopConnectionBadge(context),
+                      _desktopConnectionBadge(context, desktopTab),
                     ],
                   ),
                 ),
@@ -335,20 +357,24 @@ class HomePanel extends StatelessWidget {
     ),
   ];
 
-  /// 联系人与资料页共用添加好友的弹层和列表刷新。
-  Future<void> _addContact(BuildContext context) async {
+  /// 联系人与资料页共用添加好友/群聊的弹层和列表刷新。
+  Future<void> _addContact(BuildContext context, {int initialType = 1}) async {
     final added = await showTgPanel<bool>(
       context,
-      (_) => AddContactPanel(client: app.client!, strings: strings),
-      label: strings('addContact'),
+      (_) => AddContactPanel(
+        client: app.client!,
+        strings: strings,
+        initialType: initialType,
+      ),
+      label: strings(initialType == 2 ? 'addGroup' : 'addContact'),
     );
     if (added == true && context.mounted) {
-      await noticeTg(context, strings, strings('added'));
+      showTgToast(context, strings('added'));
       await home.refresh(force: true);
     }
   }
 
-  Widget _desktopConnectionBadge(BuildContext context) => tab != 0
+  Widget _desktopConnectionBadge(BuildContext context, int activeTab) => activeTab != 0
       ? const SizedBox.shrink()
       : PositionedDirectional(
           start: 0,

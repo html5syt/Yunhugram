@@ -90,6 +90,7 @@ class RenderMessageBubble extends RenderBox implements MouseTrackerAnnotation {
   BubbleLayout? _layout;
   bool _desktop = false;
   bool _alignLeftWide = false;
+  bool _forceAlignLeft = false;
   double _textSize = 16.0;
   double _cornerRadius = 16.0;
   DesktopBubbleTail? _tail;
@@ -352,6 +353,7 @@ class RenderMessageBubble extends RenderBox implements MouseTrackerAnnotation {
     double textSize = 16.0,
     double cornerRadius = 16.0,
     bool alignLeftWide = false,
+    bool forceAlignLeft = false,
     DesktopBubbleTail? tail,
   }) {
     if (_tail != tail) {
@@ -364,12 +366,14 @@ class RenderMessageBubble extends RenderBox implements MouseTrackerAnnotation {
         _env == env &&
         _desktop == desktop &&
         _alignLeftWide == alignLeftWide &&
+        _forceAlignLeft == forceAlignLeft &&
         _textSize == textSize &&
         _cornerRadius == cornerRadius) {
       return;
     }
     _desktop = desktop;
     _alignLeftWide = alignLeftWide;
+    _forceAlignLeft = forceAlignLeft;
     _textSize = textSize;
     _cornerRadius = cornerRadius;
     _data = data;
@@ -432,6 +436,7 @@ class RenderMessageBubble extends RenderBox implements MouseTrackerAnnotation {
             bodyColor: bodyColor, linkColor: linkColor, codeBg: codeBg,
             textSize: _textSize, cornerRadius: _cornerRadius,
             alignLeftWide: _alignLeftWide,
+            forceAlignLeft: _forceAlignLeft,
           )
         : measureAndroidBubble(
             data, _env, width, body, sender, time, role, quote,

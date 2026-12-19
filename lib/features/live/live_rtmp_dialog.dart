@@ -71,6 +71,10 @@ class _LiveRtmpDialogState extends State<_LiveRtmpDialog> {
         _busy = false;
         _error = err;
       });
+      final notice = widget.controller.rtmpStatus.portNotice;
+      if (err == null && widget.controller.rtmpStatus.portAdjusted && notice.isNotEmpty) {
+        showTgToast(context, notice);
+      }
     }
   }
 
@@ -106,13 +110,16 @@ class _LiveRtmpDialogState extends State<_LiveRtmpDialog> {
     final s = widget.strings;
     final screen = MediaQuery.sizeOf(context);
     final width = math.min(410.0, math.max(304.0, screen.width - 32));
-    const cardBg = Color(0xff131e2a);
-    const panelBg = Color(0xff172432);
-    const primary = Color(0xfff1f5f9);
-    const muted = Color(0xff8497aa);
-    const accent = Color(0xff2b93e6);
-    const accentText = Color(0xff4da6ff);
-    const danger = Color(0xffe05252);
+    final palette = TgTheme.of(context);
+    final isDark = palette.brightness == Brightness.dark;
+    final cardBg = palette.panel.surface;
+    final panelBg = palette.groupedSurface;
+    final primary = palette.primaryText;
+    final muted = palette.secondaryText;
+    final accent = palette.accentText;
+    final accentText = palette.accentText;
+    final danger = palette.errorText;
+    final fieldBg = isDark ? const Color(0xff0d151e) : palette.panel.surface;
 
     return Center(
       child: AnimatedBuilder(
@@ -176,7 +183,7 @@ class _LiveRtmpDialogState extends State<_LiveRtmpDialog> {
                                 radius: 18,
                                 padding: const EdgeInsets.all(8),
                                 onPressed: () => _openMoreMenu(btnCtx),
-                                child: const TgIcon(
+                                child: TgIcon(
                                   'ic_ab_other',
                                   size: 20,
                                   color: muted,
@@ -325,8 +332,8 @@ class _LiveRtmpDialogState extends State<_LiveRtmpDialog> {
                           ],
                         ),
                       ),
-                      const ColoredBox(
-                        color: Color(0xff0d151e),
+                      ColoredBox(
+                        color: fieldBg,
                         child: SizedBox(height: 8),
                       ),
                       Padding(
@@ -393,7 +400,7 @@ class _LiveRtmpDialogState extends State<_LiveRtmpDialog> {
                         ),
                       ),
                       ColoredBox(
-                        color: const Color(0xff0f1822),
+                        color: fieldBg,
                         child: Padding(
                           padding: const EdgeInsets.fromLTRB(22, 12, 22, 12),
                           child: Text(
@@ -548,6 +555,10 @@ class _RtmpConfigSubDialogState extends State<_RtmpConfigSubDialog> {
       });
       return;
     }
+    final notice = widget.controller.rtmpStatus.portNotice;
+    if (widget.controller.rtmpStatus.portAdjusted && notice.isNotEmpty) {
+      showTgToast(context, notice);
+    }
     if (randomKey) {
       setState(() {
         _saving = false;
@@ -566,13 +577,13 @@ class _RtmpConfigSubDialogState extends State<_RtmpConfigSubDialog> {
   }) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      Text(label, style: Tg.text(12.5, color: const Color(0xff8497aa))),
+      Text(label, style: Tg.text(12.5, color: TgTheme.of(context).secondaryText)),
       const SizedBox(height: 6),
       DecoratedBox(
         decoration: BoxDecoration(
-          color: const Color(0xff131e2a),
+          color: TgTheme.of(context).groupedSurface,
           borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: const Color(0xff2b3c4d)),
+          border: Border.all(color: TgTheme.of(context).divider),
         ),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
@@ -582,9 +593,9 @@ class _RtmpConfigSubDialogState extends State<_RtmpConfigSubDialog> {
                 child: EditableText(
                   controller: ctrl,
                   focusNode: focus,
-                  style: Tg.text(14, color: const Color(0xfff1f5f9)),
-                  cursorColor: const Color(0xff4da6ff),
-                  backgroundCursorColor: const Color(0xff46586a),
+                  style: Tg.text(14, color: TgTheme.of(context).primaryText),
+                  cursorColor: TgTheme.of(context).accentText,
+                  backgroundCursorColor: TgTheme.of(context).secondaryText,
                 ),
               ),
               ?trailing,
@@ -604,7 +615,7 @@ class _RtmpConfigSubDialogState extends State<_RtmpConfigSubDialog> {
         child: ClipRRect(
           borderRadius: BorderRadius.circular(12),
           child: ColoredBox(
-            color: const Color(0xff1c2733),
+            color: TgTheme.of(context).panel.surface,
             child: Padding(
               padding: const EdgeInsets.fromLTRB(20, 18, 20, 14),
               child: Column(
@@ -615,7 +626,7 @@ class _RtmpConfigSubDialogState extends State<_RtmpConfigSubDialog> {
                     s('liveRtmpConfig'),
                     style: Tg.text(
                       17,
-                      color: const Color(0xfff1f5f9),
+                      color: TgTheme.of(context).primaryText,
                       weight: FontWeight.w600,
                     ),
                   ),
@@ -642,7 +653,7 @@ class _RtmpConfigSubDialogState extends State<_RtmpConfigSubDialog> {
                         s('liveRtmpRandomKey'),
                         style: Tg.text(
                           12,
-                          color: const Color(0xff4da6ff),
+                          color: TgTheme.of(context).accentText,
                           weight: FontWeight.w600,
                         ),
                       ),
@@ -652,7 +663,7 @@ class _RtmpConfigSubDialogState extends State<_RtmpConfigSubDialog> {
                     const SizedBox(height: 8),
                     Text(
                       err,
-                      style: Tg.text(12.5, color: const Color(0xffe56b6f)),
+                      style: Tg.text(12.5, color: TgTheme.of(context).errorText),
                     ),
                   ],
                   const SizedBox(height: 16),
@@ -671,7 +682,7 @@ class _RtmpConfigSubDialogState extends State<_RtmpConfigSubDialog> {
                           s('cancel'),
                           style: Tg.text(
                             14,
-                            color: const Color(0xff4da6ff),
+                            color: TgTheme.of(context).accentText,
                             weight: FontWeight.w600,
                           ),
                         ),
@@ -690,7 +701,7 @@ class _RtmpConfigSubDialogState extends State<_RtmpConfigSubDialog> {
                           s('save'),
                           style: Tg.text(
                             14,
-                            color: const Color(0xff4da6ff),
+                            color: TgTheme.of(context).accentText,
                             weight: FontWeight.w600,
                           ),
                         ),

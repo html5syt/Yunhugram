@@ -16,6 +16,7 @@ import '../row.dart';
 import 'dialogs.dart';
 import 'files.dart';
 import 'service.dart';
+import '../../../ui/toast.dart';
 
 /// 文件选择和分类确认在此页完成，不新增设置层级。
 class DataStoragePage extends StatefulWidget {
@@ -83,7 +84,7 @@ class _DataStoragePageState extends State<DataStoragePage> {
           box.localToGlobal(Offset.zero) & box.size,
         ) &&
         mounted) {
-      await noticeTg(context, _s, _s('backupExported'));
+      showTgToast(context, _s('backupExported'));
     }
   }
 
@@ -102,7 +103,7 @@ class _DataStoragePageState extends State<DataStoragePage> {
     );
     if (!mounted || parts == null) return;
     await _backup.restore(backup, parts);
-    if (mounted) await noticeTg(context, _s, _s('backupImported'));
+    if (mounted) showTgToast(context, _s('backupImported'));
   }
 
   @override

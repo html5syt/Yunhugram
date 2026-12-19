@@ -8,6 +8,7 @@ import '../../../ui/dialogs.dart';
 import '../../../ui/progress.dart';
 import '../../../ui/theme/theme.dart';
 import '../../home/models.dart';
+import '../../../ui/toast.dart';
 
 enum MemberAction { permissions, tags, remove }
 
@@ -160,10 +161,10 @@ class _MemberTagPanelState extends State<_MemberTagPanel> {
         {'userId': widget.userId, 'tagGroupId': tagId},
       );
       if (mounted) {
-        await noticeTg(context, widget.strings, widget.strings('tagUpdated'));
+        showTgToast(context, widget.strings('tagUpdated'));
       }
     } on ClientError catch (e) {
-      if (mounted) await noticeTg(context, widget.strings, e.message);
+      if (mounted) showTgToast(context, e.message, error: true);
     } finally {
       if (mounted) setState(() => _busy = false);
     }

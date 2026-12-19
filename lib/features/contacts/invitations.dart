@@ -4,7 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:share_plus/share_plus.dart';
 import '../../core/client.dart';
 import '../../l10n/strings.dart';
-import '../../ui/dialogs.dart';
+import '../../ui/toast.dart';
 
 enum InviteTarget { wechat, qq }
 
@@ -28,7 +28,7 @@ Future<void> inviteFriend(
       if (result == 'copy') {
         await Clipboard.setData(ClipboardData(text: text));
         await channel.invokeMethod<void>('openTarget', {'target': target.name});
-        if (context.mounted) await noticeTg(context, s, s('inviteCopied'));
+        if (context.mounted) showTgToast(context, s('inviteCopied'));
       }
     } else {
       final box = context.findRenderObject() as RenderBox?;
@@ -44,22 +44,18 @@ Future<void> inviteFriend(
       );
       if (result.status == ShareResultStatus.unavailable) {
         await Clipboard.setData(ClipboardData(text: text));
-        if (context.mounted) await noticeTg(context, s, s('inviteCopied'));
+        if (context.mounted) showTgToast(context, s('inviteCopied'));
       }
     }
   } on ClientError catch (e) {
-    if (context.mounted) await noticeTg(context, s, e.message);
+    if (context.mounted) showTgToast(context, e.message, error: true);
   } on PlatformException catch (e) {
     if (context.mounted) {
-      await noticeTg(
-        context,
-        s,
-        s(
+      showTgToast(context, s(
           e.code == 'missing'
               ? (target == InviteTarget.wechat ? 'wechatMissing' : 'qqMissing')
               : 'shareFailure',
-        ),
-      );
+        ), error: true);
     }
   }
 }

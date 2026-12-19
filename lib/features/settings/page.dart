@@ -24,6 +24,7 @@ import 'card.dart';
 import 'header.dart';
 import 'preferences_pages.dart';
 import 'row.dart';
+import '../../ui/toast.dart';
 
 /// 在窄屏以整页方式打开应用设置。
 Future<void> openSettings(
@@ -398,6 +399,6 @@ Future<void> confirmLogout(
   try {
     await app.logout();
   } on ClientError catch (error) {
-    if (context.mounted) await noticeTg(context, s, error.message);
+    if (context.mounted) showTgToast(context, error.message, error: true);
   }
 }

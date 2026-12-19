@@ -1,8 +1,10 @@
 import 'dart:async';
+import '../contacts/add_panel.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import '../../app/controller.dart';
 import '../../core/client.dart';
+import '../../core/deep_link.dart';
 import '../../l10n/strings.dart';
 import '../../ui/platform.dart';
 import '../../ui/controls/menu.dart';
@@ -31,6 +33,7 @@ import 'panel.dart';
 import '../settings/desktop_modal.dart';
 import '../settings/page.dart';
 import 'search.dart';
+import '../../ui/toast.dart';
 
 /// 只管理选择、菜单和页面切换；布局与列表显示由独立组件承担。
 class HomePage extends StatefulWidget {
@@ -69,6 +72,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     desktopWindowFocused.addListener(_onWindowFocusChanged);
     HardwareKeyboard.instance.addHandler(_onGlobalKeyEvent);
     _home.conversations.addListener(_syncWindowTitle);
+    LiveSessionManager.instance.onFocusMainRequested = _openCallConversation;
+    LiveSessionManager.instance.onCallNotice = _showCallNotice;
+    YunhuDeepLinkBridge.instance.bindHost(
+      client: _client,
+      generation: widget.app.generation,
+      onOpenPeer: _open,
+      onDeepLink: _handleDeepLink,
+    );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _syncWindowTitle();
@@ -140,6 +151,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     desktopWindowFocused.removeListener(_onWindowFocusChanged);
     HardwareKeyboard.instance.removeHandler(_onGlobalKeyEvent);
     _markReadTimer?.cancel();
+    if (LiveSessionManager.instance.onFocusMainRequested == _openCallConversation) {
+      LiveSessionManager.instance.onFocusMainRequested = null;
+    }
+    if (LiveSessionManager.instance.onCallNotice == _showCallNotice) {
+      LiveSessionManager.instance.onCallNotice = null;
+    }
+    YunhuDeepLinkBridge.instance.unbindHost(_handleDeepLink);
     _home.conversations.removeListener(_syncWindowTitle);
     _home.dispose();
     _search.dispose();
@@ -200,6 +218,43 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       setState(() => _selected = null);
       _syncWindowTitle();
     }
+  }
+
+  void _openCallConversation(String chatId, int chatType) {
+    if (!mounted || chatId.isEmpty) return;
+    Peer? target;
+    for (final c in _home.conversations.value) {
+      if (c.peer.id == chatId && (chatType <= 0 || c.peer.type == chatType)) {
+        target = c.peer;
+        break;
+      }
+    }
+    target ??= Peer(
+      id: chatId,
+      type: chatType > 0 ? chatType : 2,
+      name: LiveSessionManager.instance.title.isNotEmpty
+          ? LiveSessionManager.instance.title
+          : chatId,
+      avatar: LiveSessionManager.instance.avatarUrl,
+    );
+    _open(target);
+  }
+
+  void _showCallNotice(String noticeKey) {
+    if (!mounted || noticeKey.isEmpty) return;
+    showTgToast(context, s(noticeKey), error: true);
+  }
+
+  Future<void> _handleDeepLink(Uri uri) async {
+    if (!mounted) return;
+    await openChatLink(
+      context,
+      s,
+      uri,
+      client: _client,
+      generation: widget.app.generation,
+      onOpenPeer: _open,
+    );
   }
 
   void _open(Peer p) {
@@ -330,7 +385,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           });
           if (mounted) await _home.refresh(force: true);
         } on ClientError catch (e) {
-          if (mounted) await noticeTg(context, s, e.message);
+          if (mounted) showTgToast(context, e.message, error: true);
         }
       case 'pin':
         _home.togglePin(c.peer.key);
@@ -351,7 +406,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         }
       case 'copyId':
         await Clipboard.setData(ClipboardData(text: c.peer.id));
-        if (mounted) await noticeTg(context, s, s('copied'));
+        if (mounted) showTgToast(context, s('copied'));
       case 'info':
         await openChatInfo(
           context,
@@ -379,7 +434,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             await _home.refresh(force: true);
           }
         } on ClientError catch (e) {
-          if (mounted) await noticeTg(context, s, e.message);
+          if (mounted) showTgToast(context, e.message, error: true);
         }
       case 'delete':
         await _delete(c);
@@ -403,7 +458,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       }
     } on ClientError catch (e) {
       if (mounted) {
-        await noticeTg(context, s, e.message);
+        showTgToast(context, e.message, error: true);
       }
     }
   }
@@ -425,6 +480,20 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           label: s('createGroup'),
         );
         if (groupId != null && mounted) {
+          await _home.refresh(force: true);
+        }
+      case 'addGroup':
+        final added = await showTgPanel<bool>(
+          context,
+          (_) => AddContactPanel(
+            client: _client,
+            strings: s,
+            initialType: 2,
+          ),
+          label: s('addGroup'),
+        );
+        if (added == true && mounted) {
+          showTgToast(context, s('added'));
           await _home.refresh(force: true);
         }
       case 'createBot':

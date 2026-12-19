@@ -8,10 +8,10 @@ import 'package:markdown/markdown.dart' as md;
 /// 气泡正文中一段可点击链接的字符区间与目标地址。
 typedef BubbleLinkRange = ({int start, int end, String href});
 
-final _bareUrlPattern = RegExp(r'https?://[^\s<>()\[\]"]+');
+final _bareUrlPattern = RegExp(r'(?:https?|yunhu)://[^\s<>()\[\]"]+');
 
 final _altAnnotatedLinkPattern = RegExp(
-  r'\[([^\]\r\n]+)\]\(\s*(<?https?://[^\s<>()\r\n]+>?)\s+([^\)\r\n]+?)\s*\)',
+  r'\[([^\]\r\n]+)\]\(\s*(<?(?:https?|yunhu)://[^\s<>()\r\n]+>?)\s+([^\)\r\n]+?)\s*\)',
 );
 
 /// 规范化含 alt/标题说明的 Markdown 链接：兼容中文弯引号及未加引号的说明文字，保证均可被解析为可点击链接。
@@ -36,7 +36,7 @@ String normalizeMarkdownLinks(String source) {
   });
 }
 
-/// 规范化 Markdown 链接地址，兼容 HTML 实体与含空格/中文的路径，并仅允许 http/https。
+/// 规范化 Markdown 链接地址，兼容 HTML 实体与含空格/中文的路径，支持 http/https 及云湖 yunhu:// 内置访问链接。
 Uri? parseChatLinkHref(String? raw) {
   if (raw == null) return null;
   var cleaned = raw.trim().replaceAll('&amp;', '&');
@@ -46,7 +46,7 @@ Uri? parseChatLinkHref(String? raw) {
   if (cleaned.isEmpty) return null;
   final uri = Uri.tryParse(cleaned) ?? Uri.tryParse(Uri.encodeFull(cleaned));
   if (uri == null ||
-      !const {'http', 'https'}.contains(uri.scheme) ||
+      !const {'http', 'https', 'yunhu'}.contains(uri.scheme.toLowerCase()) ||
       uri.host.isEmpty ||
       uri.userInfo.isNotEmpty) {
     return null;
@@ -112,7 +112,7 @@ bool isLongMarkdownDocument(String source) {
   TextStyle baseStyle, {
   required Color linkColor,
 }) {
-  if (!text.contains('http://') && !text.contains('https://')) {
+  if (!text.contains('http://') && !text.contains('https://') && !text.contains('yunhu://')) {
     return (span: TextSpan(text: text, style: baseStyle), links: const []);
   }
   final matches = _bareUrlPattern.allMatches(text).toList(growable: false);

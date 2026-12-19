@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import '../../core/client.dart';
+import '../../core/ui_sounds.dart';
 import '../home/models.dart';
 import 'bubbles/chat_markdown.dart';
 import 'info/group_roles.dart';
@@ -198,12 +199,7 @@ class MessageController extends ChangeNotifier {
             (isPost &&
                 (postType == '2' ||
                     postTitle.isNotEmpty ||
-                    looksLikeChatMarkdown(candidate))) ||
-            (kind != 1 &&
-                kind != 8 &&
-                kind != 14 &&
-                candidate.trim().isNotEmpty &&
-                looksLikeChatMarkdown(candidate));
+                    looksLikeChatMarkdown(candidate)));
         if (!isMd || candidate.isEmpty) continue;
         final id = row['msgId'] as String;
         if (byId[id]?.markdown != candidate) {
@@ -327,6 +323,50 @@ class MessageController extends ChangeNotifier {
     } finally {
       loading = false;
       if (!_disposed && (changed || wasEmpty)) notifyListeners();
+    }
+  }
+
+  /// 按服务端消息编号与序号拉取该条历史消息的上下文并并入当前会话列表，供全量搜索快速定位旧消息。
+  Future<int> loadAround(String msgId, int sequence) async {
+    if (_disposed || msgId.isEmpty) return -1;
+    final existing = messages.indexWhere((m) => m.id == msgId);
+    if (existing >= 0) return existing;
+    try {
+      final keepRecalled = antiRecall?.call() ?? false;
+      final data = await client.request('getMessagesAround', {
+        'chatId': peer.id,
+        'chatType': peer.type,
+        'msgId': msgId,
+        'sequence': sequence,
+        'beforeSize': 15,
+        'afterSize': 15,
+      });
+      if (_disposed) return -1;
+      final rows =
+          (data['list'] as List<dynamic>? ?? const []).cast<Map<String, dynamic>>();
+      if (rows.isEmpty) return -1;
+      final byId = {
+        for (final m in messages)
+          if (!m.pending) m.id: m,
+      };
+      for (final row in rows) {
+        final msg = parseChatMessage(row, local: false);
+        if (msg.recalled && !keepRecalled) continue;
+        byId[msg.id] = msg;
+      }
+      final sorted = byId.values.toList()
+        ..sort((a, b) => b.sequence.compareTo(a.sequence));
+      final next = _pending.isEmpty
+          ? sorted
+          : <ChatMessage>[..._pending, ...sorted];
+      if (!listEquals(next, messages)) {
+        messages = next;
+        _historyRows = HistoryRows(next);
+        notifyListeners();
+      }
+      return messages.indexWhere((m) => m.id == msgId);
+    } on ClientError {
+      return -1;
     }
   }
 
@@ -577,6 +617,7 @@ class MessageController extends ChangeNotifier {
     };
     try {
       await client.request('sendMessage', payload);
+      unawaited(TgUiSounds.instance.playMessageSent());
       await load();
       if (pendingId != null) {
         _offlineQueue.remove(pendingId);

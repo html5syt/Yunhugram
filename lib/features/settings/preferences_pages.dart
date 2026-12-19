@@ -11,6 +11,7 @@ import '../profile/subpage.dart';
 import 'audio_input_section.dart';
 import 'card.dart';
 import 'row.dart';
+import '../../ui/toast.dart';
 
 export 'notifications_page.dart';
 export 'privacy_storage_pages.dart';
@@ -111,18 +112,14 @@ class AdvancedSettingsPage extends StatelessWidget {
                         try {
                           final removed = await app.purgeRecalledMessages();
                           if (context.mounted) {
-                            await noticeTg(
-                              context,
-                              s,
-                              s('recalledMessagesCleared').replaceFirst(
+                            showTgToast(context, s('recalledMessagesCleared').replaceFirst(
                                 '{count}',
                                 '$removed',
-                              ),
-                            );
+                              ));
                           }
                         } catch (_) {
                           if (context.mounted) {
-                            await noticeTg(context, s, s('failed'));
+                            showTgToast(context, s('failed'), error: true);
                           }
                         }
                       },

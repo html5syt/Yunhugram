@@ -40,6 +40,12 @@ Future<String?> chooseHomeMenu(
             desktopIcon: 'groups_create',
           ),
           TgMenuItem(
+            'addGroup',
+            s('addGroup'),
+            'msg_contact_add',
+            desktopIcon: 'groups_create',
+          ),
+          TgMenuItem(
             'createBot',
             s('createBot'),
             'msg_addbot',

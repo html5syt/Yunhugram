@@ -15,16 +15,23 @@ Uri? chatLink(String value) {
       : null;
 }
 
-/// 解析服务端二维数组；不执行未知操作。
+/// 解析服务端按钮列表，兼容单层对象 `[{...}]`、二维数组 `[[{...}]]` 及两者混合结构；自动跳过无效项。
 List<List<InlineAction>> parseInlineActions(String raw) {
   if (raw.isEmpty || raw.length > 65536) return const [];
   try {
     final rows = jsonDecode(raw);
     if (rows is! List) return const [];
-    return [
-      for (final row in rows.take(24))
-        if (row is List) [for (final item in row.take(8)) ?_action(item)],
-    ]..removeWhere((row) => row.isEmpty);
+    final result = <List<InlineAction>>[];
+    for (final row in rows.take(24)) {
+      if (row is List) {
+        final items = [for (final item in row.take(8)) ?_action(item)];
+        if (items.isNotEmpty) result.add(items);
+      } else if (row is Map) {
+        final single = _action(row);
+        if (single != null) result.add([single]);
+      }
+    }
+    return result;
   } on FormatException {
     return const [];
   }

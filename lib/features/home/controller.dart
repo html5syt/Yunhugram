@@ -18,6 +18,7 @@ class HomeController {
     this.generation, {
     required String accountId,
     ConnectionStatus? initialConnection,
+    Duration? periodicRefreshInterval = const Duration(seconds: 20),
   }) : _accountId = accountId,
        folders = ChatFolderStore(accountId),
        connection = ValueNotifier(initialConnection) {
@@ -35,9 +36,11 @@ class HomeController {
       }
       if (v['@type'] == 'updateRefresh') {
         _refreshTimer?.cancel();
+    _periodicRefreshTimer?.cancel();
         _refreshTimer = Timer(const Duration(milliseconds: 300), refresh);
       }
     });
+    _periodicInterval = periodicRefreshInterval;
   }
 
   final CoreClient client;
@@ -182,6 +185,21 @@ class HomeController {
   final ValueNotifier<ConnectionStatus?> connection;
   late final StreamSubscription<Map<String, dynamic>> _events;
   Timer? _refreshTimer;
+  Timer? _periodicRefreshTimer;
+  Duration? _periodicInterval;
+  int _periodicTick = 0;
+
+  /// 启动后台定时静默同步（默认每 20 秒），用于批准入群/好友申请后及时拉取新会话与通讯录。
+  void startPeriodicRefresh([Duration? interval]) {
+    final period = interval ?? _periodicInterval;
+    if (_disposed || period == null || period <= Duration.zero) return;
+    _periodicRefreshTimer?.cancel();
+    _periodicRefreshTimer = Timer.periodic(period, (_) {
+      if (_disposed || _refreshing != null) return;
+      _periodicTick++;
+      unawaited(refresh(force: _periodicTick % 3 == 0, silent: true));
+    });
+  }
   bool _disposed = false;
   Future<void>? _refreshing;
 
@@ -190,21 +208,24 @@ class HomeController {
     await client.request('retryConnection', {'generation': generation});
   }
 
-  Future<void> refresh({bool force = false}) {
+  Future<void> refresh({bool force = false, bool silent = false}) {
     if (_disposed) return Future.value();
-    return _refreshing ??= _load(force).whenComplete(() => _refreshing = null);
+    return _refreshing ??=
+        _load(force, silent: silent).whenComplete(() => _refreshing = null);
   }
 
-  Future<void> _load(bool force) async {
-    chatError.value = null;
-    contactError.value = null;
-    chatLoading.value = true;
-    contactLoading.value = true;
+  Future<void> _load(bool force, {bool silent = false}) async {
+    if (!silent) {
+      chatError.value = null;
+      contactError.value = null;
+      chatLoading.value = true;
+      contactLoading.value = true;
+    }
     try {
       final data = await client.request('getConversations', {'force': force});
       await _syncPinsFromCloud();
       if (!_disposed) {
-        _rawConversations = (data['list'] as List<dynamic>)
+        _rawConversations = (data['list'] as List<dynamic>? ?? const [])
             .cast<Map<String, dynamic>>()
             .map(Conversation.fromJson)
             .toList(growable: false);
@@ -214,7 +235,7 @@ class HomeController {
         }
       }
     } on ClientError catch (e) {
-      if (!_disposed) chatError.value = e.message;
+      if (!_disposed && !silent) chatError.value = e.message;
     } finally {
       if (!_disposed) chatLoading.value = false;
     }
@@ -222,11 +243,13 @@ class HomeController {
     try {
       final data = await client.request('getContacts', {'force': force});
       if (!_disposed) {
-        final next = ContactGroup.parse(data['list'] as List<dynamic>);
+        final next = ContactGroup.parse(
+          data['list'] as List<dynamic>? ?? const [],
+        );
         if (!listEquals(next, contacts.value)) contacts.value = next;
       }
     } on ClientError catch (e) {
-      if (!_disposed) contactError.value = e.message;
+      if (!_disposed && !silent) contactError.value = e.message;
     } finally {
       if (!_disposed) contactLoading.value = false;
     }
@@ -236,6 +259,7 @@ class HomeController {
     _disposed = true;
     _events.cancel();
     _refreshTimer?.cancel();
+    _periodicRefreshTimer?.cancel();
     for (final n in [
       _conversations,
       contacts,

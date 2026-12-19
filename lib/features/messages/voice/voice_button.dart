@@ -8,7 +8,6 @@ import 'package:record/record.dart';
 import '../../../core/credentials.dart';
 import '../../../core/notifications.dart';
 import '../../../l10n/strings.dart';
-import '../../../ui/dialogs.dart';
 import '../../../ui/platform.dart';
 import '../../../ui/theme/preferences.dart';
 import '../../../ui/theme/theme.dart';
@@ -17,6 +16,8 @@ import 'voice_draft.dart';
 import 'voice_recording.dart';
 import 'voice_overlay.dart';
 import 'voice_segments.dart';
+import '../../../ui/toast.dart';
+import '../../../ui/dialogs.dart';
 
 part 'voice_session.dart';
 
@@ -245,7 +246,7 @@ class _ChatVoiceButtonState extends State<ChatVoiceButton>
 
   void _notice(String key) {
     if (mounted && !_closing) {
-      unawaited(noticeTg(context, widget.strings, widget.strings(key)));
+      showTgToast(context, widget.strings(key), error: true);
     }
   }
 

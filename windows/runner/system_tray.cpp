@@ -208,6 +208,11 @@ void SystemTrayManager::ShowContextMenu() {
   if (!menu) return;
 
   const bool visible = IsWindowVisible(owner_) && !IsIconic(owner_);
+  if (!config_.account_label.empty()) {
+    AppendMenuW(menu, MF_STRING | MF_DISABLED | MF_GRAYED, 0,
+                config_.account_label.c_str());
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+  }
   AppendMenuW(menu, MF_STRING, kCmdToggleWindow,
               (visible ? config_.hide_label : config_.open_label).c_str());
   SetMenuDefaultItem(menu, kCmdToggleWindow, FALSE);

@@ -1,5 +1,5 @@
 import 'package:file_selector/file_selector.dart';
-import 'package:flutter/services.dart' show PlatformException;
+import 'package:flutter/services.dart' show Clipboard, ClipboardData, PlatformException;
 import 'package:flutter/widgets.dart';
 import 'package:intl/intl.dart';
 import 'package:vector_graphics/vector_graphics.dart';
@@ -9,7 +9,6 @@ import '../../core/client.dart';
 import '../../l10n/strings.dart';
 import '../../ui/button.dart';
 import '../../ui/controls/detail_row.dart';
-import '../../ui/dialogs.dart';
 import '../../ui/avatar.dart';
 import '../../ui/theme/theme.dart';
 import '../messages/attachment_kind.dart';
@@ -22,6 +21,7 @@ import 'scroll_heading.dart';
 import 'phone_page.dart';
 import 'photo_icon.dart';
 import 'subpage.dart';
+import '../../ui/toast.dart';
 
 part 'profile_actions.dart';
 
@@ -37,6 +37,7 @@ class ProfileView extends StatefulWidget {
     required this.onContactsChanged,
     this.toolbar,
     this.toolbarBuilder,
+    this.onOpenQr,
     super.key,
   });
   final AppController app;
@@ -46,6 +47,7 @@ class ProfileView extends StatefulWidget {
   final VoidCallback onAddContact, onContactsChanged, onSettings;
   final Widget? toolbar;
   final Widget Function(BuildContext context, Color iconColor)? toolbarBuilder;
+  final VoidCallback? onOpenQr;
 
   @override
   State<ProfileView> createState() => _ProfileViewState();
@@ -160,9 +162,9 @@ class _ProfileViewState extends State<ProfileView> {
       });
       _app.applyProfileUser(result['user'] as Map<String, dynamic>, generation);
     } on ClientError catch (error) {
-      if (mounted) await noticeTg(context, s, error.message);
+      if (mounted) showTgToast(context, error.message, error: true);
     } on PlatformException {
-      if (mounted) await noticeTg(context, s, s('photoOpenFailed'));
+      if (mounted) showTgToast(context, s('photoOpenFailed'), error: true);
     } finally {
       if (mounted) {
         setState(() {
@@ -229,6 +231,35 @@ class _ProfileViewState extends State<ProfileView> {
             divider: true,
             onTap: () => _phone(phone),
           ),
+          if (widget.onOpenQr != null)
+            TgDetailRow(
+              title: (_user['id'] as String?) ?? '',
+              subtitle: s('cloudId'),
+              divider: true,
+              trailing: SizedBox.square(
+                dimension: 36,
+                child: TgButton(
+                  key: const ValueKey('profile_qr'),
+                  label: s('profileQr'),
+                  radius: 18,
+                  padding: EdgeInsets.zero,
+                  onPressed: widget.onOpenQr,
+                  child: Center(
+                    child: TgIcon(
+                      'msg_qrcode',
+                      size: 20,
+                      color: palette.accentText,
+                    ),
+                  ),
+                ),
+              ),
+              onTap: () async {
+                final id = (_user['id'] as String?) ?? '';
+                if (id.isEmpty) return;
+                await Clipboard.setData(ClipboardData(text: id));
+                if (context.mounted) showTgToast(context, s('copied'));
+              },
+            ),
           if (_intro.isNotEmpty)
             TgDetailRow(
               title: _intro,
@@ -249,7 +280,7 @@ class _ProfileViewState extends State<ProfileView> {
                   await _save({'birthday': value});
                 } on ClientError catch (error) {
                   if (context.mounted) {
-                    await noticeTg(context, s, error.message);
+                    showTgToast(context, error.message, error: true);
                   }
                 }
               },

@@ -17,8 +17,9 @@ import '../home/navigation.dart';
 import 'add_button.dart';
 import 'desktop_controls.dart';
 import 'invitations.dart';
+import 'requests_page.dart';
 
-typedef _Entry = ({ContactGroup? group, Peer? peer, InviteTarget? invite});
+typedef _Entry = ({ContactGroup? group, Peer? peer, InviteTarget? invite, bool requests});
 
 /// 好友、加入的聊天和机器人可分别展开或收起。云湖不提供最近通话。
 class ContactsView extends StatefulWidget {
@@ -134,6 +135,7 @@ class _ContactsViewState extends State<ContactsView>
       ? widget.strings('admin')
       : '${widget.strings('cloudId')}: ${p.id}';
   Key _key(_Entry row) {
+    if (row.requests) return const ValueKey('friend_requests');
     if (row.invite case final target?) return ValueKey(target);
     if (row.group case final group?) {
       return ValueKey('contact_group_${group.type}');
@@ -146,11 +148,12 @@ class _ContactsViewState extends State<ContactsView>
     final source = (widget.home.contacts.value, _shownSort);
     if (_rowSource == source) return _cachedRows;
     final rows = <_Entry>[
-      (group: null, peer: null, invite: InviteTarget.wechat),
-      (group: null, peer: null, invite: InviteTarget.qq),
+      (group: null, peer: null, invite: null, requests: true),
+      (group: null, peer: null, invite: InviteTarget.wechat, requests: false),
+      (group: null, peer: null, invite: InviteTarget.qq, requests: false),
     ];
     for (final g in source.$1) {
-      rows.add((group: g, peer: null, invite: null));
+      rows.add((group: g, peer: null, invite: null, requests: false));
       if (_expanded.contains(g.type)) {
         final peers = [...g.peers];
         if (_shownSort) {
@@ -158,7 +161,7 @@ class _ContactsViewState extends State<ContactsView>
             (a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()),
           );
         }
-        rows.addAll(peers.map((p) => (group: null, peer: p, invite: null)));
+        rows.addAll(peers.map((p) => (group: null, peer: p, invite: null, requests: false)));
       }
     }
     _rowSource = source;
@@ -247,6 +250,50 @@ class _ContactsViewState extends State<ContactsView>
                       itemCount: rows.length,
                       itemBuilder: (context, i) {
                         final row = rows[i];
+                        if (row.requests) {
+                          void openRequests() => openFriendRequestsPage(
+                            context: context,
+                            client: widget.home.client,
+                            strings: s,
+                            onChanged: () => widget.home.refresh(force: true),
+                          );
+                          if (desktop != null) {
+                            return TgDesktopActionRow(
+                              key: _key(row),
+                              title: s('friendRequests'),
+                              onTap: openRequests,
+                              icon: const AssetImage(
+                                'assets/telegram/invite.png',
+                              ),
+                              iconColor: desktop.icon,
+                              ink: desktop.title,
+                              hover: desktop.hover,
+                            );
+                          }
+                          return Padding(
+                            key: _key(row),
+                            padding: const EdgeInsets.fromLTRB(10, 8, 10, 0),
+                            child: ClipRRect(
+                              borderRadius: const BorderRadius.all(
+                                Radius.circular(14),
+                              ),
+                              child: ColoredBox(
+                                color: palette.groupedSurface,
+                                child: TgColorIconRow(
+                                  title: s('friendRequests'),
+                                  glyph: const AssetBytesLoader(
+                                    'assets/telegram/settings_invite.vec',
+                                  ),
+                                  badgeColors: const (
+                                    Color(0xff34c759),
+                                    Color(0xff28a745),
+                                  ),
+                                  onTap: openRequests,
+                                ),
+                              ),
+                            ),
+                          );
+                        }
                         if (row.invite case final target?) {
                           final title = s(
                             target == InviteTarget.wechat

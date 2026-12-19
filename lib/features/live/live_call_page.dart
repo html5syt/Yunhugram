@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../app/controller.dart';
@@ -9,13 +10,15 @@ import '../../l10n/strings.dart';
 import '../../ui/button.dart';
 import '../../ui/controls/menu.dart';
 import '../../ui/dialogs.dart';
+import '../../ui/motion.dart';
 import '../../ui/page_route.dart';
-import '../../ui/platform.dart';
+import '../../ui/theme/preferences.dart';
 import '../../ui/theme/theme.dart';
 import '../../ui/theme/window_chrome.dart';
 import 'live_call_controls.dart';
 import 'live_call_stage.dart';
 import 'live_controller.dart';
+import 'live_models.dart';
 import 'live_invite_dialog.dart';
 import 'live_media.dart';
 import 'live_rtmp_dialog.dart';
@@ -41,8 +44,9 @@ Future<void> openLiveCallPage({
   String initialRoomId = '',
   List<String> inviteUserIds = const [],
 }) async {
-  final isDesktop = tgIsDesktopLayout(context);
-  if (Platform.isWindows && isDesktop) {
+  final isDesktopPlatform =
+      Platform.isWindows || Platform.isLinux || Platform.isMacOS;
+  if (Platform.isWindows) {
     final snap = AppController.latestDetachedSnapshot;
     final launched = await LiveSessionManager.instance.launchDesktopDetached(
       chatId: chatId,
@@ -67,7 +71,7 @@ Future<void> openLiveCallPage({
   }
 
   if (!context.mounted) return;
-  if (!isDesktop) {
+  if (!isDesktopPlatform) {
     final ctrl = LiveSessionManager.instance.startOrAttachInProcess(
       client: client,
       chatId: chatId,
@@ -78,6 +82,7 @@ Future<void> openLiveCallPage({
       selfAvatar: selfAvatar,
       chatAvatar: chatAvatar,
       initialRoomId: initialRoomId,
+      preferredMicId: TgPreferences.readOf(context).preferredMicId,
       inviteUserIds: inviteUserIds,
     );
     await openMobileLiveCallSheet(
@@ -207,6 +212,31 @@ class _LiveCallPageState extends State<LiveCallPage> {
   bool _sidebarOpen = true;
   bool _lastWideStage = false;
   double _sheetDragOffset = 0;
+  String? _fullscreenParticipantId;
+
+  Future<void> _enterFullscreen(LiveParticipant participant) async {
+    if (!mounted) return;
+    setState(() => _fullscreenParticipantId = participant.id);
+    if (Platform.isWindows) {
+      await setDesktopWindowFullscreen(true);
+    } else if (Platform.isAndroid || Platform.isIOS) {
+      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    }
+  }
+
+  Future<void> _exitFullscreen() async {
+    if (_fullscreenParticipantId == null) return;
+    if (mounted) {
+      setState(() => _fullscreenParticipantId = null);
+    } else {
+      _fullscreenParticipantId = null;
+    }
+    if (Platform.isWindows) {
+      await setDesktopWindowFullscreen(false);
+    } else if (Platform.isAndroid || Platform.isIOS) {
+      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    }
+  }
 
   @override
   void initState() {
@@ -226,6 +256,7 @@ class _LiveCallPageState extends State<LiveCallPage> {
         selfName: widget.selfName,
         selfAvatar: widget.selfAvatar,
         initialRoomId: widget.initialRoomId,
+        initialPreferredMicId: TgPreferences.readOf(context).preferredMicId,
         enableLiveKit: widget.enableLiveKit,
       );
       unawaited(
@@ -258,6 +289,9 @@ class _LiveCallPageState extends State<LiveCallPage> {
 
   @override
   void dispose() {
+    if (_fullscreenParticipantId != null) {
+      unawaited(_exitFullscreen());
+    }
     _ctrl.removeListener(_onControllerChanged);
     _focusNode.dispose();
     if (_ownsController) {
@@ -463,7 +497,17 @@ class _LiveCallPageState extends State<LiveCallPage> {
   }
 
   Future<void> _hangUpAndClose() async {
-    await _ctrl.hangUp();
+    if (_ctrl.isRoomOwner) {
+      final decision = await _showHostLeaveDialog();
+      if (!mounted || decision == null) return;
+      if (decision) {
+        await _ctrl.endCallForAll();
+      } else {
+        await _ctrl.hangUp();
+      }
+    } else {
+      await _ctrl.hangUp();
+    }
     if (!mounted) return;
     if (widget.detachedWindow) {
       widget.onWindowClosed?.call();
@@ -472,11 +516,156 @@ class _LiveCallPageState extends State<LiveCallPage> {
     }
   }
 
+  /// 房主挂断时弹出 Telegram 风格确认框，允许勾选「结束视频聊天」直接关闭房间。
+  /// 返回 null 表示取消，false 表示仅自己退出，true 表示结束房间。
+  Future<bool?> _showHostLeaveDialog() async {
+    final s = widget.strings;
+    var endForAll = false;
+    return showGeneralDialog<bool>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: s('liveLeaveDialogTitle'),
+      barrierColor: const Color(0x88000000),
+      transitionDuration: TgMotion.of(context, TgMotion.modal),
+      pageBuilder: (dialogCtx, _, _) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          final palette = TgTheme.of(ctx);
+          final isDark = palette.brightness == Brightness.dark;
+          final bg = palette.panel.surface;
+          final fg = palette.primaryText;
+          final sub = palette.secondaryText;
+          final accent = palette.accentText;
+          return Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 340),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: bg,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: isDark ? const Color(0x22ffffff) : palette.divider,
+                      width: 0.7,
+                    ),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(22, 20, 22, 16),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          s('liveLeaveDialogTitle'),
+                          style: Tg.text(17.5, color: fg, weight: FontWeight.w600),
+                        ),
+                        const SizedBox(height: 10),
+                        Text(
+                          s('liveLeaveDialogMessage'),
+                          style: Tg.text(14, color: sub),
+                        ),
+                        const SizedBox(height: 16),
+                        GestureDetector(
+                          key: const ValueKey('live_leave_end_checkbox'),
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () => setDialogState(() => endForAll = !endForAll),
+                          child: Row(
+                            children: [
+                              AnimatedContainer(
+                                duration: const Duration(milliseconds: 140),
+                                width: 20,
+                                height: 20,
+                                decoration: BoxDecoration(
+                                  color: endForAll ? accent : const Color(0x00000000),
+                                  borderRadius: BorderRadius.circular(4),
+                                  border: Border.all(
+                                    color: endForAll ? accent : sub,
+                                    width: 1.8,
+                                  ),
+                                ),
+                                child: endForAll
+                                    ? const Center(
+                                        child: CustomPaint(
+                                          size: Size(12, 12),
+                                          painter: _LeaveCheckPainter(),
+                                        ),
+                                      )
+                                    : null,
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Text(
+                                  s('liveEndVideoChatOption'),
+                                  style: Tg.text(14.5, color: fg),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 20),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          children: [
+                            TgButton(
+                              key: const ValueKey('live_leave_cancel'),
+                              label: s('cancel'),
+                              radius: 8,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 8,
+                              ),
+                              onPressed: () => Navigator.pop(dialogCtx, null),
+                              child: Text(
+                                s('cancel'),
+                                style: Tg.text(14, color: accent, weight: FontWeight.w600),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            TgButton(
+                              key: const ValueKey('live_leave_confirm'),
+                              label: s('liveHangUp'),
+                              radius: 8,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 8,
+                              ),
+                              onPressed: () => Navigator.pop(dialogCtx, endForAll),
+                              child: Text(
+                                s('liveHangUp'),
+                                style: Tg.text(
+                                  14,
+                                  color: palette.errorText,
+                                  weight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+      transitionBuilder: (_, anim, _, child) => FadeTransition(
+        opacity: CurvedAnimation(parent: anim, curve: Curves.easeOut),
+        child: child,
+      ),
+    );
+  }
+
   void _onMessagesPressed() {
     if (widget.detachedWindow) {
       widget.onFocusMain?.call();
       return;
     }
+    LiveSessionManager.instance.onFocusMainRequested?.call(
+      widget.chatId,
+      widget.chatType,
+    );
     if (widget.mobileSheet && widget.onMinimize != null) {
       widget.onMinimize!();
       return;
@@ -503,11 +692,43 @@ class _LiveCallPageState extends State<LiveCallPage> {
     return KeyboardListener(
       focusNode: _focusNode,
       autofocus: true,
-      onKeyEvent: _ctrl.handleKeyEvent,
+      onKeyEvent: (event) {
+        if (_fullscreenParticipantId != null &&
+            event is KeyDownEvent &&
+            event.logicalKey == LogicalKeyboardKey.escape) {
+          unawaited(_exitFullscreen());
+          return;
+        }
+        _ctrl.handleKeyEvent(event);
+      },
       child: ListenableBuilder(
         listenable: _ctrl,
         builder: (context, _) {
-          final isMobile = widget.mobileSheet || !tgIsDesktopLayout(context);
+          final isDesktopPlatform =
+              Platform.isWindows || Platform.isLinux || Platform.isMacOS;
+          final isMobile = !widget.detachedWindow &&
+              (widget.mobileSheet || !isDesktopPlatform);
+          if (_fullscreenParticipantId != null) {
+            LiveParticipant? target;
+            for (final vp in _ctrl.videoParticipants) {
+              if (vp.id == _fullscreenParticipantId) {
+                target = vp;
+                break;
+              }
+            }
+            if (target != null) {
+              return LiveFullscreenVideoView(
+                participant: target,
+                controller: _ctrl,
+                strings: s,
+                accent: accent,
+                onExitFullscreen: () => unawaited(_exitFullscreen()),
+              );
+            }
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted) unawaited(_exitFullscreen());
+            });
+          }
           final title = _ctrl.title.isNotEmpty
               ? _ctrl.title
               : s('liveVideoChat');
@@ -597,35 +818,83 @@ class _LiveCallPageState extends State<LiveCallPage> {
                 ),
               ),
             Expanded(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(14, 4, 14, 4),
-                child: hasStage
-                    ? Row(
-                        children: [
-                          Expanded(
-                            child: LiveVideoStageView(
-                              controller: _ctrl,
-                              strings: s,
-                              darkSurface: stageColor,
-                              accent: accent,
-                            ),
-                          ),
-                          if (_sidebarOpen) ...[
-                            const SizedBox(width: 12),
-                            SizedBox(
-                              width: 268,
-                              child: LiveParticipantListCard(
-                                participants: _ctrl.participants,
+              child: hasStage
+                  ? Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              LiveVideoStageView(
+                                controller: _ctrl,
                                 strings: s,
-                                cardColor: cardColor,
+                                darkSurface: stageColor,
                                 accent: accent,
-                                onInvite: () => unawaited(_inviteUsers()),
+                                edgeToEdge: true,
+                                onFullscreenParticipant: (vp) =>
+                                    unawaited(_enterFullscreen(vp)),
+                              ),
+                              Positioned(
+                                left: 0,
+                                right: 0,
+                                bottom: 16,
+                                child: Center(
+                                  child: LiveBottomControlsBar(
+                                    controller: _ctrl,
+                                    strings: s,
+                                    mobile: false,
+                                    floatingPill: true,
+                                    accent: accent,
+                                    onScreenShare: () =>
+                                        unawaited(_handleScreenShare()),
+                                    onToggleCamera: () =>
+                                        unawaited(_ctrl.toggleCamera()),
+                                    onToggleSpeaker: () =>
+                                        unawaited(_ctrl.toggleSpeakerphone()),
+                                    onMessages: _onMessagesPressed,
+                                    onHangUp: () => unawaited(_hangUpAndClose()),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        ClipRect(
+                          child: AnimatedContainer(
+                            key: const ValueKey('live_sidebar_anim'),
+                            duration: TgMotion.of(context, TgMotion.sidebar),
+                            curve: TgMotion.desktopEaseOut,
+                            width: _sidebarOpen ? 280 : 0,
+                            child: OverflowBox(
+                              alignment: AlignmentDirectional.topStart,
+                              minWidth: 280,
+                              maxWidth: 280,
+                              child: Padding(
+                                padding: const EdgeInsets.fromLTRB(10, 6, 12, 12),
+                                child: Align(
+                                  alignment: Alignment.topCenter,
+                                  child: LiveParticipantListCard(
+                                    participants: _ctrl.participants,
+                                    strings: s,
+                                    cardColor: cardColor,
+                                    accent: accent,
+                                    pinnedVideoParticipantId:
+                                        _ctrl.pinnedVideoParticipantId,
+                                    onTapParticipant: (member) =>
+                                        _ctrl.togglePinVideo(member.id),
+                                    onInvite: () => unawaited(_inviteUsers()),
+                                  ),
+                                ),
                               ),
                             ),
-                          ],
-                        ],
-                      )
-                    : Align(
+                          ),
+                        ),
+                      ],
+                    )
+                  : Padding(
+                      padding: const EdgeInsets.fromLTRB(14, 4, 14, 4),
+                      child: Align(
                         alignment: Alignment.topCenter,
                         child: ConstrainedBox(
                           constraints: const BoxConstraints(maxWidth: 440),
@@ -634,23 +903,28 @@ class _LiveCallPageState extends State<LiveCallPage> {
                             strings: s,
                             cardColor: cardColor,
                             accent: accent,
+                            pinnedVideoParticipantId:
+                                _ctrl.pinnedVideoParticipantId,
+                            onTapParticipant: (member) =>
+                                _ctrl.togglePinVideo(member.id),
                             onInvite: () => unawaited(_inviteUsers()),
                           ),
                         ),
                       ),
+                    ),
+            ),
+            if (!hasStage)
+              LiveBottomControlsBar(
+                controller: _ctrl,
+                strings: s,
+                mobile: false,
+                accent: accent,
+                onScreenShare: () => unawaited(_handleScreenShare()),
+                onToggleCamera: () => unawaited(_ctrl.toggleCamera()),
+                onToggleSpeaker: () => unawaited(_ctrl.toggleSpeakerphone()),
+                onMessages: _onMessagesPressed,
+                onHangUp: () => unawaited(_hangUpAndClose()),
               ),
-            ),
-            LiveBottomControlsBar(
-              controller: _ctrl,
-              strings: s,
-              mobile: false,
-              accent: accent,
-              onScreenShare: () => unawaited(_handleScreenShare()),
-              onToggleCamera: () => unawaited(_ctrl.toggleCamera()),
-              onToggleSpeaker: () => unawaited(_ctrl.toggleSpeakerphone()),
-              onMessages: _onMessagesPressed,
-              onHangUp: () => unawaited(_hangUpAndClose()),
-            ),
           ],
         ),
       ),
@@ -703,14 +977,22 @@ class _LiveCallPageState extends State<LiveCallPage> {
                   ),
                 ),
               ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(18, 6, 10, 10),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
+              GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onPanStart: Platform.isWindows
+                    ? (_) => startDesktopWindowDrag()
+                    : null,
+                onDoubleTap: Platform.isWindows
+                    ? toggleDesktopWindowMaximize
+                    : null,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 6, 10, 10),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
                           Text(
                             title,
                             maxLines: 1,
@@ -752,7 +1034,8 @@ class _LiveCallPageState extends State<LiveCallPage> {
                         ),
                       ),
                     ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
               if (hasStage)
@@ -766,6 +1049,8 @@ class _LiveCallPageState extends State<LiveCallPage> {
                       darkSurface: stageColor,
                       accent: accent,
                       compact: true,
+                      onFullscreenParticipant: (vp) =>
+                          unawaited(_enterFullscreen(vp)),
                     ),
                   ),
                 ),
@@ -780,6 +1065,9 @@ class _LiveCallPageState extends State<LiveCallPage> {
                       cardColor: cardColor,
                       accent: accent,
                       mobile: true,
+                      pinnedVideoParticipantId: _ctrl.pinnedVideoParticipantId,
+                      onTapParticipant: (member) =>
+                          _ctrl.togglePinVideo(member.id),
                       onInvite: () => unawaited(_inviteUsers()),
                     ),
                   ),
@@ -815,4 +1103,27 @@ class _Dot extends StatelessWidget {
       shape: BoxShape.circle,
     ),
   );
+}
+
+class _LeaveCheckPainter extends CustomPainter {
+  const _LeaveCheckPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = const Color(0xffffffff)
+      ..strokeWidth = 2.0
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round
+      ..style = PaintingStyle.stroke
+      ..isAntiAlias = true;
+    final path = Path()
+      ..moveTo(size.width * 0.16, size.height * 0.52)
+      ..lineTo(size.width * 0.42, size.height * 0.78)
+      ..lineTo(size.width * 0.86, size.height * 0.24);
+    canvas.drawPath(path, paint);
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
