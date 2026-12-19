@@ -1,100 +1,236 @@
-name: 自动检查与调试版本
+name: CI
+
 on:
   push:
-    branches: [main, master]
-    tags: ['v*']
+    branches:
+      - "master"
+      - "main"
   pull_request:
+    branches:
+      - "master"
+      - "main"
   workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
-concurrency:
-  group: debug-${{ github.ref }}
-  cancel-in-progress: true
+
 env:
-  FLUTTER_VERSION: '3.44.1'
-  CARGO_BUILD_JOBS: '4'
+  FLUTTER_VERSION: "3.44.1"
+  RUST_VERSION: "1.100.0"
+  APP_NAME: Yunhugram
+  CARGO_BUILD_JOBS: "4"
   PUB_HOSTED_URL: https://pub.dev
+
 jobs:
-  checks:
+  test_and_analyze:
+    name: Code Quality & Unit Tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
       - uses: dtolnay/rust-toolchain@stable
         with:
-          toolchain: '1.100.0'
+          toolchain: ${{ env.RUST_VERSION }}
           components: rustfmt, clippy
+
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: rust -> target
+
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
           cache: true
-      - run: flutter pub get --enforce-lockfile
-      - run: cargo fmt --manifest-path rust/Cargo.toml --check
-      - run: cargo clippy --manifest-path rust/Cargo.toml --all-targets --locked -- -D warnings
-      - run: cargo test --manifest-path rust/Cargo.toml --locked
-      - run: flutter analyze --no-pub
-      - run: flutter test --no-pub
-      - run: python3 -m unittest discover -s scripts -p 'test_release_metadata.py'
-  debug:
-    needs: checks
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-latest
-            platform: android
-          - os: windows-latest
-            platform: windows
-          - os: ubuntu-latest
-            platform: linux
-          - os: macos-latest
-            platform: apple
-    runs-on: ${{ matrix.os }}
+
+      - name: Install dependencies
+        run: flutter pub get --enforce-lockfile
+
+      - name: Rust format check
+        run: cargo fmt --manifest-path rust/Cargo.toml --check
+
+      - name: Rust static checks
+        run: cargo clippy --manifest-path rust/Cargo.toml --all-targets --locked -- -D warnings
+
+      - name: Rust unit tests
+        run: cargo test --manifest-path rust/Cargo.toml --locked
+
+      - name: Flutter static analysis
+        run: flutter analyze --no-pub
+
+      - name: Flutter test suite
+        run: flutter test --no-pub
+
+      - name: Release script tests
+        run: python3 -m unittest discover -s scripts -p 'test_release_metadata.py'
+
+  android:
+    name: Android Debug
+    needs: test_and_analyze
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-java@v4
-        if: matrix.platform == 'android'
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: "21"
+
+      - uses: gradle/actions/setup-gradle@v4
+
       - uses: dtolnay/rust-toolchain@stable
         with:
-          toolchain: '1.100.0'
+          toolchain: ${{ env.RUST_VERSION }}
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: rust -> target
+
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
           cache: true
-      - name: Linux 依赖
-        if: matrix.platform == 'linux'
-        run: sudo apt-get update && sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libsecret-1-dev liblzma-dev
-      - run: flutter pub get --enforce-lockfile
-      - name: Android 调试版本
-        if: matrix.platform == 'android'
-        run: flutter build apk --debug --no-pub
-      - name: Windows 调试版本
-        if: matrix.platform == 'windows'
-        run: flutter build windows --debug --no-pub
-      - name: Linux 调试版本
-        if: matrix.platform == 'linux'
-        run: flutter build linux --debug --no-pub
-      - name: Apple 调试版本
-        if: matrix.platform == 'apple'
+
+      - name: Build Android debug APK
         run: |
-          flutter build macos --debug --no-pub
-          flutter build ios --debug --no-codesign --no-pub
+          flutter pub get --enforce-lockfile
+          flutter build apk --debug --no-pub
+          mkdir -p artifacts
+          cp build/app/outputs/flutter-apk/app-debug.apk "artifacts/${APP_NAME}-android-debug.apk"
+
       - uses: actions/upload-artifact@v4
         with:
-          name: debug-${{ matrix.platform }}
+          name: android-debug
           retention-days: 7
           if-no-files-found: error
-          path: |
-            build/app/outputs/flutter-apk/app-debug.apk
-            build/windows/x64/runner/Debug/
-            build/linux/x64/debug/bundle/
-            build/macos/Build/Products/Debug/*.app/
-            build/ios/iphoneos/Runner.app/
+          path: artifacts/*
+
+  windows:
+    name: Windows Debug
+    needs: test_and_analyze
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust -> target
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Build Windows debug
+        shell: pwsh
+        run: |
+          flutter config --enable-windows-desktop
+          flutter pub get --enforce-lockfile
+          flutter build windows --debug --no-pub
+          New-Item -ItemType Directory -Force artifacts | Out-Null
+          Compress-Archive -Path build\windows\x64\runner\Debug\* -DestinationPath "artifacts\${env:APP_NAME}-windows-debug.zip" -Force
+unner\Debug\* -DestinationPath "artifacts\${env:APP_NAME}-windows-debug.zip" -Force
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-debug
+          retention-days: 7
+          if-no-files-found: error
+          path: artifacts/*
+
+  linux:
+    name: Linux Debug
+    needs: test_and_analyze
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libsecret-1-dev libasound2-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev nasm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust -> target
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Build Linux debug
+        run: |
+          flutter config --enable-linux-desktop
+          flutter pub get --enforce-lockfile
+          flutter build linux --debug --no-pub
+          mkdir -p artifacts
+          tar -czf "artifacts/${APP_NAME}-linux-debug.tar.gz" -C build/linux/x64/debug/bundle .
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-debug
+          retention-days: 7
+          if-no-files-found: error
+          path: artifacts/*
+
+  apple:
+    name: macOS & iOS Debug
+    needs: test_and_analyze
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          targets: aarch64-apple-darwin,x86_64-apple-darwin,aarch64-apple-ios
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust -> target
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Build macOS and unsigned iOS debug
+        run: |
+          flutter config --enable-macos-desktop
+          flutter pub get --enforce-lockfile
+          flutter build macos --debug --no-pub
+          flutter build ios --debug --no-codesign --no-pub
+          mkdir -p artifacts
+          MACOS_APP="$(find build/macos/Build/Products/Debug -maxdepth 1 -name '*.app' -print -quit)"
+          if [ -n "$MACOS_APP" ]; then
+            ditto -c -k --sequesterRsrc --keepParent "$MACOS_APP" "artifacts/${APP_NAME}-macos-debug.zip"
+          fi
+          IOS_APP="$(find build/ios/iphoneos -maxdepth 1 -name '*.app' -print -quit)"
+          if [ -n "$IOS_APP" ]; then
+            ditto -c -k --sequesterRsrc --keepParent "$IOS_APP" "artifacts/${APP_NAME}-ios-unsigned-debug.zip"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apple-debug
+          retention-days: 7
+          if-no-files-found: error
+          path: artifacts/*
