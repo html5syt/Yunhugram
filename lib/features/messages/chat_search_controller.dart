@@ -66,6 +66,8 @@ class ChatSearchController extends ChangeNotifier {
   int _generation = 0;
   bool _loading = false;
   bool _loadingMore = false;
+  bool _streaming = false;
+  Future<void>? _inFlightPage;
   bool _hasMore = false;
   bool _listExpanded = false;
   bool _disposed = false;
@@ -75,7 +77,8 @@ class ChatSearchController extends ChangeNotifier {
   List<ChatSearchHit> get results => List.unmodifiable(_results);
   int get activeIndex => _activeIndex;
   bool get loading => _loading;
-  bool get loadingMore => _loadingMore;
+  bool get loadingMore => _loadingMore || _streaming;
+  bool get streaming => _streaming;
   bool get hasMore => _hasMore;
   bool get listExpanded => _listExpanded;
   ChatSearchHit? get currentHit =>
@@ -106,6 +109,7 @@ class ChatSearchController extends ChangeNotifier {
     _nextTime = maxTimestampMs;
     _hasMore = false;
     _loadingMore = false;
+    _streaming = false;
 
     if (trimmed.isEmpty) {
       _loading = false;
@@ -138,6 +142,7 @@ class ChatSearchController extends ChangeNotifier {
     _nextTime = maxTimestampMs;
     _loading = false;
     _loadingMore = false;
+    _streaming = false;
     _hasMore = false;
     _listExpanded = false;
     notifyListeners();
@@ -180,12 +185,54 @@ class ChatSearchController extends ChangeNotifier {
 
   /// 按时间游标自动请求下一页更早的聊天记录搜索结果。
   Future<void> loadMore() async {
-    if (_disposed || _loading || _loadingMore || !_hasMore || _query.isEmpty) {
+    if (_disposed || _loading || !_hasMore || _query.isEmpty) {
       return;
     }
+    final active = _inFlightPage;
+    if (active != null) {
+      await active;
+      return;
+    }
+    if (_loadingMore) return;
     _loadingMore = true;
     notifyListeners();
-    await _fetchPage(_generation, initial: false);
+    final fut = _fetchPage(_generation, initial: false);
+    _inFlightPage = fut;
+    try {
+      await fut;
+    } finally {
+      if (identical(_inFlightPage, fut)) _inFlightPage = null;
+    }
+  }
+
+  /// 首屏返回后在后台持续向更早时间流式分页拉取全部匹配结果并实时追加到前端，避免用户等待或手动翻页。
+  Future<void> _streamOlderPages(int gen) async {
+    if (_disposed || gen != _generation || !_hasMore) return;
+    _streaming = true;
+    notifyListeners();
+    try {
+      while (!_disposed && gen == _generation && _hasMore && _query.isNotEmpty) {
+        await Future<void>.delayed(const Duration(milliseconds: 40));
+        if (_disposed || gen != _generation || !_hasMore) break;
+        final active = _inFlightPage;
+        if (active != null) {
+          await active;
+          continue;
+        }
+        final fut = _fetchPage(gen, initial: false);
+        _inFlightPage = fut;
+        try {
+          await fut;
+        } finally {
+          if (identical(_inFlightPage, fut)) _inFlightPage = null;
+        }
+      }
+    } finally {
+      if (!_disposed && gen == _generation) {
+        _streaming = false;
+        notifyListeners();
+      }
+    }
   }
 
   Future<void> _fetchPage(
@@ -236,6 +283,9 @@ class ChatSearchController extends ChangeNotifier {
       notifyListeners();
       if (initial && _results.isNotEmpty) {
         onFocusHit?.call(_results.first);
+      }
+      if (initial && _hasMore && !_streaming) {
+        unawaited(_streamOlderPages(gen));
       }
     } on ClientError {
       if (_disposed || gen != _generation) return;

@@ -1,10 +1,11 @@
 //! 本地单端口多房间 RTMP 1.0 推流接收服务（供 OBS 等外部直播软件推流转音视频通话摄像头画面）。
 use crate::{
-    rtmp_decoder::RtmpFrameDecoder,
     rtmp_amf::{
         AmfValue, decode_amf0_all, encode_null, encode_number, encode_object, encode_string,
         parse_flv_video_header,
     },
+    rtmp_bridge::{RtmpBridgeHub, RtmpBridgeSender},
+    rtmp_decoder::RtmpFrameDecoder,
     socket::{self, Updates},
 };
 use base64::Engine as _;
@@ -91,6 +92,8 @@ struct SharedState {
     config: RtmpConfig,
     running: bool,
     bound_port: u16,
+    bridge_port: u16,
+    bridge_tx: Option<RtmpBridgeSender>,
     port_adjusted: bool,
     port_notice: String,
     rooms: HashMap<String, RoomRoute>,
@@ -149,6 +152,7 @@ impl SharedState {
             "bindIp": self.config.bind_ip,
             "requestedPort": self.config.requested_port,
             "boundPort": self.bound_port,
+            "bridgePort": self.bridge_port,
             "portAdjusted": self.port_adjusted,
             "portNotice": self.port_notice,
             "bitrateKbps": self.config.bitrate_kbps,
@@ -171,6 +175,7 @@ pub struct RtmpServerManager {
     state: Arc<Mutex<SharedState>>,
     shutdown_tx: Option<oneshot::Sender<()>>,
     server_task: Option<JoinHandle<()>>,
+    bridge_hub: Option<RtmpBridgeHub>,
 }
 
 impl RtmpServerManager {
@@ -180,6 +185,8 @@ impl RtmpServerManager {
                 config: RtmpConfig::default(),
                 running: false,
                 bound_port: 0,
+                bridge_port: 0,
+                bridge_tx: None,
                 port_adjusted: false,
                 port_notice: String::new(),
                 rooms: HashMap::new(),
@@ -188,6 +195,7 @@ impl RtmpServerManager {
             })),
             shutdown_tx: None,
             server_task: None,
+            bridge_hub: None,
         }
     }
 
@@ -340,12 +348,19 @@ impl RtmpServerManager {
             (listener, p, adjusted, notice)
         };
 
+        let bridge_hub = RtmpBridgeHub::start().await.ok();
+        let bridge_port = bridge_hub.as_ref().map(RtmpBridgeHub::port).unwrap_or(0);
+        let bridge_tx = bridge_hub.as_ref().map(RtmpBridgeHub::sender);
+        self.bridge_hub = bridge_hub;
+
         let (tx, mut rx) = oneshot::channel::<()>();
         let state = self.state.clone();
         {
             let mut s = state.lock().unwrap();
             s.running = true;
             s.bound_port = local_port;
+            s.bridge_port = bridge_port;
+            s.bridge_tx = bridge_tx;
             s.port_adjusted = port_adjusted;
             s.port_notice = port_notice;
             s.emit_status();
@@ -380,9 +395,14 @@ impl RtmpServerManager {
         if let Some(task) = self.server_task.take() {
             task.abort();
         }
+        if let Some(mut hub) = self.bridge_hub.take() {
+            hub.stop();
+        }
         let mut s = self.state.lock().unwrap();
         s.running = false;
         s.bound_port = 0;
+        s.bridge_port = 0;
+        s.bridge_tx = None;
         s.port_adjusted = false;
         s.port_notice.clear();
         for room in s.rooms.values_mut() {
@@ -780,85 +800,95 @@ async fn handle_rtmp_client(mut stream: TcpStream, state: Arc<Mutex<SharedState>
                         let info = parse_flv_video_header(&payload);
                         let elapsed = window_start.elapsed().as_secs_f64();
                         let should_emit = elapsed >= 1.0;
-                        let mut s = state.lock().unwrap();
-                        if let Some(room) = s.rooms.get_mut(chat_id) {
-                            let is_first_video = room.stats.video_frames == 0;
-                            room.stats.video_frames += 1;
-                            room.stats.last_frame_ms = now_ms();
-                            if let Some(v) = info {
-                                room.stats.codec = match v.codec_id {
-                                    7 => "H.264".to_owned(),
-                                    12 => "HEVC".to_owned(),
-                                    13 => "AV1".to_owned(),
-                                    14 => "VP9".to_owned(),
-                                    _ => format!("FLV-{}", v.codec_id),
-                                };
-                                if v.keyframe {
-                                    room.stats.keyframes += 1;
+                        let mut decoded_for_bridge = None;
+                        let bridge_tx = {
+                            let mut s = state.lock().unwrap();
+                            let btx = s.bridge_tx.clone();
+                            if let Some(room) = s.rooms.get_mut(chat_id) {
+                                let is_first_video = room.stats.video_frames == 0;
+                                room.stats.video_frames += 1;
+                                room.stats.last_frame_ms = now_ms();
+                                if let Some(v) = info {
+                                    room.stats.codec = match v.codec_id {
+                                        7 => "H.264".to_owned(),
+                                        12 => "HEVC".to_owned(),
+                                        13 => "AV1".to_owned(),
+                                        14 => "VP9".to_owned(),
+                                        _ => format!("FLV-{}", v.codec_id),
+                                    };
+                                    if v.keyframe {
+                                        room.stats.keyframes += 1;
+                                    }
+                                    let decoded = room.decoder.push_flv_video_tag(msg_ts, &payload);
+                                    if v.codec_id == 7 && v.avc_packet_type == 0 {
+                                        room.sps_pps = payload;
+                                    } else {
+                                        room.latest_video_frame = payload;
+                                    }
+                                    if let Some(frame) = decoded {
+                                        if frame.width > 0 && frame.height > 0 {
+                                            room.stats.width = frame.width;
+                                            room.stats.height = frame.height;
+                                        }
+                                        decoded_for_bridge = Some(frame);
+                                    }
                                 }
-                                room.decoder.push_flv_video_tag(msg_ts, &payload);
-                                if v.codec_id == 7 && v.avc_packet_type == 0 {
-                                    room.sps_pps = payload;
-                                } else {
-                                    room.latest_video_frame = payload;
+                                if is_first_video {
+                                    s.emit_status();
+                                } else if should_emit {
+                                    room.stats.fps = ((window_frames as f64 / elapsed) * 10.0).round() / 10.0;
+                                    room.stats.bitrate_kbps = ((window_bytes as f64 * 8.0 / 1000.0) / elapsed) as u32;
+                                    window_bytes = 0;
+                                    window_frames = 0;
+                                    window_start = Instant::now();
+                                    s.emit_status();
                                 }
                             }
-                            if is_first_video {
-                                s.emit_status();
-                            } else if should_emit {
-                                room.stats.fps = ((window_frames as f64 / elapsed) * 10.0).round() / 10.0;
-                                room.stats.bitrate_kbps = ((window_bytes as f64 * 8.0 / 1000.0) / elapsed) as u32;
-                                window_bytes = 0;
-                                window_frames = 0;
-                                window_start = Instant::now();
-                                s.emit_status();
-                            }
+                            btx
+                        };
+                        if let (Some(tx), Some(frame)) = (bridge_tx, decoded_for_bridge) {
+                            tx.publish_video(chat_id, frame.width, frame.height, &frame.bgra);
                         }
                     }
                 }
                 8 => {
                     if let Some(chat_id) = &published_chat {
                         window_bytes += payload.len() as u64;
-                        let mut s = state.lock().unwrap();
-                        if let Some(room) = s.rooms.get_mut(chat_id) {
-                            let is_first_audio = room.stats.audio_frames == 0;
-                            room.stats.audio_frames += 1;
-                            if let Some(&hdr) = payload.first() {
-                                let fmt = hdr >> 4;
-                                room.stats.audio_codec = match fmt {
-                                    10 => "AAC".to_owned(),
-                                    2 => "MP3".to_owned(),
-                                    0 | 3 => "PCM".to_owned(),
-                                    11 => "Speex".to_owned(),
-                                    _ => format!("FLV-A{fmt}"),
-                                };
-                                room.stats.audio_sample_rate = match (hdr >> 2) & 0x03 {
-                                    0 => 5512,
-                                    1 => 11025,
-                                    2 => 22050,
-                                    _ => 44100,
-                                };
-                                room.stats.audio_channels = if (hdr & 0x01) == 1 { 2 } else { 1 };
-                                if (fmt == 0 || fmt == 3) && payload.len() >= 3 {
-                                    let pcm: Vec<i16> = payload[1..]
-                                        .chunks_exact(2)
-                                        .map(|c| i16::from_le_bytes([c[0], c[1]]))
-                                        .collect();
-                                    let peak = pcm.iter().map(|v| (*v as i32).abs()).max().unwrap_or(0);
-                                    room.stats.audio_level = (peak as f32 / 32768.0).clamp(0.0, 1.0);
-                                    room.latest_audio_pcm = pcm;
-                                } else if payload.len() > 2 {
-                                    let sum: u32 = payload[2..]
-                                        .iter()
-                                        .take(64)
-                                        .map(|b| (*b as i32 - 128).unsigned_abs())
-                                        .sum();
-                                    room.stats.audio_level = (sum as f32 / (64.0 * 96.0)).clamp(0.05, 1.0);
+                        let mut decoded_audio_for_bridge: Option<(Vec<i16>, u32, u8)> = None;
+                        let bridge_tx = {
+                            let mut s = state.lock().unwrap();
+                            let btx = s.bridge_tx.clone();
+                            if let Some(room) = s.rooms.get_mut(chat_id) {
+                                let is_first_audio = room.stats.audio_frames == 0;
+                                room.stats.audio_frames += 1;
+                                if let Some(&hdr) = payload.first() {
+                                    let fmt = hdr >> 4;
+                                    room.stats.audio_codec = match fmt {
+                                        10 => "AAC".to_owned(),
+                                        2 => "MP3".to_owned(),
+                                        0 | 3 => "PCM".to_owned(),
+                                        11 => "Speex".to_owned(),
+                                        _ => format!("FLV-A{fmt}"),
+                                    };
+                                    if let Some((pcm, sr, ch, level)) = room.decoder.push_flv_audio_tag(&payload) {
+                                        room.stats.audio_sample_rate = sr;
+                                        room.stats.audio_channels = ch;
+                                        room.stats.audio_level = level;
+                                        room.latest_audio_pcm = pcm.clone();
+                                        decoded_audio_for_bridge = Some((pcm, sr, ch));
+                                    } else {
+                                        room.stats.audio_sample_rate = room.decoder.audio_sample_rate();
+                                        room.stats.audio_channels = room.decoder.audio_channels();
+                                    }
+                                }
+                                if is_first_audio {
+                                    s.emit_status();
                                 }
                             }
-                            if is_first_audio {
-                                s.emit_status();
-                            }
+                            btx
+                        };
+                        if let (Some(tx), Some((pcm, sr, ch))) = (bridge_tx, decoded_audio_for_bridge) {
+                            tx.publish_audio(chat_id, sr, ch, &pcm);
                         }
                     }
                 }

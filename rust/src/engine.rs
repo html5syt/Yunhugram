@@ -2,6 +2,7 @@
 use crate::{
     auth, backup,
     cache::Cache,
+    call_recorder::CallRecorderManager,
     network::{CoreError, Network, Result},
     protocol::User,
     rtmp_server::RtmpServerManager,
@@ -9,6 +10,7 @@ use crate::{
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
+use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 
 #[derive(Deserialize)]
 pub struct Configuration {
@@ -28,6 +30,8 @@ pub struct Engine {
     pub retry: RetryControl,
     pub timeouts: socket::Timeouts,
     pub rtmp: RtmpServerManager,
+    pub recorder: CallRecorderManager,
+    pub anti_recall: Arc<AtomicBool>,
     pub generation: u64,
 }
 impl Engine {
@@ -54,6 +58,8 @@ impl Engine {
             retry,
             timeouts: socket::Timeouts::default(),
             rtmp,
+            recorder: CallRecorderManager::new(),
+            anti_recall: Arc::new(AtomicBool::new(false)),
             generation: 0,
         })
     }
@@ -120,6 +126,11 @@ impl Engine {
                     "connectTimeoutSec": self.timeouts.connect().as_secs(),
                     "keepaliveTimeoutSec": self.timeouts.keepalive().as_secs(),
                 }))
+            }
+            "setAntiRecall" => {
+                let enabled = args["enabled"] == true;
+                self.anti_recall.store(enabled, Ordering::Relaxed);
+                Ok(json!({"enabled": enabled}))
             }
             "forgetSession" => Ok(json!({"generation": self.clear_session()})),
             _ => {

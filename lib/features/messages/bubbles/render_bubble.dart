@@ -567,10 +567,6 @@ class RenderMessageBubble extends RenderBox implements MouseTrackerAnnotation {
 
   bool _mediaAt(Offset position) {
     if (_openMedia == null) return false;
-    if (_media?.kind == ChatAttachmentKind.image &&
-        _mediaContent?.thumbnail == null) {
-      return false;
-    }
     return _layout?.media?.contains(position) ?? false;
   }
 
@@ -585,10 +581,7 @@ class RenderMessageBubble extends RenderBox implements MouseTrackerAnnotation {
     config.isSemanticBoundary = true;
     config.explicitChildNodes = _keyboard != null;
     config.textDirection = _env.direction;
-    if (_layout?.media != null &&
-        _openMedia != null &&
-        (_media?.kind != ChatAttachmentKind.image ||
-            _mediaContent?.thumbnail != null)) {
+    if (_layout?.media != null && _openMedia != null) {
       config.onTap = _activateMedia;
     } else if (_layout?.role != null && _openRole != null) {
       config.onTap = _activateRole;

@@ -274,6 +274,103 @@ fn preserve_recalled_content(incoming: &mut MessageData, previous: &MessageData)
     if incoming.sender.is_none() && previous.sender.is_some() {
         incoming.sender = previous.sender.clone();
     }
+    if incoming.send_timestamp_ms == 0 && previous.send_timestamp_ms > 0 {
+        incoming.send_timestamp_ms = previous.send_timestamp_ms;
+    }
+    if incoming.msg_seq == 0 && previous.msg_seq > 0 {
+        incoming.msg_seq = previous.msg_seq;
+    }
+    if incoming.quote_msg_id.is_empty() && !previous.quote_msg_id.is_empty() {
+        incoming.quote_msg_id = previous.quote_msg_id.clone();
+    }
+    if incoming.direction.is_empty() && !previous.direction.is_empty() {
+        incoming.direction = previous.direction.clone();
+    }
+}
+
+/// 供 WebSocket 全局监听写入任意会话（含当前未打开会话）的实时推送与撤回记录，实现全会话防撤回。
+pub(crate) fn record_ws_push_message(
+    cache_dir: &str,
+    owner: &str,
+    cmd: &str,
+    push: &crate::protocol::WsPushMessage,
+    anti_recall: bool,
+) -> Result<()> {
+    if push.msg_id.is_empty() || cache_dir.is_empty() || owner.is_empty() {
+        return Ok(());
+    }
+    let kind = if (1..=3).contains(&push.chat_type) {
+        push.chat_type
+    } else {
+        1
+    };
+    let sender_id = push
+        .sender
+        .as_ref()
+        .map(|s| s.chat_id.as_str())
+        .unwrap_or_default();
+    let peer_id = if kind == 2 {
+        if !push.chat_id.is_empty() {
+            push.chat_id.as_str()
+        } else {
+            push.recv_id.as_str()
+        }
+    } else if !push.chat_id.is_empty() && push.chat_id != owner {
+        push.chat_id.as_str()
+    } else if !sender_id.is_empty() && sender_id != owner {
+        sender_id
+    } else if !push.recv_id.is_empty() && push.recv_id != owner {
+        push.recv_id.as_str()
+    } else {
+        push.chat_id.as_str()
+    };
+    if peer_id.is_empty() {
+        return Ok(());
+    }
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64;
+    let recall_ts = if push.is_recall > 0 {
+        push.is_recall as u64
+    } else if cmd == "recall_message" {
+        now_ms
+    } else {
+        0
+    };
+    let direction = if !sender_id.is_empty() && sender_id == owner {
+        "right".to_owned()
+    } else {
+        "left".to_owned()
+    };
+    let msg = MessageData {
+        msg_id: push.msg_id.clone(),
+        sender: push.sender.clone(),
+        direction,
+        content_type: push.content_type,
+        content: push.content.clone(),
+        send_timestamp_ms: push.send_time.max(0) as u64,
+        recall_timestamp: recall_ts,
+        quote_msg_id: push.parent_id.clone(),
+        msg_seq: push.sequence.max(0) as u64,
+        edit_timestamp: push.edit_time.max(0) as u64,
+    };
+    let root = PathBuf::from(cache_dir)
+        .join("message-history")
+        .join(hash(owner));
+    let history = History {
+        root,
+        owner: owner.to_owned(),
+    };
+    history.merge(
+        ChatHistory {
+            kind,
+            id: peer_id.to_owned(),
+            messages: vec![msg],
+        },
+        true,
+        anti_recall,
+    )
 }
 
 fn is_archive(path: &Path) -> bool {
@@ -425,5 +522,69 @@ mod tests {
         assert_eq!(saved.messages[1].recall_timestamp, 123);
         fs::remove_file(history.path(2, "../same-id")).unwrap();
         fs::remove_dir(root).unwrap();
+    }
+
+    #[test]
+    fn global_ws_anti_recall_preserves_unopened_chat_message() {
+        let dir = std::env::temp_dir().join(format!("yh-ws-ar-{}", uuid::Uuid::new_v4()));
+        let cache_dir = dir.to_string_lossy().to_string();
+        let owner = "self_100";
+        let push = crate::protocol::WsPushMessage {
+            msg_id: "m_bg_1".into(),
+            sender: Some(crate::protocol::Sender {
+                chat_id: "peer_200".into(),
+                chat_type: 1,
+                name: "远端成员".into(),
+                avatar_url: "https://example.com/a.png".into(),
+                tag_old: vec![],
+                tag: vec![],
+            }),
+            recv_id: owner.into(),
+            chat_id: "group_999".into(),
+            chat_type: 2,
+            content: Some(crate::protocol::MessageContent {
+                text: "这是一条未打开群里的撤回测试消息".into(),
+                ..Default::default()
+            }),
+            content_type: 1,
+            send_time: 1_700_000_000_000,
+            is_recall: 0,
+            parent_id: String::new(),
+            sequence: 88,
+            edit_time: 0,
+        };
+        record_ws_push_message(&cache_dir, owner, "push_message", &push, true).unwrap();
+
+        // 模拟随后服务端下发撤回事件（原内容已清空，用户全程未打开该群）
+        let recall = crate::protocol::WsPushMessage {
+            msg_id: "m_bg_1".into(),
+            sender: None,
+            recv_id: owner.into(),
+            chat_id: "group_999".into(),
+            chat_type: 2,
+            content: None,
+            content_type: 0,
+            send_time: 0,
+            is_recall: 1_700_000_005_000,
+            parent_id: String::new(),
+            sequence: 88,
+            edit_time: 0,
+        };
+        record_ws_push_message(&cache_dir, owner, "recall_message", &recall, true).unwrap();
+
+        let root = dir.join("message-history").join(hash(owner));
+        let history = History { root: root.clone(), owner: owner.into() };
+        let mut server_stub = vec![MessageData {
+            msg_id: "m_bg_1".into(),
+            recall_timestamp: 1_700_000_005_000,
+            ..Default::default()
+        }];
+        history.enrich_recalled(2, "group_999", &mut server_stub).unwrap();
+        assert_eq!(
+            server_stub[0].content.as_ref().unwrap().text,
+            "这是一条未打开群里的撤回测试消息"
+        );
+        assert_eq!(server_stub[0].sender.as_ref().unwrap().name, "远端成员");
+        let _ = fs::remove_dir_all(&dir);
     }
 }

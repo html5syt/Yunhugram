@@ -60,8 +60,8 @@ class CallMessageBubble extends StatelessWidget {
         final startInset = desktop
             ? TgDesktopChatMetrics.messageLeft +
                   (hasAvatar ? TgDesktopChatMetrics.avatarSkip : 0)
-            : (hasAvatar ? 48.0 : 10.0);
-        final endInset = desktop ? TgDesktopChatMetrics.messageLeft : 10.0;
+            : (hasAvatar ? 50.0 : 12.0);
+        final endInset = desktop ? TgDesktopChatMetrics.messageLeft : 12.0;
 
         return Padding(
           padding: EdgeInsetsDirectional.fromSTEB(

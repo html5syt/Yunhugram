@@ -428,8 +428,9 @@ class _MediaPageState extends State<ChatMediaViewerPage> {
       subtitle: subtitle,
       photoMenu: _androidPhoto,
       controlsVisible: _controls,
+      onClose: widget.onRequestClose,
       onBackdropTap: tgIsDesktopLayout(context)
-          ? () => Navigator.pop(context)
+          ? (widget.onRequestClose ?? () => Navigator.pop(context))
           : null,
       onDownload:
           (_saving && !_androidPhoto) ||

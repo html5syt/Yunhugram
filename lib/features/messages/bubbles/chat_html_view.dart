@@ -10,6 +10,8 @@ import '../../../ui/controls/selectable_area.dart';
 import '../../../l10n/strings.dart';
 import '../../../ui/theme/theme.dart';
 import '../attachment_kind.dart';
+import '../media/page.dart';
+import '../media/photo.dart';
 import 'bubble_markdown.dart';
 
 /// 安全富文本 HTML 渲染器（用于群看板 HTML 与 HTML 富消息）：
@@ -360,7 +362,7 @@ class _ChatHtmlRichViewState extends State<ChatHtmlRichView> {
       return;
     }
     if (tag == 'img') {
-      var img = _buildImage(node, _matchedCss(node, rules), palette);
+      var img = _buildImage(context, node, _matchedCss(node, rules), palette, allowPreviewTap: activeLink == null);
       if (img != null) {
         if (activeLink != null) {
           final target = activeLink;
@@ -399,13 +401,18 @@ class _ChatHtmlRichViewState extends State<ChatHtmlRichView> {
   }
 
   Widget? _buildImage(
+    BuildContext context,
     dom.Element el,
     Map<String, String> css,
-    TgPalette palette,
-  ) {
-    final src = (el.attributes['src'] ?? '').trim();
-    final uri = Uri.tryParse(src);
-    if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https')) {
+    TgPalette palette, {
+    bool allowPreviewTap = true,
+  }) {
+    final src = (el.attributes['src'] ?? '').trim().replaceAll('&amp;', '&');
+    final parsed = Uri.tryParse(src);
+    final uri = (parsed != null && (parsed.scheme == 'http' || parsed.scheme == 'https'))
+        ? parsed
+        : ChatAttachmentKind.image.resolve(src);
+    if (uri == null) {
       return null;
     }
     final w =
@@ -419,19 +426,34 @@ class _ChatHtmlRichViewState extends State<ChatHtmlRichView> {
     final radius = isCircle
         ? ((w ?? h ?? 40) / 2)
         : (_parsePx(radRaw) ?? 6.0);
-    return ClipRRect(
+    final Widget pic = ClipRRect(
       borderRadius: BorderRadius.circular(radius),
-      child: Image.network(
-        src,
-        headers: chatMediaHeaders,
+      child: Image(
+        image: ChatPhoto(uri),
         width: w,
         height: h,
-        fit: BoxFit.cover,
+        fit: (w != null && h != null) ? BoxFit.cover : BoxFit.contain,
         errorBuilder: (_, _, _) => Container(
           width: w ?? 36,
           height: h ?? 36,
           color: palette.groupedSurface,
         ),
+      ),
+    );
+    if (!allowPreviewTap) return pic;
+    final media = (
+      kind: ChatAttachmentKind.image,
+      seconds: 0,
+      bytes: 0,
+      uri: uri,
+      aspect: null,
+      name: (el.attributes['alt'] ?? '').trim(),
+    );
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        onTap: () => openChatMedia(context, widget.strings, media),
+        child: pic,
       ),
     );
   }
@@ -456,7 +478,7 @@ class _ChatHtmlRichViewState extends State<ChatHtmlRichView> {
       );
     }
     if (tag == 'img') {
-      final img = _buildImage(el, css, palette);
+      final img = _buildImage(context, el, css, palette);
       if (img == null) return null;
       final margin = _parseEdges(css['margin']);
       return margin == EdgeInsets.zero

@@ -222,6 +222,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   void _openCallConversation(String chatId, int chatType) {
     if (!mounted || chatId.isEmpty) return;
+    focusDesktopWindow();
     Peer? target;
     for (final c in _home.conversations.value) {
       if (c.peer.id == chatId && (chatType <= 0 || c.peer.type == chatType)) {
@@ -591,6 +592,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           selected: _selected?.key,
         ),
         details: _details,
+        detailTopBar: DesktopActiveCallBar(strings: s),
         detailsUseWindowInsets:
             !_settingsOpen && MessagePage.usesWindowInsetsOf(context),
         placeholder: _EmptyChatPlaceholder(label: s('chooseChat')),

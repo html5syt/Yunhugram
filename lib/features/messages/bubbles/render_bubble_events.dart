@@ -54,11 +54,8 @@ extension _BubbleInteraction on RenderMessageBubble {
 
   void _activateMedia() {
     final media = _media;
-    if (media?.kind == ChatAttachmentKind.image &&
-        _mediaContent?.thumbnail == null) {
-      return;
-    }
-    final read = !_desktop && media?.kind == ChatAttachmentKind.image;
+    final hasThumb = _mediaContent?.thumbnail != null;
+    final read = !_desktop && media?.kind == ChatAttachmentKind.image && hasThumb;
     _openMedia?.call(read ? () => _photoOrigin(media!) : null);
   }
 

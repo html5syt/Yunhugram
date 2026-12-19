@@ -350,6 +350,142 @@ int ReadIntArg(const flutter::EncodableMap& map, const char* key,
 }
 }  // namespace
 
+constexpr UINT kCallAudioChunkMessage = WM_APP + 0x42;
+
+void FlutterWindow::DrainCallAudioChunks() {
+  if (!live_native_channel_) return;
+  std::deque<PendingAudioChunk> batch;
+  {
+    std::lock_guard<std::mutex> lock(call_audio_mutex_);
+    batch.swap(call_audio_queue_);
+  }
+  for (auto& chunk : batch) {
+    flutter::EncodableMap args;
+    args[flutter::EncodableValue("pcm")] =
+        flutter::EncodableValue(std::move(chunk.pcm_bytes));
+    args[flutter::EncodableValue("sampleRate")] =
+        flutter::EncodableValue(static_cast<int>(chunk.sample_rate));
+    args[flutter::EncodableValue("channels")] =
+        flutter::EncodableValue(static_cast<int>(chunk.channels));
+    live_native_channel_->InvokeMethod(
+        "onCallAudioChunk",
+        std::make_unique<flutter::EncodableValue>(std::move(args)));
+  }
+}
+
+void FlutterWindow::RegisterLiveNativeChannel() {
+  if (is_fullscreen_overlay_) return;
+  live_native_channel_ =
+      std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+          flutter_controller_->engine()->messenger(), "yunhugram/live_native",
+          &flutter::StandardMethodCodec::GetInstance());
+  live_native_channel_->SetMethodCallHandler(
+      [this](const flutter::MethodCall<flutter::EncodableValue>& call,
+             std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
+                 result) {
+        const auto& method = call.method_name();
+        if (method == "resolveWindowAudioTarget") {
+          std::string hwnd_str;
+          if (const auto* map =
+                  std::get_if<flutter::EncodableMap>(call.arguments())) {
+            hwnd_str = ReadStringArg(*map, "hwnd", "");
+          }
+          HWND target_hwnd = nullptr;
+          try {
+            if (!hwnd_str.empty()) {
+              target_hwnd = reinterpret_cast<HWND>(
+                  static_cast<uintptr_t>(std::stoull(hwnd_str)));
+            }
+          } catch (...) {}
+          const WindowAudioTarget info = ResolveWindowAudioTarget(target_hwnd);
+          flutter::EncodableMap res;
+          res[flutter::EncodableValue("topPid")] =
+              flutter::EncodableValue(static_cast<int64_t>(info.top_pid));
+          res[flutter::EncodableValue("resolvedPid")] =
+              flutter::EncodableValue(static_cast<int64_t>(info.resolved_pid));
+          res[flutter::EncodableValue("resolvedHwnd")] =
+              flutter::EncodableValue(std::to_string(
+                  static_cast<unsigned long long>(
+                      reinterpret_cast<uintptr_t>(info.resolved_hwnd))));
+          res[flutter::EncodableValue("processName")] =
+              flutter::EncodableValue(WideToUtf8(info.process_name));
+          res[flutter::EncodableValue("isUwp")] =
+              flutter::EncodableValue(info.is_uwp);
+          res[flutter::EncodableValue("hasActiveSession")] =
+              flutter::EncodableValue(info.has_active_session);
+          res[flutter::EncodableValue("needsCustomBridge")] =
+              flutter::EncodableValue(info.needs_custom_bridge);
+          result->Success(flutter::EncodableValue(std::move(res)));
+          return;
+        }
+        if (method == "startRtmpBridge") {
+          int port = 0;
+          std::string chat_id;
+          if (const auto* map =
+                  std::get_if<flutter::EncodableMap>(call.arguments())) {
+            const auto pit = map->find(flutter::EncodableValue("port"));
+            if (pit != map->end()) {
+              if (const auto* iv = std::get_if<int32_t>(&pit->second)) {
+                port = *iv;
+              } else if (const auto* i64 = std::get_if<int64_t>(&pit->second)) {
+                port = static_cast<int>(*i64);
+              }
+            }
+            chat_id = ReadStringArg(*map, "chatId", "");
+          }
+          if (port <= 0 || port > 65535) {
+            result->Success(flutter::EncodableValue(""));
+            return;
+          }
+          const std::string hwnd =
+              rtmp_bridge_.Start(static_cast<uint16_t>(port), chat_id);
+          result->Success(flutter::EncodableValue(hwnd));
+          return;
+        }
+        if (method == "stopRtmpBridge") {
+          rtmp_bridge_.Stop();
+          result->Success();
+          return;
+        }
+        if (method == "startCallRecordingLoopback") {
+          HWND self_hwnd = GetHandle();
+          const DWORD self_pid = GetCurrentProcessId();
+          const bool ok = call_loopback_.Start(
+              self_pid, true,
+              [this, self_hwnd](const int16_t* pcm, size_t samples,
+                                uint32_t sr, uint16_t ch) {
+                if (!pcm || samples == 0 || !self_hwnd) return;
+                PendingAudioChunk chunk;
+                chunk.sample_rate = sr;
+                chunk.channels = ch;
+                const size_t byte_len = samples * sizeof(int16_t);
+                chunk.pcm_bytes.resize(byte_len);
+                std::memcpy(chunk.pcm_bytes.data(), pcm, byte_len);
+                {
+                  std::lock_guard<std::mutex> lock(call_audio_mutex_);
+                  if (call_audio_queue_.size() > 24) {
+                    call_audio_queue_.pop_front();
+                  }
+                  call_audio_queue_.push_back(std::move(chunk));
+                }
+                PostMessageW(self_hwnd, kCallAudioChunkMessage, 0, 0);
+              });
+          result->Success(flutter::EncodableValue(ok));
+          return;
+        }
+        if (method == "stopCallRecordingLoopback") {
+          call_loopback_.Stop();
+          {
+            std::lock_guard<std::mutex> lock(call_audio_mutex_);
+            call_audio_queue_.clear();
+          }
+          result->Success();
+          return;
+        }
+        result->NotImplemented();
+      });
+}
+
 void FlutterWindow::RegisterAudioChannel() {
   if (is_fullscreen_overlay_) return;
   audio_channel_ =
@@ -810,25 +946,27 @@ bool FlutterWindow::OnCreate() {
               MONITORINFO mi{sizeof(MONITORINFO)};
               if (GetMonitorInfoW(
                       MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mi)) {
+                // 先置位全屏状态并移除 WS_MAXIMIZE，确保 WM_NCCALCSIZE 不再把窗口裁回工作区而露出任务栏。
+                is_fullscreen_ = true;
                 SetWindowLongPtr(
                     hwnd, GWL_STYLE,
-                    (pre_fullscreen_style_ & ~(WS_CAPTION | WS_THICKFRAME)) |
+                    (pre_fullscreen_style_ &
+                     ~(WS_CAPTION | WS_THICKFRAME | WS_MAXIMIZE | WS_MINIMIZE)) |
                         WS_POPUP);
                 SetWindowPos(
                     hwnd, HWND_TOP, mi.rcMonitor.left, mi.rcMonitor.top,
                     mi.rcMonitor.right - mi.rcMonitor.left,
                     mi.rcMonitor.bottom - mi.rcMonitor.top,
-                    SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
-                is_fullscreen_ = true;
+                    SWP_NOOWNERZORDER | SWP_FRAMECHANGED | SWP_SHOWWINDOW);
               }
             } else if (!*fs && is_fullscreen_) {
+              is_fullscreen_ = false;
               SetWindowLongPtr(hwnd, GWL_STYLE, pre_fullscreen_style_);
               SetWindowPlacement(hwnd, &pre_fullscreen_placement_);
               SetWindowPos(
                   hwnd, nullptr, 0, 0, 0, 0,
                   SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER |
                       SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
-              is_fullscreen_ = false;
               NotifyMaximizedState(hwnd);
             }
           }
@@ -892,8 +1030,32 @@ bool FlutterWindow::OnCreate() {
         }
         if (method == "focusWindow") {
           if (hwnd) {
-            if (IsIconic(hwnd)) ShowWindow(hwnd, SW_RESTORE);
+            if (!IsWindowVisible(hwnd)) {
+              ShowWindow(hwnd, SW_SHOW);
+            }
+            if (IsIconic(hwnd)) {
+              ShowWindow(hwnd, SW_RESTORE);
+            }
+            HWND fg = GetForegroundWindow();
+            DWORD fg_tid = fg ? GetWindowThreadProcessId(fg, nullptr) : 0;
+            DWORD cur_tid = GetCurrentThreadId();
+            bool attached = false;
+            if (fg_tid != 0 && fg_tid != cur_tid) {
+              attached = AttachThreadInput(fg_tid, cur_tid, TRUE) != FALSE;
+            }
+            BringWindowToTop(hwnd);
             SetForegroundWindow(hwnd);
+            SetActiveWindow(hwnd);
+            if (attached) {
+              AttachThreadInput(fg_tid, cur_tid, FALSE);
+            }
+            if (GetForegroundWindow() != hwnd) {
+              SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0,
+                           SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+              SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0,
+                           SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+              SetForegroundWindow(hwnd);
+            }
           }
           result->Success();
           return;
@@ -978,6 +1140,7 @@ bool FlutterWindow::OnCreate() {
       });
 
   RegisterAudioChannel();
+  RegisterLiveNativeChannel();
   RegisterCameraChannel();
   RegisterTrayAndNotificationChannels();
   deep_link_channel_ =
@@ -1114,6 +1277,10 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               LPARAM const lparam) noexcept {
   // Handle custom borderless frame non-client layout, hit-testing, and window limits first.
   switch (message) {
+    case kCallAudioChunkMessage:
+      DrainCallAudioChunks();
+      return 0;
+
     case kTrayCallbackMessage:
       if (!is_secondary_window_ && tray_.HandleTrayMessage(wparam, lparam)) {
         return 0;
@@ -1160,6 +1327,9 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
 
     case WM_NCCALCSIZE: {
       if (wparam == TRUE) {
+        if (is_fullscreen_) {
+          return 0;
+        }
         auto* params = reinterpret_cast<NCCALCSIZE_PARAMS*>(lparam);
         if (IsZoomed(hwnd)) {
           HMONITOR monitor =

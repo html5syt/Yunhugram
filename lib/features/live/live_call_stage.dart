@@ -204,24 +204,6 @@ class LiveVideoStageView extends StatelessWidget {
                   color: const Color(0xd925303d),
                 ),
               ),
-            if (controller.rtmpAudioMixedWithMic)
-              Positioned(
-                right: 12,
-                top: noticeKey != null ? 44 : 10,
-                child: _StatusBannerPill(
-                  text: s('liveRtmpAudioMixed'),
-                  color: const Color(0xd91d5c40),
-                ),
-              )
-            else if (controller.rtmpHasAudioInput && !rtmpActive)
-              Positioned(
-                right: 12,
-                top: noticeKey != null ? 44 : 10,
-                child: _StatusBannerPill(
-                  text: s('liveRtmpAudioActive'),
-                  color: const Color(0xd91d5c40),
-                ),
-              ),
           ],
         ),
       ),
@@ -277,11 +259,8 @@ class _VideoParticipantTile extends StatelessWidget {
     }
 
     final tile = DecoratedBox(
-      decoration: BoxDecoration(
-        color: const Color(0xff0b1118),
-        border: participant.speaking
-            ? Border.all(color: const Color(0xff52d17c), width: 2)
-            : null,
+      decoration: const BoxDecoration(
+        color: Color(0xff0b1118),
       ),
       child: Stack(
         fit: StackFit.expand,
@@ -322,11 +301,13 @@ class _VideoParticipantTile extends StatelessWidget {
                         weight: FontWeight.w600,
                       ),
                     ),
-                    const SizedBox(width: 6),
-                    LiveSignalQualityIcon(
-                      quality: participant.signalQuality,
-                      size: mini ? 11 : 13,
-                    ),
+                    if (participant.signalQuality != LiveSignalQuality.unknown) ...[
+                      const SizedBox(width: 6),
+                      LiveSignalQualityIcon(
+                        quality: participant.signalQuality,
+                        size: mini ? 11 : 13,
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -725,11 +706,13 @@ class _ParticipantRow extends StatelessWidget {
                 ],
               ),
             ),
-            LiveSignalQualityIcon(
-              quality: member.signalQuality,
-              size: 15,
-            ),
-            const SizedBox(width: 10),
+            if (member.signalQuality != LiveSignalQuality.unknown) ...[
+              LiveSignalQualityIcon(
+                quality: member.signalQuality,
+                size: 15,
+              ),
+              const SizedBox(width: 10),
+            ],
             LiveVectorIcon(
               member.muted
                   ? LiveVectorIconKind.micOff
@@ -906,11 +889,13 @@ class LiveFullscreenVideoView extends StatelessWidget {
                         weight: FontWeight.w600,
                       ),
                     ),
-                    const SizedBox(width: 7),
-                    LiveSignalQualityIcon(
-                      quality: participant.signalQuality,
-                      size: 14,
-                    ),
+                    if (participant.signalQuality != LiveSignalQuality.unknown) ...[
+                      const SizedBox(width: 7),
+                      LiveSignalQualityIcon(
+                        quality: participant.signalQuality,
+                        size: 14,
+                      ),
+                    ],
                   ],
                 ),
               ),

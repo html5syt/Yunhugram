@@ -254,7 +254,15 @@ class _LiveScreenSourceDialogState extends State<_LiveScreenSourceDialog> {
                               ),
                               const SizedBox(width: 10),
                               Text(
-                                s('liveShareSystemAudio'),
+                                s(
+                                    _sources.any(
+                                          (item) =>
+                                              item.id == _selectedId &&
+                                              item.type == rtc.SourceType.Window,
+                                        )
+                                        ? 'liveShareWindowAudio'
+                                        : 'liveShareSystemAudio',
+                                  ),
                                 style: Tg.text(13.5, color: primary),
                               ),
                             ],

@@ -56,6 +56,11 @@ Uri? parseChatLinkHref(String? raw) {
 
 /// 判断 Markdown 消息是否属于长文或复杂块结构，决定是否展示「展开全文」入口。
 bool isLongMarkdownDocument(String source) {
+  if ((source.contains('![') && source.contains('](')) ||
+      source.contains('<img') ||
+      source.contains('<IMG')) {
+    return true;
+  }
   if (source.runes.length > 220) return true;
   final lines = const LineSplitter().convert(source);
   if (lines.length > 6) return true;
@@ -280,8 +285,13 @@ class _SpanCollector {
     final kids = node.children ?? const <md.Node>[];
     if (node.tag == 'br') return literal(inline ? ' ' : '\n');
     if (node.tag == 'img') {
-      final alt = node.attributes['alt'] ?? '';
-      return literal(alt, href: activeHref);
+      final alt = (node.attributes['alt'] ?? '').trim();
+      final lower = alt.toLowerCase();
+      final label = (alt.isEmpty || lower == 'image' || lower == 'img' || lower == 'picture')
+          ? '[??]'
+          : '[??: $alt]';
+      final srcHref = parseChatLinkHref(node.attributes['src'])?.toString();
+      return literal(label, href: activeHref ?? srcHref);
     }
     if (node.tag == 'hr') return literal(inline ? ' ' : '────────');
     final parsedHref = node.tag == 'a'

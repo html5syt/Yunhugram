@@ -129,7 +129,7 @@ class _DetachedLiveWindowAppState extends State<DetachedLiveWindowApp> {
   void _pushIpcState() {
     final ctrl = _live;
     if (ctrl == null) return;
-    if (ctrl.state == LiveConnectionState.ended && !_closing) {
+    if (ctrl.state == LiveConnectionState.ended && !ctrl.kickedDuplicate && !_closing) {
       _closing = true;
       _sendIpc({
         'type': 'closed',

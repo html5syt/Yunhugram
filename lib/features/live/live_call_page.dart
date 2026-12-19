@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' as ui;
 
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
@@ -15,12 +17,14 @@ import '../../ui/page_route.dart';
 import '../../ui/theme/preferences.dart';
 import '../../ui/theme/theme.dart';
 import '../../ui/theme/window_chrome.dart';
+import '../../ui/toast.dart';
 import 'live_call_controls.dart';
 import 'live_call_stage.dart';
 import 'live_controller.dart';
 import 'live_models.dart';
 import 'live_invite_dialog.dart';
 import 'live_media.dart';
+import 'live_record_dialog.dart';
 import 'live_rtmp_dialog.dart';
 import 'live_screen_source_dialog.dart';
 import 'live_session_manager.dart';
@@ -212,6 +216,9 @@ class _LiveCallPageState extends State<LiveCallPage> {
   bool _sidebarOpen = true;
   bool _lastWideStage = false;
   double _sheetDragOffset = 0;
+  final GlobalKey _stageCaptureKey = GlobalKey();
+  Timer? _videoRecordTimer;
+  bool _capturingVideoFrame = false;
   String? _fullscreenParticipantId;
 
   Future<void> _enterFullscreen(LiveParticipant participant) async {
@@ -278,7 +285,7 @@ class _LiveCallPageState extends State<LiveCallPage> {
         resizeDesktopWindow(wide ? 980 : 420, 640);
       }
     }
-    if (_ctrl.state == LiveConnectionState.ended) {
+    if (_ctrl.state == LiveConnectionState.ended && !_ctrl.kickedDuplicate) {
       if (widget.detachedWindow) {
         widget.onWindowClosed?.call();
       } else {
@@ -289,6 +296,8 @@ class _LiveCallPageState extends State<LiveCallPage> {
 
   @override
   void dispose() {
+    _videoRecordTimer?.cancel();
+    _videoRecordTimer = null;
     if (_fullscreenParticipantId != null) {
       unawaited(_exitFullscreen());
     }
@@ -334,7 +343,8 @@ class _LiveCallPageState extends State<LiveCallPage> {
     final action = await showTgMenu(
       anchor,
       [
-        TgMenuItem('title', s('liveEditTitle'), 'msg_edit'),
+        if (_ctrl.isRoomOwner)
+          TgMenuItem('title', s('liveEditTitle'), 'msg_edit'),
         TgMenuItem(
           'record',
           s(_ctrl.recording ? 'liveStopRecording' : 'liveStartRecording'),
@@ -342,12 +352,13 @@ class _LiveCallPageState extends State<LiveCallPage> {
         ),
         TgMenuItem('rtmp', s('liveStreamOtherApps'), 'msg_video'),
         TgMenuItem('settings', s('liveSettings'), 'msg_settings'),
-        TgMenuItem(
-          'end',
-          s('liveEndVideoChat'),
-          'msg_delete',
-          destructive: true,
-        ),
+        if (_ctrl.isRoomOwner)
+          TgMenuItem(
+            'end',
+            s('liveEndVideoChat'),
+            'msg_delete',
+            destructive: true,
+          ),
       ],
       label: s('more'),
     );
@@ -374,9 +385,9 @@ class _LiveCallPageState extends State<LiveCallPage> {
       case 'screen':
         await _handleScreenShare();
       case 'title':
-        await _editTitleDialog();
+        if (_ctrl.isRoomOwner) await _editTitleDialog();
       case 'record':
-        _ctrl.toggleRecording();
+        await _handleRecordAction();
       case 'rtmp':
         await showLiveRtmpDialog(
           context: context,
@@ -388,10 +399,80 @@ class _LiveCallPageState extends State<LiveCallPage> {
           context: context,
           controller: _ctrl,
           strings: s,
-          onEndCall: _confirmAndEndCall,
+          onEndCall: _ctrl.isRoomOwner ? _confirmAndEndCall : null,
         );
       case 'end':
-        await _confirmAndEndCall();
+        if (_ctrl.isRoomOwner) await _confirmAndEndCall();
+    }
+  }
+
+  Future<void> _handleRecordAction() async {
+    final s = widget.strings;
+    if (_ctrl.recording) {
+      _videoRecordTimer?.cancel();
+      _videoRecordTimer = null;
+      final saved = await _ctrl.stopRecording();
+      if (mounted && saved != null && saved.isNotEmpty) {
+        showTgToast(context, '${s('liveRecordSaved')}：$saved');
+      } else if (mounted) {
+        showTgToast(context, s('liveRecordSaved'));
+      }
+      return;
+    }
+    final cfg = await showLiveRecordDialog(
+      context: context,
+      strings: s,
+      defaultTitle: _ctrl.title,
+    );
+    if (cfg == null || !mounted) return;
+    final ok = await _ctrl.startRecording(
+      path: cfg.savePath,
+      title: cfg.title,
+      recordVideo: cfg.recordVideo,
+      landscape: cfg.landscape,
+      fps: 10,
+    );
+    if (!mounted) return;
+    if (!ok) {
+      showTgToast(context, s('liveRecordFailed'));
+      return;
+    }
+    if (cfg.recordVideo) {
+      _startVideoCaptureLoop();
+    }
+  }
+
+  void _startVideoCaptureLoop() {
+    _videoRecordTimer?.cancel();
+    _videoRecordTimer = Timer.periodic(
+      const Duration(milliseconds: 100),
+      (_) => unawaited(_captureStageFrame()),
+    );
+  }
+
+  Future<void> _captureStageFrame() async {
+    if (!mounted || !_ctrl.recording || !_ctrl.recordingVideo || _capturingVideoFrame) {
+      return;
+    }
+    final ro = _stageCaptureKey.currentContext?.findRenderObject();
+    if (ro is! RenderRepaintBoundary || ro.debugNeedsPaint) return;
+    _capturingVideoFrame = true;
+    try {
+      final img = await ro.toImage(pixelRatio: 1.0);
+      final bytes = await img.toByteData(format: ui.ImageByteFormat.rawRgba);
+      final w = img.width;
+      final h = img.height;
+      img.dispose();
+      if (bytes != null && mounted && _ctrl.recording) {
+        await _ctrl.pushRecordVideoFrame(
+          bytes.buffer.asUint8List(bytes.offsetInBytes, bytes.lengthInBytes),
+          w,
+          h,
+        );
+      }
+    } catch (_) {
+    } finally {
+      _capturingVideoFrame = false;
     }
   }
 
@@ -741,30 +822,136 @@ class _LiveCallPageState extends State<LiveCallPage> {
               : countText;
           final hasStage = _ctrl.hasAnyVideoStage;
 
-          if (isMobile) {
-            return _buildMobileSheet(
-              bgColor: bgColor,
-              cardColor: cardColor,
-              stageColor: stageColor,
-              accent: accent,
-              title: title,
-              subtitle: subtitle,
-              hasStage: hasStage,
-            );
-          }
-          return _buildDesktopBody(
-            bgColor: bgColor,
-            cardColor: cardColor,
-            stageColor: stageColor,
-            accent: accent,
-            title: title,
-            subtitle: subtitle,
-            hasStage: hasStage,
+          final body = isMobile
+              ? _buildMobileSheet(
+                  bgColor: bgColor,
+                  cardColor: cardColor,
+                  stageColor: stageColor,
+                  accent: accent,
+                  title: title,
+                  subtitle: subtitle,
+                  hasStage: hasStage,
+                )
+              : _buildDesktopBody(
+                  bgColor: bgColor,
+                  cardColor: cardColor,
+                  stageColor: stageColor,
+                  accent: accent,
+                  title: title,
+                  subtitle: subtitle,
+                  hasStage: hasStage,
+                );
+          if (!_ctrl.kickedDuplicate) return body;
+          return Stack(
+            fit: StackFit.expand,
+            children: [
+              body,
+              _buildDuplicateKickOverlay(s, accent),
+            ],
           );
         },
       ),
     );
   }
+
+
+  /// 同账号在另一设备加入通话时，在视频通话界面内弹出不可穿透的阻塞对话框，由用户决定关闭或重新加入。
+  Widget _buildDuplicateKickOverlay(Strings s, Color accent) => Positioned.fill(
+    key: const ValueKey('live_duplicate_kick_overlay'),
+    child: AbsorbPointer(
+      absorbing: false,
+      child: ColoredBox(
+        color: const Color(0xb3000000),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 360),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: const Color(0xff1e2936),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: const Color(0x26ffffff)),
+                  boxShadow: const [
+                    BoxShadow(
+                      color: Color(0x66000000),
+                      blurRadius: 24,
+                      offset: Offset(0, 10),
+                    ),
+                  ],
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(22, 20, 22, 16),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        s('liveKickedTitle'),
+                        style: Tg.text(
+                          17.5,
+                          color: const Color(0xffffffff),
+                          weight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        s('liveKickedDuplicate'),
+                        style: Tg.text(14, color: const Color(0xccffffff)),
+                      ),
+                      const SizedBox(height: 20),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          TgButton(
+                            key: const ValueKey('live_kick_close_btn'),
+                            label: s('close'),
+                            radius: 8,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 8,
+                            ),
+                            onPressed: _ctrl.dismissAfterKick,
+                            child: Text(
+                              s('close'),
+                              style: Tg.text(
+                                14,
+                                color: const Color(0xccffffff),
+                                weight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          TgButton(
+                            key: const ValueKey('live_kick_rejoin_btn'),
+                            label: s('liveRejoin'),
+                            radius: 8,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 8,
+                            ),
+                            onPressed: () => unawaited(_ctrl.rejoinAfterKick()),
+                            child: Text(
+                              s('liveRejoin'),
+                              style: Tg.text(
+                                14,
+                                color: accent,
+                                weight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 
   Widget _buildDesktopBody({
     required Color bgColor,
@@ -779,7 +966,9 @@ class _LiveCallPageState extends State<LiveCallPage> {
     return ColoredBox(
       color: bgColor,
       child: SafeArea(
-        child: Column(
+        child: RepaintBoundary(
+          key: _stageCaptureKey,
+          child: Column(
           children: [
             LiveDesktopTitleBar(
               title: title,
@@ -789,6 +978,7 @@ class _LiveCallPageState extends State<LiveCallPage> {
               showSidebarToggle: hasStage,
               sidebarOpen: _sidebarOpen,
               detachedWindow: widget.detachedWindow,
+              recording: _ctrl.recording,
               onMenu: (anchor) => unawaited(_openDesktopMenu(anchor)),
               onTogglePin: _togglePin,
               onToggleSidebar: () =>
@@ -927,6 +1117,7 @@ class _LiveCallPageState extends State<LiveCallPage> {
               ),
           ],
         ),
+        ),
       ),
     );
   }
@@ -993,15 +1184,26 @@ class _LiveCallPageState extends State<LiveCallPage> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                          Text(
-                            title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: Tg.text(
-                              20,
-                              color: const Color(0xffffffff),
-                              weight: FontWeight.w700,
-                            ),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: Tg.text(
+                                    20,
+                                    color: const Color(0xffffffff),
+                                    weight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                              if (_ctrl.recording) ...[
+                                const SizedBox(width: 8),
+                                const LiveRecordingDot(size: 9),
+                              ],
+                            ],
                           ),
                           const SizedBox(height: 2),
                           Text(

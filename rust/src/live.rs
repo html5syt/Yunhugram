@@ -32,6 +32,10 @@ impl Engine {
                 | "rtmpStopServer"
                 | "rtmpGetStatus"
                 | "rtmpReadLatestFrame"
+                | "callRecordStart"
+                | "callRecordPushAudio"
+                | "callRecordPushVideoFrame"
+                | "callRecordStop"
         )
     }
 
@@ -239,6 +243,36 @@ impl Engine {
                 let chat_id = required(args, "chatId")?;
                 Ok(self.rtmp.read_latest_frame(chat_id))
             }
+            "callRecordStart" => {
+                let path = required(args, "path")?;
+                let title = args["title"].as_str().unwrap_or("");
+                let record_video = args["recordVideo"] == true;
+                let landscape = args["landscape"].as_bool().unwrap_or(true);
+                let fps = args["fps"].as_u64().unwrap_or(15) as u32;
+                self.recorder
+                    .start(path, title, record_video, landscape, fps)
+                    .map_err(|msg| CoreError::new("recording", msg))
+            }
+            "callRecordPushAudio" => {
+                let b64 = required(args, "pcmBase64")?;
+                let sr = args["sampleRate"].as_u64().unwrap_or(48000) as u32;
+                let ch = args["channels"].as_u64().unwrap_or(2) as u16;
+                self.recorder
+                    .push_audio_pcm_base64(b64, sr, ch)
+                    .map_err(|msg| CoreError::new("recording", msg))
+            }
+            "callRecordPushVideoFrame" => {
+                let b64 = required(args, "rgbaBase64")?;
+                let w = args["width"].as_u64().unwrap_or(0) as u32;
+                let h = args["height"].as_u64().unwrap_or(0) as u32;
+                self.recorder
+                    .push_video_rgba_base64(b64, w, h)
+                    .map_err(|msg| CoreError::new("recording", msg))
+            }
+            "callRecordStop" => self
+                .recorder
+                .stop()
+                .map_err(|msg| CoreError::new("recording", msg)),
             _ => Err(CoreError::new("request", "未知的通话命令")),
         }
     }

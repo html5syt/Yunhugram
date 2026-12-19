@@ -12,45 +12,45 @@ import '../../../ui/theme/theme.dart';
 import '../attachment_kind.dart';
 import '../video/viewer.dart';
 import 'page.dart';
+import 'photo.dart';
 import 'transfer.dart';
 
 const _windowChannel = MethodChannel('yunhugram/window');
 
-/// 防止用户短时间内连续点击图片/视频导致重复弹出多个查看器窗口或路由。
+/// 防止用户短时间内连续点击图片/视频导致重复弹出多个查看器窗口或路由；
+/// 内置超时自动恢复机制，避免异常中断时永久锁死查看器入口。
 class MediaViewerGuard {
-  static bool _busy = false;
+  static bool _launching = false;
+  static DateTime? _lockedAt;
   static DateTime? _lastLaunchAt;
-  static const _cooldown = Duration(milliseconds: 280);
+  static const _cooldown = Duration(milliseconds: 260);
+  static const _maxLaunchHold = Duration(seconds: 4);
 
-  /// 若当前已有查看器正在打开或处于防抖窗口内则返回 false。
+  /// 若当前正处于启动防抖窗口内则返回 false。
   static bool tryAcquire() {
-    if (_busy) return false;
     final now = DateTime.now();
+    if (_launching &&
+        _lockedAt != null &&
+        now.difference(_lockedAt!) < _maxLaunchHold) {
+      return false;
+    }
     if (_lastLaunchAt != null && now.difference(_lastLaunchAt!) < _cooldown) {
       return false;
     }
-    _busy = true;
+    _launching = true;
+    _lockedAt = now;
     _lastLaunchAt = now;
     return true;
   }
 
   static void release({bool clearCooldown = false}) {
-    _busy = false;
+    _launching = false;
+    _lockedAt = null;
     if (clearCooldown) _lastLaunchAt = null;
   }
 }
 
-File? _existingCachedImageFile(Uri uri) {
-  try {
-    final hash = uri.toString().hashCode.toUnsigned(32).toRadixString(16);
-    final dir = Directory(
-      '${Directory.systemTemp.path}${Platform.pathSeparator}yunhugram_cache',
-    );
-    final file = File('${dir.path}${Platform.pathSeparator}media_$hash.img');
-    if (file.existsSync() && file.lengthSync() > 0) return file;
-  } catch (_) {}
-  return null;
-}
+File? _existingCachedImageFile(Uri uri) => chatMediaCachedFileSync(uri);
 
 /// 独立媒体查看器窗口的跨进程启动数据。
 class DesktopMediaWindowPayload {
@@ -171,11 +171,9 @@ Future<String?> _cacheImageFile(Uri uri) async {
   if (uri.scheme == 'file') return uri.toFilePath();
   if (uri.scheme != 'http' && uri.scheme != 'https') return null;
   try {
-    final root = await getTemporaryDirectory();
-    final dir = Directory(
-      '${root.path}${Platform.pathSeparator}yunhugram_cache',
-    );
-    if (!await dir.exists()) await dir.create(recursive: true);
+    final hit = chatMediaCachedFileSync(uri);
+    if (hit != null) return hit.path;
+    final dir = await chatMediaCacheDirectory();
     final hash = uri.toString().hashCode.toUnsigned(32).toRadixString(16);
     final file = File('${dir.path}${Platform.pathSeparator}media_$hash.img');
     if (await file.exists() && await file.length() > 0) return file.path;
@@ -185,10 +183,30 @@ Future<String?> _cacheImageFile(Uri uri) async {
     } finally {
       transfer.close();
     }
-    return file.path;
+    return (await file.exists() && await file.length() > 0) ? file.path : null;
   } catch (_) {
     return null;
   }
+}
+
+Future<bool> _launchStandaloneMediaViewer(
+  DesktopMediaWindowPayload payload,
+) async {
+  final root = await getTemporaryDirectory();
+  final file = File(
+    '${root.path}${Platform.pathSeparator}'
+    'yh_media_${DateTime.now().microsecondsSinceEpoch}.json',
+  );
+  await file.writeAsString(jsonEncode(payload.toJson()), encoding: utf8);
+  final ok =
+      await _windowChannel.invokeMethod<bool>('openMediaViewer', file.path) ??
+      false;
+  if (!ok) {
+    try {
+      if (await file.exists()) await file.delete();
+    } catch (_) {}
+  }
+  return ok;
 }
 
 bool _isAnimatedWebpOrApng(String path) {
@@ -275,9 +293,16 @@ Future<bool> openNativeMediaViewer({
     return false;
   }
   try {
-    // 视频和动态图直接走进程内全屏半透明查看器，避免拉起新进程导致弹出延迟。
     if (videoMode) {
-      return false;
+      return await _launchStandaloneMediaViewer(
+        DesktopMediaWindowPayload(
+          media: media,
+          localeCode: strings.locale.languageCode,
+          sender: details?.sender ?? '',
+          sentAtMs: details?.sentAt.millisecondsSinceEpoch ?? 0,
+          isVideo: true,
+        ),
+      );
     }
     final entries = gallery != null && gallery.isNotEmpty
         ? gallery
@@ -291,16 +316,29 @@ Future<bool> openNativeMediaViewer({
     final safeIndex = initialIndex.clamp(0, entries.length - 1);
     final targetUri = entries[safeIndex].media.uri;
     if (targetUri == null) return false;
-    // 若点击的图片尚未落到本地磁盘缓存，立即回退到进程内查看器直接复用内存图片，杜绝等待网络下载阻塞弹出。
-    final targetFile = _existingCachedImageFile(targetUri);
+    // 优先命中缩略图阶段写入的本地共享缓存；若未命中仅下载当前点击图片，不批量阻塞整个画廊。
+    var targetFile = _existingCachedImageFile(targetUri);
     if (targetFile == null) {
-      // 后台预热缓存供下次瞬开。
-      // ignore: unawaited_futures
-      _cacheImageFile(targetUri);
+      final downloadedPath = await _cacheImageFile(targetUri);
+      if (downloadedPath != null) {
+        targetFile = File(downloadedPath);
+      }
+    }
+    if (targetFile == null || !targetFile.existsSync()) {
       return false;
     }
     if (_isAnimatedWebpOrApng(targetFile.path)) {
-      return false;
+      return await _launchStandaloneMediaViewer(
+        DesktopMediaWindowPayload(
+          media: media,
+          localeCode: strings.locale.languageCode,
+          sender: details?.sender ?? '',
+          sentAtMs: details?.sentAt.millisecondsSinceEpoch ?? 0,
+          gallery: entries,
+          initialIndex: safeIndex,
+          isVideo: false,
+        ),
+      );
     }
     final payloadItems = <Map<String, String>>[];
     var mappedIndex = 0;
@@ -317,6 +355,16 @@ Future<bool> openNativeMediaViewer({
       });
     }
     if (payloadItems.isEmpty) return false;
+    for (final delta in const [-1, 1]) {
+      final neighborIdx = safeIndex + delta;
+      if (neighborIdx >= 0 && neighborIdx < entries.length) {
+        final neighborUri = entries[neighborIdx].media.uri;
+        if (neighborUri != null && _existingCachedImageFile(neighborUri) == null) {
+          // ignore: unawaited_futures
+          _cacheImageFile(neighborUri);
+        }
+      }
+    }
     return await _windowChannel.invokeMethod<bool>('openMediaOverlay', {
           'items': payloadItems,
           'initialIndex': mappedIndex,

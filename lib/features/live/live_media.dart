@@ -7,9 +7,102 @@ import 'package:livekit_client/livekit_client.dart' as lk;
 import 'live_models.dart';
 
 const _screenShareChannel = MethodChannel('yunhugram/screen_share');
+const _liveNativeChannel = MethodChannel('yunhugram/live_native');
+
+typedef CallAudioChunkHandler =
+    void Function(Uint8List pcm, int sampleRate, int channels);
 
 /// 封装 LiveKit / WebRTC 的真实音频设备枚举、噪声抑制切换与屏幕共享推流逻辑。
 class LiveMediaBridge {
+  static CallAudioChunkHandler? _callAudioHandler;
+  static bool _nativeHandlerBound = false;
+
+  static void _ensureNativeHandler() {
+    if (_nativeHandlerBound) return;
+    _nativeHandlerBound = true;
+    _liveNativeChannel.setMethodCallHandler((call) async {
+      if (call.method == 'onCallAudioChunk') {
+        final handler = _callAudioHandler;
+        final args = call.arguments;
+        if (handler != null && args is Map) {
+          final pcm = args['pcm'];
+          final sr = (args['sampleRate'] as num?)?.toInt() ?? 48000;
+          final ch = (args['channels'] as num?)?.toInt() ?? 2;
+          if (pcm is Uint8List && pcm.isNotEmpty) {
+            handler(pcm, sr, ch);
+          }
+        }
+      }
+    });
+  }
+
+  /// Windows 下参照 OBS 逻辑解析目标窗口真实发声进程与句柄（兼容 UWP CoreWindow 与多进程应用）。
+  static Future<Map<String, dynamic>?> resolveWindowAudioTarget(
+    String hwnd,
+  ) async {
+    if (!Platform.isWindows || hwnd.isEmpty || hwnd == '0') return null;
+    try {
+      final res = await _liveNativeChannel.invokeMethod<dynamic>(
+        'resolveWindowAudioTarget',
+        {'hwnd': hwnd},
+      );
+      if (res is Map) {
+        return res.map((k, v) => MapEntry(k.toString(), v));
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  /// Windows 下启动独立 RTMP 离屏渲染与伴音桥接进程，返回供 WebRTC 采集的十进制窗口句柄。
+  static Future<String> startRtmpBridge({
+    required int port,
+    required String chatId,
+  }) async {
+    if (!Platform.isWindows || port <= 0) return '';
+    try {
+      final res = await _liveNativeChannel.invokeMethod<String>(
+        'startRtmpBridge',
+        {'port': port, 'chatId': chatId},
+      );
+      return (res ?? '').trim();
+    } catch (_) {
+      return '';
+    }
+  }
+
+  /// 停止 Windows RTMP 离屏桥接进程。
+  static Future<void> stopRtmpBridge() async {
+    if (!Platform.isWindows) return;
+    try {
+      await _liveNativeChannel.invokeMethod<void>('stopRtmpBridge');
+    } catch (_) {}
+  }
+
+  /// 启动通话本地录音所需的 Windows 进程回环音频采集。
+  static Future<bool> startCallRecordingLoopback(
+    CallAudioChunkHandler onChunk,
+  ) async {
+    if (!Platform.isWindows) return false;
+    _ensureNativeHandler();
+    _callAudioHandler = onChunk;
+    try {
+      final ok = await _liveNativeChannel.invokeMethod<bool>(
+        'startCallRecordingLoopback',
+      );
+      return ok == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// 停止通话本地录音的 Windows 进程回环音频采集。
+  static Future<void> stopCallRecordingLoopback() async {
+    _callAudioHandler = null;
+    if (!Platform.isWindows) return;
+    try {
+      await _liveNativeChannel.invokeMethod<void>('stopCallRecordingLoopback');
+    } catch (_) {}
+  }
   static bool get isDesktop =>
       Platform.isWindows || Platform.isLinux || Platform.isMacOS;
 
@@ -162,14 +255,51 @@ class LiveMediaBridge {
       }
     }
 
+    String? resolvedAudioHwnd;
+    if (Platform.isWindows &&
+        captureSystemAudio &&
+        sourceId != null &&
+        sourceId.isNotEmpty &&
+        sourceId != '0') {
+      final target = await resolveWindowAudioTarget(sourceId);
+      final candidate = (target?['resolvedHwnd'] as String?)?.trim() ?? '';
+      if (candidate.isNotEmpty &&
+          candidate != '0' &&
+          candidate != sourceId &&
+          target?['needsCustomBridge'] == true) {
+        resolvedAudioHwnd = candidate;
+      }
+    }
+
     final options = lk.ScreenShareCaptureOptions(
       sourceId: sourceId,
-      captureScreenAudio: captureSystemAudio,
+      captureScreenAudio: captureSystemAudio && resolvedAudioHwnd == null,
       maxFrameRate: 30,
     );
     try {
       // ignore: invalid_use_of_internal_member
       final stream = await lk.LocalTrack.createStream(options);
+      rtc.MediaStream? separateAudioStream;
+      if (resolvedAudioHwnd != null) {
+        try {
+          await rtc.desktopCapturer.getSources(
+            types: const [rtc.SourceType.Window],
+          );
+          final audioOpts = lk.ScreenShareCaptureOptions(
+            sourceId: resolvedAudioHwnd,
+            captureScreenAudio: true,
+            maxFrameRate: 5,
+          );
+          // ignore: invalid_use_of_internal_member
+          separateAudioStream = await lk.LocalTrack.createStream(audioOpts);
+          for (final vt in separateAudioStream.getVideoTracks()) {
+            await vt.stop();
+          }
+        } catch (_) {
+          // 某些 UWP 子窗口无法单独作为屏幕源枚举时，自动回退直接采集原窗口进程树。
+          separateAudioStream = null;
+        }
+      }
       final videoTracks = stream.getVideoTracks();
       if (videoTracks.isEmpty) {
         await stream.dispose();
@@ -183,12 +313,17 @@ class LiveMediaBridge {
         options,
       );
       lk.LocalAudioTrack? audio;
-      final audioTracks = stream.getAudioTracks();
+      final audioStream =
+          (separateAudioStream != null &&
+                  separateAudioStream.getAudioTracks().isNotEmpty)
+              ? separateAudioStream
+              : stream;
+      final audioTracks = audioStream.getAudioTracks();
       if (captureSystemAudio && audioTracks.isNotEmpty) {
         // ignore: invalid_use_of_internal_member
         audio = lk.LocalAudioTrack(
           lk.TrackSource.screenShareAudio,
-          stream,
+          audioStream,
           audioTracks.first,
           const lk.AudioCaptureOptions(
             noiseSuppression: false,
@@ -218,10 +353,13 @@ class LiveMediaBridge {
   static Future<List<rtc.DesktopCapturerSource>> listDesktopScreenSources() async {
     if (!isDesktop) return const [];
     try {
-      return await rtc.desktopCapturer.getSources(
+      final raw = await rtc.desktopCapturer.getSources(
         types: [rtc.SourceType.Screen, rtc.SourceType.Window],
         thumbnailSize: rtc.ThumbnailSize(360, 220),
       );
+      return raw
+          .where((src) => src.name.trim() != 'Yunhugram RTMP Stream')
+          .toList();
     } catch (_) {
       return const [];
     }

@@ -17,7 +17,7 @@ Future<void> showLiveSettingsDialog({
   required BuildContext context,
   required LiveCallController controller,
   required Strings strings,
-  required VoidCallback onEndCall,
+  VoidCallback? onEndCall,
 }) => showGeneralDialog<void>(
   context: context,
   barrierDismissible: true,
@@ -39,12 +39,12 @@ class _LiveSettingsDialog extends StatefulWidget {
   const _LiveSettingsDialog({
     required this.controller,
     required this.strings,
-    required this.onEndCall,
+    this.onEndCall,
   });
 
   final LiveCallController controller;
   final Strings strings;
-  final VoidCallback onEndCall;
+  final VoidCallback? onEndCall;
 
   @override
   State<_LiveSettingsDialog> createState() => _LiveSettingsDialogState();
@@ -251,29 +251,30 @@ class _LiveSettingsDialogState extends State<_LiveSettingsDialog> {
                               : const SizedBox.shrink(),
                         ),
                         const SizedBox(height: 18),
-                        Align(
-                          alignment: AlignmentDirectional.centerStart,
-                          child: TgButton(
-                            label: s('liveEndVideoChat'),
-                            radius: 6,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 4,
-                              vertical: 6,
-                            ),
-                            onPressed: () {
-                              Navigator.pop(context);
-                              widget.onEndCall();
-                            },
-                            child: Text(
-                              s('liveEndVideoChat'),
-                              style: Tg.text(
-                                14,
-                                color: danger,
-                                weight: FontWeight.w500,
+                        if (widget.controller.isRoomOwner && widget.onEndCall != null)
+                          Align(
+                            alignment: AlignmentDirectional.centerStart,
+                            child: TgButton(
+                              label: s('liveEndVideoChat'),
+                              radius: 6,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 4,
+                                vertical: 6,
+                              ),
+                              onPressed: () {
+                                Navigator.pop(context);
+                                widget.onEndCall?.call();
+                              },
+                              child: Text(
+                                s('liveEndVideoChat'),
+                                style: Tg.text(
+                                  14,
+                                  color: danger,
+                                  weight: FontWeight.w500,
+                                ),
                               ),
                             ),
                           ),
-                        ),
                         const SizedBox(height: 10),
                         Align(
                           alignment: AlignmentDirectional.centerEnd,

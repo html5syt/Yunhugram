@@ -47,6 +47,8 @@ impl Engine {
             self.token.clone(),
             self.config.device_id.clone(),
             self.config.platform.clone(),
+            self.config.cache_dir.clone(),
+            self.anti_recall.clone(),
             self.generation,
             self.retry.register(self.generation),
             self.timeouts.clone(),

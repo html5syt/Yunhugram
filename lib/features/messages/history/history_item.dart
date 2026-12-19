@@ -38,7 +38,7 @@ extension _MessageHistoryItem on MessageHistoryState {
                           final message = rows.messageAt(row);
                           if (!message.recalled && message.call != null) {
                             final call = message.call!;
-                            return CallMessageBubble(
+                            final callBubble = CallMessageBubble(
                               key: row.key,
                               message: message,
                               call: call,
@@ -47,6 +47,30 @@ extension _MessageHistoryItem on MessageHistoryState {
                               group: group,
                               onJoin: () => widget.onJoinCall?.call(call),
                             );
+                            if (!desktop && group && !message.outgoing) {
+                              return Stack(
+                                key: row.key,
+                                children: [
+                                  callBubble,
+                                  PositionedDirectional(
+                                    start: 6,
+                                    bottom: 4,
+                                    child: GestureDetector(
+                                      onTap: widget.onTapAvatar == null
+                                          ? null
+                                          : () => widget.onTapAvatar!(message),
+                                      child: TgAvatar(
+                                        id: message.senderId,
+                                        name: message.sender,
+                                        url: message.senderAvatar,
+                                        size: 36,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              );
+                            }
+                            return callBubble;
                           }
                           final roleBadge =
                               group && !message.outgoing && !message.recalled

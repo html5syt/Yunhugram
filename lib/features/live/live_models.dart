@@ -213,6 +213,7 @@ class RtmpServerStatus {
     this.bindIp = '127.0.0.1',
     this.requestedPort = 0,
     this.boundPort = 0,
+    this.bridgePort = 0,
     this.portAdjusted = false,
     this.portNotice = '',
     this.bitrateKbps = 2500,
@@ -222,7 +223,7 @@ class RtmpServerStatus {
 
   final bool running, portAdjusted;
   final String bindIp, portNotice;
-  final int requestedPort, boundPort, bitrateKbps, activeCallCount;
+  final int requestedPort, boundPort, bridgePort, bitrateKbps, activeCallCount;
   final List<RtmpRoomStatus> rooms;
 
   RtmpRoomStatus? roomFor(String chatId) {
@@ -238,6 +239,7 @@ class RtmpServerStatus {
         bindIp: (map['bindIp'] as String?) ?? '127.0.0.1',
         requestedPort: (map['requestedPort'] as num?)?.toInt() ?? 0,
         boundPort: (map['boundPort'] as num?)?.toInt() ?? 0,
+        bridgePort: (map['bridgePort'] as num?)?.toInt() ?? 0,
         portAdjusted: map['portAdjusted'] == true,
         portNotice: (map['portNotice'] as String?) ?? '',
         bitrateKbps: (map['bitrateKbps'] as num?)?.toInt() ?? 2500,

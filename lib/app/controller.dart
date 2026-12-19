@@ -200,6 +200,7 @@ class AppController extends ChangeNotifier {
         if (!detachedWindow) {
           unawaited(_syncNetworkTimeouts(preferences));
         }
+        unawaited(_syncAntiRecall(preferences));
         await _restoreSaved();
         _publishDetachedSnapshot();
       } on ClientError catch (e) {
@@ -372,9 +373,11 @@ class AppController extends ChangeNotifier {
     final timeoutsChanged =
         next.connectTimeoutSec != preferences.connectTimeoutSec ||
         next.keepaliveTimeoutSec != preferences.keepaliveTimeoutSec;
+    final antiRecallChanged = next.antiRecall != preferences.antiRecall;
     preferences = next;
     _notify();
     if (timeoutsChanged) unawaited(_syncNetworkTimeouts(next));
+    if (antiRecallChanged) unawaited(_syncAntiRecall(next));
     try {
       await credentials.savePreferences(jsonEncode(exportPreferencesJson()));
     } catch (_) {
@@ -484,6 +487,16 @@ class AppController extends ChangeNotifier {
   }
 
   /// 清空本机聊天记录中全部已撤回消息，并返回清理条数。
+  Future<void> _syncAntiRecall(TgPreferencesData prefs) async {
+    final active = client;
+    if (active == null) return;
+    try {
+      await active.request('setAntiRecall', {'enabled': prefs.antiRecall});
+    } catch (_) {
+      // 尚未登录或测试替身不支持时跳过。
+    }
+  }
+
   static final ValueNotifier<int> recalledPurgeVersion = ValueNotifier<int>(0);
 
   Future<int> purgeRecalledMessages() async {

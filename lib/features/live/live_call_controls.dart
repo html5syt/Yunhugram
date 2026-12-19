@@ -9,6 +9,7 @@ import '../../ui/theme/theme.dart';
 import '../../ui/theme/window_chrome.dart';
 import 'live_controller.dart';
 import 'live_icons.dart';
+import 'live_record_dialog.dart';
 
 /// 对照 Telegram Desktop `image-3.png` / `image-4.png` 的独立通话窗口顶栏：
 /// 左侧 `⋮` 菜单，中间标题与人数/时长，右侧成员侧栏切换、窗口置顶（Pin）与标准窗口控制按钮。
@@ -21,6 +22,7 @@ class LiveDesktopTitleBar extends StatelessWidget {
     required this.showSidebarToggle,
     required this.sidebarOpen,
     required this.detachedWindow,
+    this.recording = false,
     required this.onMenu,
     required this.onTogglePin,
     required this.onToggleSidebar,
@@ -35,6 +37,7 @@ class LiveDesktopTitleBar extends StatelessWidget {
   final bool showSidebarToggle;
   final bool sidebarOpen;
   final bool detachedWindow;
+  final bool recording;
   final ValueChanged<BuildContext> onMenu;
   final VoidCallback onTogglePin;
   final VoidCallback onToggleSidebar;
@@ -70,15 +73,27 @@ class LiveDesktopTitleBar extends StatelessWidget {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Tg.text(
-                      15,
-                      color: const Color(0xffffffff),
-                      weight: FontWeight.w600,
-                    ),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Flexible(
+                        child: Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Tg.text(
+                            15,
+                            color: const Color(0xffffffff),
+                            weight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      if (recording) ...[
+                        const SizedBox(width: 7),
+                        const LiveRecordingDot(size: 8),
+                      ],
+                    ],
                   ),
                   const SizedBox(height: 1),
                   Text(
@@ -705,11 +720,12 @@ Future<String?> showMobileLiveMenu({
                       margin: const EdgeInsets.symmetric(vertical: 4),
                       color: const Color(0x1fffffff),
                     ),
-                    _MobileMenuRow(
-                      icon: LiveVectorIconKind.chatBubble,
-                      title: s('liveEditTitle'),
-                      onTap: () => Navigator.pop(dialogCtx, 'title'),
-                    ),
+                    if (controller.isRoomOwner)
+                      _MobileMenuRow(
+                        icon: LiveVectorIconKind.chatBubble,
+                        title: s('liveEditTitle'),
+                        onTap: () => Navigator.pop(dialogCtx, 'title'),
+                      ),
                     _MobileMenuRow(
                       icon: LiveVectorIconKind.screenShare,
                       title: s('liveShareScreen'),
@@ -729,12 +745,13 @@ Future<String?> showMobileLiveMenu({
                       title: s('liveStreamOtherApps'),
                       onTap: () => Navigator.pop(dialogCtx, 'rtmp'),
                     ),
-                    _MobileMenuRow(
-                      icon: LiveVectorIconKind.hangUp,
-                      title: s('liveEndVideoChat'),
-                      destructive: true,
-                      onTap: () => Navigator.pop(dialogCtx, 'end'),
-                    ),
+                    if (controller.isRoomOwner)
+                      _MobileMenuRow(
+                        icon: LiveVectorIconKind.hangUp,
+                        title: s('liveEndVideoChat'),
+                        destructive: true,
+                        onTap: () => Navigator.pop(dialogCtx, 'end'),
+                      ),
                   ],
                 ),
               ),

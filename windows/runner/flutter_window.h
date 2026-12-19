@@ -16,6 +16,12 @@
 #include "notification_windows.h"
 #include "system_tray.h"
 #include "win32_window.h"
+#include <deque>
+#include <mutex>
+#include <vector>
+
+#include "rtmp_bridge.h"
+#include "window_audio_capture.h"
 #include "windows_audio_capture.h"
 #include "windows_camera.h"
 
@@ -41,6 +47,8 @@ class FlutterWindow : public Win32Window {
   bool SpawnSecondaryWindow(const std::wstring& flag,
                             const std::string& payload);
   void RegisterAudioChannel();
+  void RegisterLiveNativeChannel();
+  void DrainCallAudioChunks();
   void RegisterCameraChannel();
   void RegisterTrayAndNotificationChannels();
   void RegisterFileDropTarget();
@@ -63,10 +71,21 @@ class FlutterWindow : public Win32Window {
       camera_channel_;
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
       deep_link_channel_;
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
+      live_native_channel_;
   SystemTrayManager tray_;
   DesktopNotificationManager notifications_;
   DesktopMediaOverlay media_overlay_;
   WindowsAudioCapture audio_capture_;
+  RtmpBridgeManager rtmp_bridge_;
+  WindowsLoopbackCapture call_loopback_;
+  struct PendingAudioChunk {
+    std::vector<uint8_t> pcm_bytes;
+    uint32_t sample_rate = 48000;
+    uint16_t channels = 2;
+  };
+  std::mutex call_audio_mutex_;
+  std::deque<PendingAudioChunk> call_audio_queue_;
   WindowsCameraCapture camera_capture_;
   bool is_maximized_ = false;
   bool is_fullscreen_ = false;

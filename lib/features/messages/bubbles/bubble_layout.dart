@@ -275,8 +275,11 @@ BubbleLayout measureAndroidBubble(
     ),
   );
   final x = data.outgoing
-      ? math.max(0.0, width - bubbleWidth - 8.0)
-      : math.min(8.0 + groupAvatarInset, math.max(0.0, width - bubbleWidth));
+      ? math.max(0.0, width - bubbleWidth - 12.0)
+      : math.min(
+          (groupAvatarInset > 0 ? 8.0 + groupAvatarInset : 12.0),
+          math.max(0.0, width - bubbleWidth),
+        );
   final y = data.joinAbove ? 1.0 : 3.0;
   final quoteY = y + topPad + (hasSender ? sender.height + 4 : 0);
   final textY = quoteY + (hasQuote ? quoteHeight + 5 : 0);

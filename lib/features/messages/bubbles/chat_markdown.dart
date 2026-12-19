@@ -18,6 +18,9 @@ import 'bubble_markdown.dart';
 import 'chat_html.dart';
 import 'chat_html_view.dart';
 import '../../../ui/toast.dart';
+import '../attachment_kind.dart';
+import '../media/page.dart';
+import '../media/photo.dart';
 
 List<md.Node> _parse(String source) => md.Document(
   extensionSet: md.ExtensionSet.gitHubFlavored,
@@ -271,14 +274,81 @@ class _DocumentBlockState extends State<_DocumentBlock> {
     );
   }
 
-  TextSpan _span(
+  static final _inlineHtmlImgPattern = RegExp(
+    r"""<img\b[^>]*?\bsrc\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))[^>]*>""",
+    caseSensitive: false,
+  );
+  static final _inlineHtmlAltPattern = RegExp(
+    r"""\balt\s*=\s*(?:"([^"]*)"|'([^']*)')""",
+    caseSensitive: false,
+  );
+
+  Uri? _resolveImageUri(String? raw) {
+    if (raw == null) return null;
+    final cleaned = raw.trim().replaceAll('&amp;', '&');
+    if (cleaned.isEmpty) return null;
+    return parseChatLinkHref(cleaned) ?? ChatAttachmentKind.image.resolve(cleaned);
+  }
+
+  InlineSpan _buildImageSpan(
+    String? rawSrc,
+    String alt,
+    TgPalette p,
+    TapGestureRecognizer? tap,
+  ) {
+    final uri = _resolveImageUri(rawSrc);
+    if (uri == null) {
+      return TextSpan(text: alt.isNotEmpty ? alt : '[??]', recognizer: tap);
+    }
+    return WidgetSpan(
+      alignment: PlaceholderAlignment.middle,
+      child: _MarkdownInlineImage(
+        uri: uri,
+        alt: alt,
+        strings: widget.strings,
+        palette: p,
+      ),
+    );
+  }
+
+  InlineSpan _textWithInlineImages(
+    String text,
+    TgPalette p,
+    TapGestureRecognizer? tap,
+  ) {
+    if (!text.contains('<img') && !text.contains('<IMG')) {
+      return TextSpan(text: text, recognizer: tap);
+    }
+    final matches = _inlineHtmlImgPattern.allMatches(text).toList(growable: false);
+    if (matches.isEmpty) {
+      return TextSpan(text: text, recognizer: tap);
+    }
+    final parts = <InlineSpan>[];
+    var cursor = 0;
+    for (final m in matches) {
+      if (m.start > cursor) {
+        parts.add(TextSpan(text: text.substring(cursor, m.start), recognizer: tap));
+      }
+      final src = m.group(1) ?? m.group(2) ?? m.group(3);
+      final altMatch = _inlineHtmlAltPattern.firstMatch(m.group(0) ?? '');
+      final alt = altMatch?.group(1) ?? altMatch?.group(2) ?? '';
+      parts.add(_buildImageSpan(src, alt, p, tap));
+      cursor = m.end;
+    }
+    if (cursor < text.length) {
+      parts.add(TextSpan(text: text.substring(cursor), recognizer: tap));
+    }
+    return TextSpan(children: parts);
+  }
+
+  InlineSpan _span(
     md.Node node,
     TgPalette p, [
     TapGestureRecognizer? tap,
     int depth = 0,
   ]) {
     if (node is! md.Element || depth >= 32) {
-      return TextSpan(text: node.textContent, recognizer: tap);
+      return _textWithInlineImages(node.textContent, p, tap);
     }
     final children = node.children ?? const [];
     final level = node.tag.length == 2 && node.tag.startsWith('h')
@@ -293,16 +363,34 @@ class _DocumentBlockState extends State<_DocumentBlock> {
       );
     }
     if (node.tag == 'br') return const TextSpan(text: '\n');
-    if (node.tag == 'img') return TextSpan(text: node.attributes['alt'] ?? '', recognizer: tap);
+    if (node.tag == 'img') {
+      return _buildImageSpan(
+        node.attributes['src'],
+        node.attributes['alt'] ?? '',
+        p,
+        tap,
+      );
+    }
     if (node.tag == 'hr') {
       return TextSpan(
-        text: '────────',
+        text: '????????',
         style: TextStyle(color: p.secondaryText),
+      );
+    }
+    if (node.tag == 'tr') {
+      return TextSpan(
+        children: [
+          for (var i = 0; i < children.length; i++) ...[
+            if (i > 0) TextSpan(text: '  |  ', style: TextStyle(color: p.secondaryText)),
+            _span(children[i], p, tap, depth + 1),
+          ],
+          const TextSpan(text: '\n'),
+        ],
       );
     }
     final link = node.tag == 'a' ? _link(node.attributes['href']) : tap;
     final style = switch (node.tag) {
-      'strong' => const TextStyle(fontWeight: FontWeight.w700),
+      'strong' || 'th' => const TextStyle(fontWeight: FontWeight.w700),
       'em' => const TextStyle(fontStyle: FontStyle.italic),
       'del' => const TextStyle(decoration: TextDecoration.lineThrough),
       'code' || 'pre' => TextStyle(
@@ -325,13 +413,14 @@ class _DocumentBlockState extends State<_DocumentBlock> {
     final spans = <InlineSpan>[
       for (var i = 0; i < children.length; i++) ...[
         if (i > 0 && separate) const TextSpan(text: '\n'),
-        if (list) TextSpan(text: node.tag == 'ol' ? '${start + i}. ' : '• '),
+        if (list) TextSpan(text: node.tag == 'ol' ? '${start + i}. ' : '? '),
         _span(children[i], p, link, depth + 1),
       ],
     ];
     if (node.tag == 'a' && link != null) {
-      final hasText = TextSpan(children: spans).toPlainText().trim().isNotEmpty;
-      if (!hasText) {
+      final hasVisual = spans.any((s) => s is WidgetSpan) ||
+          TextSpan(children: spans).toPlainText().trim().isNotEmpty;
+      if (!hasVisual) {
         final fallback =
             (node.attributes['title'] ?? node.attributes['href'] ?? '').trim();
         if (fallback.isNotEmpty) {
@@ -364,6 +453,82 @@ class _DocumentBlockState extends State<_DocumentBlock> {
             TextSpan(
               style: Tg.text(16, color: p.primaryText),
               children: [_span(widget.block, p)],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Markdown ???????????????????????????????????
+class _MarkdownInlineImage extends StatelessWidget {
+  const _MarkdownInlineImage({
+    required this.uri,
+    required this.alt,
+    required this.strings,
+    required this.palette,
+  });
+
+  final Uri uri;
+  final String alt;
+  final Strings strings;
+  final TgPalette palette;
+
+  @override
+  Widget build(BuildContext context) {
+    final media = (
+      kind: ChatAttachmentKind.image,
+      seconds: 0,
+      bytes: 0,
+      uri: uri,
+      aspect: null,
+      name: alt,
+    );
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          onTap: () => openChatMedia(context, strings, media),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 560, maxHeight: 420),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(10),
+              child: Image(
+                image: ChatPhoto(uri),
+                fit: BoxFit.contain,
+                frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
+                  if (wasSynchronouslyLoaded || frame != null) return child;
+                  return Container(
+                    width: 220,
+                    height: 140,
+                    color: palette.groupedSurface,
+                    alignment: Alignment.center,
+                    child: Text(
+                      strings('loading'),
+                      style: Tg.text(13, color: palette.secondaryText),
+                    ),
+                  );
+                },
+                errorBuilder: (_, _, _) => Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    color: palette.groupedSurface,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: palette.divider, width: 0.75),
+                  ),
+                  child: Text(
+                    alt.isNotEmpty && alt.toLowerCase() != 'image'
+                        ? '[??: $alt]'
+                        : '[??????]',
+                    style: Tg.text(13, color: palette.secondaryText),
+                  ),
+                ),
+              ),
             ),
           ),
         ),

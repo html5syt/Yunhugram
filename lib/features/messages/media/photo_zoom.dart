@@ -33,10 +33,16 @@ class _ChatPhotoZoomState extends State<ChatPhotoZoom>
   static const _max = 3.0;
   final _photo = GlobalKey();
   final _pose = ValueNotifier<_Pose>(_rest);
-  late final _animation = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 250),
-  )..addListener(_step);
+  late final AnimationController _animation;
+
+  @override
+  void initState() {
+    super.initState();
+    _animation = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 250),
+    )..addListener(_step);
+  }
   _Pose _from = _rest, _to = _rest, _start = _rest;
   Offset _focal = Offset.zero, _tap = Offset.zero;
   var _pinching = false;

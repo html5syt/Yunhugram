@@ -313,10 +313,12 @@ void main() {
     client.calls.clear();
 
     ctrl.handleRemoteDisconnectForTest(lk.DisconnectReason.duplicateIdentity);
-    expect(ctrl.state, LiveConnectionState.ended);
+    expect(ctrl.kickedDuplicate, isTrue);
     expect(ctrl.exitNoticeKey, 'liveKickedDuplicate');
     expect(client.calls.contains('hangUpLiveRoom'), isFalse);
     expect(client.calls.contains('closeLiveRoom'), isFalse);
+    ctrl.dismissAfterKick();
+    expect(ctrl.state, LiveConnectionState.ended);
     ctrl.dispose();
   });
 

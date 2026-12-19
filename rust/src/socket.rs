@@ -1,5 +1,5 @@
 //! 云湖 WebSocket 登录、连接保活与自动重连；更新通过共享队列返回 Dart。
-use crate::{network::WS_URL, protocol::{MsgInput, WsWrapper}};
+use crate::{message_history, network::WS_URL, protocol::{MsgInput, WsPushMessage, WsWrapper}};
 use futures_util::{SinkExt, StreamExt};
 use prost::Message;
 use serde_json::{Value, json};
@@ -7,7 +7,7 @@ use std::{
     collections::VecDeque,
     sync::{
         Arc, Mutex,
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
@@ -152,13 +152,15 @@ pub fn start(
     token: String,
     device: String,
     platform: String,
+    cache_dir: String,
+    anti_recall: Arc<AtomicBool>,
     generation: u64,
     retry: Arc<Notify>,
     timeouts: Timeouts,
 ) -> Connection {
     let (outgoing, rx) = mpsc::unbounded_channel();
     let task = tokio::spawn(run(
-        queue, user_id, token, device, platform, generation, retry, timeouts, rx,
+        queue, user_id, token, device, platform, cache_dir, anti_recall, generation, retry, timeouts, rx,
     ));
     Connection { task, outgoing }
 }
@@ -169,6 +171,8 @@ async fn run(
     token: String,
     device: String,
     platform: String,
+    cache_dir: String,
+    anti_recall: Arc<AtomicBool>,
     generation: u64,
     retry: Arc<Notify>,
     timeouts: Timeouts,
@@ -220,8 +224,8 @@ async fn run(
                                     last = tokio::time::Instant::now();
                                     if let Ok(wrapper) = WsWrapper::decode(bytes.as_ref()) {
                                         let cmd = wrapper.info.map(|i| i.cmd);
-                                        if cmd.as_deref() == Some("draft_input") {
-                                            if let Some(any) = wrapper.data {
+                                        if let (Some(cmd_str), Some(any)) = (cmd.as_deref(), wrapper.data) {
+                                            if cmd_str == "draft_input" {
                                                 if let Ok(draft) = MsgInput::decode(any.value.as_slice()) {
                                                     publish(
                                                         &queue,
@@ -232,6 +236,28 @@ async fn run(
                                                             "generation": generation,
                                                         }),
                                                     );
+                                                }
+                                            } else if matches!(
+                                                cmd_str,
+                                                "push_message"
+                                                    | "edit_message"
+                                                    | "recall_message"
+                                                    | "blocked_message"
+                                            ) {
+                                                if let Ok(push) = WsPushMessage::decode(any.value.as_slice()) {
+                                                    let dir = cache_dir.clone();
+                                                    let uid = user_id.clone();
+                                                    let cmd_owned = cmd_str.to_owned();
+                                                    let keep = anti_recall.load(Ordering::Relaxed);
+                                                    tokio::task::spawn_blocking(move || {
+                                                        let _ = message_history::record_ws_push_message(
+                                                            &dir,
+                                                            &uid,
+                                                            &cmd_owned,
+                                                            &push,
+                                                            keep,
+                                                        );
+                                                    });
                                                 }
                                             }
                                         }

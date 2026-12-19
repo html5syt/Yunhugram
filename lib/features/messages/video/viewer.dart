@@ -35,14 +35,25 @@ Future<void> openChatVideo(
     await openChatMedia(context, s, media, details: details);
     return;
   }
+  final uri = media.uri;
+  if (uri == null) return;
   if (!MediaViewerGuard.tryAcquire()) return;
+  var openedNative = false;
   try {
-    final uri = media.uri!;
     final desktop = tgIsDesktopLayout(context);
     final reduced = MediaQuery.disableAnimationsOf(context);
     final duration = Duration(milliseconds: reduced ? 0 : 140);
     final navigator = Navigator.of(context, rootNavigator: true);
     final theme = InheritedTheme.capture(from: context, to: navigator.context);
+    if (desktop) {
+      openedNative = await openNativeMediaViewer(
+        media: media,
+        strings: s,
+        details: details,
+        isVideo: true,
+      );
+      if (openedNative || !context.mounted) return;
+    }
     await navigator.push<void>(
       PageRouteBuilder(
         opaque: !desktop,
@@ -55,7 +66,7 @@ Future<void> openChatVideo(
       ),
     );
   } finally {
-    MediaViewerGuard.release(clearCooldown: true);
+    MediaViewerGuard.release(clearCooldown: !openedNative);
   }
 }
 
@@ -94,10 +105,12 @@ class _VideoPage extends StatefulWidget {
 class _VideoPageState extends State<_VideoPage> {
   static const _autoHideDelay = Duration(milliseconds: 1100);
 
-  late final _player = VideoPlayerController.networkUrl(
-    widget.uri,
-    httpHeaders: chatMediaHeaders,
-  );
+  late final _player = widget.uri.scheme == 'file'
+      ? VideoPlayerController.file(File.fromUri(widget.uri))
+      : VideoPlayerController.networkUrl(
+          widget.uri,
+          httpHeaders: chatMediaHeaders,
+        );
   bool _ready = false, _failed = false, _controls = true, _saving = false;
   Timer? _hideTimer;
   ChatMediaTransfer? _transfer;
