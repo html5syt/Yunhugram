@@ -7,8 +7,12 @@ import 'package:path_provider/path_provider.dart';
 class AccountInstanceLock {
   AccountInstanceLock({Directory? directory}) : _overrideDir = directory;
 
+  // POSIX 的 fcntl 锁按进程而非文件描述符生效；同进程内辅以路径集合，避免二次打开误判或误释放。
+  static final Set<String> _inProcessHeld = <String>{};
+
   final Directory? _overrideDir;
   String? _heldAccountId;
+  String? _heldLockPath;
   RandomAccessFile? _heldFile;
 
   String? get heldAccountId => _heldAccountId;
@@ -29,15 +33,18 @@ class AccountInstanceLock {
   String _safeName(String accountId) =>
       accountId.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
 
-  /// 尝试独占指定账号锁；若已被另一运行中实例持有，返回 false 且不释放当前已持有的锁。
+  /// 尝试独占指定账号锁；若已被另一运行中窗口持有，返回 false 且不释放当前已持有的锁。
   Future<bool> tryAcquire(String accountId) async {
     if (accountId.isEmpty) return true;
     if (_heldAccountId == accountId && _heldFile != null) return true;
     final dir = await _lockDir();
     if (dir == null) return true;
-    final file = File(
-      '${dir.path}${Platform.pathSeparator}account_${_safeName(accountId)}.lock',
-    );
+    final lockPath =
+        '${dir.path}${Platform.pathSeparator}account_${_safeName(accountId)}.lock';
+    if (_inProcessHeld.contains(lockPath)) {
+      return false;
+    }
+    final file = File(lockPath);
     RandomAccessFile? raf;
     try {
       raf = await file.open(mode: FileMode.write);
@@ -60,7 +67,9 @@ class AccountInstanceLock {
     // 新账号锁获取成功后再释放旧锁，切换失败时不会丢失当前会话锁。
     await release();
     _heldAccountId = accountId;
+    _heldLockPath = lockPath;
     _heldFile = raf;
+    _inProcessHeld.add(lockPath);
     return true;
   }
 
@@ -69,9 +78,10 @@ class AccountInstanceLock {
     if (accountId.isEmpty || _heldAccountId == accountId) return false;
     final dir = await _lockDir();
     if (dir == null) return false;
-    final file = File(
-      '${dir.path}${Platform.pathSeparator}account_${_safeName(accountId)}.lock',
-    );
+    final lockPath =
+        '${dir.path}${Platform.pathSeparator}account_${_safeName(accountId)}.lock';
+    if (_inProcessHeld.contains(lockPath)) return true;
+    final file = File(lockPath);
     if (!await file.exists()) return false;
     RandomAccessFile? raf;
     try {
@@ -95,8 +105,13 @@ class AccountInstanceLock {
 
   Future<void> release() async {
     final raf = _heldFile;
+    final lockPath = _heldLockPath;
     _heldFile = null;
+    _heldLockPath = null;
     _heldAccountId = null;
+    if (lockPath != null) {
+      _inProcessHeld.remove(lockPath);
+    }
     if (raf == null) return;
     try {
       await raf.unlock();
