@@ -85,7 +85,22 @@ class NotificationService {
     }
   }
 
-  /// 申请 Android 麦克风或媒体存储等运行时权限。
+  /// 查询 Android 指定运行时权限（如相机、麦克风、媒体、通话）是否已授权。
+  Future<bool> hasRuntimePermission(String kind) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return true;
+    try {
+      return await _channel.invokeMethod<bool>('hasRuntimePermission', {
+            'kind': kind,
+          }) ??
+          false;
+    } on MissingPluginException {
+      return true;
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  /// 申请 Android 相机、麦克风、通话或媒体读取等运行时权限。
   Future<bool> requestRuntimePermission(String kind) async {
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return true;
     try {
@@ -106,6 +121,32 @@ class NotificationService {
     try {
       await _channel.invokeMethod<void>('openNotificationSettings');
     } catch (_) {}
+  }
+
+  /// 跳转到系统应用详情与权限设置页。
+  Future<void> openAppSettings() async {
+    if (kIsWeb) return;
+    try {
+      await _channel.invokeMethod<void>('openAppSettings');
+    } catch (_) {}
+  }
+
+  /// 读取 Android 应用专属目录（当 path_provider 插件通道不可用时作为直接原生读取方式）。
+  Future<Map<String, String>?> resolveAndroidDirectories() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return null;
+    try {
+      final raw = await _channel.invokeMapMethod<String, dynamic>(
+        'appDirectories',
+      );
+      if (raw == null) return null;
+      return {
+        for (final entry in raw.entries)
+          if (entry.value is String && (entry.value as String).isNotEmpty)
+            entry.key: entry.value as String,
+      };
+    } catch (_) {
+      return null;
+    }
   }
 
   /// 播放自定义提示音或内置 Telegram 默认提示音。

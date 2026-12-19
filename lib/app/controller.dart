@@ -8,6 +8,7 @@ import 'instance_lock.dart';
 import '../core/client.dart';
 import '../core/connection_status.dart';
 import '../core/credentials.dart';
+import '../core/notifications.dart';
 import '../ui/theme/preferences.dart';
 import '../ui/theme/theme.dart';
 
@@ -151,36 +152,39 @@ class AppController extends ChangeNotifier {
             _core == null && (_cacheDir == null || _cacheDir!.isEmpty);
         final needDeviceId =
             _core == null && (_deviceId == null || _deviceId!.isEmpty);
+        // 首次启动时先完成一项安全存储读取，避免 Android 密钥库首次初始化被多项同时读取打断。
+        final savedLanguage = !skipSettingsReads
+            ? await credentials.readLanguage()
+            : null;
         final results = await Future.wait<Object?>([
-          if (!skipSettingsReads) credentials.readLanguage() else Future.value(null),
           if (!skipSettingsReads) credentials.readTheme() else Future.value(null),
           if (!skipSettingsReads) credentials.readThemeStyle() else Future.value(null),
           if (!skipSettingsReads) credentials.readAccent() else Future.value(null),
           if (!skipSettingsReads) credentials.readPreferences() else Future.value(null),
-          if (needCacheDir) getApplicationSupportDirectory() else Future.value(null),
+          if (needCacheDir) _resolveSupportDirectory() else Future.value(null),
           if (needDeviceId) credentials.deviceId() else Future.value(null),
           if (_vault == null) credentials.readAccounts() else Future.value(_vault),
         ]);
         if (_disposed) return;
         if (!skipSettingsReads) {
-          locale = Locale((results[0] as String?) ?? locale.languageCode);
-          final savedTheme = results[1] as String?;
+          locale = Locale(savedLanguage ?? locale.languageCode);
+          final savedTheme = results[0] as String?;
           theme = AppTheme.values.asNameMap()[savedTheme] ?? theme;
-          final savedStyle = results[2] as String?;
+          final savedStyle = results[1] as String?;
           themeStyle = TgThemeStyle.values.asNameMap()[savedStyle] ?? themeStyle;
-          final savedAccent = results[3] as String?;
+          final savedAccent = results[2] as String?;
           accent = TgAccent.values.asNameMap()[savedAccent] ?? accent;
-          preferences = _decodePreferences(results[4] as String?);
+          preferences = _decodePreferences(results[3] as String?);
         }
         if (_core == null) {
           final cacheDir =
               (_cacheDir != null && _cacheDir!.isNotEmpty)
               ? _cacheDir!
-              : (results[5]! as Directory).path;
+              : (results[4]! as Directory).path;
           final baseDevice =
               (_deviceId != null && _deviceId!.isNotEmpty)
               ? _deviceId!
-              : (results[6]! as String);
+              : (results[5]! as String);
           _cacheDir = cacheDir;
           _deviceId = baseDevice;
           final device = detachedWindow ? '${baseDevice}_win_$pid' : baseDevice;
@@ -196,7 +200,7 @@ class AppController extends ChangeNotifier {
           }
           client = core;
         }
-        _vault ??= results[7] as AccountVault?;
+        _vault ??= results[6] as AccountVault?;
         if (!detachedWindow) {
           unawaited(_syncNetworkTimeouts(preferences));
         }
@@ -206,11 +210,28 @@ class AppController extends ChangeNotifier {
       } on ClientError catch (e) {
         phase = AppPhase.error;
         error = e.message;
-      } catch (_) {
+      } catch (e) {
         phase = AppPhase.error;
-        error = '无法读取此设备的安全存储或应用目录，请检查权限后重试';
+        error = '无法读取此设备的安全存储或应用目录，请重试（$e）';
       }
     });
+  }
+
+
+  Future<Directory> _resolveSupportDirectory() async {
+    try {
+      return await getApplicationSupportDirectory();
+    } catch (_) {
+      final androidDirs =
+          await NotificationService.instance.resolveAndroidDirectories();
+      final support = androidDirs?['support'] ?? androidDirs?['cache'];
+      if (support != null && support.isNotEmpty) {
+        final dir = Directory(support);
+        if (!await dir.exists()) await dir.create(recursive: true);
+        return dir;
+      }
+      rethrow;
+    }
   }
 
   Future<void> authenticated(Map<String, dynamic> response) async {

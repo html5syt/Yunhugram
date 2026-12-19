@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
+import '../../core/notifications.dart';
 import '../../l10n/strings.dart';
 import '../../ui/button.dart';
 import '../../ui/theme/theme.dart';
@@ -35,6 +36,7 @@ class _ShareScanCameraState extends State<ShareScanCamera> {
   late final AppLifecycleListener _lifecycle;
   Future<void> _pending = Future.value();
   bool _closed = false;
+  bool _permissionDenied = false;
 
   @override
   void initState() {
@@ -60,6 +62,16 @@ class _ShareScanCameraState extends State<ShareScanCamera> {
           if (widget.active &&
               (state == null || state == AppLifecycleState.resumed)) {
             if (!_camera.value.isRunning && _camera.value.error == null) {
+              final granted = await NotificationService.instance
+                  .requestRuntimePermission('camera');
+              if (_closed) return;
+              if (!granted) {
+                if (mounted) setState(() => _permissionDenied = true);
+                return;
+              }
+              if (mounted && _permissionDenied) {
+                setState(() => _permissionDenied = false);
+              }
               await _camera.start();
             }
           } else if (_camera.value.isRunning) {
@@ -103,21 +115,58 @@ class _ShareScanCameraState extends State<ShareScanCamera> {
           MobileScanner(
             controller: _camera,
             scanWindow: frame,
-            placeholderBuilder: (_) => const SizedBox.shrink(),
-            errorBuilder: (context, error) => Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Text(
-                  widget.strings(
-                    error.errorCode == MobileScannerErrorCode.permissionDenied
-                        ? 'scanPermission'
-                        : 'scanCameraUnavailable',
+            placeholderBuilder: (_) => _permissionDenied
+                ? Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            widget.strings('scanPermission'),
+                            style: Tg.text(16, color: const Color(0xffffffff)),
+                            textAlign: TextAlign.center,
+                          ),
+                          const SizedBox(height: 16),
+                          TgTextButton(
+                            widget.strings('galleryManageAccess'),
+                            onPressed:
+                                NotificationService.instance.openAppSettings,
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
+                : const SizedBox.shrink(),
+            errorBuilder: (context, error) {
+              final denied =
+                  _permissionDenied ||
+                  error.errorCode == MobileScannerErrorCode.permissionDenied;
+              return Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        widget.strings(
+                          denied ? 'scanPermission' : 'scanCameraUnavailable',
+                        ),
+                        style: Tg.text(16, color: const Color(0xffffffff)),
+                        textAlign: TextAlign.center,
+                      ),
+                      if (denied) ...[
+                        const SizedBox(height: 16),
+                        TgTextButton(
+                          widget.strings('galleryManageAccess'),
+                          onPressed: NotificationService.instance.openAppSettings,
+                        ),
+                      ],
+                    ],
                   ),
-                  style: Tg.text(16, color: const Color(0xffffffff)),
-                  textAlign: TextAlign.center,
                 ),
-              ),
-            ),
+              );
+            },
             onDetect: (capture) {
               if (!widget.active) return;
               for (final barcode in capture.barcodes) {

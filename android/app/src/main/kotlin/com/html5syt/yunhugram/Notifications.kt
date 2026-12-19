@@ -48,6 +48,10 @@ class NotificationBridge(private val activity: Activity) {
             when (call.method) {
                 "hasPermission" -> result.success(hasNotificationPermission())
                 "requestPermission" -> requestNotificationPermission(result)
+                "hasRuntimePermission" -> {
+                    val kind = call.argument<String>("kind") ?: ""
+                    result.success(hasRuntimePermission(kind))
+                }
                 "requestRuntimePermission" -> {
                     val kind = call.argument<String>("kind") ?: ""
                     requestRuntimePermission(kind, result)
@@ -55,6 +59,19 @@ class NotificationBridge(private val activity: Activity) {
                 "openNotificationSettings" -> {
                     openSystemNotificationSettings()
                     result.success(null)
+                }
+                "openAppSettings" -> {
+                    openSystemAppSettings()
+                    result.success(null)
+                }
+                "appDirectories" -> {
+                    result.success(
+                        mapOf(
+                            "support" to activity.filesDir.absolutePath,
+                            "cache" to activity.cacheDir.absolutePath,
+                            "documents" to activity.getDir("flutter", Context.MODE_PRIVATE).absolutePath,
+                        ),
+                    )
                 }
                 "showNotification" -> {
                     showSystemNotification(
@@ -100,14 +117,24 @@ class NotificationBridge(private val activity: Activity) {
         channel?.invokeMethod("openChat", mapOf("chatId" to chatId, "chatType" to chatType))
     }
 
+    private var pendingRuntimeKind: String = ""
+
     fun onRequestPermissionsResult(requestCode: Int, grantResults: IntArray): Boolean {
-        val granted = grantResults.isNotEmpty() && grantResults.all { it == PackageManager.PERMISSION_GRANTED }
         if (requestCode == REQ_NOTIFICATIONS) {
+            val granted = hasNotificationPermission() ||
+                (grantResults.isNotEmpty() && grantResults.all { it == PackageManager.PERMISSION_GRANTED })
             pendingNotifResult?.success(granted)
             pendingNotifResult = null
             return true
         }
         if (requestCode == REQ_RUNTIME) {
+            val kind = pendingRuntimeKind
+            pendingRuntimeKind = ""
+            val granted = if (kind.isNotEmpty()) {
+                hasRuntimePermission(kind)
+            } else {
+                grantResults.isNotEmpty() && grantResults.all { it == PackageManager.PERMISSION_GRANTED }
+            }
             pendingRuntimeResult?.success(granted)
             pendingRuntimeResult = null
             return true
@@ -139,18 +166,82 @@ class NotificationBridge(private val activity: Activity) {
         activity.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIFICATIONS)
     }
 
+    private fun permissionsForKind(kind: String): Array<String> = when (kind) {
+        "microphone" -> arrayOf(Manifest.permission.RECORD_AUDIO)
+        "camera" -> arrayOf(Manifest.permission.CAMERA)
+        "bluetooth" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            arrayOf(Manifest.permission.BLUETOOTH_CONNECT)
+        } else {
+            emptyArray()
+        }
+        "call" -> buildList {
+            add(Manifest.permission.RECORD_AUDIO)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                add(Manifest.permission.BLUETOOTH_CONNECT)
+            }
+        }.toTypedArray()
+        "callVideo" -> buildList {
+            add(Manifest.permission.RECORD_AUDIO)
+            add(Manifest.permission.CAMERA)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                add(Manifest.permission.BLUETOOTH_CONNECT)
+            }
+        }.toTypedArray()
+        "media" -> when {
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE -> arrayOf(
+                Manifest.permission.READ_MEDIA_IMAGES,
+                Manifest.permission.READ_MEDIA_VIDEO,
+                Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED,
+            )
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> arrayOf(
+                Manifest.permission.READ_MEDIA_IMAGES,
+                Manifest.permission.READ_MEDIA_VIDEO,
+            )
+            else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+        }
+        "notifications" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            arrayOf(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            emptyArray()
+        }
+        else -> emptyArray()
+    }
+
+    private fun hasRuntimePermission(kind: String): Boolean {
+        if (kind == "notifications") return hasNotificationPermission()
+        if (kind == "media") {
+            return when {
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE ->
+                    activity.checkSelfPermission(Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED ||
+                        activity.checkSelfPermission(Manifest.permission.READ_MEDIA_VIDEO) == PackageManager.PERMISSION_GRANTED ||
+                        activity.checkSelfPermission(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED) == PackageManager.PERMISSION_GRANTED
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU ->
+                    activity.checkSelfPermission(Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED ||
+                        activity.checkSelfPermission(Manifest.permission.READ_MEDIA_VIDEO) == PackageManager.PERMISSION_GRANTED
+                else ->
+                    activity.checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+            }
+        }
+        if (kind == "call") {
+            return activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        }
+        if (kind == "callVideo") {
+            return activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED &&
+                activity.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        }
+        val perms = permissionsForKind(kind)
+        return perms.all { activity.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
+    }
+
     private fun requestRuntimePermission(kind: String, result: MethodChannel.Result) {
-        val perms = when (kind) {
-            "microphone" -> arrayOf(Manifest.permission.RECORD_AUDIO)
-            "media" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO)
-            } else {
-                arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
-            }
-            else -> {
-                result.success(true)
-                return
-            }
+        if (kind == "notifications") {
+            requestNotificationPermission(result)
+            return
+        }
+        val perms = permissionsForKind(kind)
+        if (perms.isEmpty() || hasRuntimePermission(kind)) {
+            result.success(true)
+            return
         }
         val missing = perms.filter {
             activity.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED
@@ -160,8 +251,20 @@ class NotificationBridge(private val activity: Activity) {
             return
         }
         pendingRuntimeResult?.success(false)
+        pendingRuntimeKind = kind
         pendingRuntimeResult = result
         activity.requestPermissions(missing.toTypedArray(), REQ_RUNTIME)
+    }
+
+    private fun openSystemAppSettings() {
+        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+            data = android.net.Uri.parse("package:${activity.packageName}")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        try {
+            activity.startActivity(intent)
+        } catch (_: Exception) {
+        }
     }
 
     private fun openSystemNotificationSettings() {

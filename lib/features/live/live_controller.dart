@@ -10,6 +10,7 @@ import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
 import 'package:livekit_client/livekit_client.dart' as lk;
 
 import '../../core/client.dart';
+import '../../core/notifications.dart';
 import '../../core/ui_sounds.dart';
 import 'live_media.dart';
 import 'live_models.dart';
@@ -246,6 +247,9 @@ class LiveCallController extends ChangeNotifier {
     unawaited(TgUiSounds.instance.startCallConnecting());
 
     if (enableLiveKit) {
+      if (Platform.isAndroid) {
+        await NotificationService.instance.requestRuntimePermission('call');
+      }
       await refreshAudioDevices();
     }
 
@@ -926,6 +930,16 @@ class LiveCallController extends ChangeNotifier {
   }
 
   Future<void> _setMuted(bool nextMuted) async {
+    if (!nextMuted && enableLiveKit && Platform.isAndroid) {
+      final granted = await NotificationService.instance
+          .requestRuntimePermission('microphone');
+      if (!granted) {
+        _muted = true;
+        _error = '请在系统设置中允许使用麦克风。';
+        if (!_disposed) notifyListeners();
+        return;
+      }
+    }
     _muted = nextMuted;
     if (enableLiveKit && _room?.localParticipant != null) {
       try {
@@ -983,6 +997,15 @@ class LiveCallController extends ChangeNotifier {
         _setPriorityNotice('livePriorityBlockedByScreen');
         notifyListeners();
         return false;
+      }
+      if (enableLiveKit && Platform.isAndroid) {
+        final granted = await NotificationService.instance
+            .requestRuntimePermission('camera');
+        if (!granted) {
+          _error = '请在系统设置中允许使用相机。';
+          if (!_disposed) notifyListeners();
+          return false;
+        }
       }
       _cameraOn = true;
       _setPriorityNotice(null);

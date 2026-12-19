@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/widgets.dart';
 import 'package:photo_manager/photo_manager.dart';
 
+import '../../../core/notifications.dart';
 import '../../../l10n/strings.dart';
 import '../../../ui/button.dart';
 import '../../../ui/controls/menu.dart';
@@ -148,7 +149,14 @@ class _AttachSheetState extends State<_AttachSheet> {
     setState(() => _loading = true);
     try {
       if (updateLimited) await PhotoManager.presentLimited();
-      final permission = await PhotoManager.requestPermissionExtend();
+      var permission = await PhotoManager.requestPermissionExtend();
+      if (Platform.isAndroid && !permission.hasAccess) {
+        final granted = await NotificationService.instance
+            .requestRuntimePermission('media');
+        if (granted) {
+          permission = await PhotoManager.requestPermissionExtend();
+        }
+      }
       final albums = permission.hasAccess
           ? await PhotoManager.getAssetPathList(type: RequestType.common)
           : <AssetPathEntity>[];
