@@ -11,6 +11,7 @@ import 'package:yunhugram/features/messages/emoji/preferences.dart';
 import 'package:yunhugram/features/messages/emoji/row.dart';
 import 'package:yunhugram/features/messages/emoji/search.dart';
 import 'package:yunhugram/features/messages/emoji/search_field.dart';
+import 'package:yunhugram/features/messages/mention_bar.dart';
 import 'package:yunhugram/features/messages/page.dart';
 import 'package:yunhugram/features/messages/wallpaper/wallpaper.dart';
 import 'package:yunhugram/l10n/strings.dart';
@@ -35,6 +36,27 @@ class _ChatClient implements CoreClient {
     Map<String, dynamic> args = const {},
   ]) async {
     if (type == 'getBotCommands') return {'commands': commands};
+    if (type == 'getGroupMembers') {
+      return {
+        'members': [
+          {
+            'userInfo': {
+              'userId': '7058262',
+              'name': '风铃',
+              'avatarUrl': '',
+            },
+          },
+          {
+            'userInfo': {
+              'userId': '3049330',
+              'name': '云湖测试员',
+              'avatarUrl': '',
+            },
+          },
+        ],
+        'hasMore': false,
+      };
+    }
     if (type == 'sendMessage') {
       commandIds.add(args['commandId'] as int?);
       sent.add(args['text']! as String);
@@ -379,4 +401,53 @@ void main() {
       TargetPlatform.windows,
     }),
   );
+
+  testWidgets('Item 7: 群聊输入 @ 时左侧显示群昵称、右侧显示成员编号', (tester) async {
+    final client = _ChatClient();
+    final controller = TextEditingController();
+    addTearDown(controller.dispose);
+    Peer? picked;
+
+    await tester.pumpWidget(
+      MediaQuery(
+        data: const MediaQueryData(size: Size(900, 600), disableAnimations: true),
+        child: Directionality(
+          textDirection: TextDirection.ltr,
+          child: Align(
+            alignment: Alignment.bottomCenter,
+            child: ChatMentionBar(
+              client: client,
+              groupId: 'g1',
+              controller: controller,
+              desktop: true,
+              onPick: (member, _, _) => picked = member,
+            ),
+          ),
+        ),
+      ),
+    );
+
+    controller.value = const TextEditingValue(
+      text: '@fen',
+      selection: TextSelection.collapsed(offset: 4),
+    );
+    await tester.pump(const Duration(milliseconds: 220));
+    await tester.pump();
+
+    final nickFinder = find.text('风铃');
+    final idFinder = find.text('7058262');
+    expect(nickFinder, findsOneWidget);
+    expect(idFinder, findsOneWidget);
+    expect(find.text('云湖测试员'), findsOneWidget);
+    expect(find.text('3049330'), findsOneWidget);
+
+    final nickRect = tester.getRect(nickFinder);
+    final idRect = tester.getRect(idFinder);
+    expect(nickRect.right, lessThan(idRect.left));
+
+    await tester.tap(nickFinder);
+    await tester.pump();
+    expect(picked?.name, '风铃');
+    expect(picked?.id, '7058262');
+  });
 }

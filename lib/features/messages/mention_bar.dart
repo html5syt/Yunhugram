@@ -116,13 +116,18 @@ class _ChatMentionBarState extends State<ChatMentionBar> {
       for (final row in (result['members'] as List? ?? const [])
           .cast<Map<String, dynamic>>()) {
         final user = row['userInfo'] as Map<String, dynamic>?;
-        final id = user?['userId'] as String?;
+        final id = (user?['userId'] as String?)?.trim();
         if (id == null || id.isEmpty) continue;
+        final rawName =
+            ((user?['name'] as String?)?.trim().isNotEmpty == true
+                    ? (user!['name'] as String).trim()
+                    : (user?['nickname'] as String?)?.trim()) ??
+            '';
         list.add(
           Peer(
             id: id,
             type: 1,
-            name: (user?['nickname'] as String?) ?? id,
+            name: rawName.isNotEmpty ? rawName : id,
             avatar: (user?['avatarUrl'] as String?) ?? '',
           ),
         );
@@ -162,7 +167,7 @@ class _ChatMentionBarState extends State<ChatMentionBar> {
                   size: 30,
                 ),
                 const SizedBox(width: 10),
-                Expanded(
+                Flexible(
                   child: Text(
                     member.name,
                     maxLines: 1,
@@ -177,7 +182,9 @@ class _ChatMentionBarState extends State<ChatMentionBar> {
                 const SizedBox(width: 8),
                 Text(
                   member.id,
-                  style: Tg.text(12, color: palette.secondaryText),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Tg.text(12.5, color: palette.secondaryText),
                 ),
               ],
             ),
