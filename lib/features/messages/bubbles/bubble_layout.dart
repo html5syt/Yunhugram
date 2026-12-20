@@ -14,6 +14,7 @@ typedef BubbleData = ({
   String role,
   bool rolePill,
   String quote,
+  bool hasQuoteImage,
   String time,
   bool outgoing,
   bool pending,
@@ -98,15 +99,23 @@ Rect? _roleBox(
 }
 
 /// Android 沿用窄气泡的最大宽度和独立的时间字号。
-(String, String) _splitQuote(String raw) {
-  for (final sep in const [': ', '：']) {
-    final i = raw.indexOf(sep);
+const double quoteThumbSize = 32.0;
+const double quoteThumbGap = 7.0;
+const double quoteThumbTotal = quoteThumbSize + quoteThumbGap;
+
+(String, String) _splitQuote(String raw, {bool hasImage = false}) {
+  final trimmed = raw.trim();
+  for (final sep in const [': ', '：', ':']) {
+    final i = trimmed.indexOf(sep);
     if (i > 0 && i < 40) {
-      final body = raw.substring(i + sep.length).trim();
-      if (body.isNotEmpty) return (raw.substring(0, i).trim(), body);
+      final title = trimmed.substring(0, i).trim();
+      final body = trimmed.substring(i + sep.length).trim();
+      if (body.isNotEmpty) return (title, body);
+      if (hasImage && title.isNotEmpty) return (title, '图片');
     }
   }
-  return ('', raw);
+  if (hasImage && trimmed.isEmpty) return ('', '图片');
+  return ('', trimmed);
 }
 
 void _layoutQuote(
@@ -117,9 +126,10 @@ void _layoutQuote(
   Color codeBg,
   CellEnvironment env,
   double maxWidth,
-  TgTextLayout quote,
-) {
-  final (title, body) = _splitQuote(raw);
+  TgTextLayout quote, {
+  bool hasImage = false,
+}) {
+  final (title, body) = _splitQuote(raw, hasImage: hasImage);
   final bodyStyle = baseStyle.copyWith(color: bodyColor);
   final bodySpan = buildInlineMarkdownSpan(
     body,
@@ -228,7 +238,8 @@ BubbleLayout measureAndroidBubble(
     env,
     maxText - roleWidth,
   );
-  final hasQuote = data.quote.isNotEmpty && maxText > 24;
+  final hasQuote = (data.quote.isNotEmpty || data.hasQuoteImage) && maxText > 24;
+  final quoteThumbInset = data.hasQuoteImage ? quoteThumbTotal : 0.0;
   if (hasQuote) {
     _layoutQuote(
       data.quote,
@@ -237,12 +248,17 @@ BubbleLayout measureAndroidBubble(
       bodyColor,
       codeBg,
       env,
-      math.max(0, maxText - 16),
+      math.max(0, maxText - 16 - quoteThumbInset),
       quote,
+      hasImage: data.hasQuoteImage,
     );
   }
-  final quoteHeight = hasQuote ? quote.height + 10.0 : 0.0;
-  final quoteWidth = hasQuote ? math.min(maxText, quote.width + 16.0) : 0.0;
+  final quoteHeight = hasQuote
+      ? math.max(quote.height + 10.0, data.hasQuoteImage ? quoteThumbSize + 8.0 : 0.0)
+      : 0.0;
+  final quoteWidth = hasQuote
+      ? math.min(maxText, quote.width + 16.0 + quoteThumbInset)
+      : 0.0;
   time.layout(data.time, Tg.text(12), env, maxText);
   final checkSpace = data.outgoing && data.pending && !data.dimmed ? 16.0 : 0.0;
   final stampWidth = time.width + checkSpace;
@@ -377,7 +393,8 @@ BubbleLayout measureDesktopBubble(
   final maxText = math.max(0.0, math.min(available, maxWidth) - 2 * pad);
   final roleWidth = _roleWidth(data, env, role, maxText, 11);
   sender.layout(data.sender, _desktopName, env, maxText - roleWidth);
-  final hasQuote = data.quote.isNotEmpty && maxText > 24;
+  final hasQuote = (data.quote.isNotEmpty || data.hasQuoteImage) && maxText > 24;
+  final quoteThumbInset = data.hasQuoteImage ? quoteThumbTotal : 0.0;
   if (hasQuote) {
     _layoutQuote(
       data.quote,
@@ -386,12 +403,17 @@ BubbleLayout measureDesktopBubble(
       bodyColor,
       codeBg,
       env,
-      math.max(0, maxText - 16),
+      math.max(0, maxText - 16 - quoteThumbInset),
       quote,
+      hasImage: data.hasQuoteImage,
     );
   }
-  final quoteHeight = hasQuote ? quote.height + 8.0 : 0.0;
-  final quoteWidth = hasQuote ? math.min(maxText, quote.width + 16.0) : 0.0;
+  final quoteHeight = hasQuote
+      ? math.max(quote.height + 8.0, data.hasQuoteImage ? quoteThumbSize + 8.0 : 0.0)
+      : 0.0;
+  final quoteWidth = hasQuote
+      ? math.min(maxText, quote.width + 16.0 + quoteThumbInset)
+      : 0.0;
   time.layout(data.time, _desktopText, env, maxText);
   final checkSpace = data.outgoing && data.pending && !data.dimmed ? 16.0 : 0.0;
   final stampWidth = time.width + checkSpace;

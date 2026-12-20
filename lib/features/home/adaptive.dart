@@ -166,12 +166,16 @@ class _HomeInsets extends StatelessWidget {
     left: false,
     right: false,
     bottom: bottom,
-    child: Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-      child: MediaQuery.removeViewInsets(
-        context: context,
-        removeBottom: true,
-        child: child,
+    child: Builder(
+      builder: (inner) => Padding(
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.viewInsetsOf(inner).bottom,
+        ),
+        child: MediaQuery.removeViewInsets(
+          context: inner,
+          removeBottom: true,
+          child: child,
+        ),
       ),
     ),
   );

@@ -616,6 +616,8 @@ const enStrings = {
   'showTrayIcon': 'Show tray icon',
   'closeToTray': 'Minimize to tray on close',
   'interfaceScaleSection': 'Interface Scale',
+  'interfaceScaleSubtitle': 'Scale the entire interface relative to system DPI',
+  'interfaceScaleReset': 'Reset Scale (100%)',
   'powerSavingMode': 'Power Saving Mode',
   'trayOpenApp': 'Open Yunhugram',
   'trayHideToTray': 'Minimize to tray',

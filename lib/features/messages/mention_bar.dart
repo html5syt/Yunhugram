@@ -118,11 +118,13 @@ class _ChatMentionBarState extends State<ChatMentionBar> {
         final user = row['userInfo'] as Map<String, dynamic>?;
         final id = (user?['userId'] as String?)?.trim();
         if (id == null || id.isEmpty) continue;
-        final rawName =
-            ((user?['name'] as String?)?.trim().isNotEmpty == true
-                    ? (user!['name'] as String).trim()
-                    : (user?['nickname'] as String?)?.trim()) ??
-            '';
+        String pickName(Object? v) => v is String ? v.trim() : '';
+        final rawName = [
+          pickName(row['groupNickname']),
+          pickName(row['nickname']),
+          pickName(user?['name']),
+          pickName(user?['nickname']),
+        ].firstWhere((n) => n.isNotEmpty, orElse: () => '');
         list.add(
           Peer(
             id: id,
@@ -167,7 +169,7 @@ class _ChatMentionBarState extends State<ChatMentionBar> {
                   size: 30,
                 ),
                 const SizedBox(width: 10),
-                Flexible(
+                Expanded(
                   child: Text(
                     member.name,
                     maxLines: 1,

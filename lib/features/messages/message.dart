@@ -23,6 +23,7 @@ typedef ChatMessage = ({
   String senderTags,
   String quoteId,
   String quoteText,
+  Uri? quoteImage,
   bool edited,
   bool outgoing,
   bool recalled,
@@ -141,6 +142,7 @@ ChatMessage parseChatMessage(
     senderAvatar: local ? '' : (sender?['avatarUrl'] as String?) ?? '',
     quoteId: (data['quoteMsgId'] as String?) ?? '',
     quoteText: local ? '' : sanitizeQuotePreview((content?['parent'] as String?) ?? ''),
+    quoteImage: local ? null : _parseQuoteImage(content),
     edited: ((data['editTimestamp'] as num?) ?? 0) > 0,
     outgoing: data['direction'] == 'right',
     recalled: (data['recallTimestamp'] as num) > 0,
@@ -333,4 +335,18 @@ bool looksLikeChatMarkdown(String text) {
       text.contains('```') ||
       text.contains('](') ||
       RegExp(r'(^|\n)#{1,6}\s+').hasMatch(text);
+}
+
+Uri? _parseQuoteImage(Map<String, dynamic>? content) {
+  if (content == null) return null;
+  final rawUrl = (content['parentImgUrl'] as String?)?.trim();
+  if (rawUrl != null && rawUrl.isNotEmpty) {
+    final resolved = ChatAttachmentKind.image.resolve(rawUrl);
+    if (resolved != null) return resolved;
+  }
+  final rawName = (content['parentImgName'] as String?)?.trim();
+  if (rawName != null && rawName.isNotEmpty) {
+    return ChatAttachmentKind.image.resolve(rawName);
+  }
+  return null;
 }

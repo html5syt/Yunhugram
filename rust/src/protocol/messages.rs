@@ -72,6 +72,12 @@ pub struct MessageContent {
     #[prost(string, tag = "15")]
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub expression_id: String,
+    #[prost(string, tag = "16")]
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub parent_img_url: String,
+    #[prost(string, tag = "17")]
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub parent_img_name: String,
     #[prost(int64, tag = "25")]
     #[serde(default, skip_serializing_if = "is_zero_i64")]
     pub sticker_item_id: i64,

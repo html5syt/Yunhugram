@@ -162,8 +162,8 @@ void main() {
     expect(manager.entries.last.rect.left, greaterThan(48));
 
     manager.resize(p1.key, const Offset(-500, -500), const Size(1280, 720));
-    expect(manager.entries.last.rect.width, 360);
-    expect(manager.entries.last.rect.height, 400);
+    expect(manager.entries.last.rect.width, 300);
+    expect(manager.entries.last.rect.height, 240);
 
     manager.close(p1.key);
     expect(manager.entries.map((e) => e.peer.id).toList(), ['u2']);

@@ -38,10 +38,12 @@ class AdvancedSettingsPage extends StatelessWidget {
           defaultTargetPlatform == TargetPlatform.linux ||
           defaultTargetPlatform == TargetPlatform.macOS;
       const scales = <(double, String)>[
+        (0.75, '75%'),
         (0.85, '85%'),
         (1.0, '100%'),
-        (1.1, '110%'),
+        (1.15, '115%'),
         (1.25, '125%'),
+        (1.40, '140%'),
       ];
       final list = ListView(
         padding: EdgeInsets.only(top: embedded ? 8 : 12, bottom: 24),
@@ -68,24 +70,24 @@ class AdvancedSettingsPage extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 12),
-            SettingsSectionCard(
-              header: s('interfaceScaleSection'),
-              dividerIndent: 52,
-              children: [
-                for (final (value, label) in scales)
-                  SettingsRow(
-                    leading: TgRadioMark(
-                      selected: (prefs.interfaceScale - value).abs() < 0.01,
-                    ),
-                    title: label,
-                    onTap: () => app.updatePreferences(interfaceScale: value),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 12),
             AudioInputSettingsSection(app: app, strings: s),
             const SizedBox(height: 12),
           ],
+          SettingsSectionCard(
+            header: s('interfaceScaleSection'),
+            dividerIndent: 52,
+            children: [
+              for (final (value, label) in scales)
+                SettingsRow(
+                  leading: TgRadioMark(
+                    selected: (prefs.interfaceScale - value).abs() < 0.01,
+                  ),
+                  title: label,
+                  onTap: () => app.updatePreferences(interfaceScale: value),
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
           SettingsSectionCard(
             header: s('advancedSettings'),
             dividerIndent: 18,

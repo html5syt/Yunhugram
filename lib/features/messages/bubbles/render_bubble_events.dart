@@ -214,9 +214,44 @@ extension _BubbleInteraction on RenderMessageBubble {
       RRect.fromRectAndRadius(bar, const Radius.circular(1.5)),
       _paint..color = accent,
     );
+    var thumbInset = 0.0;
+    if (_data?.hasQuoteImage == true) {
+      thumbInset = quoteThumbTotal;
+      final thumbLeft = rtl
+          ? rect.right - 9 - quoteThumbSize
+          : rect.left + 9;
+      final thumbTop = rect.top + (rect.height - quoteThumbSize) / 2;
+      final thumbRect = Rect.fromLTWH(
+        thumbLeft,
+        thumbTop,
+        quoteThumbSize,
+        quoteThumbSize,
+      );
+      final thumbRRect = RRect.fromRectAndRadius(
+        thumbRect,
+        const Radius.circular(4),
+      );
+      canvas.drawRRect(
+        thumbRRect,
+        _paint..color = accent.withValues(alpha: 0.2),
+      );
+      final img = _quoteThumb?.image;
+      if (img != null) {
+        canvas.save();
+        canvas.clipRRect(thumbRRect);
+        paintImage(
+          canvas: canvas,
+          rect: thumbRect,
+          image: img,
+          fit: BoxFit.cover,
+          filterQuality: FilterQuality.medium,
+        );
+        canvas.restore();
+      }
+    }
     final textX = rtl
-        ? rect.right - 10 - _quote.width
-        : rect.left + 10;
+        ? rect.right - 10 - thumbInset - _quote.width
+        : rect.left + 10 + thumbInset;
     _quote.paint(
       canvas,
       Offset(textX, rect.top + (rect.height - _quote.height) / 2),

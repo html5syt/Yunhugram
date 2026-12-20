@@ -281,6 +281,7 @@ class MessageController extends ChangeNotifier {
                   : message.senderTags,
               quoteId: previous.quoteId,
               quoteText: previous.quoteText,
+              quoteImage: previous.quoteImage,
               edited: previous.edited,
               outgoing: previous.outgoing,
               recalled: true,
@@ -430,6 +431,7 @@ class MessageController extends ChangeNotifier {
     ChatMedia? media,
     String quoteId = '',
     String quoteText = '',
+    Uri? quoteImage,
     String? uploadId,
   }) {
     final now = DateTime.now();
@@ -453,6 +455,7 @@ class MessageController extends ChangeNotifier {
       senderTags: '',
       quoteId: quoteId,
       quoteText: quoteText,
+      quoteImage: quoteImage,
       edited: false,
       outgoing: true,
       recalled: false,
@@ -587,6 +590,7 @@ class MessageController extends ChangeNotifier {
     Map<String, Object>? commandForm,
     String? parentId,
     String? parentText,
+    Uri? parentImage,
     List<String>? atIds,
   }) async {
     if (_disposed ||
@@ -611,6 +615,7 @@ class MessageController extends ChangeNotifier {
           markdown: isMarkdown ? text : null,
           quoteId: parentId ?? '',
           quoteText: parentText ?? '',
+          quoteImage: parentImage,
         ),
       );
     }
@@ -625,6 +630,7 @@ class MessageController extends ChangeNotifier {
       if (parentId != null && parentId.isNotEmpty) 'parentId': parentId,
       if (parentText != null && parentText.isNotEmpty)
         'parentText': parentText,
+      if (parentImage != null) 'parentImgUrl': parentImage.toString(),
       if (atIds != null && atIds.isNotEmpty) 'atIds': atIds,
       if (commandId != null) 'generation': generation,
     };

@@ -173,6 +173,7 @@ class _ChatBoardsPageState extends State<ChatBoardsPage> {
       a2ui: isA2ui ? (raw, name) : null,
       quoteId: '',
       quoteText: '',
+      quoteImage: null,
       senderId: botId,
       sender: name,
       senderAvatar: (board['botAvatar'] as String?) ?? '',

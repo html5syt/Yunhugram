@@ -51,55 +51,92 @@ class YunhugramApp extends StatelessWidget {
         localizationsDelegates: const [GlobalWidgetsLocalizations.delegate],
         textStyle: Tg.text(16),
         builder: (context, navigator) {
-          final brightness = switch (controller.theme) {
-            AppTheme.system => MediaQuery.platformBrightnessOf(context),
-            AppTheme.day => Brightness.light,
-            AppTheme.night => Brightness.dark,
-          };
-          final palette = tgAccentPalette(
-            brightness,
-            controller.accent,
-            style: controller.themeStyle,
-            desktop: tgIsDesktopLayout(context),
-          );
-          syncDesktopWindowChrome(palette);
-          final body = defaultTargetPlatform == TargetPlatform.windows
-              ? Column(
-                  children: [
-                    DesktopWindowTitleBar(title: windowTitle),
-                    Expanded(child: navigator!),
-                  ],
-                )
-              : navigator!;
           final prefs = controller.preferences;
           final mq = MediaQuery.of(context);
-          final content = TgPreferences(
-            data: prefs,
-            child: TgTheme(
-              palette: palette,
-              child: DefaultTextStyle(
-                style: Tg.text(14, color: palette.primaryText),
-                child: AnnotatedRegion<SystemUiOverlayStyle>(
-                  value: TgTheme.barsOn(palette.surface),
-                  child: TgThemeRevealHost(
-                    brightness: brightness,
-                    child: body,
+          final disableAnim = prefs.animationsDisabled || mq.disableAnimations;
+          final scale = prefs.interfaceScale.clamp(0.75, 1.50);
+          final scaled = (scale - 1.0).abs() > 0.005;
+          final baseMq = scaled
+              ? mq.copyWith(
+                  disableAnimations: disableAnim,
+                  size: mq.size / scale,
+                  devicePixelRatio: mq.devicePixelRatio * scale,
+                  padding: mq.padding / scale,
+                  viewPadding: mq.viewPadding / scale,
+                  viewInsets: mq.viewInsets / scale,
+                  systemGestureInsets: mq.systemGestureInsets / scale,
+                )
+              : mq.copyWith(disableAnimations: disableAnim);
+          // 始终保持固定深度的缩放与 MediaQuery 节点，在系统 DPI 基础上无感缩放整个界面而不重置导航栈。
+          return LayoutBuilder(
+            builder: (context, constraints) {
+              final hasW = constraints.hasBoundedWidth && constraints.maxWidth > 0;
+              final hasH = constraints.hasBoundedHeight && constraints.maxHeight > 0;
+              final virtualW = hasW ? constraints.maxWidth / scale : baseMq.size.width;
+              final virtualH = hasH ? constraints.maxHeight / scale : baseMq.size.height;
+              final effectiveMq = (scaled && hasW && hasH)
+                  ? baseMq.copyWith(size: Size(virtualW, virtualH))
+                  : baseMq;
+              return ClipRect(
+                child: OverflowBox(
+                  alignment: Alignment.topLeft,
+                  minWidth: hasW ? virtualW : null,
+                  maxWidth: hasW ? virtualW : null,
+                  minHeight: hasH ? virtualH : null,
+                  maxHeight: hasH ? virtualH : null,
+                  child: Transform.scale(
+                    alignment: Alignment.topLeft,
+                    scale: scale,
+                    child: MediaQuery(
+                      data: effectiveMq,
+                      child: Builder(
+                        builder: (scaledContext) {
+                          final brightness = switch (controller.theme) {
+                            AppTheme.system => MediaQuery.platformBrightnessOf(
+                              scaledContext,
+                            ),
+                            AppTheme.day => Brightness.light,
+                            AppTheme.night => Brightness.dark,
+                          };
+                          final palette = tgAccentPalette(
+                            brightness,
+                            controller.accent,
+                            style: controller.themeStyle,
+                            desktop: tgIsDesktopLayout(scaledContext),
+                          );
+                          syncDesktopWindowChrome(palette);
+                          final body =
+                              defaultTargetPlatform == TargetPlatform.windows
+                              ? Column(
+                                  children: [
+                                    DesktopWindowTitleBar(title: windowTitle),
+                                    Expanded(child: navigator!),
+                                  ],
+                                )
+                              : navigator!;
+                          return TgPreferences(
+                            data: prefs,
+                            child: TgTheme(
+                              palette: palette,
+                              child: DefaultTextStyle(
+                                style: Tg.text(14, color: palette.primaryText),
+                                child: AnnotatedRegion<SystemUiOverlayStyle>(
+                                  value: TgTheme.barsOn(palette.surface),
+                                  child: TgThemeRevealHost(
+                                    brightness: brightness,
+                                    child: body,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
                   ),
                 ),
-              ),
-            ),
-          );
-          final disableAnim = prefs.animationsDisabled || mq.disableAnimations;
-          final scaled = (prefs.interfaceScale - 1.0).abs() > 0.01;
-          // 始终保持固定深度的 MediaQuery 节点，避免切换动画/缩放设置时重排 Navigator 导致 InheritedWidget 祖先断言崩溃。
-          return MediaQuery(
-            data: mq.copyWith(
-              disableAnimations: disableAnim,
-              textScaler: scaled
-                  ? TextScaler.linear(prefs.interfaceScale)
-                  : mq.textScaler,
-            ),
-            child: content,
+              );
+            },
           );
         },
         onGenerateRoute: (settings) => PageRouteBuilder<void>(

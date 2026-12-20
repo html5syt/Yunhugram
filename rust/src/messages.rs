@@ -181,6 +181,14 @@ impl Engine {
                         MessageContent {
                             text: required(args, "text")?.into(),
                             parent: args["parentText"].as_str().unwrap_or_default().into(),
+                            parent_img_url: args["parentImgUrl"]
+                                .as_str()
+                                .unwrap_or_default()
+                                .into(),
+                            parent_img_name: args["parentImgName"]
+                                .as_str()
+                                .unwrap_or_default()
+                                .into(),
                             at: args["atIds"]
                                 .as_array()
                                 .map(|items| {
@@ -227,6 +235,8 @@ impl Engine {
                     content: Some(MessageContent {
                         text,
                         parent: args["parentText"].as_str().unwrap_or_default().into(),
+                        parent_img_url: args["parentImgUrl"].as_str().unwrap_or_default().into(),
+                        parent_img_name: args["parentImgName"].as_str().unwrap_or_default().into(),
                         ..Default::default()
                     }),
                     content_type: if args["contentType"].as_i64() == Some(3)

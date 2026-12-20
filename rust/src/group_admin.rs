@@ -65,7 +65,10 @@ impl Engine {
                 {
                     crate::uploads::upload_photo(&self.net, &self.token, path).await?
                 } else {
-                    let raw = args["avatarUrl"].as_str().map(str::trim).unwrap_or_default();
+                    let raw = args["avatarUrl"]
+                        .as_str()
+                        .map(str::trim)
+                        .unwrap_or_default();
                     if raw.is_empty() {
                         "https://chat-img.jwznb.com/defalut-avatars/Nellie%20Bly.png".to_owned()
                     } else {

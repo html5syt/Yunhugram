@@ -155,7 +155,16 @@ class DesktopChatInfoSidebar extends StatelessWidget {
                       padding: const EdgeInsets.fromLTRB(18, 0, 18, 14),
                       child: Text(
                         description,
-                        style: tgDesktopText(13, palette.primaryText),
+                        style: tgDesktopText(
+                          13.5,
+                          palette.primaryText,
+                          height: 1.45,
+                        ),
+                        strutStyle: const StrutStyle(
+                          fontSize: 13.5,
+                          height: 1.45,
+                          forceStrutHeight: true,
+                        ),
                       ),
                     ),
                   ColoredBox(

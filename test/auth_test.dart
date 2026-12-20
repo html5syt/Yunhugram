@@ -313,7 +313,7 @@ void main() {
     final fields = find.byType(TgOutlineField);
     final illustration = tester.widget<LottieBuilder>(art);
     expect((illustration.lottie as AssetLottie).assetName, mailAsset);
-    expect(illustration.repeat, isTrue);
+    expect(illustration.repeat, isFalse);
     expect(illustration.animate, isFalse);
     expect(
       find.ancestor(

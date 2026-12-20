@@ -280,7 +280,14 @@ class _ChatInfoPageState extends State<_ChatInfoPage> {
                 selectionControls: emptyTextSelectionControls,
                 child: Text(
                   intro,
-                  style: Tg.text(16, color: palette.primaryText),
+                  style: Tg.text(16, color: palette.primaryText).copyWith(
+                    height: 1.45,
+                  ),
+                  strutStyle: const StrutStyle(
+                    fontSize: 16,
+                    height: 1.45,
+                    forceStrutHeight: true,
+                  ),
                 ),
               ),
             ),

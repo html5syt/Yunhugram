@@ -654,8 +654,14 @@ mod tests {
             sequence: 88,
             edit_time: 0,
         };
-        record_ws_push_message(&cache_dir, owner, "recall_message", &recall_with_notice, true)
-            .unwrap();
+        record_ws_push_message(
+            &cache_dir,
+            owner,
+            "recall_message",
+            &recall_with_notice,
+            true,
+        )
+        .unwrap();
         let mut server_notice = vec![MessageData {
             msg_id: "m_bg_1".into(),
             content_type: 1,

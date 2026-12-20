@@ -4,6 +4,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
+import '../../../ui/painting/cell_image.dart';
 import '../../../ui/painting/text_layout.dart';
 import '../../../ui/theme/theme.dart';
 import '../attachment_kind.dart';
@@ -15,6 +16,7 @@ import 'inline_action.dart';
 import 'inline_keyboard.dart';
 import 'swipe_reply.dart';
 import '../media/bubble_content.dart';
+import '../media/photo.dart';
 import '../media/voice_bubble.dart';
 import '../voice/voice_playback.dart';
 import '../media/viewer_transition.dart';
@@ -69,6 +71,9 @@ class RenderMessageBubble extends RenderBox implements MouseTrackerAnnotation {
   bool _recalledMarked = false;
   Color _recalledBorder = const Color(0xffe53935);
   BubbleMediaContent? _mediaContent;
+  TgCellImage? _quoteThumb;
+  Uri? _quoteImageUri;
+  ImageConfiguration? _quoteImageConfiguration;
   ChatMedia? _media;
   String? _uploadId;
   A2uiBubbleCard? _a2uiCard;
@@ -177,6 +182,34 @@ class RenderMessageBubble extends RenderBox implements MouseTrackerAnnotation {
   /// 设置点击气泡内引用条后的跳转回调。
   void configureQuoteTap(VoidCallback? onTap) {
     _onQuoteTap = onTap;
+  }
+
+  /// 配置引用回复中的图片缩略图地址，按列表可见生命周期自动加载与释放。
+  void configureQuoteImage(Uri? uri, ImageConfiguration imageConfiguration) {
+    final changed =
+        _quoteImageUri != uri || _quoteImageConfiguration != imageConfiguration;
+    _quoteImageUri = uri;
+    _quoteImageConfiguration = imageConfiguration;
+    if (changed && attached) _bindQuoteImage();
+    if (changed) markNeedsPaint();
+  }
+
+  void _bindQuoteImage() {
+    final uri = _quoteImageUri;
+    if (uri != null) {
+      (_quoteThumb ??= TgCellImage(markNeedsPaint)).bind(
+        ResizeImage(
+          ChatPhoto(uri),
+          width: 96,
+          height: 96,
+          policy: ResizeImagePolicy.fit,
+        ),
+        _quoteImageConfiguration ?? const ImageConfiguration(),
+      );
+    } else {
+      _quoteThumb?.unbind();
+      _quoteThumb = null;
+    }
   }
 
   /// 配置消息多选模式与当前选中状态，直接在画布内绘制勾选圆钮。
@@ -387,6 +420,7 @@ class RenderMessageBubble extends RenderBox implements MouseTrackerAnnotation {
   void attach(PipelineOwner owner) {
     super.attach(owner);
     _bindMedia();
+    _bindQuoteImage();
     _keyboard?.wallpaper?.addListener(markNeedsPaint);
     _keyboard?.attach();
     _tail?.addListener(markNeedsPaint);
@@ -408,6 +442,7 @@ class RenderMessageBubble extends RenderBox implements MouseTrackerAnnotation {
   void detach() {
     _clearHoverState();
     _mediaContent?.unbind();
+    _quoteThumb?.unbind();
     _tail?.removeListener(markNeedsPaint);
     _cancelButton();
     _keyboard?.wallpaper?.removeListener(markNeedsPaint);
@@ -621,6 +656,8 @@ class RenderMessageBubble extends RenderBox implements MouseTrackerAnnotation {
     _swipe?.dispose();
     _voiceDrag?.dispose();
     _mediaContent?.dispose();
+    _quoteThumb?.unbind();
+    _quoteThumb = null;
     _buttonTap?.dispose();
     _keyboard?.dispose();
     _clearHoverState();

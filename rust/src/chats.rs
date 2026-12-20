@@ -88,7 +88,12 @@ impl Engine {
         let req = BotInfoReq { id: bot_id.into() };
         let resp: BotInfoResp = self
             .net
-            .protobuf("v1/bot/bot-info", &self.token, Method::POST, req.encode_to_vec())
+            .protobuf(
+                "v1/bot/bot-info",
+                &self.token,
+                Method::POST,
+                req.encode_to_vec(),
+            )
             .await?;
         let bot = resp
             .data
@@ -239,5 +244,3 @@ mod tests {
         assert_eq!(decoded.data[1].bot_name, "机器人乙");
     }
 }
-
-

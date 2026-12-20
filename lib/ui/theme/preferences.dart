@@ -173,7 +173,7 @@ class TgPreferencesData {
     loopAnimatedStickers: loopAnimatedStickers ?? this.loopAnimatedStickers,
     showTrayIcon: showTrayIcon ?? this.showTrayIcon,
     closeToTray: closeToTray ?? this.closeToTray,
-    interfaceScale: (interfaceScale ?? this.interfaceScale).clamp(0.85, 1.25),
+    interfaceScale: (interfaceScale ?? this.interfaceScale).clamp(0.75, 1.50),
     reduceAnimations: reduceAnimations ?? this.reduceAnimations,
     powerSavingMode: powerSavingMode ?? this.powerSavingMode,
     connectTimeoutSec:
@@ -272,7 +272,7 @@ class TgPreferencesData {
       showTrayIcon: flag('showTrayIcon', true),
       closeToTray: flag('closeToTray', true),
       interfaceScale:
-          ((map['interfaceScale'] as num?)?.toDouble() ?? 1.0).clamp(0.85, 1.25),
+          ((map['interfaceScale'] as num?)?.toDouble() ?? 1.0).clamp(0.75, 1.50),
       reduceAnimations: flag('reduceAnimations', false),
       powerSavingMode: flag('powerSavingMode', false),
       connectTimeoutSec:

@@ -485,6 +485,9 @@ class _MessagePageState extends State<MessagePage> {
           parentText: reply == null
               ? null
               : buildQuotePayload(reply, widget.strings),
+          parentImage: reply?.media?.kind == ChatAttachmentKind.image
+              ? reply?.media?.uri
+              : null,
           atIds: atIds,
         ) &&
         mounted) {

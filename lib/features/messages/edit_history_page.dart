@@ -139,6 +139,7 @@ class _EditHistoryChatPageState extends State<_EditHistoryChatPage> {
         senderAvatar: original.senderAvatar,
         quoteId: '',
         quoteText: '',
+      quoteImage: null,
         edited: false,
         outgoing: original.outgoing,
         recalled: false,

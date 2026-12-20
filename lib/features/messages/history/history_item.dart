@@ -263,6 +263,8 @@ extension _MessageHistoryItem on MessageHistoryState {
                                       if (_marqueeSuppressTap) return;
                                       widget.onToggleSelect!(message);
                                     },
+                              quoteImageOverride: message.quoteImage ??
+                                  _resolveQuotedImage(message),
                               onQuoteTap:
                                   (message.recalled &&
                                           !TgPreferences.readOf(
@@ -501,6 +503,21 @@ extension _MessageHistoryItem on MessageHistoryState {
                           }
                           return built;
   }
+
+  Uri? _resolveQuotedImage(ChatMessage message) {
+    if (message.quoteId.isEmpty) return null;
+    for (final item in widget.model.messages) {
+      if (item.id == message.quoteId) {
+        final media = item.media;
+        if (media != null && media.kind == ChatAttachmentKind.image) {
+          return media.uri;
+        }
+        return null;
+      }
+    }
+    return null;
+  }
+
 }
 
 
@@ -602,4 +619,5 @@ class _SelectRangeLine extends StatelessWidget {
       ),
     );
   }
+
 }

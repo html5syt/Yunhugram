@@ -41,6 +41,7 @@ class MessageBubble extends LeafRenderObjectWidget {
     this.onContextMenu,
     this.onQuickReply,
     this.onQuoteTap,
+    this.quoteImageOverride,
     this.onOpenLink,
     this.selectionMode = false,
     this.selected = false,
@@ -69,6 +70,7 @@ class MessageBubble extends LeafRenderObjectWidget {
   final ValueChanged<double>? onVoiceSeek;
   final ValueChanged<Offset>? onContextMenu;
   final VoidCallback? onQuickReply, onQuoteTap, onToggleSelect;
+  final Uri? quoteImageOverride;
   final ValueChanged<String>? onOpenLink;
   final bool selectionMode, selected;
   final int highlightPulse;
@@ -138,6 +140,11 @@ class MessageBubble extends LeafRenderObjectWidget {
     final prefs = TgPreferences.of(context);
     final preserveRecalled = data.recalled && prefs.antiRecall;
     final hideRecalledBody = data.recalled && !preserveRecalled;
+    final effectiveQuoteImage = data.quoteImage ?? quoteImageOverride;
+    box.configureQuoteImage(
+      hideRecalledBody ? null : effectiveQuoteImage,
+      createLocalImageConfiguration(context),
+    );
     final media = data.media;
     final card =
         !hideRecalledBody &&
@@ -214,6 +221,7 @@ class MessageBubble extends LeafRenderObjectWidget {
             (senderRoleKind == GroupRoleKind.owner ||
                 senderRoleKind == GroupRoleKind.admin),
         quote: hideRecalledBody ? '' : data.quoteText,
+        hasQuoteImage: !hideRecalledBody && effectiveQuoteImage != null,
         time: timeLabel,
         group: group,
         outgoing: data.outgoing,
