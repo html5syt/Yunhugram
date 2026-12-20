@@ -47,11 +47,73 @@ impl Engine {
             .ok_or_else(|| CoreError::new("protocol", "没有收到群资料，请重试"))
     }
 
+    pub async fn read_bot_info(&self, bot_id: &str) -> Result<Value> {
+        #[derive(Clone, PartialEq, Message)]
+        struct BotInfoReq {
+            #[prost(string, tag = "2")]
+            id: String,
+        }
+        #[derive(Clone, PartialEq, Message)]
+        struct BotRecord {
+            #[prost(string, tag = "1")]
+            bot_id: String,
+            #[prost(string, tag = "2")]
+            bot_name: String,
+            #[prost(string, tag = "4")]
+            bot_avatar: String,
+            #[prost(string, tag = "6")]
+            bot_description: String,
+            #[prost(string, tag = "7")]
+            create_by: String,
+            #[prost(int64, tag = "8")]
+            create_time: i64,
+            #[prost(int64, tag = "9")]
+            headcount: i64,
+            #[prost(int32, tag = "10")]
+            private: i32,
+            #[prost(int64, tag = "11")]
+            is_stop: i64,
+            #[prost(int32, tag = "15")]
+            no_notify: i32,
+            #[prost(int64, tag = "18")]
+            is_sticky: i64,
+        }
+        #[derive(Clone, PartialEq, Message)]
+        struct BotInfoResp {
+            #[prost(message, optional, tag = "1")]
+            status: Option<crate::protocol::Status>,
+            #[prost(message, optional, tag = "2")]
+            data: Option<BotRecord>,
+        }
+        let req = BotInfoReq { id: bot_id.into() };
+        let resp: BotInfoResp = self
+            .net
+            .protobuf("v1/bot/bot-info", &self.token, Method::POST, req.encode_to_vec())
+            .await?;
+        let bot = resp
+            .data
+            .ok_or_else(|| CoreError::new("protocol", "没有收到机器人资料，请重试"))?;
+        Ok(json!({
+            "id": bot.bot_id,
+            "name": bot.bot_name,
+            "avatarUrl": bot.bot_avatar,
+            "introduction": bot.bot_description,
+            "createBy": bot.create_by,
+            "createTime": bot.create_time,
+            "headcount": bot.headcount,
+            "private": bot.private != 0,
+            "isStop": bot.is_stop != 0,
+            "doNotDisturb": bot.no_notify != 0,
+            "isSticky": bot.is_sticky != 0,
+        }))
+    }
+
     pub async fn chat_command(&self, kind: &str, args: &Value) -> Result<Value> {
         let chat_id = required(args, "chatId")?;
         match kind {
             "getChatUser" => Ok(json!({"user": self.read_chat_user(chat_id).await?})),
             "getGroupInfo" => Ok(json!({"group": self.read_group_info(chat_id).await?})),
+            "getBotInfo" => Ok(json!({"bot": self.read_bot_info(chat_id).await?})),
             "getGroupMembers" => {
                 let page = args["page"]
                     .as_i64()
@@ -177,3 +239,5 @@ mod tests {
         assert_eq!(decoded.data[1].bot_name, "机器人乙");
     }
 }
+
+

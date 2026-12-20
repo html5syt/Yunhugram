@@ -452,16 +452,55 @@ class A2uiProtocolProcessor {
     'Button',
   };
 
-  /// 解析 JSON / JSON 数组 / `{messages: [...]}` / JSONL 格式的 A2UI 消息流，返回已校验的 Surface 列表。
+  static final _fencedJsonRe = RegExp(
+    r'```(?:json|a2ui|jsonl)?\s*\n([\s\S]*?)\n?```',
+    caseSensitive: false,
+  );
+
+  /// 提取正文中的纯 JSON 内容：自动剥离 Markdown 代码围栏（如 ```json ... ```），支持单块或多块合并。
+  static String _unwrapSource(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return '';
+    if (trimmed.startsWith('{') || trimmed.startsWith('[')) return trimmed;
+    final matches = _fencedJsonRe.allMatches(trimmed).toList();
+    if (matches.length == 1) {
+      return (matches.first.group(1) ?? '').trim();
+    }
+    if (matches.length > 1) {
+      return matches
+          .map((m) => (m.group(1) ?? '').trim())
+          .where((s) => s.isNotEmpty)
+          .join('\n');
+    }
+    final firstBrace = trimmed.indexOf('{');
+    final firstBracket = trimmed.indexOf('[');
+    final start = switch ((firstBrace >= 0, firstBracket >= 0)) {
+      (true, true) => firstBrace < firstBracket ? firstBrace : firstBracket,
+      (true, false) => firstBrace,
+      (false, true) => firstBracket,
+      (false, false) => -1,
+    };
+    if (start >= 0) {
+      final last = trimmed[start] == '{'
+          ? trimmed.lastIndexOf('}')
+          : trimmed.lastIndexOf(']');
+      if (last > start) return trimmed.substring(start, last + 1).trim();
+    }
+    return trimmed;
+  }
+
+  /// 解析 JSON / JSON 数组 / `{messages: [...]}` / JSONL / Markdown JSON 代码块格式的 A2UI 消息流，返回已校验的 Surface 列表。
   static List<A2uiSurfaceModel> process(String source) {
     if (source.isEmpty || source.length > 131072) return const [];
+    final normalizedSource = _unwrapSource(source);
+    if (normalizedSource.isEmpty) return const [];
     try {
       Object? decoded;
       try {
-        decoded = jsonDecode(source);
+        decoded = jsonDecode(normalizedSource);
       } on FormatException {
         final lines = const LineSplitter()
-            .convert(source)
+            .convert(normalizedSource)
             .where((line) => line.trim().isNotEmpty)
             .take(128);
         decoded = lines.map(jsonDecode).toList();
@@ -478,7 +517,12 @@ class A2uiProtocolProcessor {
       for (final row in messages) {
         if (row is! Map<String, dynamic>) return const [];
         final rawVersion = row['version'];
-        final version = rawVersion is String ? rawVersion : 'v0.8';
+        final version = switch (rawVersion) {
+          String s when s.trim().isNotEmpty =>
+            s.trim().startsWith('v') ? s.trim() : 'v${s.trim()}',
+          null => 'v0.8',
+          _ => '',
+        };
         if (rawVersion != null &&
             version != 'v0.9' &&
             version != 'v0.9.1' &&

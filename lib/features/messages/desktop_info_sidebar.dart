@@ -29,6 +29,7 @@ class DesktopChatInfoSidebar extends StatelessWidget {
     this.onOpenBots,
     this.onOpenTags,
     this.onOpenBoards,
+    this.onOpenGroupSettings,
     super.key,
   });
 
@@ -38,7 +39,7 @@ class DesktopChatInfoSidebar extends StatelessWidget {
   final String subtitle, description;
   final Strings strings;
   final VoidCallback onClose, onOpenFullInfo;
-  final VoidCallback? onOpenMembers, onInvite, onOpenBots, onOpenTags, onOpenBoards;
+  final VoidCallback? onOpenMembers, onInvite, onOpenBots, onOpenTags, onOpenBoards, onOpenGroupSettings;
   final ChatBoard? board;
   final List<ChatMessage> messages;
 
@@ -163,7 +164,11 @@ class DesktopChatInfoSidebar extends StatelessWidget {
                   ),
                   TgDetailRow(
                     title: peer.id,
-                    subtitle: strings('cloudId'),
+                    subtitle: strings(
+                      peer.type == 2
+                          ? 'groupId'
+                          : (peer.type == 3 ? 'botId' : 'accountId'),
+                    ),
                     divider: true,
                     onTap: () async {
                       await Clipboard.setData(ClipboardData(text: peer.id));
@@ -245,9 +250,15 @@ class DesktopChatInfoSidebar extends StatelessWidget {
                       onTap: onOpenTags,
                     ),
                   TgDetailRow(
-                    title: strings(isGroup ? 'groupSettings' : 'chatProfile'),
+                    title: strings(
+                      isGroup && onOpenGroupSettings != null
+                          ? 'groupSettings'
+                          : (isGroup ? 'groupInfo' : 'chatProfile'),
+                    ),
                     leading: TgIcon(
-                      isGroup ? 'msg_settings' : 'msg_openprofile',
+                      isGroup && onOpenGroupSettings != null
+                          ? 'msg_settings'
+                          : 'msg_openprofile',
                       size: 20,
                       color: palette.secondaryText,
                     ),
@@ -256,7 +267,9 @@ class DesktopChatInfoSidebar extends StatelessWidget {
                       size: 20,
                       color: palette.secondaryText,
                     ),
-                    onTap: onOpenFullInfo,
+                    onTap: (isGroup && onOpenGroupSettings != null)
+                        ? onOpenGroupSettings!
+                        : onOpenFullInfo,
                   ),
                   if (messages.isNotEmpty) ...[
                     ColoredBox(

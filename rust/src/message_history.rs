@@ -11,10 +11,14 @@ use std::{
     collections::{HashMap, HashSet},
     fs, io,
     path::{Path, PathBuf},
-    sync::atomic::{AtomicU64, Ordering},
+    sync::{
+        Mutex,
+        atomic::{AtomicU64, Ordering},
+    },
 };
 
 static TEMP_SEQ: AtomicU64 = AtomicU64::new(0);
+static HISTORY_LOCK: Mutex<()> = Mutex::new(());
 
 const CHAT_BYTES: u64 = 2 * 1024 * 1024;
 const ARCHIVE_BYTES: u64 = 14 * 1024 * 1024;
@@ -65,6 +69,7 @@ impl History {
         if incoming.messages.is_empty() {
             return Ok(());
         }
+        let _guard = HISTORY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let existing = self.read(incoming.kind, &incoming.id)?;
         if let Some(existing) = existing {
             let mut by_id: HashMap<String, MessageData> =
@@ -76,6 +81,13 @@ impl History {
                     }
                 }
                 for mut message in incoming.messages {
+                    let placeholder = message
+                        .content
+                        .as_ref()
+                        .is_some_and(looks_like_recall_placeholder);
+                    if message.recall_timestamp == 0 && placeholder {
+                        message.recall_timestamp = message.send_timestamp_ms.max(1);
+                    }
                     if message.recall_timestamp > 0 {
                         if !anti_recall {
                             by_id.remove(&message.msg_id);
@@ -130,6 +142,13 @@ impl History {
             .map(|m| (m.msg_id.as_str(), m))
             .collect();
         for message in messages.iter_mut() {
+            let placeholder = message
+                .content
+                .as_ref()
+                .is_some_and(looks_like_recall_placeholder);
+            if message.recall_timestamp == 0 && placeholder {
+                message.recall_timestamp = message.send_timestamp_ms.max(1);
+            }
             if message.recall_timestamp > 0
                 && let Some(prev) = known.get(message.msg_id.as_str())
             {
@@ -257,19 +276,49 @@ fn has_visible_content(content: &crate::protocol::MessageContent) -> bool {
         || !content.post_title.is_empty()
 }
 
+fn looks_like_recall_placeholder(content: &crate::protocol::MessageContent) -> bool {
+    let has_rich = !content.image_url.is_empty()
+        || !content.image.is_empty()
+        || !content.file_url.is_empty()
+        || !content.video_url.is_empty()
+        || !content.audio_url.is_empty()
+        || !content.form.is_empty()
+        || !content.post_content.is_empty()
+        || !content.post_title.is_empty();
+    if has_rich {
+        return false;
+    }
+    let text = content.text.trim();
+    if text.is_empty() {
+        return false;
+    }
+    text.contains("撤回一条消息")
+        || text.contains("撤回了一条消息")
+        || text.ends_with("recalled a message")
+        || text == "该消息已撤回"
+        || text == "此消息已撤回"
+}
+
 fn preserve_recalled_content(incoming: &mut MessageData, previous: &MessageData) {
     let incoming_empty = incoming
         .content
         .as_ref()
         .is_none_or(|c| !has_visible_content(c));
-    let previous_has = previous.content.as_ref().is_some_and(has_visible_content);
-    if incoming_empty && previous_has {
+    let incoming_placeholder = incoming
+        .content
+        .as_ref()
+        .is_some_and(looks_like_recall_placeholder);
+    let previous_has = previous
+        .content
+        .as_ref()
+        .is_some_and(|c| has_visible_content(c) && !looks_like_recall_placeholder(c));
+    if previous_has && (incoming_empty || incoming_placeholder || previous.recall_timestamp == 0) {
         incoming.content = previous.content.clone();
         if previous.content_type != 0 {
             incoming.content_type = previous.content_type;
         }
     }
-    if incoming.sender.is_none() && previous.sender.is_some() {
+    if (incoming.sender.is_none() || incoming_placeholder) && previous.sender.is_some() {
         incoming.sender = previous.sender.clone();
     }
     if incoming.send_timestamp_ms == 0 && previous.send_timestamp_ms > 0 {
@@ -587,6 +636,43 @@ mod tests {
             "这是一条未打开群里的撤回测试消息"
         );
         assert_eq!(server_stub[0].sender.as_ref().unwrap().name, "远端成员");
+
+        let recall_with_notice = crate::protocol::WsPushMessage {
+            msg_id: "m_bg_1".into(),
+            sender: None,
+            recv_id: owner.into(),
+            chat_id: "group_999".into(),
+            chat_type: 2,
+            content: Some(crate::protocol::MessageContent {
+                text: "远端成员 在 2026-12-20 19:49:17 撤回一条消息".into(),
+                ..Default::default()
+            }),
+            content_type: 1,
+            send_time: 1_700_000_000_000,
+            is_recall: 1_700_000_006_000,
+            parent_id: String::new(),
+            sequence: 88,
+            edit_time: 0,
+        };
+        record_ws_push_message(&cache_dir, owner, "recall_message", &recall_with_notice, true)
+            .unwrap();
+        let mut server_notice = vec![MessageData {
+            msg_id: "m_bg_1".into(),
+            content_type: 1,
+            content: Some(crate::protocol::MessageContent {
+                text: "远端成员 在 2026-12-20 19:49:17 撤回一条消息".into(),
+                ..Default::default()
+            }),
+            recall_timestamp: 1_700_000_006_000,
+            ..Default::default()
+        }];
+        history
+            .enrich_recalled(2, "group_999", &mut server_notice)
+            .unwrap();
+        assert_eq!(
+            server_notice[0].content.as_ref().unwrap().text,
+            "这是一条未打开群里的撤回测试消息"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 }

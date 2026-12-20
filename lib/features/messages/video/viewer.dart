@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:video_player/video_player.dart';
 
+import '../../../core/system_ui.dart';
 import '../../../l10n/calendar.dart';
 import '../../../l10n/strings.dart';
 import '../../../ui/platform.dart';
@@ -127,6 +128,12 @@ class _VideoPageState extends State<_VideoPage> {
       await _player.initialize();
       if (!mounted) return;
       setState(() => _ready = true);
+      if (Platform.isAndroid || Platform.isIOS) {
+        final ratio = _player.value.aspectRatio > 0
+            ? _player.value.aspectRatio
+            : widget.media.aspect;
+        unawaited(TgSystemUi.enterFullscreenMedia(aspectRatio: ratio));
+      }
       await _player.play();
       _scheduleAutoHide();
     } on Exception {
@@ -211,6 +218,9 @@ class _VideoPageState extends State<_VideoPage> {
 
   @override
   void dispose() {
+    if (Platform.isAndroid || Platform.isIOS) {
+      unawaited(TgSystemUi.exitFullscreenMedia());
+    }
     _hideTimer?.cancel();
     _transfer?.close();
     _player.removeListener(_onPlayerUpdate);

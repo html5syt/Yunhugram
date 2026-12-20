@@ -18,7 +18,7 @@ impl Engine {
             "getMessages" | "getLocalMessages" | "getMessagesAround" | "searchChatMessages" | "sendMessage" | "sendChatAttachment" | "editMessage" | "recallMessage" | "recallMessagesBatch" | "deleteMessage" | "forwardMessage" | "getMessageEditHistory" | "submitA2ui" | "reportMessageButton" => self.message_command(kind, args).await,
             "exportMessageHistory" | "validateMessageHistory" | "importMessageHistory" => self.history_backup(kind, args).await,
             "purgeRecalledMessages" => self.purge_recalled_messages().await,
-            "getChatUser" | "getGroupInfo" | "getGroupMembers" | "getChatBoard" | "setChatMuted" | "editGroupMember" => {
+            "getChatUser" | "getGroupInfo" | "getBotInfo" | "getGroupMembers" | "getChatBoard" | "setChatMuted" | "editGroupMember" => {
                 self.chat_command(kind, args).await
             }
             "editGroupSettings" | "setGroupPermission" | "editGroupNickname" | "editChatRemark" => {

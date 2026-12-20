@@ -1,7 +1,11 @@
+import 'dart:io';
+
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../core/client.dart';
 import '../../../l10n/strings.dart';
+import '../../../ui/avatar.dart';
 import '../../../ui/bar.dart';
 import '../../../ui/controls/detail_row.dart';
 import '../../../ui/button.dart';
@@ -119,6 +123,7 @@ class _ChatSettingsPageState extends State<_ChatSettingsPage> {
   late int _categoryId = (widget.data['categoryId'] as num?)?.toInt() ?? 0;
   int _shopEntry = 0;
   int _pendingRequests = 0;
+  String? _pickedAvatarPath;
   String? _error;
 
   @override
@@ -228,9 +233,11 @@ class _ChatSettingsPageState extends State<_ChatSettingsPage> {
     setState(() => _saving = true);
     try {
       await widget.client.request('editGroupSettings', {
-        'groupId': widget.id,
-        'categoryId': picked.id,
-        'categoryName': picked.name,
+        'chatId': widget.id,
+        'changes': {
+          'categoryId': picked.id,
+          'categoryName': picked.name,
+        },
       });
       if (mounted) {
         setState(() {
@@ -300,6 +307,25 @@ class _ChatSettingsPageState extends State<_ChatSettingsPage> {
 
   String _originalText(String key) => _initial[key] as String? ?? '';
 
+  Future<void> _pickGroupAvatar() async {
+    if (_saving) return;
+    final picked = await openFile(
+      acceptedTypeGroups: const [
+        XTypeGroup(
+          label: 'images',
+          extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif'],
+        ),
+      ],
+    );
+    final path = picked?.path;
+    if (path != null && path.isNotEmpty && mounted) {
+      setState(() {
+        _pickedAvatarPath = path;
+        _error = null;
+      });
+    }
+  }
+
   Future<void> _save() async {
     if (_saving) return;
     final changes = <String, dynamic>{
@@ -309,6 +335,8 @@ class _ChatSettingsPageState extends State<_ChatSettingsPage> {
       for (final entry in _flags.entries)
         if (entry.value != (_initial[entry.key] == true))
           entry.key: entry.value,
+      if (_pickedAvatarPath != null && _pickedAvatarPath!.isNotEmpty)
+        'avatarPath': _pickedAvatarPath!,
     };
     if (changes.isEmpty) {
       Navigator.pop(context, false);
@@ -524,6 +552,41 @@ class _ChatSettingsPageState extends State<_ChatSettingsPage> {
                 padding: const EdgeInsets.fromLTRB(23, 20, 23, 0),
                 child: Column(
                   children: [
+                    if (widget.kind == ChatSettingsKind.group)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 16),
+                        child: Row(
+                          children: [
+                            TgButton(
+                              label: s('changeGroupAvatar'),
+                              radius: 32,
+                              padding: EdgeInsets.zero,
+                              onPressed: _saving ? null : _pickGroupAvatar,
+                              child: ClipOval(
+                                child: SizedBox.square(
+                                  dimension: 64,
+                                  child: _pickedAvatarPath != null
+                                      ? Image.file(
+                                          File(_pickedAvatarPath!),
+                                          fit: BoxFit.cover,
+                                        )
+                                      : TgAvatar(
+                                          id: widget.id,
+                                          name: (_initial['name'] as String?) ?? widget.id,
+                                          url: (_initial['avatarUrl'] as String?) ?? '',
+                                          size: 64,
+                                        ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 14),
+                            TgTextButton(
+                              s('changeGroupAvatar'),
+                              onPressed: _saving ? null : _pickGroupAvatar,
+                            ),
+                          ],
+                        ),
+                      ),
                     for (final entry in _textLabels.entries)
                       TgField(
                         controller: _fields[entry.key]!,
@@ -649,7 +712,7 @@ class _ChatSettingsPageState extends State<_ChatSettingsPage> {
                 TgDetailRow(
                   title: s('groupShopEntry'),
                   subtitle: _shopEntryLabel(s, _shopEntry),
-                  leading: TgIcon('msg_info', color: palette.secondaryText),
+                  leading: TgIcon('menu_shop', color: palette.secondaryText),
                   onTap: _saving ? null : _pickShopEntry,
                 ),
                 const SizedBox(height: 12),

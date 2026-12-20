@@ -112,6 +112,7 @@ class LiveCallController extends ChangeNotifier {
   bool _muted = true;
   bool _cameraOn = false;
   bool _screenOn = false;
+  bool _androidScreenAudioActive = false;
   bool _recording = false;
   bool _pttPressed = false;
   int _elapsedSeconds = 0;
@@ -322,12 +323,18 @@ class LiveCallController extends ChangeNotifier {
       return false;
     }
     try {
+      await LiveMediaBridge.ensureHardwareAccelerationInitialized();
       final room = lk.Room(
         roomOptions: lk.RoomOptions(
           adaptiveStream: true,
           dynacast: true,
           defaultAudioCaptureOptions: LiveMediaBridge.buildAudioOptions(
             _settings,
+          ),
+          defaultVideoPublishOptions: const lk.VideoPublishOptions(
+            videoCodec: 'h264',
+            simulcast: true,
+            backupVideoCodec: lk.BackupVideoCodec(enabled: true, codec: 'vp8'),
           ),
         ),
       );
@@ -943,10 +950,18 @@ class LiveCallController extends ChangeNotifier {
     _muted = nextMuted;
     if (enableLiveKit && _room?.localParticipant != null) {
       try {
-        await _room!.localParticipant!.setMicrophoneEnabled(
-          !nextMuted,
-          audioCaptureOptions: LiveMediaBridge.buildAudioOptions(_settings),
-        );
+        if (Platform.isAndroid && _screenOn && _androidScreenAudioActive) {
+          await LiveMediaBridge.setAndroidScreenAudioSuppressMic(nextMuted);
+          await _room!.localParticipant!.setMicrophoneEnabled(
+            true,
+            audioCaptureOptions: LiveMediaBridge.buildAudioOptions(_settings),
+          );
+        } else {
+          await _room!.localParticipant!.setMicrophoneEnabled(
+            !nextMuted,
+            audioCaptureOptions: LiveMediaBridge.buildAudioOptions(_settings),
+          );
+        }
       } catch (e) {
         _error = e.toString();
       }
@@ -1090,6 +1105,25 @@ class LiveCallController extends ChangeNotifier {
           if (tracks.audio != null) {
             _screenAudioPub = await local.publishAudioTrack(tracks.audio!);
           }
+          if (Platform.isAndroid && captureSystemAudio) {
+            final micGranted = await NotificationService.instance
+                .requestRuntimePermission('microphone');
+            if (micGranted) {
+              final started =
+                  await LiveMediaBridge.startAndroidScreenSystemAudio(
+                suppressMic: _muted,
+              );
+              _androidScreenAudioActive = started;
+              if (started && _muted) {
+                await local.setMicrophoneEnabled(
+                  true,
+                  audioCaptureOptions: LiveMediaBridge.buildAudioOptions(
+                    _settings,
+                  ),
+                );
+              }
+            }
+          }
         }
       } catch (e) {
         _error = e.toString();
@@ -1130,7 +1164,17 @@ class LiveCallController extends ChangeNotifier {
     } catch (_) {}
     _screenVideoTrack = null;
     _screenAudioTrack = null;
+    final hadAndroidAudio = _androidScreenAudioActive;
+    _androidScreenAudioActive = false;
     await LiveMediaBridge.stopAndroidScreenShareService();
+    if (hadAndroidAudio && _muted && local != null) {
+      try {
+        await local.setMicrophoneEnabled(
+          false,
+          audioCaptureOptions: LiveMediaBridge.buildAudioOptions(_settings),
+        );
+      } catch (_) {}
+    }
     if (_priorityNotice == 'livePriorityBlockedByScreen') {
       _setPriorityNotice(null);
     }

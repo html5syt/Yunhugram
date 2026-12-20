@@ -216,8 +216,9 @@ class _ChatHtmlRichViewState extends State<ChatHtmlRichView> {
     Map<String, Map<String, String>> rules,
     TgPalette palette,
     _CssStyle inherited,
-    int depth,
-  ) {
+    int depth, {
+    bool insideLink = false,
+  }) {
     if (depth >= 24) return const [];
     final out = <Widget>[];
     final inlineBuf = <dom.Node>[];
@@ -290,6 +291,7 @@ class _ChatHtmlRichViewState extends State<ChatHtmlRichView> {
         palette,
         inherited,
         depth + 1,
+        insideLink: insideLink,
       );
       if (built != null) out.add(built);
     }
@@ -466,8 +468,9 @@ class _ChatHtmlRichViewState extends State<ChatHtmlRichView> {
     Map<String, Map<String, String>> rules,
     TgPalette palette,
     _CssStyle inherited,
-    int depth,
-  ) {
+    int depth, {
+    bool insideLink = false,
+  }) {
     if (tag == 'hr') {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 10),
@@ -478,7 +481,13 @@ class _ChatHtmlRichViewState extends State<ChatHtmlRichView> {
       );
     }
     if (tag == 'img') {
-      final img = _buildImage(context, el, css, palette);
+      final img = _buildImage(
+        context,
+        el,
+        css,
+        palette,
+        allowPreviewTap: !insideLink,
+      );
       if (img == null) return null;
       final margin = _parseEdges(css['margin']);
       return margin == EdgeInsets.zero
@@ -486,59 +495,98 @@ class _ChatHtmlRichViewState extends State<ChatHtmlRichView> {
           : Padding(padding: margin, child: img);
     }
 
+    final childInsideLink =
+        insideLink || (tag == 'a' && _resolveElementHref(el) != null);
     final style = inherited.merge(css, tag: tag, palette: palette);
     final display = (css['display'] ?? '').toLowerCase();
     final flexDir = (css['flex-direction'] ?? 'row').toLowerCase();
     final gap = _parsePx(css['gap'] ?? css['column-gap'] ?? css['row-gap']) ?? 8.0;
-    final children = _buildNodeList(context, el.nodes, rules, palette, style, depth);
-    if (children.isEmpty) return null;
 
     Widget content;
-    if (display == 'flex' || display == 'inline-flex') {
-      final isRow = !flexDir.startsWith('column');
-      final mainAlign = _parseMainAxis(css['justify-content']);
-      final crossAlign = _parseCrossAxis(css['align-items']);
-      if (isRow) {
-        final rowChildren = <Widget>[];
-        for (var i = 0; i < children.length; i++) {
-          if (i > 0 && gap > 0) rowChildren.add(SizedBox(width: gap));
-          rowChildren.add(Flexible(child: children[i]));
-        }
-        content = Row(
-          mainAxisAlignment: mainAlign,
-          crossAxisAlignment: crossAlign,
-          mainAxisSize: display == 'inline-flex'
-              ? MainAxisSize.min
-              : MainAxisSize.max,
-          children: rowChildren,
+    if (tag == 'tr') {
+      final cellWidgets = <Widget>[];
+      for (final node in el.nodes) {
+        if (node is! dom.Element) continue;
+        final cTag = node.localName?.toLowerCase() ?? '';
+        if (cTag != 'td' && cTag != 'th') continue;
+        final cCss = _matchedCss(node, rules);
+        final built = _buildElement(
+          context,
+          node,
+          cTag,
+          cCss,
+          rules,
+          palette,
+          style,
+          depth + 1,
+          insideLink: childInsideLink,
         );
+        if (built == null) continue;
+        final fixedW =
+            _parsePx(cCss['width']) ??
+            double.tryParse(node.attributes['width'] ?? '');
+        if (fixedW != null && fixedW > 0) {
+          cellWidgets.add(SizedBox(width: fixedW, child: built));
+        } else {
+          cellWidgets.add(Expanded(child: built));
+        }
+      }
+      if (cellWidgets.isEmpty) return null;
+      content = Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: cellWidgets,
+      );
+    } else {
+      final children = _buildNodeList(
+        context,
+        el.nodes,
+        rules,
+        palette,
+        style,
+        depth,
+        insideLink: childInsideLink,
+      );
+      if (children.isEmpty) return null;
+      if (display == 'flex' || display == 'inline-flex') {
+        final isRow = !flexDir.startsWith('column');
+        final mainAlign = _parseMainAxis(css['justify-content']);
+        final crossAlign = _parseCrossAxis(css['align-items']);
+        if (isRow) {
+          final rowChildren = <Widget>[];
+          for (var i = 0; i < children.length; i++) {
+            if (i > 0 && gap > 0) rowChildren.add(SizedBox(width: gap));
+            rowChildren.add(Flexible(child: children[i]));
+          }
+          content = Row(
+            mainAxisAlignment: mainAlign,
+            crossAxisAlignment: crossAlign,
+            mainAxisSize: display == 'inline-flex'
+                ? MainAxisSize.min
+                : MainAxisSize.max,
+            children: rowChildren,
+          );
+        } else {
+          content = Column(
+            mainAxisAlignment: mainAlign,
+            crossAxisAlignment: crossAlign,
+            spacing: gap,
+            children: children,
+          );
+        }
+      } else if (children.length == 1) {
+        content = children.first;
       } else {
+        final align = switch (style.textAlign) {
+          TextAlign.center => CrossAxisAlignment.center,
+          TextAlign.right || TextAlign.end => CrossAxisAlignment.end,
+          _ => CrossAxisAlignment.stretch,
+        };
         content = Column(
-          mainAxisAlignment: mainAlign,
-          crossAxisAlignment: crossAlign,
-          spacing: gap,
+          crossAxisAlignment: align,
+          spacing: math.min(gap, 8),
           children: children,
         );
       }
-    } else if (tag == 'tr') {
-      content = Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        spacing: 10,
-        children: [for (final c in children) Expanded(child: c)],
-      );
-    } else if (children.length == 1) {
-      content = children.first;
-    } else {
-      final align = switch (style.textAlign) {
-        TextAlign.center => CrossAxisAlignment.center,
-        TextAlign.right || TextAlign.end => CrossAxisAlignment.end,
-        _ => CrossAxisAlignment.stretch,
-      };
-      content = Column(
-        crossAxisAlignment: align,
-        spacing: math.min(gap, 8),
-        children: children,
-      );
     }
 
     final padding = _parseEdges(css['padding']);
@@ -547,10 +595,16 @@ class _ChatHtmlRichViewState extends State<ChatHtmlRichView> {
     final gradient = _parseLinearGradient(css['background'] ?? '');
     final borderColor = _parseBorderColor(css['border']);
     final borderRad = _parsePx(css['border-radius']) ?? 0.0;
+    final boxW = _parsePx(css['width']);
+    final boxH = _parsePx(css['height']);
     final maxW = _parsePx(css['max-width']);
+    final opacity = double.tryParse((css['opacity'] ?? '').trim());
 
     if (padding != EdgeInsets.zero) {
       content = Padding(padding: padding, child: content);
+    }
+    if (boxW != null || boxH != null) {
+      content = SizedBox(width: boxW, height: boxH, child: content);
     }
     if (bgColor != null || gradient != null || borderColor != null || borderRad > 0) {
       content = DecoratedBox(
@@ -564,14 +618,26 @@ class _ChatHtmlRichViewState extends State<ChatHtmlRichView> {
         ),
         child: content,
       );
+      if (borderRad > 0 && css['overflow'] == 'hidden') {
+        content = ClipRRect(
+          borderRadius: BorderRadius.circular(borderRad),
+          child: content,
+        );
+      }
+    }
+    if (opacity != null && opacity >= 0 && opacity < 1) {
+      content = Opacity(opacity: opacity, child: content);
     }
     if (maxW != null && maxW > 40) {
       final viewportW = MediaQuery.sizeOf(context).width;
-      final expandedMaxW = viewportW >= 600 ? math.max(maxW, 820.0) : maxW;
-      content = Center(
+      final targetMaxW = (viewportW >= 600 && maxW > 420)
+          ? math.max(maxW, 820.0)
+          : maxW;
+      content = Align(
+        alignment: maxW <= 420 ? AlignmentDirectional.centerStart : Alignment.center,
         child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: expandedMaxW),
-          child: SizedBox(width: double.infinity, child: content),
+          constraints: BoxConstraints(maxWidth: targetMaxW),
+          child: content,
         ),
       );
     }

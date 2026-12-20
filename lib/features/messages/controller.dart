@@ -230,7 +230,11 @@ class MessageController extends ChangeNotifier {
           local: local,
           markdownPreview: previews[id] ?? previous?.text,
         );
-        if (message.recalled) {
+        final isRecallPlaceholder =
+            message.media == null &&
+            message.a2ui == null &&
+            _looksLikeRecallPlaceholder(message.text);
+        if (message.recalled || (isRecallPlaceholder && previous != null)) {
           if (!keepRecalled) {
             if (previous != null && !previous.recalled) {
               newlyRecalled.add(id);
@@ -238,10 +242,19 @@ class MessageController extends ChangeNotifier {
             byId.remove(id);
             continue;
           }
-          if (previous != null &&
-              message.text.trim().isEmpty &&
-              message.media == null &&
-              message.a2ui == null) {
+          final previousHasOriginal =
+              previous != null &&
+              (previous.media != null ||
+                  previous.a2ui != null ||
+                  previous.html != null ||
+                  (previous.text.trim().isNotEmpty &&
+                      !_looksLikeRecallPlaceholder(previous.text)));
+          if (previousHasOriginal &&
+              (!previous.recalled ||
+                  isRecallPlaceholder ||
+                  (message.text.trim().isEmpty &&
+                      message.media == null &&
+                      message.a2ui == null))) {
             message = (
               id: message.id,
               sequence: message.sequence,
@@ -690,4 +703,14 @@ class MessageController extends ChangeNotifier {
     _timer?.cancel();
     super.dispose();
   }
+}
+
+bool _looksLikeRecallPlaceholder(String raw) {
+  final text = raw.trim();
+  if (text.isEmpty) return false;
+  return text.contains('撤回一条消息') ||
+      text.contains('撤回了一条消息') ||
+      text.endsWith('recalled a message') ||
+      text == '该消息已撤回' ||
+      text == '此消息已撤回';
 }

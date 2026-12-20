@@ -44,6 +44,7 @@ import 'bots/bot_command_runner.dart';
 import 'bots/bot_menu_button.dart';
 import 'info/chat_board.dart';
 import 'info/chat_info.dart';
+import 'info/chat_settings.dart';
 import 'info/sender_profile_modal.dart';
 import 'info/chat_members.dart';
 import 'info/group_bots_page.dart';
@@ -315,6 +316,49 @@ class _MessagePageState extends State<MessagePage> {
       }
     } on ClientError catch (e) {
       if (mounted) showTgToast(context, e.message, error: true);
+    }
+  }
+
+  Future<void> _openGroupSettingsDirect() async {
+    if (widget.peer.type != 2) {
+      _openInfo();
+      return;
+    }
+    Map<String, dynamic>? data = _model.groupInfo;
+    if (data == null) {
+      try {
+        final res = await widget.client.request('getGroupInfo', {
+          'chatId': widget.peer.id,
+        });
+        data = res['group'] as Map<String, dynamic>?;
+      } catch (_) {}
+    }
+    if (!mounted) return;
+    if (data == null ||
+        ((data['permissionLevel'] as num?)?.toInt() != 2 &&
+            (data['permissionLevel'] as num?)?.toInt() != 100)) {
+      _openInfo();
+      return;
+    }
+    var dismissed = false;
+    final changed = await openChatSettings(
+      context,
+      widget.client,
+      widget.peer.id,
+      widget.strings,
+      data,
+      ChatSettingsKind.group,
+      onDismissed: () => dismissed = true,
+    );
+    if (!mounted) return;
+    if (dismissed) {
+      widget.onSent?.call();
+      widget.onBack?.call();
+      return;
+    }
+    if (changed == true) {
+      _model.loadGroupRoles();
+      widget.onSent?.call();
     }
   }
 
@@ -742,6 +786,10 @@ class _MessagePageState extends State<MessagePage> {
                   messages: _model.messages,
                   onClose: () => setState(() => _desktopInfoOpen = false),
                   onOpenFullInfo: _openInfo,
+                  onOpenGroupSettings:
+                      widget.peer.type == 2 && _model.canManageGroup
+                          ? () => unawaited(_openGroupSettingsDirect())
+                          : null,
                   onOpenMembers: widget.peer.type == 2 &&
                           (_model.groupInfo?['hideGroupMembers'] != true ||
                               _model.canManageGroup)

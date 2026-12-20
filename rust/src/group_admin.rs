@@ -58,10 +58,24 @@ impl Engine {
     pub async fn group_admin_command(&self, kind: &str, args: &Value) -> Result<Value> {
         match kind {
             "createGroup" => {
+                let avatar_url = if let Some(path) = args["avatarPath"]
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
+                    crate::uploads::upload_photo(&self.net, &self.token, path).await?
+                } else {
+                    let raw = args["avatarUrl"].as_str().map(str::trim).unwrap_or_default();
+                    if raw.is_empty() {
+                        "https://chat-img.jwznb.com/defalut-avatars/Nellie%20Bly.png".to_owned()
+                    } else {
+                        raw.to_owned()
+                    }
+                };
                 let request = CreateGroupRequest {
                     name: required(args, "name")?.into(),
                     introduction: args["introduction"].as_str().unwrap_or_default().into(),
-                    avatar_url: args["avatarUrl"].as_str().unwrap_or_default().into(),
+                    avatar_url,
                 };
                 let response: CreateGroupResponse = self
                     .net

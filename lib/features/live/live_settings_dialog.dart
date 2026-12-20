@@ -74,8 +74,8 @@ class _LiveSettingsDialogState extends State<_LiveSettingsDialog> {
     final s = widget.strings;
     final devices = widget.controller.audioOutputs;
     final items = <TgMenuItem>[
-      TgMenuItem('__default__', s('liveDeviceDefault'), 'msg_unmute'),
-      for (final d in devices) TgMenuItem(d.id, d.label, 'msg_unmute'),
+      TgMenuItem('__default__', s('liveDeviceDefault'), 'msg_mute'),
+      for (final d in devices) TgMenuItem(d.id, d.label, 'msg_mute'),
     ];
     final picked = await showTgMenu(anchor, items, label: s('liveSpeaker'));
     if (!mounted || picked == null) return;

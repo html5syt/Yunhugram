@@ -121,7 +121,7 @@ class _ChatInfoPageState extends State<_ChatInfoPage> {
   @override
   void initState() {
     super.initState();
-    if (widget.peer.type != 3) _load();
+    _load();
   }
 
   Future<void> _load() async {
@@ -130,12 +130,16 @@ class _ChatInfoPageState extends State<_ChatInfoPage> {
       _error = null;
     });
     try {
+      final isBot = widget.peer.type == 3;
       final result = await widget.client.request(
-        _group ? 'getGroupInfo' : 'getChatUser',
+        _group
+            ? 'getGroupInfo'
+            : (isBot ? 'getBotInfo' : 'getChatUser'),
         {'chatId': widget.peer.id},
       );
       if (mounted) {
-        _data = result[_group ? 'group' : 'user'] as Map<String, dynamic>;
+        _data = result[_group ? 'group' : (isBot ? 'bot' : 'user')]
+            as Map<String, dynamic>;
       }
     } on ClientError catch (error) {
       if (mounted) _error = error.message;
@@ -228,11 +232,15 @@ class _ChatInfoPageState extends State<_ChatInfoPage> {
               : null);
     final title = s(_group ? 'groupInfo' : 'chatProfile');
     final headcount = (data?['headcount'] as num?)?.toInt();
-    final groupSubtitle = _group && headcount != null && headcount > 0
-        ? s('groupMemberCount').replaceFirst(
-            '{count}',
-            NumberFormat.decimalPattern(s.locale.languageCode).format(headcount),
-          )
+    final countText = headcount != null && headcount > 0
+        ? NumberFormat.decimalPattern(s.locale.languageCode).format(headcount)
+        : null;
+    final groupSubtitle = countText != null
+        ? (_group
+              ? s('groupMemberCount').replaceFirst('{count}', countText)
+              : (peer.type == 3
+                    ? s('botUserCount').replaceFirst('{count}', countText)
+                    : null))
         : null;
     final displayName = nameOverride?.isNotEmpty == true
         ? nameOverride!
@@ -243,6 +251,7 @@ class _ChatInfoPageState extends State<_ChatInfoPage> {
       'name': displayName,
       'avatarUrl': avatarUrl,
       'isVip': data?['isVip'],
+      'idLabel': s(_group ? 'groupId' : (peer.type == 3 ? 'botId' : 'accountId')),
       'subtitle': ?groupSubtitle,
     };
     final collapse = !tgIsDesktopLayout(context);
@@ -278,7 +287,7 @@ class _ChatInfoPageState extends State<_ChatInfoPage> {
           ),
         TgDetailRow(
           title: peer.id,
-          subtitle: s('accountId'),
+          subtitle: s(_group ? 'groupId' : (peer.type == 3 ? 'botId' : 'accountId')),
           divider: muted != null || _group,
           onTap: () async {
             await Clipboard.setData(ClipboardData(text: peer.id));
@@ -448,7 +457,7 @@ class _ChatInfoPageState extends State<_ChatInfoPage> {
     List<Widget> buildActions(Color? iconColor) => [
       if (editKind != null && data != null && !_loading)
         TgBarButton(
-          'group_edit_profile',
+          'msg_edit',
           label: s(editKind.title),
           iconColor: iconColor,
           onTap: () => _edit(editKind),
@@ -543,7 +552,7 @@ class _MobileProfileActions extends StatelessWidget {
       if (onToggleMute != null)
         (
           'msg_mute',
-          strings(muted == true ? 'chatUnmuted' : 'chatMuted'),
+          strings(muted == true ? 'profileUnmute' : 'profileMute'),
           saving ? null : onToggleMute,
         ),
       if (onSearch != null) ('msg_search', strings('search'), onSearch),

@@ -16,6 +16,57 @@ typedef CallAudioChunkHandler =
 class LiveMediaBridge {
   static CallAudioChunkHandler? _callAudioHandler;
   static bool _nativeHandlerBound = false;
+  static bool _webrtcHardwareInitialized = false;
+
+  /// 在硬件加速可用时优先启用 WebRTC 硬件编解码与音频处理，提升音视频通话效率。
+  static Future<void> ensureHardwareAccelerationInitialized() async {
+    if (_webrtcHardwareInitialized) return;
+    _webrtcHardwareInitialized = true;
+    if (!Platform.isAndroid) return;
+    try {
+      await rtc.WebRTC.initialize(
+        options: const {
+          'androidUseHardwareAudioProcessing': true,
+          'forceSWCodec': false,
+        },
+      );
+    } catch (_) {}
+  }
+
+  /// 在 Android 屏幕共享启动后开启系统伴音内录，并混入上行音频通道。
+  static Future<bool> startAndroidScreenSystemAudio({
+    bool suppressMic = false,
+  }) async {
+    if (!Platform.isAndroid) return false;
+    try {
+      final ok = await _screenShareChannel.invokeMethod<bool>(
+        'startSystemAudio',
+        {'suppressMic': suppressMic},
+      );
+      return ok == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// 调整 Android 屏幕伴音混流时是否屏蔽本地麦克风人声。
+  static Future<void> setAndroidScreenAudioSuppressMic(bool suppress) async {
+    if (!Platform.isAndroid) return;
+    try {
+      await _screenShareChannel.invokeMethod<void>(
+        'setSystemAudioSuppressMic',
+        {'suppress': suppress},
+      );
+    } catch (_) {}
+  }
+
+  /// 停止 Android 屏幕伴音内录。
+  static Future<void> stopAndroidScreenSystemAudio() async {
+    if (!Platform.isAndroid) return;
+    try {
+      await _screenShareChannel.invokeMethod<void>('stopSystemAudio');
+    } catch (_) {}
+  }
 
   static void _ensureNativeHandler() {
     if (_nativeHandlerBound) return;
@@ -400,9 +451,10 @@ class LiveMediaBridge {
     );
   }
 
-  /// 停止 Android 屏幕共享前台服务。
+  /// 停止 Android 屏幕共享前台服务与系统伴音内录。
   static Future<void> stopAndroidScreenShareService() async {
     if (!Platform.isAndroid) return;
+    await stopAndroidScreenSystemAudio();
     try {
       await _screenShareChannel.invokeMethod<void>('stopForeground');
     } catch (_) {}

@@ -1,7 +1,6 @@
 part of 'qr_page.dart';
 
-bool _qrUsesPhoneReveal(BuildContext context) =>
-    !tgIsDesktopLayout(context) && MediaQuery.sizeOf(context).shortestSide < 600;
+bool _qrUsesPhoneReveal(BuildContext context) => !tgIsDesktopLayout(context);
 
 bool _closing(Animation<double> motion) =>
     motion.status == AnimationStatus.reverse;
@@ -33,7 +32,8 @@ Widget _qrReveal(
     builder: (context, child) {
       final active = motion.value < 1;
       final x = _revealProgress(motion);
-      final offset = (64 * (1 - x) * pixel).round() / pixel;
+      final travel = math.max(96.0, MediaQuery.sizeOf(context).height * 0.16);
+      final offset = (travel * (1 - x) * pixel).round() / pixel;
       final rounded = active && !tgIsDesktopLayout(context);
       return Stack(
         fit: StackFit.expand,

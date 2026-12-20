@@ -27,7 +27,20 @@ impl Engine {
                         "只有群主和管理员可以编辑群资料",
                     ));
                 }
-                let request = group_edit(group, changes)?;
+                let uploaded_avatar = if let Some(path) = changes["avatarPath"]
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
+                    Some(crate::uploads::upload_photo(&self.net, &self.token, path).await?)
+                } else {
+                    None
+                };
+                let mut merged_changes = changes.clone();
+                if let (Some(url), Some(obj)) = (uploaded_avatar, merged_changes.as_object_mut()) {
+                    obj.insert("avatarUrl".into(), json!(url));
+                }
+                let request = group_edit(group, &merged_changes)?;
                 self.net
                     .protobuf::<StatusResponse>(
                         "v1/group/edit-group",
@@ -152,7 +165,7 @@ fn group_edit(group: GroupInfo, changes: &Value) -> Result<EditGroupRequest> {
         group_id: group.group_id,
         name,
         introduction: changed_text(changes, "introduction", group.introduction)?,
-        avatar_url: group.avatar_url,
+        avatar_url: changed_text(changes, "avatarUrl", group.avatar_url)?,
         direct_join: changed_flag(changes, "directJoin", group.direct_join)?,
         history_msg: changed_flag(changes, "historyMsg", group.history_msg)?,
         category_name: changed_text(changes, "categoryName", group.category_name)?,

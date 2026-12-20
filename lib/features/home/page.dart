@@ -472,8 +472,20 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       return;
     }
     switch (action) {
-      case 'newChat':
-        _tabChanged(1);
+      case 'addContact':
+        final added = await showTgPanel<bool>(
+          context,
+          (_) => AddContactPanel(
+            client: _client,
+            strings: s,
+            initialType: 1,
+          ),
+          label: s('addContact'),
+        );
+        if (added == true && mounted) {
+          showTgToast(context, s('added'));
+          await _home.refresh(force: true);
+        }
       case 'createGroup':
         final groupId = await showTgPanel<String>(
           context,
@@ -569,6 +581,15 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           selectedKey: _selected?.key,
           onOpen: _open,
           onOpenSettings: _openSettings,
+          onReturnHome: () {
+            if (!mounted) return;
+            setState(() {
+              _searching = false;
+              _settingsOpen = false;
+              _selected = null;
+              _tab = 0;
+            });
+          },
           child: HomeAdaptive(
         left: HomePanel(
           app: widget.app,

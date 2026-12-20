@@ -9,6 +9,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../app/controller.dart';
 import '../../core/client.dart';
+import '../../core/system_ui.dart';
 import '../../l10n/strings.dart';
 import '../../ui/button.dart';
 import '../../ui/controls/menu.dart';
@@ -130,29 +131,10 @@ Future<void> openMobileLiveCallSheet({
       barrierLabel: strings('liveVideoChat'),
       barrierColor: const Color(0x88000000),
       transitionDuration: const Duration(milliseconds: 220),
-      pageBuilder: (dialogCtx, _, _) => Align(
-        alignment: Alignment.bottomCenter,
-        child: FractionallySizedBox(
-          heightFactor: 0.86,
-          widthFactor: 1.0,
-          child: ClipRRect(
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-            child: LiveCallPage(
-              client: controller.client,
-              strings: strings,
-              chatId: controller.chatId,
-              chatType: controller.chatType,
-              initialTitle: controller.title,
-              selfId: controller.selfId,
-              selfName: controller.selfName,
-              selfAvatar: controller.selfAvatar,
-              initialRoomId: controller.roomId,
-              externalController: controller,
-              mobileSheet: true,
-              onMinimize: () => Navigator.maybePop(dialogCtx),
-            ),
-          ),
-        ),
+      pageBuilder: (dialogCtx, _, _) => _DraggableMobileLiveSheet(
+        controller: controller,
+        strings: strings,
+        onDismiss: () => Navigator.maybePop(dialogCtx),
       ),
       transitionBuilder: (_, anim, _, child) => SlideTransition(
         position: Tween<Offset>(
@@ -183,6 +165,9 @@ class LiveCallPage extends StatefulWidget {
     this.enableLiveKit = true,
     this.detachedWindow = false,
     this.mobileSheet = false,
+    this.mobileSheetTopInset = 0,
+    this.onMobileSheetDragUpdate,
+    this.onMobileSheetDragEnd,
     this.onFocusMain,
     this.onMinimize,
     this.onWindowClosed,
@@ -201,6 +186,9 @@ class LiveCallPage extends StatefulWidget {
   final bool enableLiveKit;
   final bool detachedWindow;
   final bool mobileSheet;
+  final double mobileSheetTopInset;
+  final ValueChanged<double>? onMobileSheetDragUpdate;
+  final ValueChanged<double>? onMobileSheetDragEnd;
   final VoidCallback? onFocusMain;
   final VoidCallback? onMinimize;
   final VoidCallback? onWindowClosed;
@@ -222,13 +210,27 @@ class _LiveCallPageState extends State<LiveCallPage> {
   bool _capturingVideoFrame = false;
   String? _fullscreenParticipantId;
 
+  double? _participantVideoAspect(LiveParticipant participant) {
+    final track = participant.videoTrack;
+    if (track == null) return null;
+    try {
+      final settings = track.mediaStreamTrack.getSettings();
+      final w = (settings['width'] as num?)?.toDouble() ?? 0;
+      final h = (settings['height'] as num?)?.toDouble() ?? 0;
+      if (w > 0 && h > 0) return w / h;
+    } catch (_) {}
+    return participant.screenOn ? 16 / 9 : null;
+  }
+
   Future<void> _enterFullscreen(LiveParticipant participant) async {
     if (!mounted) return;
     setState(() => _fullscreenParticipantId = participant.id);
     if (Platform.isWindows) {
       await setDesktopWindowFullscreen(true);
     } else if (Platform.isAndroid || Platform.isIOS) {
-      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+      await TgSystemUi.enterFullscreenMedia(
+        aspectRatio: _participantVideoAspect(participant),
+      );
     }
   }
 
@@ -242,7 +244,7 @@ class _LiveCallPageState extends State<LiveCallPage> {
     if (Platform.isWindows) {
       await setDesktopWindowFullscreen(false);
     } else if (Platform.isAndroid || Platform.isIOS) {
-      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+      await TgSystemUi.exitFullscreenMedia();
     }
   }
 
@@ -336,7 +338,7 @@ class _LiveCallPageState extends State<LiveCallPage> {
       );
       return;
     }
-    await _ctrl.startScreenShare();
+    await _ctrl.startScreenShare(captureSystemAudio: Platform.isAndroid);
   }
 
   Future<void> _openDesktopMenu(BuildContext anchor) async {
@@ -366,9 +368,10 @@ class _LiveCallPageState extends State<LiveCallPage> {
     await _runMenuAction(action);
   }
 
-  Future<void> _openMobileMenu() async {
+  Future<void> _openMobileMenu(BuildContext anchor) async {
     final action = await showMobileLiveMenu(
       context: context,
+      anchor: anchor,
       controller: _ctrl,
       strings: widget.strings,
     );
@@ -1150,33 +1153,44 @@ class _LiveCallPageState extends State<LiveCallPage> {
     required bool hasStage,
   }) {
     final s = widget.strings;
-    return GestureDetector(
-      onVerticalDragUpdate: widget.mobileSheet
-          ? (d) {
-              if (d.delta.dy > 0) {
-                _sheetDragOffset += d.delta.dy;
-              }
-            }
-          : null,
-      onVerticalDragEnd: widget.mobileSheet
-          ? (d) {
-              if (_sheetDragOffset > 96 ||
-                  (d.primaryVelocity != null && d.primaryVelocity! > 500)) {
-                _sheetDragOffset = 0;
-                widget.onMinimize?.call();
-              } else {
-                _sheetDragOffset = 0;
-              }
-            }
-          : null,
-      child: ColoredBox(
-        color: bgColor,
-        child: SafeArea(
-          top: !widget.mobileSheet,
-          child: Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.only(top: 8, bottom: 4),
+    return ColoredBox(
+      color: bgColor,
+      child: SafeArea(
+        top: !widget.mobileSheet,
+        child: Column(
+          children: [
+            if (widget.mobileSheet && widget.mobileSheetTopInset > 0)
+              SizedBox(height: widget.mobileSheetTopInset),
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onVerticalDragUpdate: widget.mobileSheet
+                  ? (d) {
+                      if (widget.onMobileSheetDragUpdate != null) {
+                        widget.onMobileSheetDragUpdate!(d.delta.dy);
+                      } else if (d.delta.dy > 0) {
+                        _sheetDragOffset += d.delta.dy;
+                      }
+                    }
+                  : null,
+              onVerticalDragEnd: widget.mobileSheet
+                  ? (d) {
+                      if (widget.onMobileSheetDragEnd != null) {
+                        widget.onMobileSheetDragEnd!(d.primaryVelocity ?? 0);
+                      } else if (_sheetDragOffset > 96 ||
+                          (d.primaryVelocity != null &&
+                              d.primaryVelocity! > 500)) {
+                        _sheetDragOffset = 0;
+                        widget.onMinimize?.call();
+                      } else {
+                        _sheetDragOffset = 0;
+                      }
+                    }
+                  : null,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8, bottom: 4),
                 child: Container(
                   width: 36,
                   height: 4,
@@ -1233,24 +1247,26 @@ class _LiveCallPageState extends State<LiveCallPage> {
                         ],
                       ),
                     ),
-                    TgButton(
-                      key: const ValueKey('live_mobile_menu_btn'),
-                      label: s('more'),
-                      radius: 18,
-                      padding: const EdgeInsets.all(8),
-                      onPressed: () => unawaited(_openMobileMenu()),
-                      child: const SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            _Dot(),
-                            SizedBox(height: 3),
-                            _Dot(),
-                            SizedBox(height: 3),
-                            _Dot(),
-                          ],
+                    Builder(
+                      builder: (btnCtx) => TgButton(
+                        key: const ValueKey('live_mobile_menu_btn'),
+                        label: s('more'),
+                        radius: 18,
+                        padding: const EdgeInsets.all(8),
+                        onPressed: () => unawaited(_openMobileMenu(btnCtx)),
+                        child: const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              _Dot(),
+                              SizedBox(height: 3),
+                              _Dot(),
+                              SizedBox(height: 3),
+                              _Dot(),
+                            ],
+                          ),
                         ),
                       ),
                     ),
@@ -1258,6 +1274,9 @@ class _LiveCallPageState extends State<LiveCallPage> {
                   ),
                 ),
               ),
+                ],
+              ),
+            ),
               Expanded(
                 child: RepaintBoundary(
                   key: _stageCaptureKey,
@@ -1319,8 +1338,7 @@ class _LiveCallPageState extends State<LiveCallPage> {
             ],
           ),
         ),
-      ),
-    );
+      );
   }
 }
 
@@ -1358,4 +1376,87 @@ class _LeaveCheckPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+
+/// 支持自由拖动高度的移动端视频通话抽屉：可贴顶全屏展开、任意高度悬停，或下拉隐藏最小化。
+class _DraggableMobileLiveSheet extends StatefulWidget {
+  const _DraggableMobileLiveSheet({
+    required this.controller,
+    required this.strings,
+    required this.onDismiss,
+  });
+
+  final LiveCallController controller;
+  final Strings strings;
+  final VoidCallback onDismiss;
+
+  @override
+  State<_DraggableMobileLiveSheet> createState() =>
+      _DraggableMobileLiveSheetState();
+}
+
+class _DraggableMobileLiveSheetState extends State<_DraggableMobileLiveSheet> {
+  double _heightFactor = 0.86;
+  bool _dragging = false;
+
+  void _onDragUpdate(double dy, double screenHeight) {
+    if (screenHeight <= 0) return;
+    setState(() {
+      _dragging = true;
+      _heightFactor = (_heightFactor - dy / screenHeight).clamp(0.28, 1.0);
+    });
+  }
+
+  void _onDragEnd(double velocity) {
+    if (velocity > 420 || _heightFactor < 0.44) {
+      widget.onDismiss();
+      return;
+    }
+    setState(() {
+      _dragging = false;
+      if (velocity < -420 || _heightFactor > 0.94) {
+        _heightFactor = 1.0;
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final mq = MediaQuery.of(context);
+    final screenH = mq.size.height;
+    final topPad = mq.padding.top;
+    final fullBlend = ((_heightFactor - 0.92) / 0.08).clamp(0.0, 1.0);
+    final radius = 20.0 * (1.0 - fullBlend);
+    final inset = topPad * fullBlend;
+    return Align(
+      alignment: Alignment.bottomCenter,
+      child: AnimatedContainer(
+        duration: _dragging ? Duration.zero : const Duration(milliseconds: 180),
+        curve: Curves.easeOutCubic,
+        width: mq.size.width,
+        height: screenH * _heightFactor,
+        child: ClipRRect(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(radius)),
+          child: LiveCallPage(
+            client: widget.controller.client,
+            strings: widget.strings,
+            chatId: widget.controller.chatId,
+            chatType: widget.controller.chatType,
+            initialTitle: widget.controller.title,
+            selfId: widget.controller.selfId,
+            selfName: widget.controller.selfName,
+            selfAvatar: widget.controller.selfAvatar,
+            initialRoomId: widget.controller.roomId,
+            externalController: widget.controller,
+            mobileSheet: true,
+            mobileSheetTopInset: inset,
+            onMobileSheetDragUpdate: (dy) => _onDragUpdate(dy, screenH),
+            onMobileSheetDragEnd: _onDragEnd,
+            onMinimize: widget.onDismiss,
+          ),
+        ),
+      ),
+    );
+  }
 }

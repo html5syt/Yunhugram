@@ -10,9 +10,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 已存在的版本 tag（例如 v0.2.1）
+        description: 已存在的版本 tag（例如 v0.2.2）
         required: true
-        default: v0.2.1
+        default: v0.2.2
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.inputs.tag || github.ref }}

@@ -272,7 +272,7 @@ async fn run(
                                                 let uid = user_id.clone();
                                                 let cmd_owned = cmd_str.to_owned();
                                                 let keep = anti_recall.load(Ordering::Relaxed);
-                                                tokio::task::spawn_blocking(move || {
+                                                let _ = tokio::task::spawn_blocking(move || {
                                                     let _ = message_history::record_ws_push_message(
                                                         &dir,
                                                         &uid,
@@ -280,7 +280,8 @@ async fn run(
                                                         &push,
                                                         keep,
                                                     );
-                                                });
+                                                })
+                                                .await;
                                             }
                                         }
                                         cmd

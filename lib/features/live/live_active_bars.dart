@@ -232,10 +232,35 @@ class MobileCallPipOverlay extends StatefulWidget {
 
 class _MobileCallPipOverlayState extends State<MobileCallPipOverlay> {
   static const _bubbleSize = 58.0;
+  static const _idleDelay = Duration(milliseconds: 2600);
   bool _dockedRight = true;
   double _topFraction = 0.40;
   Offset? _dragPos;
   bool _popupOpen = false;
+  bool _idleTucked = false;
+  Timer? _idleTimer;
+
+  void _scheduleIdleTuck() {
+    _idleTimer?.cancel();
+    if (_popupOpen || _dragPos != null) return;
+    _idleTimer = Timer(_idleDelay, () {
+      if (!mounted || _popupOpen || _dragPos != null) return;
+      setState(() => _idleTucked = true);
+    });
+  }
+
+  void _wakeBubble({bool scheduleAgain = true}) {
+    _idleTimer?.cancel();
+    _idleTimer = null;
+    _idleTucked = false;
+    if (scheduleAgain) _scheduleIdleTuck();
+  }
+
+  @override
+  void dispose() {
+    _idleTimer?.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -245,7 +270,13 @@ class _MobileCallPipOverlayState extends State<MobileCallPipOverlay> {
       builder: (context, _) {
         if (!mgr.isMobileMinimized) {
           _popupOpen = false;
+          _idleTucked = false;
+          _idleTimer?.cancel();
+          _idleTimer = null;
           return const SizedBox.shrink();
+        }
+        if (!_idleTucked && _idleTimer == null && !_popupOpen && _dragPos == null) {
+          _scheduleIdleTuck();
         }
         return LayoutBuilder(
           builder: (context, constraints) {
@@ -254,9 +285,10 @@ class _MobileCallPipOverlayState extends State<MobileCallPipOverlay> {
             final clampedTop = (maxH * _topFraction)
                 .clamp(88.0, math.max(88.0, maxH - 130.0))
                 .toDouble();
+            final tucked = _idleTucked && !_popupOpen && _dragPos == null;
             final snappedLeft = _dockedRight
-                ? maxW - _bubbleSize + 8
-                : -8.0;
+                ? (tucked ? maxW - _bubbleSize * 0.50 : maxW - _bubbleSize + 6)
+                : (tucked ? -_bubbleSize * 0.50 : -6.0);
             final pos = _dragPos ?? Offset(snappedLeft, clampedTop);
             final onRight = pos.dx + _bubbleSize / 2 >= maxW / 2;
 
@@ -268,6 +300,9 @@ class _MobileCallPipOverlayState extends State<MobileCallPipOverlay> {
             final cardTop = (pos.dy - 48)
                 .clamp(72.0, math.max(72.0, maxH - 220))
                 .toDouble();
+            final animDuration = _dragPos != null
+                ? Duration.zero
+                : const Duration(milliseconds: 260);
 
             return Stack(
               children: [
@@ -275,7 +310,10 @@ class _MobileCallPipOverlayState extends State<MobileCallPipOverlay> {
                   Positioned.fill(
                     child: GestureDetector(
                       behavior: HitTestBehavior.translucent,
-                      onTap: () => setState(() => _popupOpen = false),
+                      onTap: () => setState(() {
+                        _popupOpen = false;
+                        _scheduleIdleTuck();
+                      }),
                     ),
                   ),
                 if (_popupOpen)
@@ -297,30 +335,46 @@ class _MobileCallPipOverlayState extends State<MobileCallPipOverlay> {
                       },
                     ),
                   ),
-                Positioned(
+                AnimatedPositioned(
+                  duration: animDuration,
+                  curve: Curves.easeOutCubic,
                   left: pos.dx,
                   top: pos.dy,
-                  child: GestureDetector(
-                    key: const ValueKey('mobile_call_pip_bubble'),
-                    onTap: () => setState(() => _popupOpen = !_popupOpen),
-                    onPanStart: (_) => setState(() {
-                      _popupOpen = false;
-                      _dragPos = pos;
-                    }),
-                    onPanUpdate: (d) => setState(() {
-                      final cur = _dragPos ?? pos;
-                      _dragPos = Offset(
-                        (cur.dx + d.delta.dx).clamp(-10.0, maxW - _bubbleSize + 10),
-                        (cur.dy + d.delta.dy).clamp(64.0, maxH - 110.0),
-                      );
-                    }),
-                    onPanEnd: (_) => setState(() {
-                      final cur = _dragPos ?? pos;
-                      _dockedRight = cur.dx + _bubbleSize / 2 >= maxW / 2;
-                      _topFraction = (cur.dy / math.max(1.0, maxH)).clamp(0.12, 0.82);
-                      _dragPos = null;
-                    }),
-                    child: DecoratedBox(
+                  child: AnimatedOpacity(
+                    duration: const Duration(milliseconds: 240),
+                    opacity: tucked ? 0.56 : 1.0,
+                    child: GestureDetector(
+                      key: const ValueKey('mobile_call_pip_bubble'),
+                      onTap: () => setState(() {
+                        if (_idleTucked) {
+                          _wakeBubble(scheduleAgain: true);
+                          return;
+                        }
+                        _popupOpen = !_popupOpen;
+                        _wakeBubble(scheduleAgain: !_popupOpen);
+                      }),
+                      onPanStart: (_) => setState(() {
+                        _popupOpen = false;
+                        _wakeBubble(scheduleAgain: false);
+                        _dragPos = pos;
+                      }),
+                      onPanUpdate: (d) => setState(() {
+                        final cur = _dragPos ?? pos;
+                        _dragPos = Offset(
+                          (cur.dx + d.delta.dx).clamp(-10.0, maxW - _bubbleSize + 10),
+                          (cur.dy + d.delta.dy).clamp(64.0, maxH - 110.0),
+                        );
+                      }),
+                      onPanEnd: (_) {
+                        setState(() {
+                          final cur = _dragPos ?? pos;
+                          _dockedRight = cur.dx + _bubbleSize / 2 >= maxW / 2;
+                          _topFraction = (cur.dy / math.max(1.0, maxH)).clamp(0.12, 0.82);
+                          _dragPos = null;
+                        });
+                        _scheduleIdleTuck();
+                      },
+                      child: DecoratedBox(
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
                         gradient: LinearGradient(
@@ -354,6 +408,7 @@ class _MobileCallPipOverlayState extends State<MobileCallPipOverlay> {
                           ),
                         ),
                       ),
+                    ),
                     ),
                   ),
                 ),

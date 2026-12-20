@@ -678,7 +678,15 @@ Future<String?> showMobileLiveMenu({
   required BuildContext context,
   required LiveCallController controller,
   required Strings strings,
-}) => showGeneralDialog<String>(
+  BuildContext? anchor,
+}) {
+  Rect? anchorRect;
+  final anchorObj = (anchor ?? context).findRenderObject();
+  if (anchorObj is RenderBox && anchorObj.hasSize) {
+    final origin = anchorObj.localToGlobal(Offset.zero);
+    anchorRect = origin & anchorObj.size;
+  }
+  return showGeneralDialog<String>(
   context: context,
   barrierDismissible: true,
   barrierLabel: strings('more'),
@@ -692,13 +700,28 @@ Future<String?> showMobileLiveMenu({
     final nsSub = controller.settings.noiseSuppression
         ? s('liveEnabled')
         : s('liveDisabled');
-    return SafeArea(
-      child: Align(
-        alignment: Alignment.topRight,
-        child: Padding(
-          padding: const EdgeInsets.only(top: 56, right: 14),
+    final mq = MediaQuery.of(dialogCtx);
+    final screen = mq.size;
+    final menuWidth = math.min(252.0, screen.width - 28);
+    final safeTop = mq.padding.top + 8;
+    final top = anchorRect != null
+        ? (anchorRect.bottom + 4)
+            .clamp(safeTop, math.max(safeTop, screen.height - 340))
+            .toDouble()
+        : (safeTop + 48);
+    final right = anchorRect != null
+        ? (screen.width - anchorRect.right)
+            .clamp(12.0, math.max(12.0, screen.width - menuWidth - 12))
+            .toDouble()
+        : 14.0;
+    return Stack(
+      children: [
+        Positioned(
+          top: top,
+          right: right,
+          width: menuWidth,
           child: SizedBox(
-            width: math.min(252, MediaQuery.sizeOf(dialogCtx).width - 28),
+            width: menuWidth,
             child: DecoratedBox(
               decoration: BoxDecoration(
                 color: const Color(0xff1e2733),
@@ -771,7 +794,7 @@ Future<String?> showMobileLiveMenu({
             ),
           ),
         ),
-      ),
+      ],
     );
   },
   transitionBuilder: (_, anim, _, child) => FadeTransition(
@@ -785,6 +808,7 @@ Future<String?> showMobileLiveMenu({
     ),
   ),
 );
+}
 
 class _MobileMenuRow extends StatelessWidget {
   const _MobileMenuRow({

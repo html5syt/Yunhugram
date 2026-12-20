@@ -189,11 +189,18 @@ class AppController extends ChangeNotifier {
           _deviceId = baseDevice;
           final device = detachedWindow ? '${baseDevice}_win_$pid' : baseDevice;
           if (_disposed) return;
-          final core = await YhClient.createAsync({
-            'device_id': device,
-            'platform': Platform.operatingSystem,
-            'cache_dir': cacheDir,
-          });
+          late final YhClient core;
+          try {
+            core = await YhClient.createAsync({
+              'device_id': device,
+              'platform': Platform.operatingSystem,
+              'cache_dir': cacheDir,
+            });
+          } on ClientError {
+            rethrow;
+          } catch (e) {
+            throw ClientError('coreLoad', '无法加载应用核心库，请重新安装后重试（$e）');
+          }
           if (_disposed) {
             core.dispose();
             return;

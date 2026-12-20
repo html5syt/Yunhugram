@@ -131,8 +131,8 @@ class AndroidChatShell extends StatelessWidget {
                       ),
                       ?selectionBar,
                       ?searchBar,
-                      ?activeCallBar,
                       ChatBoardTransition(board: board),
+                      ?activeCallBar,
                       ChatBoardTransition(board: liveBanner),
                     ],
                   ),
@@ -186,7 +186,7 @@ class DesktopChatShell extends StatelessWidget {
     final palette = TgTheme.of(context);
     final duration = TgMotion.of(context, TgMotion.sidebar);
     return ColoredBox(
-      color: palette.groupedSurface,
+      color: palette.desktopHeader.surface,
       child: SafeArea(
         bottom: false,
         child: Row(

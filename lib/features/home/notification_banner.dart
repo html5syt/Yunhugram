@@ -35,6 +35,7 @@ class HomeNotificationOverlay extends StatefulWidget {
     required this.child,
     this.app,
     this.onOpenSettings,
+    this.onReturnHome,
     super.key,
   });
 
@@ -43,6 +44,7 @@ class HomeNotificationOverlay extends StatefulWidget {
   final String? selectedKey;
   final ValueChanged<Peer> onOpen;
   final VoidCallback? onOpenSettings;
+  final VoidCallback? onReturnHome;
   final Widget child;
 
   @override
@@ -84,6 +86,10 @@ class _HomeNotificationOverlayState extends State<HomeNotificationOverlay>
         final nav = Navigator.maybeOf(context);
         if (nav != null && nav.canPop()) {
           nav.popUntil((route) => route.isFirst);
+        }
+        if (chatId == 'test' || chatId == '__test__' || chatId.isEmpty) {
+          widget.onReturnHome?.call();
+          return;
         }
         for (final c in widget.home.conversations.value) {
           if (c.peer.id == chatId && c.peer.type == chatType) {

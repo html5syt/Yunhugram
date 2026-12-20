@@ -17,6 +17,8 @@
     <application
         android:label="Yunhugram"
         android:allowBackup="false"
+        android:allowAudioPlaybackCapture="true"
+        android:hardwareAccelerated="true"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity
@@ -52,7 +54,7 @@
         <service
             android:name=".ScreenShareService"
             android:exported="false"
-            android:foregroundServiceType="mediaProjection"/>
+            android:foregroundServiceType="mediaProjection|microphone"/>
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />

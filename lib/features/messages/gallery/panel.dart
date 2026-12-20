@@ -70,8 +70,9 @@ class _AttachSheetState extends State<_AttachSheet> {
   final _chosenAssets = <String, AssetEntity>{};
   final _assets = <AssetEntity>[];
   List<AssetPathEntity> _albums = [];
+  Map<String, int> _albumCounts = const {};
   PermissionState? _permission;
-  int _album = 0, _page = 0;
+  int _album = 0, _page = 0, _loadRevision = 0;
   bool _more = true, _loading = false, _exporting = false, _failed = false;
   Future<void>? _paging;
   bool _previewing = false;
@@ -157,12 +158,29 @@ class _AttachSheetState extends State<_AttachSheet> {
           permission = await PhotoManager.requestPermissionExtend();
         }
       }
-      final albums = permission.hasAccess
-          ? await PhotoManager.getAssetPathList(type: RequestType.common)
+      final rawAlbums = permission.hasAccess
+          ? await PhotoManager.getAssetPathList(
+              type: RequestType.common,
+              hasAll: true,
+            )
           : <AssetPathEntity>[];
+      final counts = <String, int>{};
+      final albums = <AssetPathEntity>[];
+      for (final album in rawAlbums) {
+        final count = await album.assetCountAsync;
+        if (count > 0 || album.isAll) {
+          counts[album.id] = count;
+          albums.add(album);
+        }
+      }
+      albums.sort((a, b) {
+        if (a.isAll != b.isAll) return a.isAll ? -1 : 1;
+        return (counts[b.id] ?? 0).compareTo(counts[a.id] ?? 0);
+      });
       if (!mounted) return;
       _permission = permission;
       _albums = albums;
+      _albumCounts = counts;
       _chosenAssets.clear();
       _selectAlbum(0);
     } on Exception {
@@ -176,41 +194,53 @@ class _AttachSheetState extends State<_AttachSheet> {
   }
 
   void _selectAlbum(int index) {
+    final safeIndex = _albums.isEmpty ? 0 : index.clamp(0, _albums.length - 1);
+    _loadRevision++;
+    _paging = null;
     setState(() {
-      _album = index;
+      _album = safeIndex;
       _assets.clear();
       _page = 0;
-      _more = true;
+      _more = _albums.isNotEmpty;
       _failed = false;
       _error = null;
       _loading = false;
     });
     if (_scroll.hasClients) _scroll.jumpTo(0);
-    unawaited(_loadPage());
+    if (_albums.isNotEmpty) {
+      unawaited(_loadPage());
+    }
   }
 
   Future<void> _loadPage() {
     if (_paging case final pending?) return pending;
     if (_loading || !_more || _albums.isEmpty) return Future.value();
-    return _paging = _fetchPage().whenComplete(() => _paging = null);
+    final revision = _loadRevision;
+    late final Future<void> task;
+    task = _fetchPage(revision).whenComplete(() {
+      if (identical(_paging, task)) _paging = null;
+    });
+    return _paging = task;
   }
 
-  Future<void> _fetchPage() async {
+  Future<void> _fetchPage(int revision) async {
+    final targetAlbum = _albums[_album];
+    final targetPage = _page;
     setState(() => _loading = true);
     try {
-      final page = await _albums[_album].getAssetListPaged(
-        page: _page,
+      final page = await targetAlbum.getAssetListPaged(
+        page: targetPage,
         size: _pageSize,
       );
-      if (!mounted) return;
+      if (!mounted || revision != _loadRevision) return;
       setState(() {
         _assets.addAll(page);
-        _page++;
+        _page = targetPage + 1;
         _more = page.length == _pageSize;
         _loading = false;
       });
     } on Exception {
-      if (mounted) {
+      if (mounted && revision == _loadRevision) {
         setState(() {
           _loading = false;
           _failed = true;
@@ -384,7 +414,13 @@ class _AttachSheetState extends State<_AttachSheet> {
       anchor,
       [
         for (var i = 0; i < _albums.length; i++)
-          TgMenuItem('$i', _albums[i].name, 'msg_gallery'),
+          TgMenuItem(
+            '$i',
+            _albumCounts[_albums[i].id] != null
+                ? '${_albums[i].name} (${_albumCounts[_albums[i].id]})'
+                : _albums[i].name,
+            'msg_gallery',
+          ),
       ],
       label: widget.s('gallery'),
     );
@@ -668,9 +704,10 @@ class _AttachSheetState extends State<_AttachSheet> {
                             ),
                           ),
                         ),
-                        if (_tab == AttachSheetTab.gallery &&
+                        if ((_tab == AttachSheetTab.gallery ||
+                                _tab == AttachSheetTab.video) &&
                             _usePhotoManager &&
-                            _albums.length > 1)
+                            _albums.isNotEmpty)
                           Padding(
                             padding: const EdgeInsets.only(bottom: 6),
                             child: Builder(
@@ -681,14 +718,29 @@ class _AttachSheetState extends State<_AttachSheet> {
                                   horizontal: 12,
                                   vertical: 4,
                                 ),
-                                onPressed: () => _pickAlbum(btnCtx),
-                                child: Text(
-                                  _albums[_album].name,
-                                  style: Tg.text(
-                                    14.5,
-                                    color: palette.primaryText,
-                                    weight: FontWeight.w600,
-                                  ),
+                                onPressed: _albums.length > 1
+                                    ? () => _pickAlbum(btnCtx)
+                                    : null,
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      _albums[_album].name,
+                                      style: Tg.text(
+                                        14.5,
+                                        color: palette.primaryText,
+                                        weight: FontWeight.w600,
+                                      ),
+                                    ),
+                                    if (_albums.length > 1) ...[
+                                      const SizedBox(width: 4),
+                                      TgIcon(
+                                        'expand_arrow_small',
+                                        size: 12,
+                                        color: palette.secondaryText,
+                                      ),
+                                    ],
+                                  ],
                                 ),
                               ),
                             ),

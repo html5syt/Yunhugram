@@ -243,19 +243,22 @@ class _ChatMembersPageState extends State<ChatMembersPage> {
       ],
       body: Column(
         children: [
-          TgSearchField(
-            label: s('search'),
-            closeLabel: s('cancel'),
-            controller: _search,
-            focusNode: _focus,
-            active: _searching,
-            onOpen: () => setState(() => _searching = true),
-            onClose: () {
-              _search.clear();
-              _setQuery('');
-              setState(() => _searching = false);
-            },
-            onChanged: _setQuery,
+          ColoredBox(
+            color: palette.bar.surface,
+            child: TgSearchField(
+              label: s('search'),
+              closeLabel: s('cancel'),
+              controller: _search,
+              focusNode: _focus,
+              active: _searching,
+              onOpen: () => setState(() => _searching = true),
+              onClose: () {
+                _search.clear();
+                _setQuery('');
+                setState(() => _searching = false);
+              },
+              onChanged: _setQuery,
+            ),
           ),
           Expanded(
             child: LoadState(

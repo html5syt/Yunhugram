@@ -537,12 +537,17 @@ void main() {
       ),
     );
     await tester.pump();
+    final box = tester.renderObject<RenderBox>(find.byType(CallMessageBubble));
+    expect(box.size.width, greaterThan(120));
+    expect(box.size.height, greaterThan(56));
     expect(
       find.descendant(
         of: find.byType(CallMessageBubble),
-        matching: find.byType(CustomPaint),
+        matching: find.byWidgetPredicate(
+          (w) => w.runtimeType.toString().contains('CallBubbleTailSurface'),
+        ),
       ),
-      findsWidgets,
+      findsOneWidget,
     );
   });
 

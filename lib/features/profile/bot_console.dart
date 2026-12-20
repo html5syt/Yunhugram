@@ -163,7 +163,7 @@ class _BotDetails extends StatelessWidget {
       actions: [
         if (private != null)
           TgBarButton(
-            'group_edit_profile',
+            'msg_edit',
             label: s('editBot'),
             onTap: () async {
               final saved = await showTgPanel<bool>(
@@ -198,7 +198,7 @@ class _BotDetails extends StatelessWidget {
           TgSectionRow(title: s('profileInfo')),
           TgDetailRow(
             title: id,
-            subtitle: s('accountId'),
+            subtitle: s('botId'),
             divider: true,
             onTap: () async {
               await Clipboard.setData(ClipboardData(text: id));

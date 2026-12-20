@@ -39,9 +39,10 @@ class ProfileHeading extends StatelessWidget {
     final id = user['id'] as String;
     final avatarUrl = (user['avatarUrl'] as String?) ?? '';
     final customSub = user['subtitle'] as String?;
+    final idLabel = (user['idLabel'] as String?) ?? strings('accountId');
     final subtitleText = (customSub != null && customSub.isNotEmpty)
         ? customSub
-        : '${strings('accountId')} $id';
+        : '$idLabel $id';
     final isVip = user['isVip'] == true;
 
     if (scroll case final motion?) {

@@ -39,7 +39,9 @@ class A2uiInputBuilder {
       controller.text = resolvedText;
     }
     final variant = asText(node.props['variant']);
-    final label = asText(node.props['label']);
+    final rawLabel = asText(node.props['label']);
+    final placeholder = asText(node.props['placeholder']);
+    final label = rawLabel.isNotEmpty ? rawLabel : placeholder;
     final field = TgField(
       key: ValueKey('a2ui_field_${node.id}'),
       controller: controller,

@@ -3,7 +3,12 @@ package com.html5syt.yunhugram
 import android.content.ContentValues
 import android.content.Intent
 import android.os.Build
+import android.os.Bundle
 import android.provider.MediaStore
+import android.view.View
+import android.view.WindowInsets
+import android.view.WindowInsetsController
+import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -12,8 +17,65 @@ import io.flutter.plugin.common.StandardMethodCodec
 /** 负责系统分享、保存附件、系统通知及运行时权限等平台操作。 */
 class MainActivity : FlutterActivity() {
     private val notifications by lazy { NotificationBridge(this) }
+    private val cameraBridge by lazy { CameraPreviewBridge(this) }
     private var deepLinkChannel: MethodChannel? = null
     private var pendingDeepLink: String? = null
+    private var mediaFullscreen: Boolean = false
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        applySystemBarsVisibility(fullscreen = false)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        applySystemBarsVisibility(fullscreen = mediaFullscreen)
+    }
+
+    override fun onDestroy() {
+        cameraBridge.stop()
+        super.onDestroy()
+    }
+
+    private fun applySystemBarsVisibility(fullscreen: Boolean) {
+        mediaFullscreen = fullscreen
+        runOnUiThread {
+            if (fullscreen) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    window.insetsController?.let { c ->
+                        c.systemBarsBehavior =
+                            WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                        c.hide(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
+                    }
+                } else {
+                    @Suppress("DEPRECATION")
+                    window.decorView.systemUiVisibility = (
+                        View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                            or View.SYSTEM_UI_FLAG_FULLSCREEN
+                            or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                            or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                            or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                            or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                        )
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    window.setDecorFitsSystemWindows(false)
+                    window.insetsController?.show(
+                        WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars(),
+                    )
+                }
+                @Suppress("DEPRECATION")
+                window.decorView.systemUiVisibility = (
+                    View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                        or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                        or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                    )
+            }
+        }
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -21,6 +83,16 @@ class MainActivity : FlutterActivity() {
         registerDownloads(flutterEngine, this)
         registerVoiceSegments(flutterEngine)
         registerScreenShare(flutterEngine, this)
+        cameraBridge.register(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "yunhugram/system_ui")
+            .setMethodCallHandler { call, result ->
+                if (call.method == "setFullscreen") {
+                    applySystemBarsVisibility(fullscreen = call.argument<Boolean>("enabled") == true)
+                    result.success(null)
+                } else {
+                    result.notImplemented()
+                }
+            }
         notifications.register(flutterEngine)
         notifications.handleIntent(intent)
         registerDeepLink(flutterEngine)
@@ -79,6 +151,9 @@ class MainActivity : FlutterActivity() {
         grantResults: IntArray,
     ) {
         if (notifications.onRequestPermissionsResult(requestCode, grantResults)) {
+            return
+        }
+        if (cameraBridge.onRequestPermissionsResult(requestCode, grantResults)) {
             return
         }
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)

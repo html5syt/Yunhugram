@@ -160,7 +160,7 @@ Future<void> showMessageContextMenu({
         TgMenuItem(
           'addExpression',
           strings('addToExpressions'),
-          'msg_fave',
+          'msg_premium_prolfilestar',
         ),
       TgMenuItem(
         'saveAs',

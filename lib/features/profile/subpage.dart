@@ -176,25 +176,34 @@ class ProfileSubpage extends StatelessWidget {
     }
     return ColoredBox(
       color: palette.groupedSurface,
-      child: SafeArea(
-        child: Column(
-          children: [
-            TgBar(
-              title: TgBarTitle(title),
-              leading: TgBarButton(
-                'ic_ab_back',
-                label: strings('back'),
-                onTap: () => Navigator.maybePop(context),
+      child: Column(
+        children: [
+          ColoredBox(
+            color: palette.bar.surface,
+            child: SafeArea(
+              bottom: false,
+              child: TgBar(
+                title: TgBarTitle(title),
+                leading: TgBarButton(
+                  'ic_ab_back',
+                  label: strings('back'),
+                  onTap: () => Navigator.maybePop(context),
+                ),
+                actions: actions,
               ),
-              actions: actions,
             ),
-            ColoredBox(
-              color: palette.divider,
-              child: const SizedBox(height: 0.5, width: double.infinity),
+          ),
+          ColoredBox(
+            color: palette.divider,
+            child: const SizedBox(height: 0.5, width: double.infinity),
+          ),
+          Expanded(
+            child: SafeArea(
+              top: false,
+              child: body,
             ),
-            Expanded(child: body),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
