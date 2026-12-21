@@ -69,7 +69,7 @@ fn candidate_library_paths() -> Vec<String> {
                 "../Frameworks/libmpv.2.dylib",
                 "../Frameworks/libmpv.dylib",
             ] {
-                let p: PathBuf = dir.join(rel);
+                let p = dir.join(rel);
                 if p.exists() {
                     list.push(p.to_string_lossy().to_string());
                 }
