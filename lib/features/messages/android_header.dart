@@ -81,6 +81,7 @@ class ChatAndroidHeader extends StatelessWidget {
                         title: peer.title,
                         subtitle: subtitle,
                         avatar: peer.avatar,
+                        drawAvatar: false,
                       ),
                       PositionedDirectional(
                         start: 4,

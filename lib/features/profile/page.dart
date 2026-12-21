@@ -126,7 +126,7 @@ class _ProfileViewState extends State<ProfileView> {
       _app,
       (_) => EditProfilePage(
         strings: s,
-        name: _user['name'] as String,
+        name: (_user['name'] as String?) ?? '',
         introduction: _intro,
         birthday: _birthday,
         onSave: _save,
@@ -343,7 +343,7 @@ class _ProfileViewState extends State<ProfileView> {
               (_) => OwnedBotsPage(
                 app: _app,
                 strings: s,
-                avatar: _user['avatarUrl'] as String,
+                avatar: (_user['avatarUrl'] as String?) ?? '',
                 onChanged: widget.onContactsChanged,
               ),
             ),
@@ -372,6 +372,7 @@ class _ProfileViewState extends State<ProfileView> {
         : Uri.tryParse(TgAvatar.resolveUrl(avatarUrl));
     return ProfileScrollHeading(
       user: _user,
+      enableHero: false,
       strings: s,
       scroll: _scroll,
       toolbar: widget.toolbar,

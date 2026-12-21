@@ -162,6 +162,12 @@ class _AttachSheetState extends State<_AttachSheet> {
           ? await PhotoManager.getAssetPathList(
               type: RequestType.common,
               hasAll: true,
+              filterOption: FilterOptionGroup(
+                orders: const [
+                  OrderOption(type: OrderOptionType.createDate, asc: false),
+                  OrderOption(type: OrderOptionType.updateDate, asc: false),
+                ],
+              ),
             )
           : <AssetPathEntity>[];
       final counts = <String, int>{};

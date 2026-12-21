@@ -13,6 +13,7 @@ Future<void> showDesktopEmoji(
   Strings strings,
   ValueChanged<String> onEdit, {
   CoreClient? client,
+  String? selfId,
   ValueChanged<StickerPick>? onPickSticker,
 }) {
   final nav = Navigator.of(anchor, rootNavigator: true);
@@ -68,6 +69,7 @@ Future<void> showDesktopEmoji(
                       strings: strings,
                       onEdit: onEdit,
                       client: client,
+                      selfId: selfId,
                       onPickSticker: onPickSticker == null
                           ? null
                           : (pick) {
@@ -84,7 +86,20 @@ Future<void> showDesktopEmoji(
         },
       ),
     ),
-    transitionBuilder: (_, animation, _, child) =>
-        FadeTransition(opacity: animation, child: child),
+    transitionBuilder: (_, animation, _, child) {
+      final curve = CurvedAnimation(
+        parent: animation,
+        curve: Curves.easeOutCubic,
+        reverseCurve: Curves.easeInCubic,
+      );
+      return FadeTransition(
+        opacity: curve,
+        child: ScaleTransition(
+          alignment: rtl ? Alignment.bottomLeft : Alignment.bottomRight,
+          scale: Tween<double>(begin: 0.94, end: 1.0).animate(curve),
+          child: child,
+        ),
+      );
+    },
   );
 }

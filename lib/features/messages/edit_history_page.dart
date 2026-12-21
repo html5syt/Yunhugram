@@ -147,6 +147,7 @@ class _EditHistoryChatPageState extends State<_EditHistoryChatPage> {
         pending: false,
         uploadId: null,
         call: null,
+        sticker: null,
       );
       final label = i == 0
           ? s('editHistoryInitial')

@@ -12,6 +12,7 @@ import 'preferences.dart';
 import 'search.dart';
 import 'search_field.dart';
 import 'sticker_grid.dart';
+import 'sticker_packs_view.dart';
 import 'tabs.dart';
 
 /// 表情选择面板，按平台对照 Telegram 的分类、图集网格、搜索栏和标签栏布局。
@@ -20,6 +21,7 @@ class ChatEmojiPanel extends StatefulWidget {
     required this.strings,
     required this.onEdit,
     this.client,
+    this.selfId,
     this.onPickSticker,
     this.desktop = false,
     this.onSearchModeChanged,
@@ -29,6 +31,7 @@ class ChatEmojiPanel extends StatefulWidget {
   final Strings strings;
   final ValueChanged<String> onEdit;
   final CoreClient? client;
+  final String? selfId;
   final ValueChanged<StickerPick>? onPickSticker;
   final bool desktop;
   final ValueChanged<bool>? onSearchModeChanged;
@@ -51,7 +54,8 @@ class ChatEmojiPanelState extends State<ChatEmojiPanel> {
   bool _searchActive = false;
   List<double> _starts = const [];
   int _selected = 0;
-  int _mode = 0; // 0=表情, 1=收藏
+  final _stickerPacks = GlobalKey<ChatStickerPacksViewState>();
+  int _mode = 0; // 0=表情, 1=贴纸, 2=收藏
 
   double get _searchHeight => ChatEmojiSearchField.height(widget.desktop);
 
@@ -327,52 +331,80 @@ class ChatEmojiPanelState extends State<ChatEmojiPanel> {
 
   Widget _desktopModeBar(TgPalette palette) {
     final s = widget.strings;
-    final labels = [s('emojiTab'), s('favoritesTab')];
+    final labels = [s('emojiTab'), s('stickersTab'), s('favoritesTab')];
+    final reduced = MediaQuery.disableAnimationsOf(context);
     return DecoratedBox(
       decoration: BoxDecoration(
         border: Border(bottom: BorderSide(color: palette.divider, width: 0.5)),
       ),
       child: SizedBox(
         height: 40,
-        child: Row(
+        child: Stack(
           children: [
-            for (var i = 0; i < labels.length; i++)
-              Expanded(
-                child: TgButton(
-                  onPressed: () {
-                    if (_mode == i) return;
-                    if (_searchActive) closeSearch();
-                    setState(() => _mode = i);
-                  },
-                  padding: EdgeInsets.zero,
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.end,
+            Row(
+              children: [
+                for (var i = 0; i < labels.length; i++)
+                  Expanded(
+                    child: TgButton(
+                      key: ValueKey('emoji_mode_tab_$i'),
+                      onPressed: () {
+                        if (_mode == i) return;
+                        if (_searchActive) closeSearch();
+                        setState(() => _mode = i);
+                      },
+                      padding: EdgeInsets.zero,
+                      child: Center(
+                        child: Text(
+                          labels[i],
+                          maxLines: 1,
+                          style: Tg.text(
+                            13,
+                            color: _mode == i
+                                ? palette.accentText
+                                : palette.secondaryText,
+                            weight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              height: 2,
+              child: LayoutBuilder(
+                builder: (_, box) {
+                  final tabW = box.maxWidth / labels.length;
+                  const indicatorW = 42.0;
+                  final left = tabW * _mode + (tabW - indicatorW) / 2;
+                  return Stack(
                     children: [
-                      Expanded(
-                        child: Center(
-                          child: Text(
-                            labels[i],
-                            maxLines: 1,
-                            style: Tg.text(
-                              13,
-                              color: _mode == i
-                                  ? palette.accentText
-                                  : palette.secondaryText,
-                              weight: FontWeight.w600,
+                      AnimatedPositioned(
+                        duration: reduced
+                            ? Duration.zero
+                            : const Duration(milliseconds: 200),
+                        curve: Curves.easeOutCubic,
+                        left: left.clamp(0.0, box.maxWidth - indicatorW),
+                        top: 0,
+                        bottom: 0,
+                        width: indicatorW,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: palette.accentText,
+                            borderRadius: const BorderRadius.vertical(
+                              top: Radius.circular(2),
                             ),
                           ),
                         ),
                       ),
-                      AnimatedContainer(
-                        duration: const Duration(milliseconds: 160),
-                        height: 2,
-                        width: _mode == i ? 36 : 0,
-                        color: palette.accentText,
-                      ),
                     ],
-                  ),
-                ),
+                  );
+                },
               ),
+            ),
           ],
         ),
       ),
@@ -381,56 +413,106 @@ class ChatEmojiPanelState extends State<ChatEmojiPanel> {
 
   Widget _mobileModeBar(TgPalette palette, bool dark) {
     final s = widget.strings;
-    final labels = [s('emojiTab'), s('favoritesTab')];
-    final pillBg = dark ? const Color(0xff2c2c2e) : const Color(0xffe1e5ea);
-    final activeBg = dark ? const Color(0xff3a3a3c) : const Color(0xffffffff);
+    final labels = [s('emojiTab'), s('stickersTab'), s('favoritesTab')];
+    final reduced = MediaQuery.disableAnimationsOf(context);
+    final pillBg = palette.panel.surface.withValues(alpha: dark ? 0.92 : 0.94);
+    final activeBg = dark
+        ? palette.primaryText.withValues(alpha: 0.14)
+        : palette.groupedSurface;
+    final shadow = dark ? const Color(0x55000000) : const Color(0x22000000);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 6, 12, 8),
-      child: Center(
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: pillBg,
-            borderRadius: BorderRadius.circular(18),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(3),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (var i = 0; i < labels.length; i++)
-                  GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () {
-                      if (_mode == i) return;
-                      if (_searchActive) closeSearch();
-                      setState(() => _mode = i);
-                    },
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 160),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 5,
-                      ),
-                      decoration: BoxDecoration(
-                        color: _mode == i ? activeBg : const Color(0x00000000),
-                        borderRadius: BorderRadius.circular(15),
-                      ),
-                      child: Text(
-                        labels[i],
-                        style: Tg.text(
-                          13,
-                          color: _mode == i
-                              ? palette.primaryText
-                              : palette.secondaryText,
-                          weight: FontWeight.w500,
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 10),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          DecoratedBox(
+            decoration: BoxDecoration(
+              color: pillBg,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(
+                color: palette.divider.withValues(alpha: 0.6),
+                width: 0.5,
+              ),
+              boxShadow: [
+                BoxShadow(color: shadow, blurRadius: 12, offset: const Offset(0, 3)),
+              ],
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(3),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (var i = 0; i < labels.length; i++)
+                    GestureDetector(
+                      key: ValueKey('emoji_mode_tab_$i'),
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () {
+                        if (_mode == i) return;
+                        if (_searchActive) closeSearch();
+                        setState(() => _mode = i);
+                      },
+                      child: AnimatedContainer(
+                        duration: reduced
+                            ? Duration.zero
+                            : const Duration(milliseconds: 180),
+                        curve: Curves.easeOutCubic,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 15,
+                          vertical: 6,
+                        ),
+                        decoration: BoxDecoration(
+                          color: _mode == i ? activeBg : const Color(0x00000000),
+                          borderRadius: BorderRadius.circular(17),
+                        ),
+                        child: Text(
+                          labels[i],
+                          style: Tg.text(
+                            13,
+                            color: _mode == i
+                                ? palette.primaryText
+                                : palette.secondaryText,
+                            weight: FontWeight.w600,
+                          ),
                         ),
                       ),
                     ),
-                  ),
-              ],
+                ],
+              ),
             ),
           ),
-        ),
+          if (_mode == 1) ...[
+            const SizedBox(width: 8),
+            DecoratedBox(
+              decoration: BoxDecoration(
+                color: pillBg,
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: palette.divider.withValues(alpha: 0.6),
+                  width: 0.5,
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: shadow,
+                    blurRadius: 12,
+                    offset: const Offset(0, 3),
+                  ),
+                ],
+              ),
+              child: TgButton(
+                key: const ValueKey('sticker_pack_settings_btn'),
+                label: s('stickerPackManage'),
+                radius: 20,
+                padding: const EdgeInsets.all(8),
+                onPressed: () => _stickerPacks.currentState?.openManager(),
+                child: TgIcon(
+                  'msg_settings',
+                  size: 19,
+                  color: palette.secondaryText,
+                ),
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }
@@ -484,16 +566,38 @@ class ChatEmojiPanelState extends State<ChatEmojiPanel> {
           );
           final hasStickers =
               widget.client != null && widget.onPickSticker != null;
-          final body = _mode == 0 || !hasStickers
-              ? Expanded(child: _content(data, surface, ink))
-              : Expanded(
-                  child: ChatStickerGrid(
-                    client: widget.client!,
-                    strings: widget.strings,
-                    desktop: widget.desktop,
-                    onPick: widget.onPickSticker!,
-                  ),
-                );
+          final reduced = MediaQuery.disableAnimationsOf(context);
+          final Widget activeChild = switch (!hasStickers ? 0 : _mode) {
+            0 => KeyedSubtree(
+              key: const ValueKey('emoji_body_0'),
+              child: _content(data, surface, ink),
+            ),
+            1 => ChatStickerPacksView(
+              key: _stickerPacks,
+              client: widget.client!,
+              selfId: widget.selfId,
+              strings: widget.strings,
+              desktop: widget.desktop,
+              onPick: widget.onPickSticker!,
+            ),
+            _ => ChatStickerGrid(
+              key: const ValueKey('emoji_body_2'),
+              client: widget.client!,
+              strings: widget.strings,
+              desktop: widget.desktop,
+              onPick: widget.onPickSticker!,
+            ),
+          };
+          final body = Expanded(
+            child: AnimatedSwitcher(
+              duration: reduced
+                  ? Duration.zero
+                  : const Duration(milliseconds: 170),
+              switchInCurve: Curves.easeOutCubic,
+              switchOutCurve: Curves.easeInCubic,
+              child: activeChild,
+            ),
+          );
           if (widget.desktop) {
             return Column(
               children: [
@@ -503,11 +607,21 @@ class ChatEmojiPanelState extends State<ChatEmojiPanel> {
               ],
             );
           }
-          return Column(
+          return Stack(
             children: [
-              if (_mode == 0) tabs,
-              body,
-              if (hasStickers && !_searchActive) _mobileModeBar(palette, dark),
+              Column(
+                children: [
+                  if (_mode == 0) tabs,
+                  body,
+                ],
+              ),
+              if (hasStickers && !_searchActive)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: _mobileModeBar(palette, dark),
+                ),
             ],
           );
         },

@@ -41,9 +41,22 @@ impl Engine {
             | "setGroupRecommend"
             | "setGroupShopEntry"
             | "getGroupCategories" => self.group_admin_command(kind, args).await,
-            "getExpressions" | "addExpression" | "deleteExpression" | "toppingExpression" | "sendSticker" => {
-                self.sticker_command(kind, args).await
-            }
+            "getStickerPacks"
+            | "getStickerPackDetail"
+            | "addStickerPack"
+            | "removeStickerPack"
+            | "sortStickerPacks"
+            | "createStickerPack"
+            | "renameStickerPack"
+            | "deleteStickerPack"
+            | "addStickerToPack"
+            | "renameStickerItem"
+            | "removeStickerItem"
+            | "getExpressions"
+            | "addExpression"
+            | "deleteExpression"
+            | "toppingExpression"
+            | "sendSticker" => self.sticker_command(kind, args).await,
             "getStickyChats" => {
                 let data = self.net.json("v1/sticky/list", &self.token, json!({})).await?;
                 let mut rows: Vec<Value> = data["sticky"]

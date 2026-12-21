@@ -289,6 +289,7 @@ class MessageController extends ChangeNotifier {
               pending: false,
               uploadId: null,
               call: null,
+              sticker: null,
             );
           }
         }
@@ -463,6 +464,7 @@ class MessageController extends ChangeNotifier {
       pending: true,
       uploadId: uploadId,
       call: null,
+      sticker: null,
     );
   }
 

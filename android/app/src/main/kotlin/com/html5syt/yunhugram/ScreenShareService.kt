@@ -15,13 +15,28 @@ import android.os.IBinder
 import android.os.Looper
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 
-/** Android 屏幕共享所需的前台服务（MediaProjection 与系统内录伴音）。 */
+/** Android 屏幕共享所需的前台服务（MediaProjection 与系统内录伴音），兼容 Android 14+ 严格前台服务校验。 */
 class ScreenShareService : Service() {
     companion object {
         private const val CHANNEL_ID = "yunhugram_screen_share"
         private const val NOTIF_ID = 9208
+        private val mainHandler = Handler(Looper.getMainLooper())
+        @Volatile private var pendingStartCallback: ((Boolean, String?) -> Unit)? = null
+
+        internal fun registerStartCallback(cb: (Boolean, String?) -> Unit) {
+            pendingStartCallback = cb
+        }
+
+        internal fun notifyStartOutcome(ok: Boolean, error: String? = null) {
+            val cb = pendingStartCallback
+            pendingStartCallback = null
+            if (cb != null) {
+                mainHandler.post { cb(ok, error) }
+            }
+        }
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -40,29 +55,68 @@ class ScreenShareService : Service() {
             .setSmallIcon(applicationInfo.icon)
             .setOngoing(true)
             .build()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val hasMic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
-                PackageManager.PERMISSION_GRANTED
-            val svcTypes = if (hasMic) {
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
-            } else {
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
-            }
-            startForeground(NOTIF_ID, notif, svcTypes)
-        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(
-                NOTIF_ID,
-                notif,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION,
-            )
-        } else {
-            startForeground(NOTIF_ID, notif)
+        val started = startForegroundSafely(notif)
+        if (!started.first) {
+            notifyStartOutcome(false, started.second)
+            stopSelf(startId)
+            return START_NOT_STICKY
         }
+        notifyStartOutcome(true)
         return START_NOT_STICKY
     }
 
+    private fun startForegroundSafely(notif: Notification): Pair<Boolean, String?> {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val hasMic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
+                PackageManager.PERMISSION_GRANTED
+            if (hasMic) {
+                try {
+                    startForeground(
+                        NOTIF_ID,
+                        notif,
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or
+                            ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE,
+                    )
+                    return true to null
+                } catch (_: SecurityException) {
+                    // Android 14+ 部分机型后台不允许叠加麦克风类型，回退仅声明屏幕投影类型。
+                } catch (e: Throwable) {
+                    return false to (e.message ?: "startForeground failed")
+                }
+            }
+            return try {
+                startForeground(
+                    NOTIF_ID,
+                    notif,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION,
+                )
+                true to null
+            } catch (e: Throwable) {
+                false to (e.message ?: "startForeground mediaProjection failed")
+            }
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            return try {
+                startForeground(
+                    NOTIF_ID,
+                    notif,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION,
+                )
+                true to null
+            } catch (e: Throwable) {
+                false to (e.message ?: "startForeground mediaProjection failed")
+            }
+        }
+        return try {
+            startForeground(NOTIF_ID, notif)
+            true to null
+        } catch (e: Throwable) {
+            false to (e.message ?: "startForeground failed")
+        }
+    }
+
     override fun onDestroy() {
+        notifyStartOutcome(false, "service_destroyed")
         ScreenAudioMixer.stop()
         super.onDestroy()
     }
@@ -89,6 +143,21 @@ internal fun registerScreenShare(engine: FlutterEngine, activity: Activity) {
         .setMethodCallHandler { call, result ->
             when (call.method) {
                 "startForeground" -> {
+                    val finished = AtomicBoolean(false)
+                    fun complete(ok: Boolean, err: String?) {
+                        if (!finished.compareAndSet(false, true)) return
+                        if (ok) {
+                            result.success(true)
+                        } else {
+                            result.error("screen_share", err ?: "无法启动屏幕共享服务", null)
+                        }
+                    }
+                    ScreenShareService.registerStartCallback { ok, err ->
+                        complete(ok, err)
+                    }
+                    mainHandler.postDelayed({
+                        complete(false, "screen_share_service_timeout")
+                    }, 4000)
                     try {
                         val intent = Intent(activity, ScreenShareService::class.java)
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -96,15 +165,19 @@ internal fun registerScreenShare(engine: FlutterEngine, activity: Activity) {
                         } else {
                             activity.startService(intent)
                         }
-                        result.success(true)
-                    } catch (e: Exception) {
-                        result.error("screen_share", e.message, null)
+                    } catch (e: Throwable) {
+                        ScreenShareService.notifyStartOutcome(false, e.message)
+                        complete(false, e.message)
                     }
                 }
                 "startSystemAudio" -> {
                     val suppressMic = call.argument<Boolean>("suppressMic") == true
                     thread(start = true, name = "YunhugramScreenAudioInit") {
-                        val ok = ScreenAudioMixer.start(activity, initialSuppressMic = suppressMic)
+                        val ok = try {
+                            ScreenAudioMixer.start(activity, initialSuppressMic = suppressMic)
+                        } catch (_: Throwable) {
+                            false
+                        }
                         mainHandler.post { result.success(ok) }
                     }
                 }

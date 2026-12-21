@@ -38,6 +38,7 @@ import '../info/group_roles.dart';
 import 'history_date_visibility.dart';
 import 'history_sliver.dart';
 import 'history_top_layer.dart';
+import '../emoji/sticker_pack_sheet.dart';
 import '../message.dart';
 import '../message_actions.dart';
 import '../message_menu.dart';

@@ -7,6 +7,7 @@ import '../../ui/controls/menu.dart';
 import '../../ui/dialogs.dart';
 import '../../ui/toast.dart';
 import 'a2ui/page.dart';
+import 'emoji/sticker_pack_sheet.dart';
 import 'attachment_kind.dart';
 import 'bubbles/chat_markdown.dart';
 import 'controller.dart';
@@ -88,9 +89,9 @@ Future<void> openMessageFullscreen({
     context,
     strings,
     strings(
-      message.a2ui != null || message.html != null
+      message.a2ui != null
           ? 'fullScreenViewA2ui'
-          : 'fullScreenView',
+          : (message.html != null ? 'fullScreenViewHtml' : 'fullScreenView'),
     ),
     source,
     format: format,
@@ -140,9 +141,9 @@ Future<void> showMessageContextMenu({
     TgMenuItem(
       'fullScreenView',
       strings(
-        message.a2ui != null || message.html != null
+        message.a2ui != null
             ? 'fullScreenViewA2ui'
-            : 'fullScreenView',
+            : (message.html != null ? 'fullScreenViewHtml' : 'fullScreenView'),
       ),
       'msg_viewchats',
       glyph: TgMenuGlyph.fullscreen,
@@ -156,6 +157,12 @@ Future<void> showMessageContextMenu({
       TgMenuItem('copyLink', strings('copyLink'), 'bot_link'),
     if (hasMediaUri) ...[
       TgMenuItem('openMedia', strings('openMedia'), 'msg_gallery'),
+      if (message.sticker != null && message.sticker!.packId > 0)
+        TgMenuItem(
+          'viewStickerPack',
+          strings('stickerPackView'),
+          'msg_search',
+        ),
       if (media?.kind == ChatAttachmentKind.image)
         TgMenuItem(
           'addExpression',
@@ -240,6 +247,21 @@ Future<void> showMessageContextMenu({
             details: (sender: message.sender, sentAt: message.sentAt),
           );
         }
+      }
+    case 'viewStickerPack':
+      if (message.sticker != null && message.sticker!.packId > 0) {
+        await showStickerPackSheet(
+          context,
+          client: model.client,
+          strings: strings,
+          packId: message.sticker!.packId,
+          onPickSticker: (pick) => model.sendSticker(
+            image: pick.key,
+            expressionId: pick.expressionId,
+            stickerItemId: pick.itemId,
+            stickerPackId: pick.packId,
+          ),
+        );
       }
     case 'addExpression':
       if (media != null && media.uri != null) {

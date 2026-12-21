@@ -159,6 +159,7 @@ extension _MessagePageComposer on _MessagePageState {
           if (mounted) editChatEmoji(_input, value);
         },
         client: widget.client,
+        selfId: widget.selfId,
         onPickSticker: _sendSticker,
       );
     } finally {
@@ -185,13 +186,15 @@ extension _MessagePageComposer on _MessagePageState {
     final size = MediaQuery.sizeOf(context);
     final landscape = size.width > size.height;
     if (inset > 100 && !_emojiOpen) _keyboardHeight = inset;
-    final desired = _keyboardHeight ?? 200.0;
+    final minDesired = landscape ? 240.0 : 320.0;
+    final measured = _keyboardHeight ?? minDesired;
+    final desired = measured < minDesired ? minDesired : measured;
     return LayoutBuilder(
       builder: (context, constraints) => ChatEmojiDock(
         open: _emojiOpen,
         height: desired.clamp(
           0.0,
-          constraints.maxHeight * (landscape ? .65 : .55),
+          constraints.maxHeight * (landscape ? .68 : .58),
         ),
         searching: _emojiSearching,
         maxHeight: constraints.maxHeight,
@@ -202,6 +205,7 @@ extension _MessagePageComposer on _MessagePageState {
           key: _emojiPanel,
           strings: widget.strings,
           client: widget.client,
+          selfId: widget.selfId,
           onPickSticker: _sendSticker,
           onSearchModeChanged: (active) =>
               _update(() => _emojiSearching = active),

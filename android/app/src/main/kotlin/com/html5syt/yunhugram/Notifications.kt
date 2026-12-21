@@ -253,7 +253,15 @@ class NotificationBridge(private val activity: Activity) {
         pendingRuntimeResult?.success(false)
         pendingRuntimeKind = kind
         pendingRuntimeResult = result
-        activity.requestPermissions(missing.toTypedArray(), REQ_RUNTIME)
+        activity.runOnUiThread {
+            try {
+                activity.requestPermissions(missing.toTypedArray(), REQ_RUNTIME)
+            } catch (_: Throwable) {
+                pendingRuntimeKind = ""
+                pendingRuntimeResult?.success(false)
+                pendingRuntimeResult = null
+            }
+        }
     }
 
     private fun openSystemAppSettings() {

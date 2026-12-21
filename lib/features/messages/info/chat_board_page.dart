@@ -185,6 +185,7 @@ class _ChatBoardsPageState extends State<ChatBoardsPage> {
       pending: false,
       uploadId: null,
       call: null,
+      sticker: null,
     );
   }
 
@@ -208,7 +209,7 @@ class _ChatBoardsPageState extends State<ChatBoardsPage> {
       [
         TgMenuItem(
           'fullScreenView',
-          s(isHtml ? 'fullScreenViewA2ui' : 'fullScreenView'),
+          s(isHtml ? 'fullScreenViewHtml' : 'fullScreenView'),
           'msg_openprofile',
           glyph: TgMenuGlyph.fullscreen,
         ),

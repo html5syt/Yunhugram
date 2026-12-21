@@ -230,8 +230,9 @@ class _ChatHtmlRichViewState extends State<ChatHtmlRichView> {
         _collectInlineSpan(context, n, rules, palette, inherited, spans, depth);
       }
       inlineBuf.clear();
+      final hasWidgetSpan = spans.any((e) => e is WidgetSpan);
       final plain = spans.map((e) => e.toPlainText()).join().trim();
-      if (plain.isEmpty) return;
+      if (plain.isEmpty && !hasWidgetSpan) return;
       out.add(
         Text.rich(
           TextSpan(style: inherited.toTextStyle(), children: spans),
@@ -269,15 +270,24 @@ class _ChatHtmlRichViewState extends State<ChatHtmlRichView> {
         'sub',
         'br',
       }.contains(tag);
-      final hasBoxDecoration =
-          css.containsKey('background') ||
-          css.containsKey('background-color') ||
-          css.containsKey('border') ||
-          css.containsKey('padding') ||
+      final forceBlock =
           css['display'] == 'flex' ||
           css['display'] == 'block' ||
-          css['display'] == 'inline-flex';
-      if (isInlineTag && !hasBoxDecoration) {
+          css['display'] == 'inline-flex' ||
+          (tag == 'a' &&
+              node.children.any(
+                (c) => const {
+                  'div',
+                  'table',
+                  'p',
+                  'section',
+                  'article',
+                  'ul',
+                  'ol',
+                  'details',
+                }.contains(c.localName?.toLowerCase()),
+              ));
+      if (isInlineTag && !forceBlock) {
         inlineBuf.add(node);
         continue;
       }
@@ -399,6 +409,48 @@ class _ChatHtmlRichViewState extends State<ChatHtmlRichView> {
         activeLink: link,
       );
     }
+    final inlineBg = _parseColor(css['background-color'] ?? css['background']);
+    final inlineGrad = _parseLinearGradient(css['background'] ?? '');
+    final inlineBorder = _parseBorderColor(css['border']);
+    final inlineRad = _parsePx(css['border-radius']) ?? 0.0;
+    final inlinePad = _parseEdges(css['padding']);
+    final inlineMargin = _parseEdges(css['margin']);
+    final hasInlineBox =
+        inlineBg != null ||
+        inlineGrad != null ||
+        inlineBorder != null ||
+        inlinePad != EdgeInsets.zero ||
+        inlineMargin != EdgeInsets.zero ||
+        inlineRad > 0;
+    if (hasInlineBox && children.isNotEmpty) {
+      Widget badge = Container(
+        margin: inlineMargin == EdgeInsets.zero ? null : inlineMargin,
+        padding: inlinePad == EdgeInsets.zero ? null : inlinePad,
+        decoration: BoxDecoration(
+          color: inlineGrad == null ? inlineBg : null,
+          gradient: inlineGrad,
+          borderRadius: inlineRad > 0 ? BorderRadius.circular(inlineRad) : null,
+          border: inlineBorder != null
+              ? Border.all(color: inlineBorder, width: 1)
+              : null,
+        ),
+        child: Text.rich(
+          TextSpan(style: style.toTextStyle(), children: children),
+        ),
+      );
+      if (link != null) {
+        final target = link;
+        badge = MouseRegion(
+          cursor: SystemMouseCursors.click,
+          child: GestureDetector(
+            onTap: () => _openLink(context, target),
+            child: badge,
+          ),
+        );
+      }
+      out.add(WidgetSpan(alignment: PlaceholderAlignment.middle, child: badge));
+      return;
+    }
     out.add(TextSpan(style: style.toTextStyle(), children: children));
   }
 
@@ -503,7 +555,146 @@ class _ChatHtmlRichViewState extends State<ChatHtmlRichView> {
     final gap = _parsePx(css['gap'] ?? css['column-gap'] ?? css['row-gap']) ?? 8.0;
 
     Widget content;
-    if (tag == 'tr') {
+    if (tag == 'details') {
+      dom.Element? summaryEl;
+      final bodyNodes = <dom.Node>[];
+      for (final node in el.nodes) {
+        if (summaryEl == null &&
+            node is dom.Element &&
+            node.localName?.toLowerCase() == 'summary') {
+          summaryEl = node;
+        } else {
+          bodyNodes.add(node);
+        }
+      }
+      final summaryCss = summaryEl == null
+          ? const <String, String>{}
+          : _matchedCss(summaryEl, rules);
+      final summaryStyle = summaryEl == null
+          ? style
+          : style.merge(summaryCss, tag: 'summary', palette: palette);
+      final summaryWidgets = summaryEl == null
+          ? <Widget>[
+              Text(
+                strings('details'),
+                style: summaryStyle.toTextStyle(),
+              ),
+            ]
+          : _buildNodeList(
+              context,
+              summaryEl.nodes,
+              rules,
+              palette,
+              summaryStyle,
+              depth + 1,
+              insideLink: childInsideLink,
+            );
+      final bodyWidgets = _buildNodeList(
+        context,
+        bodyNodes,
+        rules,
+        palette,
+        style,
+        depth + 1,
+        insideLink: childInsideLink,
+      );
+      final summaryChild = summaryWidgets.isEmpty
+          ? Text(strings('details'), style: summaryStyle.toTextStyle())
+          : (summaryWidgets.length == 1
+                ? summaryWidgets.first
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: summaryWidgets,
+                  ));
+      final bodyChild = bodyWidgets.isEmpty
+          ? const SizedBox.shrink()
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              spacing: 4,
+              children: bodyWidgets,
+            );
+      content = _HtmlDetailsBlock(
+        initiallyOpen: el.attributes.containsKey('open'),
+        arrowColor: summaryStyle.color ?? palette.primaryText,
+        summary: summaryChild,
+        body: bodyChild,
+      );
+    } else if (tag == 'ol' || tag == 'ul') {
+      final listItems = <Widget>[];
+      var itemIndex = int.tryParse(el.attributes['start'] ?? '') ?? 1;
+      for (final node in el.nodes) {
+        if (node is! dom.Element) continue;
+        final cTag = node.localName?.toLowerCase() ?? '';
+        if (cTag != 'li') {
+          final built = _buildElement(
+            context,
+            node,
+            cTag,
+            _matchedCss(node, rules),
+            rules,
+            palette,
+            style,
+            depth + 1,
+            insideLink: childInsideLink,
+          );
+          if (built != null) listItems.add(built);
+          continue;
+        }
+        final itemCss = _matchedCss(node, rules);
+        final itemStyle = style.merge(itemCss, tag: 'li', palette: palette);
+        final itemChildren = _buildNodeList(
+          context,
+          node.nodes,
+          rules,
+          palette,
+          itemStyle,
+          depth + 1,
+          insideLink: childInsideLink,
+        );
+        if (itemChildren.isEmpty) continue;
+        final marker = tag == 'ol' ? '${itemIndex++}.' : '•';
+        listItems.add(
+          Padding(
+            padding: const EdgeInsets.only(bottom: 4),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                  width: 24,
+                  child: Text(
+                    marker,
+                    style: itemStyle.toTextStyle().copyWith(
+                      color: itemStyle.color ?? palette.secondaryText,
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: itemChildren.length == 1
+                      ? itemChildren.first
+                      : Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          mainAxisSize: MainAxisSize.min,
+                          spacing: 4,
+                          children: itemChildren,
+                        ),
+                ),
+              ],
+            ),
+          ),
+        );
+      }
+      if (listItems.isEmpty) return null;
+      content = Padding(
+        padding: const EdgeInsets.only(left: 4, top: 4, bottom: 4),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: listItems,
+        ),
+      );
+    } else if (tag == 'tr') {
       final cellWidgets = <Widget>[];
       for (final node in el.nodes) {
         if (node is! dom.Element) continue;
@@ -873,4 +1064,71 @@ Color? _parseBorderColor(String? raw) {
     if (c != null) return c;
   }
   return null;
+}
+
+
+/// 支持交互展开与收起的 HTML details 与 summary 折叠块。
+class _HtmlDetailsBlock extends StatefulWidget {
+  const _HtmlDetailsBlock({
+    required this.initiallyOpen,
+    required this.arrowColor,
+    required this.summary,
+    required this.body,
+  });
+
+  final bool initiallyOpen;
+  final Color arrowColor;
+  final Widget summary;
+  final Widget body;
+
+  @override
+  State<_HtmlDetailsBlock> createState() => _HtmlDetailsBlockState();
+}
+
+class _HtmlDetailsBlockState extends State<_HtmlDetailsBlock> {
+  late bool _open = widget.initiallyOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        MouseRegion(
+          cursor: SystemMouseCursors.click,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => setState(() => _open = !_open),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  SizedBox(
+                    width: 18,
+                    child: Text(
+                      _open ? '▼' : '▶',
+                      style: Tg.text(11, color: widget.arrowColor),
+                    ),
+                  ),
+                  Expanded(child: widget.summary),
+                ],
+              ),
+            ),
+          ),
+        ),
+        AnimatedCrossFade(
+          duration: const Duration(milliseconds: 160),
+          crossFadeState: _open
+              ? CrossFadeState.showSecond
+              : CrossFadeState.showFirst,
+          firstChild: const SizedBox.shrink(),
+          secondChild: Padding(
+            padding: const EdgeInsets.only(left: 18, top: 4, bottom: 4),
+            child: widget.body,
+          ),
+        ),
+      ],
+    );
+  }
 }

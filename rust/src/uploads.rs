@@ -150,8 +150,26 @@ fn read_photo(path: &str) -> Result<(Vec<u8>, &'static str)> {
         "png"
     } else if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
         "webp"
+    } else if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        "gif"
     } else {
-        return Err(CoreError::new("photo", "请选择 JPG、PNG 或 WebP 照片"));
+        return Err(CoreError::new("photo", "请选择 JPG、PNG、WebP 或 GIF 图片"));
     };
     Ok((bytes, ext))
+}
+
+pub async fn upload_sticker_image(net: &Network, token: &str, path: &str) -> Result<String> {
+    let (bytes, ext) = read_photo(path)?;
+    match upload(
+        net,
+        token,
+        "v1/misc/qiniu-token-sticker",
+        bytes.clone(),
+        ext,
+    )
+    .await
+    {
+        Ok(key) => Ok(key),
+        Err(_) => upload(net, token, "v1/misc/qiniu-token", bytes, ext).await,
+    }
 }

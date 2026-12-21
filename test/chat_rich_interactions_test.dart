@@ -109,25 +109,38 @@ Widget _wrap(Widget child, {TgPreferencesData? prefs}) => Directionality(
 );
 
 void main() {
-  testWidgets('A2UI 与 HTML 全屏按钮显示全屏查看A2UI，且行内链接、裸网址与图片链接均可点击', (tester) async {
+  testWidgets('A2UI 与 HTML 分别显示全屏查看按钮，且支持 details 折叠与链接点击', (tester) async {
     final s = Strings(const Locale('zh'));
 
-    // 1) HTML 卡片按钮文案
+    // 1) HTML 卡片按钮文案与 A2UI 区分显示
     final htmlMsg = parseChatMessage(
       _rawMsg('h1', 1, contentType: 8, content: {'text': '<div>群规</div>'}),
     );
+    final a2uiCardMsg = parseChatMessage(
+      _rawMsg('a1', 2, contentType: 14, content: {'text': '卡片', 'form': '{}'}),
+    );
     await tester.pumpWidget(
       _wrap(
-        Align(
-          alignment: Alignment.topLeft,
-          child: MessageBubble(
-            data: htmlMsg,
-            strings: s,
-            group: true,
-            joinAbove: false,
-            joinBelow: false,
-            desktop: true,
-          ),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            MessageBubble(
+              data: htmlMsg,
+              strings: s,
+              group: true,
+              joinAbove: false,
+              joinBelow: false,
+              desktop: true,
+            ),
+            MessageBubble(
+              data: a2uiCardMsg,
+              strings: s,
+              group: true,
+              joinAbove: false,
+              joinBelow: false,
+              desktop: true,
+            ),
+          ],
         ),
       ),
     );
@@ -135,12 +148,33 @@ void main() {
     final semantics = tester.ensureSemantics();
     try {
       expect(
-        tester.getSemantics(find.byType(MessageBubble)).label,
+        tester.getSemantics(find.byType(MessageBubble).first).label,
+        contains('全屏查看HTML'),
+      );
+      expect(
+        tester.getSemantics(find.byType(MessageBubble).last).label,
         contains('全屏查看A2UI'),
       );
     } finally {
       semantics.dispose();
     }
+
+    // 1b) HTML <details> 折叠块与行内 badge 样式
+    await tester.pumpWidget(
+      _wrap(
+        ChatHtmlRichView(
+          source:
+              '<details><summary style="color:#cc2222;font-weight:500;">发现链接<span style="background:#cc2222;color:#fff;border-radius:99px;padding:2px 6px;">危险链接</span></summary><ol><li>展开详情内容</li></ol></details>',
+          strings: s,
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.textContaining('发现链接'), findsOneWidget);
+    expect(find.text('危险链接'), findsOneWidget);
+    await tester.tap(find.textContaining('发现链接'));
+    await tester.pumpAndSettle();
+    expect(find.text('展开详情内容'), findsOneWidget);
 
     // 2) ChatHtmlRichView 中的行内 <a> 与裸网址都挂载了 TapGestureRecognizer
     await tester.pumpWidget(

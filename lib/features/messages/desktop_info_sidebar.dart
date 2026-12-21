@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../../core/client.dart';
 import '../../l10n/strings.dart';
 import '../../ui/avatar.dart';
 import '../../ui/button.dart';
@@ -23,6 +24,7 @@ class DesktopChatInfoSidebar extends StatelessWidget {
     required this.onOpenFullInfo,
     this.description = '',
     this.board,
+    this.client,
     this.messages = const [],
     this.onOpenMembers,
     this.onInvite,
@@ -41,6 +43,7 @@ class DesktopChatInfoSidebar extends StatelessWidget {
   final VoidCallback onClose, onOpenFullInfo;
   final VoidCallback? onOpenMembers, onInvite, onOpenBots, onOpenTags, onOpenBoards, onOpenGroupSettings;
   final ChatBoard? board;
+  final CoreClient? client;
   final List<ChatMessage> messages;
 
   @override
@@ -280,12 +283,17 @@ class DesktopChatInfoSidebar extends StatelessWidget {
                         ? onOpenGroupSettings!
                         : onOpenFullInfo,
                   ),
-                  if (messages.isNotEmpty) ...[
+                  if (messages.isNotEmpty || client != null) ...[
                     ColoredBox(
                       color: palette.groupedSurface,
                       child: const SizedBox(height: 8),
                     ),
-                    SharedMediaSection(messages: messages, strings: strings),
+                    SharedMediaSection(
+                      messages: messages,
+                      strings: strings,
+                      client: client,
+                      peer: peer,
+                    ),
                   ],
                 ],
               ),

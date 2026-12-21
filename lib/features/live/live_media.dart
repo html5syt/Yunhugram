@@ -303,13 +303,13 @@ class LiveMediaBridge {
     int maxFrameRate = 30,
   }) async {
     if (Platform.isAndroid) {
-      await _screenShareChannel.invokeMethod<void>('startForeground');
+      // Android 14+ 要求先完成 MediaProjection 授权，再启动 mediaProjection 类型前台服务，否则会触发 SecurityException 闪退。
       // ignore: experimental_member_use
       final granted = await lk.Hardware.instance.requestCapturePermission();
       if (!granted) {
-        await stopAndroidScreenShareService();
         throw StateError('screen_permission_denied');
       }
+      await _screenShareChannel.invokeMethod<void>('startForeground');
     }
 
     String? resolvedAudioHwnd;

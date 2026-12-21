@@ -1,7 +1,7 @@
 name: yunhugram
 description: Telegram 风格的云湖客户端，Flutter 界面与 Rust 核心库。
 publish_to: none
-version: 0.2.3+5
+version: 0.2.4+6
 environment:
   sdk: ^3.12.0
 dependencies:

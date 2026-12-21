@@ -80,6 +80,7 @@ class MessagePage extends StatefulWidget {
     this.onOpenPeer,
     this.onBack,
     this.onSent,
+    this.onRegisterBackHandler,
     super.key,
   });
   final CoreClient client;
@@ -91,6 +92,7 @@ class MessagePage extends StatefulWidget {
   final ValueChanged<Peer>? onOpenPeer;
   final Strings strings;
   final VoidCallback? onBack, onSent;
+  final ValueChanged<bool Function()?>? onRegisterBackHandler;
 
   /// 竖屏移动端界面启用透明系统栏延伸，横屏桌面端界面采用独立顶底栏。
   static bool usesWindowInsetsOf(BuildContext context) =>
@@ -222,6 +224,7 @@ class _MessagePageState extends State<MessagePage> {
     _input.addListener(_onComposerDraftChanged);
     ChatDraftStore.instance.addListener(_onRemoteDraftChanged);
     _chatSearchInput.addListener(_updateChatSearch);
+    widget.onRegisterBackHandler?.call(_handleBack);
     unawaited(_model.primeLocal());
     final history = _model.load();
 
@@ -380,8 +383,35 @@ class _MessagePageState extends State<MessagePage> {
     board: _board,
     messages: _model.messages,
   );
+  bool _handleBack() {
+    if (_emojiOpen) {
+      if (_emojiPanel.currentState?.closeSearch() == true) return true;
+      _closeEmoji();
+      return true;
+    }
+    if (_selectedIds.isNotEmpty) {
+      _clearSelection();
+      return true;
+    }
+    if (_chatSearching) {
+      _toggleChatSearch();
+      return true;
+    }
+    return false;
+  }
+
+  @override
+  void didUpdateWidget(covariant MessagePage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.onRegisterBackHandler != widget.onRegisterBackHandler) {
+      oldWidget.onRegisterBackHandler?.call(null);
+      widget.onRegisterBackHandler?.call(_handleBack);
+    }
+  }
+
   @override
   void dispose() {
+    widget.onRegisterBackHandler?.call(null);
     ChatDraftStore.instance.removeListener(_onRemoteDraftChanged);
     _input.removeListener(_onComposerDraftChanged);
     ChatDraftStore.instance.flush(widget.client, widget.peer.id);
@@ -781,6 +811,7 @@ class _MessagePageState extends State<MessagePage> {
           rightSidebar: showSidebar
               ? DesktopChatInfoSidebar(
                   peer: widget.peer,
+                  client: widget.client,
                   subtitle: sub,
                   description:
                       (_model.groupInfo?['introduction'] as String?) ?? '',

@@ -158,7 +158,7 @@ class MessageBubble extends LeafRenderObjectWidget {
     final A2uiBubbleCard? a2uiCard =
         !hideRecalledBody && card == null && (isA2ui || data.html != null)
         ? (
-            title: strings('fullScreenViewA2ui'),
+            title: strings(isA2ui ? 'fullScreenViewA2ui' : 'fullScreenViewHtml'),
             subtitle: '',
           )
         : null;

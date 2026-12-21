@@ -206,7 +206,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
   }
 
+  bool Function()? _chatBackHandler;
+
   void _back() {
+    if (!_settingsOpen &&
+        _selected != null &&
+        (_chatBackHandler?.call() ?? false)) {
+      return;
+    }
     if (_settingsOpen) {
       setState(() => _settingsOpen = false);
     } else if (_selected != null && !_wide) {
@@ -550,6 +557,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           strings: s,
           onBack: back ? _back : null,
           onSent: () => _home.refresh(),
+          onRegisterBackHandler: (handler) => _chatBackHandler = handler,
         );
   @override
   Widget build(BuildContext context) => CallbackShortcuts(

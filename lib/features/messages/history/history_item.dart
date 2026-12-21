@@ -45,13 +45,21 @@ extension _MessageHistoryItem on MessageHistoryState {
                               strings: strings,
                               desktop: desktop,
                               group: group,
+                              surface: surface,
                               onJoin: () => widget.onJoinCall?.call(call),
                             );
                             if (!desktop && group && !message.outgoing) {
                               return Stack(
                                 key: row.key,
+                                clipBehavior: Clip.none,
                                 children: [
-                                  callBubble,
+                                  ConstrainedBox(
+                                    constraints: const BoxConstraints(minHeight: 42),
+                                    child: Align(
+                                      alignment: AlignmentDirectional.bottomStart,
+                                      child: callBubble,
+                                    ),
+                                  ),
                                   PositionedDirectional(
                                     start: 6,
                                     bottom: 4,
@@ -151,10 +159,29 @@ extension _MessageHistoryItem on MessageHistoryState {
                                         await openChatDocument(
                                           context,
                                           strings,
-                                          strings('fullScreenViewA2ui'),
+                                          strings('fullScreenViewHtml'),
                                           message.html!,
                                           author: message.sender,
                                           format: ChatDocumentFormat.html,
+                                        );
+                                        return;
+                                      }
+                                      if (message.sticker != null &&
+                                          message.sticker!.packId > 0) {
+                                        await showStickerPackSheet(
+                                          context,
+                                          client: model.client,
+                                          strings: strings,
+                                          packId: message.sticker!.packId,
+                                          selfId: widget.selfId,
+                                          onPickSticker: (pick) => unawaited(
+                                            model.sendSticker(
+                                              image: pick.key,
+                                              expressionId: pick.expressionId,
+                                              stickerItemId: pick.itemId,
+                                              stickerPackId: pick.packId,
+                                            ),
+                                          ),
                                         );
                                         return;
                                       }
@@ -401,8 +428,15 @@ extension _MessageHistoryItem on MessageHistoryState {
                             }
                             return Stack(
                               key: key,
+                              clipBehavior: Clip.none,
                               children: [
-                                child,
+                                ConstrainedBox(
+                                  constraints: const BoxConstraints(minHeight: 42),
+                                  child: Align(
+                                    alignment: AlignmentDirectional.bottomStart,
+                                    child: child,
+                                  ),
+                                ),
                                 PositionedDirectional(
                                   start: 6,
                                   bottom: 4,

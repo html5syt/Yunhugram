@@ -12,9 +12,30 @@ const _firstYear = 1900;
 const _itemHeight = 38.0;
 
 /// 生日按当地日历展示；云湖保存完整日期，不支持只保存月和日。
-String profileBirthdayLabel(int timestamp, Strings strings) => DateFormat.yMMMd(
-  strings.locale.languageCode,
-).format(DateTime.fromMillisecondsSinceEpoch(timestamp * 1000));
+const _enShortMonths = [
+  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+];
+
+String _formatMonthShort(int month, String lang) {
+  try {
+    return DateFormat.MMM(lang).format(DateTime(2000, month));
+  } catch (_) {
+    return lang == 'zh' ? '$month月' : _enShortMonths[(month - 1).clamp(0, 11)];
+  }
+}
+
+String profileBirthdayLabel(int timestamp, Strings strings) {
+  final dt = DateTime.fromMillisecondsSinceEpoch(timestamp * 1000);
+  final lang = strings.locale.languageCode;
+  try {
+    return DateFormat.yMMMd(lang).format(dt);
+  } catch (_) {
+    return lang == 'zh'
+        ? '${dt.year}年${dt.month}月${dt.day}日'
+        : '${_enShortMonths[(dt.month - 1).clamp(0, 11)]} ${dt.day}, ${dt.year}';
+  }
+}
 
 Future<int?> pickProfileBirthday(
   BuildContext context,
@@ -118,7 +139,7 @@ class _BirthdayPickerState extends State<_BirthdayPicker> {
   Widget build(BuildContext context) {
     final s = widget.strings;
     final palette = TgTheme.of(context);
-    final months = DateFormat.MMM(s.locale.languageCode);
+    final lang = s.locale.languageCode;
     final year = _wheel(
       s('year'),
       _today.year - _firstYear + 1,
@@ -132,7 +153,7 @@ class _BirthdayPickerState extends State<_BirthdayPicker> {
       _months,
       _month - 1,
       _monthScroll,
-      (i) => months.format(DateTime(2000, i + 1)),
+      (i) => _formatMonthShort(i + 1, lang),
       (i) => _change(month: i + 1),
     );
     final day = _wheel(

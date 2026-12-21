@@ -106,11 +106,15 @@ internal object ScreenAudioMixer {
         )
         if (minBuf <= 0) return false
 
-        val config = AudioPlaybackCaptureConfiguration.Builder(projection)
-            .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
-            .addMatchingUsage(AudioAttributes.USAGE_GAME)
-            .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN)
-            .build()
+        val config = try {
+            AudioPlaybackCaptureConfiguration.Builder(projection)
+                .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
+                .addMatchingUsage(AudioAttributes.USAGE_GAME)
+                .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN)
+                .build()
+        } catch (_: Throwable) {
+            return false
+        }
 
         val format = AudioFormat.Builder()
             .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
@@ -124,7 +128,7 @@ internal object ScreenAudioMixer {
                 .setBufferSizeInBytes(maxOf(minBuf * 2, CAPTURE_RATE / 10 * 2))
                 .setAudioPlaybackCaptureConfig(config)
                 .build()
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             return false
         }
 

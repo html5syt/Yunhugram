@@ -172,10 +172,14 @@ class _RecordOptionsDialogState extends State<_RecordOptionsDialog> {
   @override
   Widget build(BuildContext context) {
     final s = widget.strings;
-    final accent = TgTheme.of(context).accentText;
-    const cardBg = Color(0xff1e1e1e);
-    const previewBg = Color(0xff141414);
-    const actionColor = Color(0xffe7b78c);
+    final palette = TgTheme.of(context);
+    final accent = palette.accentText;
+    final cardBg = palette.panel.surface;
+    final previewBg = palette.groupedSurface;
+    final actionColor = accent;
+    final shadowColor = palette.brightness == Brightness.dark
+        ? const Color(0x88000000)
+        : const Color(0x33000000);
 
     return Center(
       child: Padding(
@@ -185,13 +189,13 @@ class _RecordOptionsDialogState extends State<_RecordOptionsDialog> {
           child: ClipRRect(
             borderRadius: BorderRadius.circular(12),
             child: DecoratedBox(
-              decoration: const BoxDecoration(
+              decoration: BoxDecoration(
                 color: cardBg,
                 boxShadow: [
                   BoxShadow(
-                    color: Color(0x88000000),
+                    color: shadowColor,
                     blurRadius: 28,
-                    offset: Offset(0, 12),
+                    offset: const Offset(0, 12),
                   ),
                 ],
               ),
@@ -208,19 +212,19 @@ class _RecordOptionsDialogState extends State<_RecordOptionsDialog> {
                           s('liveStartRecording'),
                           style: Tg.text(
                             18,
-                            color: const Color(0xffffffff),
+                            color: palette.primaryText,
                             weight: FontWeight.w600,
                           ),
                         ),
                         const SizedBox(height: 16),
                         Text(
                           s('liveRecordAskAudio'),
-                          style: Tg.text(14, color: const Color(0xddffffff)),
+                          style: Tg.text(14, color: palette.primaryText),
                         ),
                         const SizedBox(height: 16),
                         Text(
                           s('liveRecordNoticeOthers'),
-                          style: Tg.text(14, color: const Color(0xddffffff)),
+                          style: Tg.text(14, color: palette.secondaryText),
                         ),
                         const SizedBox(height: 20),
                         GestureDetector(
@@ -236,13 +240,13 @@ class _RecordOptionsDialogState extends State<_RecordOptionsDialog> {
                                 height: 19,
                                 decoration: BoxDecoration(
                                   color: _recordVideo
-                                      ? const Color(0xff9b8579)
+                                      ? accent
                                       : const Color(0x00000000),
                                   borderRadius: BorderRadius.circular(4),
                                   border: Border.all(
                                     color: _recordVideo
-                                        ? const Color(0xff9b8579)
-                                        : const Color(0xaacccccc),
+                                        ? accent
+                                        : palette.secondaryText,
                                     width: 1.5,
                                   ),
                                 ),
@@ -257,7 +261,7 @@ class _RecordOptionsDialogState extends State<_RecordOptionsDialog> {
                                 s('liveRecordAlsoVideo'),
                                 style: Tg.text(
                                   14,
-                                  color: const Color(0xeeffffff),
+                                  color: palette.primaryText,
                                 ),
                               ),
                             ],
@@ -358,6 +362,7 @@ class _AudioWavePreview extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = TgTheme.of(context);
     const heights = <double>[
       12, 22, 16, 11, 24, 15, 19, 13, 18, 23, 17, 12,
     ];
@@ -367,13 +372,13 @@ class _AudioWavePreview extends StatelessWidget {
         Text(
           caption,
           textAlign: TextAlign.center,
-          style: Tg.text(12.5, color: const Color(0x88ffffff)),
+          style: Tg.text(12.5, color: palette.secondaryText),
         ),
         const SizedBox(height: 18),
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
           decoration: BoxDecoration(
-            color: const Color(0xff1e1e1e),
+            color: palette.panel.surface,
             borderRadius: BorderRadius.circular(10),
           ),
           child: Row(
@@ -429,13 +434,14 @@ class _VideoOrientationPreview extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = TgTheme.of(context);
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
         Text(
           caption,
           textAlign: TextAlign.center,
-          style: Tg.text(12.5, color: const Color(0x88ffffff)),
+          style: Tg.text(12.5, color: palette.secondaryText),
         ),
         const SizedBox(height: 18),
         Row(
@@ -481,6 +487,7 @@ class _OrientationMockCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = TgTheme.of(context);
     final w = landscape ? 116.0 : 76.0;
     final h = landscape ? 72.0 : 108.0;
     return AnimatedContainer(
@@ -489,10 +496,10 @@ class _OrientationMockCard extends StatelessWidget {
       height: h,
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
-        color: const Color(0xff1b1b1b),
+        color: palette.panel.surface,
         borderRadius: BorderRadius.circular(9),
         border: Border.all(
-          color: selected ? highlightColor : const Color(0x33ffffff),
+          color: selected ? highlightColor : palette.divider,
           width: selected ? 2.0 : 1.0,
         ),
       ),
@@ -624,7 +631,11 @@ class _RecordTitleDialogState extends State<_RecordTitleDialog> {
   @override
   Widget build(BuildContext context) {
     final s = widget.strings;
-    const actionColor = Color(0xffe7b78c);
+    final palette = TgTheme.of(context);
+    final actionColor = palette.accentText;
+    final shadowColor = palette.brightness == Brightness.dark
+        ? const Color(0x88000000)
+        : const Color(0x33000000);
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(20),
@@ -633,13 +644,13 @@ class _RecordTitleDialogState extends State<_RecordTitleDialog> {
           child: ClipRRect(
             borderRadius: BorderRadius.circular(12),
             child: DecoratedBox(
-              decoration: const BoxDecoration(
-                color: Color(0xff1e1e1e),
+              decoration: BoxDecoration(
+                color: palette.panel.surface,
                 boxShadow: [
                   BoxShadow(
-                    color: Color(0x88000000),
+                    color: shadowColor,
                     blurRadius: 28,
-                    offset: Offset(0, 12),
+                    offset: const Offset(0, 12),
                   ),
                 ],
               ),
@@ -653,7 +664,7 @@ class _RecordTitleDialogState extends State<_RecordTitleDialog> {
                       s('liveRecordAddTitle'),
                       style: Tg.text(
                         18,
-                        color: const Color(0xffffffff),
+                        color: palette.primaryText,
                         weight: FontWeight.w600,
                       ),
                     ),
@@ -668,7 +679,7 @@ class _RecordTitleDialogState extends State<_RecordTitleDialog> {
                                   s('liveRecordTitleHint'),
                                   style: Tg.text(
                                     14.5,
-                                    color: const Color(0x66ffffff),
+                                    color: palette.secondaryText,
                                   ),
                                 )
                               : const SizedBox.shrink(),
@@ -678,9 +689,9 @@ class _RecordTitleDialogState extends State<_RecordTitleDialog> {
                           controller: _edit,
                           focusNode: _focus,
                           autofocus: true,
-                          style: Tg.text(14.5, color: const Color(0xffffffff)),
+                          style: Tg.text(14.5, color: palette.primaryText),
                           cursorColor: actionColor,
-                          backgroundCursorColor: const Color(0x55ffffff),
+                          backgroundCursorColor: palette.secondaryText,
                           onSubmitted: (_) =>
                               Navigator.pop(context, _edit.text.trim()),
                         ),

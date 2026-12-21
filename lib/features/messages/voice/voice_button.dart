@@ -138,11 +138,40 @@ class _ChatVoiceButtonState extends State<ChatVoiceButton>
     final recorder = _recorder ??= AudioRecorder();
     try {
       if (!ChatVoiceSegments.isWindows) {
-        final runtimeOk = await NotificationService.instance
-            .requestRuntimePermission('microphone');
-        if (!runtimeOk || !await recorder.hasPermission()) {
-          _notice('voicePermission');
-          return;
+        final alreadyGranted = await NotificationService.instance
+            .hasRuntimePermission('microphone');
+        if (!alreadyGranted) {
+          final granted = await NotificationService.instance
+              .requestRuntimePermission('microphone');
+          if (!granted) {
+            _notice('voicePermission');
+            return;
+          }
+          // 首次授权系统弹窗会打断按住手势，授权完成后提示用户长按录制。
+          if (!mounted || _cancelled || !_holding) {
+            if (mounted && !_closing) {
+              showTgToast(context, widget.strings('voiceHoldHint'));
+            }
+            return;
+          }
+        }
+        if (!await recorder.hasPermission(request: false)) {
+          final granted = await recorder.hasPermission(request: true);
+          if (!granted) {
+            _notice('voicePermission');
+            return;
+          }
+          if (!mounted || _cancelled || !_holding) return;
+        }
+        // 防短按误触：等待 120ms 确认用户正在按住，避免 0ms 启停 MediaCodec/MediaMuxer 在 Android 14 上崩溃。
+        if (_holding) {
+          await Future<void>.delayed(const Duration(milliseconds: 120));
+          if (!mounted || _cancelled || !_holding) {
+            if (mounted && !_closing) {
+              showTgToast(context, widget.strings('voiceHoldHint'));
+            }
+            return;
+          }
         }
       }
       if (!mounted || _cancelled) return;
@@ -167,7 +196,7 @@ class _ChatVoiceButtonState extends State<ChatVoiceButton>
       );
       _portal.show();
       _startSegmentClock();
-    } on Exception {
+    } catch (_) {
       _notice('voiceRecordFailed');
     } finally {
       if (!_active) await _segments.clear();
@@ -236,7 +265,7 @@ class _ChatVoiceButtonState extends State<ChatVoiceButton>
           ((_elapsed.inMilliseconds + 500) ~/ 1000).clamp(1, 3600),
         );
       }
-    } on Exception {
+    } catch (_) {
       _notice('voiceRecordFailed');
     } finally {
       await _segments.clear();

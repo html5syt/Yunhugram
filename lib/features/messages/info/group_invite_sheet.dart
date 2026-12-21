@@ -84,12 +84,25 @@ class _InvitePickerState extends State<_InvitePicker> {
       if (!mounted) return;
       final out = <Peer>[];
       for (final group in (res['list'] as List? ?? const [])
-          .cast<Map<String, dynamic>>()) {
-        if ((group['type'] as num?)?.toInt() != widget.targetType) continue;
-        for (final row in (group['list'] as List? ?? const [])
-            .cast<Map<String, dynamic>>()) {
-          final peer = Peer.fromJson(row);
-          if (peer.id.isNotEmpty) out.add(peer);
+          .whereType<Map<String, dynamic>>()) {
+        final gType = ((group['chatType'] ?? group['type']) as num?)?.toInt();
+        if (gType != widget.targetType) continue;
+        final rows = (group['data'] ?? group['list']) as List? ?? const [];
+        for (final row in rows.whereType<Map<String, dynamic>>()) {
+          final id = (row['chatId'] ?? row['id'] ?? '').toString().trim();
+          if (id.isEmpty) continue;
+          final name = (row['name'] ?? '').toString().trim();
+          final remark = (row['remark'] ?? '').toString().trim();
+          final avatar = (row['avatarUrl'] ?? '').toString().trim();
+          out.add(
+            Peer(
+              id: id,
+              type: widget.targetType,
+              name: name,
+              remark: remark,
+              avatar: avatar,
+            ),
+          );
         }
       }
       setState(() => _items = out);

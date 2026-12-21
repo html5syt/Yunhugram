@@ -157,7 +157,7 @@ class _ChatStickerGridState extends State<ChatStickerGrid> {
       );
     }
     return GridView.builder(
-      padding: const EdgeInsets.all(8),
+      padding: EdgeInsets.fromLTRB(8, 8, 8, widget.desktop ? 8 : 56),
       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: columns,
         mainAxisSpacing: 8,

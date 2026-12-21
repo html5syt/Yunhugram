@@ -363,7 +363,11 @@ impl Engine {
             }
             "searchChatMessages" => {
                 let word = args["word"].as_str().unwrap_or_default().trim();
-                if word.is_empty() {
+                let kind_filter = args["type"]
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("all");
+                if word.is_empty() && kind_filter == "all" {
                     return Ok(json!({"list": [], "hasMore": false, "nextTime": 0}));
                 }
                 let size = args["size"].as_i64().unwrap_or(30).clamp(1, 50);
@@ -371,10 +375,6 @@ impl Engine {
                     .as_i64()
                     .filter(|&t| t > 0)
                     .unwrap_or(9_999_999_999_999);
-                let kind_filter = args["type"]
-                    .as_str()
-                    .filter(|s| !s.is_empty())
-                    .unwrap_or("all");
                 let direction = args["direction"].as_i64().unwrap_or(1);
                 let data = self
                     .net

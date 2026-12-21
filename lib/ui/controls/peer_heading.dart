@@ -20,12 +20,14 @@ class TgPeerHeading extends LeafRenderObjectWidget {
     this.subtitle = '',
     this.trailingInset = 0,
     this.style = TgPeerHeadingStyle.androidGlass,
+    this.drawAvatar = true,
     super.key,
   });
 
   final String id, title, avatar, subtitle;
   final double trailingInset;
   final TgPeerHeadingStyle style;
+  final bool drawAvatar;
 
   @override
   RenderObject createRenderObject(BuildContext context) =>
@@ -42,7 +44,7 @@ class _PeerHeadingBox extends RenderBox {
       TgDesktopHistoryGeometry.backWidth + 52;
 
   bool get _desktop => _style != TgPeerHeadingStyle.androidGlass;
-  bool get _showAvatar => _style != TgPeerHeadingStyle.desktopSplit;
+  bool get _showAvatar => _drawAvatar && _style != TgPeerHeadingStyle.desktopSplit;
   double get _titleLeft => switch (_style) {
     TgPeerHeadingStyle.androidGlass => 2 + _dp(49.66),
     TgPeerHeadingStyle.desktopSingle => _desktopTitleWithAvatar,
@@ -70,6 +72,7 @@ class _PeerHeadingBox extends RenderBox {
   String? _id, _titleText, _url;
   String _subtitleText = '';
   double _trailingInset = 0;
+  bool _drawAvatar = true;
 
   void configure(TgPeerHeading widget, BuildContext context) {
     final configuration = createLocalImageConfiguration(context);
@@ -98,8 +101,10 @@ class _PeerHeadingBox extends RenderBox {
         _id != widget.id ||
         environment != _environment ||
         configuration.devicePixelRatio != _imageConfiguration.devicePixelRatio;
+    final drawAvatarChanged = _drawAvatar != widget.drawAvatar;
     final imageChanged =
         styleChanged ||
+        drawAvatarChanged ||
         _url != widget.avatar ||
         configuration != _imageConfiguration;
     if (!first && (_ink != ink || _subInk != subInk || _surface != surface)) {
@@ -114,6 +119,7 @@ class _PeerHeadingBox extends RenderBox {
     _subInk = subInk;
     _surface = surface;
     _style = widget.style;
+    _drawAvatar = widget.drawAvatar;
     _environment = environment;
     _imageConfiguration = configuration;
     if (layoutChanged) markNeedsLayout();

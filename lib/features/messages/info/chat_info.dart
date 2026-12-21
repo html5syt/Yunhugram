@@ -437,10 +437,15 @@ class _ChatInfoPageState extends State<_ChatInfoPage> {
               : null,
         ),
       wrapCard(infoRows),
-      if (widget.messages.isNotEmpty) ...[
-        if (!collapse) const SizedBox(height: 12),
-        wrapCard(SharedMediaSection(messages: widget.messages, strings: s)),
-      ],
+      if (!collapse) const SizedBox(height: 12),
+      wrapCard(
+        SharedMediaSection(
+          messages: widget.messages,
+          strings: s,
+          client: widget.client,
+          peer: widget.peer,
+        ),
+      ),
     ];
 
     Widget load(Widget child) => LoadState(

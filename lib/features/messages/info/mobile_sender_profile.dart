@@ -384,11 +384,20 @@ class _MobileSenderProfilePageState extends State<MobileSenderProfilePage> {
               ),
             ),
             _wrapCard(p, infoCard),
-            if (userMessages.isNotEmpty)
-              _wrapCard(
-                p,
-                SharedMediaSection(messages: userMessages, strings: s),
+            _wrapCard(
+              p,
+              SharedMediaSection(
+                messages: userMessages,
+                strings: s,
+                client: widget.client,
+                peer: Peer(
+                  id: widget.userId,
+                  type: 1,
+                  name: _displayName,
+                  avatar: _avatarUrl,
+                ),
               ),
+            ),
             _wrapCard(
               p,
               Column(

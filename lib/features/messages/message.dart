@@ -31,6 +31,7 @@ typedef ChatMessage = ({
   bool pending,
   String? uploadId,
   ChatCallInfo? call,
+  ({int itemId, int packId})? sticker,
 });
 
 ChatMessage parseChatMessage(
@@ -120,6 +121,11 @@ ChatMessage parseChatMessage(
   final call = !local && kind is int
       ? parseChatCallInfo(kind, content)
       : null;
+  final stickerItemId = (content?['stickerItemId'] as num?)?.toInt() ?? 0;
+  final stickerPackId = (content?['stickerPackId'] as num?)?.toInt() ?? 0;
+  final sticker = !local && kind == 7 && (stickerPackId > 0 || stickerItemId > 0)
+      ? (itemId: stickerItemId, packId: stickerPackId)
+      : null;
   return (
     id: data['msgId'] as String,
     sequence: (data['msgSeq'] as num).toInt(),
@@ -150,6 +156,7 @@ ChatMessage parseChatMessage(
     pending: false,
     uploadId: null,
     call: call,
+    sticker: sticker,
   );
 }
 

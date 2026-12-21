@@ -17,6 +17,7 @@ class ProfileScrollHeading extends StatefulWidget {
     this.toolbar,
     this.toolbarBuilder,
     this.onExpandedAvatarTap,
+    this.enableHero = true,
     super.key,
   }) : assert(toolbar != null || toolbarBuilder != null);
 
@@ -28,6 +29,7 @@ class ProfileScrollHeading extends StatefulWidget {
   final Widget Function(BuildContext context, Color iconColor, double expand)?
   toolbarBuilder;
   final VoidCallback? onExpandedAvatarTap;
+  final bool enableHero;
 
   @override
   State<ProfileScrollHeading> createState() => _ProfileScrollHeadingState();
@@ -193,6 +195,7 @@ class _ProfileScrollHeadingState extends State<ProfileScrollHeading>
                       scroll: widget.scroll,
                       expand: _expand,
                       onAvatarTap: _onAvatarTap,
+                      enableHero: widget.enableHero,
                     ),
                   ),
                 ),

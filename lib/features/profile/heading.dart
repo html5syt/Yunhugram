@@ -15,6 +15,7 @@ class ProfileHeading extends StatelessWidget {
     this.scroll,
     this.expand,
     this.onAvatarTap,
+    this.enableHero = true,
     super.key,
   });
 
@@ -31,12 +32,13 @@ class ProfileHeading extends StatelessWidget {
   final ScrollController? scroll;
   final Animation<double>? expand;
   final VoidCallback? onAvatarTap;
+  final bool enableHero;
 
   @override
   Widget build(BuildContext context) {
     final palette = TgTheme.of(context);
-    final name = user['name'] as String;
-    final id = user['id'] as String;
+    final name = (user['name'] as String?) ?? '';
+    final id = (user['id'] as String?) ?? '';
     final avatarUrl = (user['avatarUrl'] as String?) ?? '';
     final customSub = user['subtitle'] as String?;
     final idLabel = (user['idLabel'] as String?) ?? strings('accountId');
@@ -56,6 +58,7 @@ class ProfileHeading extends StatelessWidget {
         scroll: motion,
         expand: expand,
         onAvatarTap: onAvatarTap,
+        enableHero: enableHero,
       );
     }
 
@@ -118,9 +121,10 @@ class ProfileHeading extends StatelessWidget {
   }
 }
 
-double _openFraction(ScrollController scroll) => !scroll.hasClients
+double _openFraction(ScrollController scroll) => scroll.positions.isEmpty
     ? 1.0
-    : (1.0 - scroll.offset / ProfileHeading.expandedHeight).clamp(0.0, 1.0);
+    : (1.0 - scroll.positions.first.pixels / ProfileHeading.expandedHeight)
+          .clamp(0.0, 1.0);
 
 /// 移动端三段式头像动画：收起进顶栏（含粘滞缩隐）、圆形正常态、全宽方形展开态及贝塞尔文字轨迹。
 class _MobileProfileHeading extends StatefulWidget {
@@ -134,6 +138,7 @@ class _MobileProfileHeading extends StatefulWidget {
     required this.scroll,
     this.expand,
     this.onAvatarTap,
+    this.enableHero = true,
   });
 
   final String id, name, avatarUrl, subtitleText;
@@ -142,6 +147,7 @@ class _MobileProfileHeading extends StatefulWidget {
   final ScrollController scroll;
   final Animation<double>? expand;
   final VoidCallback? onAvatarTap;
+  final bool enableHero;
 
   @override
   State<_MobileProfileHeading> createState() => _MobileProfileHeadingState();
@@ -182,15 +188,15 @@ class _MobileProfileHeadingState extends State<_MobileProfileHeading> {
         final cachePx = (math.max(width, ProfileHeading._avatarSize) * dpr)
             .round()
             .clamp(256, 1440);
-        final avatarVisual = Hero(
-          tag: 'peer_profile_avatar_${widget.id}',
-          child: _MorphingAvatarImage(
-            id: widget.id,
-            name: widget.name,
-            url: widget.avatarUrl,
-            cachePixels: cachePx,
-          ),
+        final morphing = _MorphingAvatarImage(
+          id: widget.id,
+          name: widget.name,
+          url: widget.avatarUrl,
+          cachePixels: cachePx,
         );
+        final avatarVisual = widget.enableHero
+            ? Hero(tag: 'peer_profile_avatar_${widget.id}', child: morphing)
+            : morphing;
 
         return AnimatedBuilder(
           animation: _repaint,

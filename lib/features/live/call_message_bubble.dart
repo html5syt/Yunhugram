@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
@@ -22,6 +23,7 @@ class CallMessageBubble extends StatelessWidget {
     required this.desktop,
     required this.onJoin,
     this.group = false,
+    this.surface,
     super.key,
   });
 
@@ -30,6 +32,7 @@ class CallMessageBubble extends StatelessWidget {
   final Strings strings;
   final bool desktop;
   final bool group;
+  final WallpaperGradient? surface;
   final VoidCallback onJoin;
 
   @override
@@ -44,7 +47,10 @@ class CallMessageBubble extends StatelessWidget {
         desktopColors?.bubble ??
         (message.outgoing ? palette.chat.outgoing : palette.chat.incoming);
     final wallpaper = !desktop && colors.gradient != null
-        ? ChatWallpaper.gradientOf(context)
+        ? (surface ?? ChatWallpaper.gradientOf(context))
+        : null;
+    final scrollPosition = wallpaper != null
+        ? Scrollable.maybeOf(context)?.position
         : null;
     final hasGradient =
         !desktop && colors.gradient != null && colors.gradient!.length >= 2;
@@ -94,6 +100,7 @@ class CallMessageBubble extends StatelessWidget {
                 fill: colors.fill,
                 gradient: !desktop ? colors.gradient : null,
                 wallpaper: wallpaper,
+                scrollPosition: scrollPosition,
                 shadow: desktop
                     ? (desktopColors?.shadow ?? const Color(0x14000000))
                     : null,
@@ -179,6 +186,7 @@ class _CallBubbleTailSurface extends SingleChildRenderObjectWidget {
     required this.fill,
     required this.gradient,
     required this.wallpaper,
+    required this.scrollPosition,
     required this.shadow,
     required this.outgoing,
     required this.cornerRadius,
@@ -188,6 +196,7 @@ class _CallBubbleTailSurface extends SingleChildRenderObjectWidget {
   final Color fill;
   final List<Color>? gradient;
   final WallpaperGradient? wallpaper;
+  final Listenable? scrollPosition;
   final Color? shadow;
   final bool outgoing;
   final double cornerRadius;
@@ -198,6 +207,7 @@ class _CallBubbleTailSurface extends SingleChildRenderObjectWidget {
         fill: fill,
         gradient: gradient,
         wallpaper: wallpaper,
+        scrollPosition: scrollPosition,
         shadow: shadow,
         outgoing: outgoing,
         cornerRadius: cornerRadius,
@@ -212,6 +222,7 @@ class _CallBubbleTailSurface extends SingleChildRenderObjectWidget {
       fill: fill,
       gradient: gradient,
       wallpaper: wallpaper,
+      scrollPosition: scrollPosition,
       shadow: shadow,
       outgoing: outgoing,
       cornerRadius: cornerRadius,
@@ -224,6 +235,7 @@ class _RenderCallBubbleTailSurface extends RenderProxyBox {
     required this._fill,
     required this._gradient,
     required this._wallpaper,
+    required this._scrollPosition,
     required this._shadow,
     required this._outgoing,
     required this._cornerRadius,
@@ -232,21 +244,27 @@ class _RenderCallBubbleTailSurface extends RenderProxyBox {
   Color _fill;
   List<Color>? _gradient;
   WallpaperGradient? _wallpaper;
+  Listenable? _scrollPosition;
   Color? _shadow;
   bool _outgoing;
   double _cornerRadius;
+
+  @override
+  bool get isRepaintBoundary => false;
 
   void update({
     required Color fill,
     required List<Color>? gradient,
     required WallpaperGradient? wallpaper,
+    required Listenable? scrollPosition,
     required Color? shadow,
     required bool outgoing,
     required double cornerRadius,
   }) {
     if (_fill == fill &&
-        _gradient == gradient &&
+        listEquals(_gradient, gradient) &&
         _wallpaper == wallpaper &&
+        _scrollPosition == scrollPosition &&
         _shadow == shadow &&
         _outgoing == outgoing &&
         _cornerRadius == cornerRadius) {
@@ -256,6 +274,11 @@ class _RenderCallBubbleTailSurface extends RenderProxyBox {
       _wallpaper?.removeListener(markNeedsPaint);
       _wallpaper = wallpaper;
       if (attached) _wallpaper?.addListener(markNeedsPaint);
+    }
+    if (_scrollPosition != scrollPosition) {
+      _scrollPosition?.removeListener(markNeedsPaint);
+      _scrollPosition = scrollPosition;
+      if (attached) _scrollPosition?.addListener(markNeedsPaint);
     }
     _fill = fill;
     _gradient = gradient;
@@ -269,11 +292,13 @@ class _RenderCallBubbleTailSurface extends RenderProxyBox {
   void attach(PipelineOwner owner) {
     super.attach(owner);
     _wallpaper?.addListener(markNeedsPaint);
+    _scrollPosition?.addListener(markNeedsPaint);
   }
 
   @override
   void detach() {
     _wallpaper?.removeListener(markNeedsPaint);
+    _scrollPosition?.removeListener(markNeedsPaint);
     super.detach();
   }
 
