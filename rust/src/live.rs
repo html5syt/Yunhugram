@@ -1,8 +1,10 @@
 //! 云湖音视频通话（LiveKit）接口与本地 RTMP 推流服务命令路由。
 use crate::{
     engine::{Engine, required},
+    media::ffmpeg::media_capabilities_json,
     network::{CoreError, Result},
     protocol::{MessageContent, SendMessage, StatusResponse},
+    rtmp_server::RtmpConfigureArgs,
 };
 use prost::Message;
 use reqwest::Method;
@@ -36,6 +38,7 @@ impl Engine {
                 | "callRecordPushAudio"
                 | "callRecordPushVideoFrame"
                 | "callRecordStop"
+                | "getMediaCapabilities"
         )
     }
 
@@ -229,16 +232,30 @@ impl Engine {
                 Ok(self.rtmp.unregister_room(chat_id))
             }
             "rtmpConfigure" => {
-                let bind_ip = args["bindIp"].as_str();
-                let port = args["port"].as_u64().map(|p| p.min(65535) as u16);
-                let bitrate = args["bitrateKbps"].as_u64().map(|b| b as u32);
-                let chat_id = args["chatId"].as_str();
-                let stream_key = args["streamKey"].as_str();
-                let regen = args["regenerateKey"].as_bool().unwrap_or(false);
+                let opts = RtmpConfigureArgs {
+                    bind_ip: args["bindIp"].as_str(),
+                    port: args["port"].as_u64().map(|p| p.min(65535) as u16),
+                    bitrate_kbps: args["bitrateKbps"].as_u64().map(|b| b as u32),
+                    chat_id: args["chatId"].as_str(),
+                    stream_key: args["streamKey"].as_str(),
+                    regenerate_key: args["regenerateKey"].as_bool().unwrap_or(false),
+                    hwaccel: args["hwaccel"].as_str(),
+                    threads: args["decodeThreads"].as_u64().map(|v| v.min(16) as u8),
+                    low_latency: args["lowLatency"].as_bool(),
+                    buffer_ms: args["bufferMs"].as_u64().map(|v| v.min(1000) as u32),
+                    max_fps: args["maxFps"].as_u64().map(|v| v.min(60) as u8),
+                    scale_preset: args["scalePreset"].as_str(),
+                    ffmpeg_path: args["ffmpegPath"].as_str(),
+                    local_audio_mute: args["localAudioMute"].as_bool(),
+                };
                 self.rtmp
-                    .configure(bind_ip, port, bitrate, chat_id, stream_key, regen)
+                    .configure(opts)
                     .await
                     .map_err(|msg| CoreError::new("rtmp", msg))
+            }
+            "getMediaCapabilities" => {
+                let custom = args["ffmpegPath"].as_str();
+                Ok(media_capabilities_json(custom))
             }
             "rtmpStartServer" => self
                 .rtmp

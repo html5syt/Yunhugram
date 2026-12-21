@@ -42,8 +42,14 @@ extension on ChatAttachmentKind {
   };
 }
 
+/// 选取附件结果（包含文件列表及可选纯文字说明，文字在附件发出后单独发出）。
+typedef ChatAttachmentSelection = ({
+  List<ChatAttachment> items,
+  String caption,
+});
+
 /// 竖屏/移动端使用 Telegram 底部附件面板（含实时相机格、相册、视频与文件页签）；桌面横屏使用菜单与系统选择器。
-Future<List<ChatAttachment>> pickChatAttachments(
+Future<ChatAttachmentSelection> pickChatAttachments(
   BuildContext anchor,
   BuildContext context,
   Strings s,
@@ -52,13 +58,18 @@ Future<List<ChatAttachment>> pickChatAttachments(
   if (!tgIsDesktopLayout(context)) {
     FocusManager.instance.primaryFocus?.unfocus();
     final gallery = await showChatGallery(context, s);
-    if (gallery == null || !context.mounted) return const [];
-    if (!gallery.browseFiles) return gallery.items;
+    if (gallery == null || !context.mounted) {
+      return (items: const <ChatAttachment>[], caption: '');
+    }
+    if (!gallery.browseFiles) {
+      return (items: gallery.items, caption: gallery.caption);
+    }
     return _pickFile(
       context,
       s,
       recipient,
       gallery.browseKind ?? ChatAttachmentKind.file,
+      initialCaption: gallery.caption,
     );
   }
   final selected = await showTgMenu(anchor, [
@@ -72,24 +83,31 @@ Future<List<ChatAttachment>> pickChatAttachments(
         ),
   ], label: s('attach'));
   final kind = ChatAttachmentKind.values.asNameMap()[selected];
-  if (kind == null || !context.mounted) return const [];
+  if (kind == null || !context.mounted) {
+    return (items: const <ChatAttachment>[], caption: '');
+  }
   return _pickFile(context, s, recipient, kind);
 }
 
-Future<List<ChatAttachment>> _pickFile(
+Future<ChatAttachmentSelection> _pickFile(
   BuildContext context,
   Strings s,
   String recipient,
-  ChatAttachmentKind kind,
-) async {
+  ChatAttachmentKind kind, {
+  String initialCaption = '',
+}) async {
   final file = await openFile(acceptedTypeGroups: kind.filters);
-  if (file == null || !context.mounted) return const [];
+  if (file == null || !context.mounted) {
+    return (items: const <ChatAttachment>[], caption: '');
+  }
   final bytes = await file.length();
-  if (!context.mounted) return const [];
+  if (!context.mounted) return (items: const <ChatAttachment>[], caption: '');
   if (bytes <= 0 || bytes > maxChatAttachmentBytes) {
     showTgToast(context, s('attachmentSizeLimit'), error: true);
-    return const [];
+    return (items: const <ChatAttachment>[], caption: '');
   }
+  final captionCtrl = TextEditingController(text: initialCaption);
+  final captionFocus = FocusNode();
   final confirmed = await showTgPanel<bool>(context, (panel) {
     final palette = TgTheme.of(panel);
     return Column(
@@ -119,6 +137,41 @@ Future<List<ChatAttachment>> _pickFile(
           style: Tg.text(15, color: palette.panel.ink),
         ),
         const SizedBox(height: 10),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            color: palette.groupedSurface,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: palette.divider, width: 0.7),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            child: ValueListenableBuilder<TextEditingValue>(
+              valueListenable: captionCtrl,
+              builder: (_, val, _) => Stack(
+                alignment: AlignmentDirectional.centerStart,
+                children: [
+                  if (val.text.isEmpty)
+                    IgnorePointer(
+                      child: Text(
+                        s('addCaption'),
+                        style: Tg.text(14, color: palette.secondaryText),
+                      ),
+                    ),
+                  EditableText(
+                    controller: captionCtrl,
+                    focusNode: captionFocus,
+                    maxLines: 3,
+                    minLines: 1,
+                    style: Tg.text(14, color: palette.primaryText),
+                    cursorColor: palette.accentText,
+                    backgroundCursorColor: palette.divider,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 10),
         Row(
           mainAxisAlignment: MainAxisAlignment.end,
           children: [
@@ -135,7 +188,10 @@ Future<List<ChatAttachment>> _pickFile(
       ],
     );
   }, label: s('attach'));
+  final caption = captionCtrl.text.trim();
+  captionCtrl.dispose();
+  captionFocus.dispose();
   return confirmed == true
-      ? [(kind: kind, path: file.path, duration: null)]
-      : const [];
+      ? (items: [(kind: kind, path: file.path, duration: null)], caption: caption)
+      : (items: const <ChatAttachment>[], caption: '');
 }

@@ -119,7 +119,7 @@ ChatMessage parseChatMessage(
       ? (content?['form'] as String?, text)
       : null;
   final call = !local && kind is int
-      ? parseChatCallInfo(kind, content)
+      ? parseChatCallInfo(kind, content, msgId: (data['msgId'] as String?) ?? '')
       : null;
   final stickerItemId = (content?['stickerItemId'] as num?)?.toInt() ?? 0;
   final stickerPackId = (content?['stickerPackId'] as num?)?.toInt() ?? 0;

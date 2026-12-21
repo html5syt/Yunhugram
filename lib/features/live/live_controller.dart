@@ -1099,6 +1099,15 @@ class LiveCallController extends ChangeNotifier {
             unawaited(stopScreenShare());
           }
         };
+        if (Platform.isAndroid) {
+          unawaited(
+            LiveMediaBridge.watchAndroidScreenShareStop(() {
+              if (!_disposed && _screenOn) {
+                unawaited(stopScreenShare());
+              }
+            }),
+          );
+        }
         final local = _room?.localParticipant;
         if (local != null) {
           _screenPub = await local.publishVideoTrack(tracks.video);
@@ -1166,6 +1175,7 @@ class LiveCallController extends ChangeNotifier {
     _screenAudioTrack = null;
     final hadAndroidAudio = _androidScreenAudioActive;
     _androidScreenAudioActive = false;
+    await LiveMediaBridge.watchAndroidScreenShareStop(null);
     await LiveMediaBridge.stopAndroidScreenShareService();
     if (hadAndroidAudio && _muted && local != null) {
       try {
@@ -1375,6 +1385,7 @@ class LiveCallController extends ChangeNotifier {
         port: bridgePort,
         chatId: chatId,
         audioOnly: !wantVideo,
+        silentLocal: _rtmpStatus.localAudioMute,
       );
       if (_disposed ||
           (!rtmpHasVideoInput && !rtmpHasAudioInput) ||
@@ -1619,6 +1630,14 @@ class LiveCallController extends ChangeNotifier {
     int? bitrateKbps,
     String? streamKey,
     bool regenerateKey = false,
+    String? hwaccel,
+    int? decodeThreads,
+    bool? lowLatency,
+    int? bufferMs,
+    int? maxFps,
+    String? scalePreset,
+    String? ffmpegPath,
+    bool? localAudioMute,
   }) async {
     if (_disposed) return null;
     try {
@@ -1629,6 +1648,14 @@ class LiveCallController extends ChangeNotifier {
         'bitrateKbps': ?bitrateKbps,
         'streamKey': ?streamKey,
         'regenerateKey': regenerateKey,
+        'hwaccel': ?hwaccel,
+        'decodeThreads': ?decodeThreads,
+        'lowLatency': ?lowLatency,
+        'bufferMs': ?bufferMs,
+        'maxFps': ?maxFps,
+        'scalePreset': ?scalePreset,
+        'ffmpegPath': ?ffmpegPath,
+        'localAudioMute': ?localAudioMute,
       });
       if (!_disposed && res.isNotEmpty) {
         _applyRtmpStatus(RtmpServerStatus.fromJson(res));
@@ -1636,6 +1663,20 @@ class LiveCallController extends ChangeNotifier {
       return null;
     } on ClientError catch (e) {
       return e.message;
+    }
+  }
+
+  /// 查询当前本机 FFmpeg 硬件解码与 libmpv 运行时能力。
+  Future<Map<String, dynamic>> getMediaCapabilities({
+    String? ffmpegPath,
+  }) async {
+    if (_disposed) return const {};
+    try {
+      return await client.request('getMediaCapabilities', {
+        'ffmpegPath': ?ffmpegPath,
+      });
+    } catch (_) {
+      return const {};
     }
   }
 

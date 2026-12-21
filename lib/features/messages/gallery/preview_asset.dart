@@ -2,7 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:photo_manager/photo_manager.dart';
-import 'package:video_player/video_player.dart';
+import 'package:media_kit/media_kit.dart';
+import 'package:media_kit_video/media_kit_video.dart';
 
 import '../../../l10n/strings.dart';
 import '../../../ui/progress.dart';
@@ -78,12 +79,17 @@ class _GalleryVideo extends StatefulWidget {
 }
 
 class _GalleryVideoState extends State<_GalleryVideo> {
-  VideoPlayerController? _player;
+  Player? _player;
+  VideoController? _controller;
   bool _ready = false, _failed = false;
+  double _aspectRatio = 16 / 9;
 
   @override
   void initState() {
     super.initState();
+    final aw = widget.asset.width;
+    final ah = widget.asset.height;
+    if (aw > 0 && ah > 0) _aspectRatio = aw / ah;
     unawaited(_initialize());
   }
 
@@ -95,10 +101,12 @@ class _GalleryVideoState extends State<_GalleryVideo> {
         setState(() => _failed = true);
         return;
       }
-      final player = _player = VideoPlayerController.file(file);
-      await player.initialize();
+      final player = _player = Player();
+      _controller = VideoController(player);
+      await player.setPlaylistMode(PlaylistMode.none);
+      await player.open(Media(file.path), play: false);
       if (mounted) setState(() => _ready = true);
-    } on Exception {
+    } catch (_) {
       if (mounted) setState(() => _failed = true);
     }
   }
@@ -121,8 +129,13 @@ class _GalleryVideoState extends State<_GalleryVideo> {
       children: [
         Center(
           child: AspectRatio(
-            aspectRatio: player.value.aspectRatio,
-            child: VideoPlayer(player),
+            aspectRatio: _aspectRatio,
+            child: Video(
+              controller: _controller!,
+              controls: NoVideoControls,
+              fill: const Color(0xff000000),
+              fit: BoxFit.contain,
+            ),
           ),
         ),
         PositionedDirectional(

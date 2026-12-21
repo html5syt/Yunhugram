@@ -15,6 +15,8 @@ typedef CallAudioChunkHandler =
 /// 封装 LiveKit / WebRTC 的真实音频设备枚举、噪声抑制切换与屏幕共享推流逻辑。
 class LiveMediaBridge {
   static CallAudioChunkHandler? _callAudioHandler;
+  static VoidCallback? _onAndroidScreenShareStopped;
+  static bool _screenShareHandlerBound = false;
   static bool _nativeHandlerBound = false;
   static bool _webrtcHardwareInitialized = false;
 
@@ -58,6 +60,27 @@ class LiveMediaBridge {
         {'suppress': suppress},
       );
     } catch (_) {}
+  }
+
+  /// 监听 Android 系统级停止屏幕共享（例如状态栏投屏条点击停止），同步停止应用内共享。
+  static Future<void> watchAndroidScreenShareStop(
+    VoidCallback? onStopped,
+  ) async {
+    _onAndroidScreenShareStopped = onStopped;
+    if (!Platform.isAndroid) return;
+    if (!_screenShareHandlerBound) {
+      _screenShareHandlerBound = true;
+      _screenShareChannel.setMethodCallHandler((call) async {
+        if (call.method == 'onSystemScreenShareStopped') {
+          _onAndroidScreenShareStopped?.call();
+        }
+      });
+    }
+    if (onStopped != null) {
+      try {
+        await _screenShareChannel.invokeMethod<bool>('watchProjectionStop');
+      } catch (_) {}
+    }
   }
 
   /// 停止 Android 屏幕伴音内录。
@@ -109,12 +132,18 @@ class LiveMediaBridge {
     required int port,
     required String chatId,
     bool audioOnly = false,
+    bool silentLocal = true,
   }) async {
     if (!Platform.isWindows || port <= 0) return '';
     try {
       final res = await _liveNativeChannel.invokeMethod<String>(
         'startRtmpBridge',
-        {'port': port, 'chatId': chatId, 'audioOnly': audioOnly},
+        {
+          'port': port,
+          'chatId': chatId,
+          'audioOnly': audioOnly,
+          'silentLocal': silentLocal,
+        },
       );
       return (res ?? '').trim();
     } catch (_) {
@@ -347,7 +376,8 @@ class LiveMediaBridge {
           );
     final options = lk.ScreenShareCaptureOptions(
       sourceId: sourceId,
-      captureScreenAudio: captureSystemAudio && resolvedAudioHwnd == null,
+      // Android 端系统伴音由 ScreenAudioMixer 通过 AudioPlaybackCapture 单独采集，绝不在 getDisplayMedia 中开启 audio 避免误开麦克风。
+      captureScreenAudio: !Platform.isAndroid && captureSystemAudio && resolvedAudioHwnd == null,
       maxFrameRate: maxFrameRate.clamp(15, 60).toDouble(),
       params: params,
     );

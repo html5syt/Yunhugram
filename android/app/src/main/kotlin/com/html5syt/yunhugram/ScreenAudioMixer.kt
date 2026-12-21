@@ -19,7 +19,7 @@ import kotlin.math.roundToInt
 
 /**
  * 负责 Android 10+ 屏幕共享时的系统内录音频采集，并将系统伴音实时混入 WebRTC 上行音频处理通道。
- * 当用户静音麦克风时，可选择仅屏蔽麦克风人声而保留屏幕伴音，让远端正常听到画面声音。
+ * 当用户静音麦克风时，完全清零麦克风输入而仅输出系统伴音，确保麦克风严格遵守静音开关状态。
  */
 internal object ScreenAudioMixer {
     private const val CAPTURE_RATE = 48000
@@ -42,40 +42,43 @@ internal object ScreenAudioMixer {
     private var captureThread: Thread? = null
     private var registeredProcessor: Any? = null
 
+    /**
+     * WebRTC ExternalAudioProcessor::Process 传入的是单声道 10ms 帧数据（audio->channels()[0]），
+     * 长度为 numFrames 个 32 位浮点数（例如 48kHz 时 numFrames = 480、capacity = 1920 字节）。
+     */
     private fun handleProcessFrame(numBands: Int, numFrames: Int, buffer: ByteBuffer) {
-        if (!running || numBands <= 0 || numFrames <= 0) return
-        val totalSamples = numBands * numFrames
+        if (!running || numFrames <= 0) return
         val capacity = buffer.capacity()
-        if (capacity < totalSamples * 2) return
-        val isFloat = capacity >= totalSamples * 4
-        val mono = readResampledMono(numFrames, targetSampleRate)
+        if (capacity < numFrames * 2) return
+        val isFloat = capacity >= numFrames * 4
+        val sampleCount = if (isFloat) {
+            minOf(numFrames, capacity / 4)
+        } else {
+            minOf(numFrames, capacity / 2)
+        }
+        val frameRate = if (numFrames >= 80) numFrames * 100 else targetSampleRate
+        val mono = readResampledMono(sampleCount, frameRate)
         val muteMic = suppressMic
 
         buffer.order(ByteOrder.nativeOrder())
         if (isFloat) {
-            for (band in 0 until numBands) {
-                val bandBase = band * numFrames
-                for (i in 0 until numFrames) {
-                    val byteOffset = (bandBase + i) * 4
-                    val mic = if (muteMic) 0f else buffer.getFloat(byteOffset)
-                    val sys = if (band == 0) mono[i].toFloat() else 0f
-                    val mixed = (mic + sys).coerceIn(-32768f, 32767f)
-                    buffer.putFloat(byteOffset, mixed)
-                }
+            for (i in 0 until sampleCount) {
+                val byteOffset = i * 4
+                val mic = if (muteMic) 0f else buffer.getFloat(byteOffset)
+                val sys = mono[i].toFloat()
+                val mixed = (mic + sys).coerceIn(-32768f, 32767f)
+                buffer.putFloat(byteOffset, mixed)
             }
         } else {
-            for (band in 0 until numBands) {
-                val bandBase = band * numFrames
-                for (i in 0 until numFrames) {
-                    val byteOffset = (bandBase + i) * 2
-                    val mic = if (muteMic) 0 else buffer.getShort(byteOffset).toInt()
-                    val sys = if (band == 0) mono[i].toInt() else 0
-                    val mixed = (mic + sys).coerceIn(
-                        Short.MIN_VALUE.toInt(),
-                        Short.MAX_VALUE.toInt(),
-                    )
-                    buffer.putShort(byteOffset, mixed.toShort())
-                }
+            for (i in 0 until sampleCount) {
+                val byteOffset = i * 2
+                val mic = if (muteMic) 0 else buffer.getShort(byteOffset).toInt()
+                val sys = mono[i].toInt()
+                val mixed = (mic + sys).coerceIn(
+                    Short.MIN_VALUE.toInt(),
+                    Short.MAX_VALUE.toInt(),
+                )
+                buffer.putShort(byteOffset, mixed.toShort())
             }
         }
     }
@@ -145,6 +148,7 @@ internal object ScreenAudioMixer {
 
         audioRecord = recorder
         running = true
+        setCapturePostBypass(false)
         if (!invokeAdapterMethod(postAdapter, "addProcessor", processor)) {
             stop()
             return false
@@ -181,24 +185,25 @@ internal object ScreenAudioMixer {
 
     fun stop() {
         running = false
-        suppressMic = false
         val processor = registeredProcessor
         registeredProcessor = null
         if (processor != null) {
-            try {
-                val postAdapter = findCapturePostProcessing()
-                if (postAdapter != null) {
-                    invokeAdapterMethod(postAdapter, "removeProcessor", processor)
-                }
-            } catch (_: Exception) {}
+            val postAdapter = findCapturePostProcessing()
+            if (postAdapter != null) {
+                invokeAdapterMethod(postAdapter, "removeProcessor", processor)
+            }
         }
-        val rec = audioRecord
+        val recorder = audioRecord
         audioRecord = null
-        try { rec?.stop() } catch (_: Exception) {}
-        try { rec?.release() } catch (_: Exception) {}
-        val th = captureThread
+        if (recorder != null) {
+            try { recorder.stop() } catch (_: Exception) {}
+            try { recorder.release() } catch (_: Exception) {}
+        }
+        val t = captureThread
         captureThread = null
-        try { th?.join(200) } catch (_: Exception) {}
+        if (t != null && t != Thread.currentThread()) {
+            try { t.join(250) } catch (_: InterruptedException) {}
+        }
         synchronized(lock) {
             readPos = 0
             writePos = 0
@@ -209,27 +214,26 @@ internal object ScreenAudioMixer {
     private fun pushSamples(data: ShortArray, count: Int) {
         synchronized(lock) {
             for (i in 0 until count) {
-                if (ringCount == RING_CAPACITY) {
-                    readPos = (readPos + 1) % RING_CAPACITY
-                    ringCount--
-                }
                 ring[writePos] = data[i]
                 writePos = (writePos + 1) % RING_CAPACITY
-                ringCount++
+                if (ringCount < RING_CAPACITY) {
+                    ringCount++
+                } else {
+                    readPos = (readPos + 1) % RING_CAPACITY
+                }
             }
         }
     }
 
-    private fun readResampledMono(outFrames: Int, outRate: Int): ShortArray {
+    private fun readResampledMono(outFrames: Int, targetRate: Int): ShortArray {
         val out = ShortArray(outFrames)
-        val safeRate = outRate.coerceIn(8000, 96000)
-        val srcNeeded = ((outFrames.toDouble() * CAPTURE_RATE) / safeRate.toDouble())
-            .roundToInt()
-            .coerceAtLeast(1)
-        val src = ShortArray(srcNeeded)
-        val available: Int
+        if (outFrames <= 0) return out
+        val safeRate = if (targetRate in 8000..96000) targetRate else CAPTURE_RATE
+        val srcFrames = ((outFrames.toLong() * CAPTURE_RATE) / safeRate).toInt().coerceAtLeast(1)
+        val src = ShortArray(srcFrames)
+        var available = 0
         synchronized(lock) {
-            available = minOf(ringCount, srcNeeded)
+            available = minOf(srcFrames, ringCount)
             for (i in 0 until available) {
                 src[i] = ring[readPos]
                 readPos = (readPos + 1) % RING_CAPACITY
@@ -265,15 +269,35 @@ internal object ScreenAudioMixer {
         }
     }
 
-    private fun findCapturePostProcessing(): Any? {
+    private fun findAudioProcessingController(): Any? {
         return try {
             val plugin = getSharedPlugin() ?: return null
             val getCtrl = plugin.javaClass.getMethod("getAudioProcessingController")
-            val ctrl = getCtrl.invoke(plugin) ?: return null
+            getCtrl.invoke(plugin)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun findCapturePostProcessing(): Any? {
+        return try {
+            val ctrl = findAudioProcessingController() ?: return null
             findFieldValue(ctrl, "capturePostProcessing")
         } catch (_: Exception) {
             null
         }
+    }
+
+    private fun setCapturePostBypass(bypass: Boolean) {
+        try {
+            val ctrl = findAudioProcessingController() ?: return
+            val factory = findFieldValue(ctrl, "externalAudioProcessingFactory") ?: return
+            val method = factory.javaClass.getMethod(
+                "setBypassFlagForCapturePost",
+                Boolean::class.javaPrimitiveType,
+            )
+            method.invoke(factory, bypass)
+        } catch (_: Throwable) {}
     }
 
     private fun createFrameProcessorProxy(): Any? {
@@ -315,8 +339,8 @@ internal object ScreenAudioMixer {
     }
 
     /** 从当前活跃的 WebRTC 屏幕采集器中读取已授权的 MediaProjection。 */
-    private fun findActiveMediaProjection(): MediaProjection? {
-        for (attempt in 0 until 15) {
+    internal fun findActiveMediaProjection(): MediaProjection? {
+        for (attempt in 0 until 20) {
             val projection = tryFindMediaProjectionOnce()
             if (projection != null) return projection
             try {

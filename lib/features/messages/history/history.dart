@@ -33,6 +33,7 @@ import '../video/viewer.dart';
 import '../voice/voice_playback.dart';
 import '../../../ui/toast.dart';
 import '../controller.dart';
+import '../../home/read_position_store.dart';
 import '../bubbles/desktop_bubble_tail.dart';
 import '../info/group_roles.dart';
 import 'history_date_visibility.dart';
@@ -73,6 +74,8 @@ class MessageHistory extends StatefulWidget {
     this.onReply,
     this.onEdit,
     this.onJoinCall,
+    this.initialUnreadCount = 0,
+    this.onReachedBottom,
     super.key,
   });
   final MessageController model;
@@ -95,6 +98,8 @@ class MessageHistory extends StatefulWidget {
   final ValueChanged<ChatMessage>? onReply;
   final ValueChanged<ChatMessage>? onEdit;
   final ValueChanged<ChatCallInfo>? onJoinCall;
+  final int initialUnreadCount;
+  final VoidCallback? onReachedBottom;
 
   @override
   State<MessageHistory> createState() => MessageHistoryState();
@@ -149,6 +154,11 @@ class MessageHistoryState extends State<MessageHistory>
   int? _lastTopSeq;
 
   bool _warmedOlder = false;
+  bool _restoredInitialPosition = false;
+  bool _notifiedReachedBottom = false;
+  int _unreadAutoLoadPages = 0;
+  String? _unreadBannerMsgId;
+  ChatReadPosition? _savedReadPosition;
   final _stackKey = GlobalKey();
   final _itemKeys = <String, GlobalKey>{};
   final _itemBounds = <String, Rect>{};
@@ -498,10 +508,176 @@ class MessageHistoryState extends State<MessageHistory>
     widget.jumpToMessageIndex?.addListener(_onJumpRequest);
     widget.model.addListener(_onModelChanged);
     widget.model.liveRecalledIds.addListener(_onLiveRecalled);
+    unawaited(_initReadPosition());
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _maybeWarmOlder();
       _captureItemBounds();
+      _maybeRestoreInitialPosition();
     });
+  }
+
+  Future<void> _initReadPosition() async {
+    await ChatReadPositionStore.instance.ensureLoaded(widget.selfId);
+    if (!mounted) return;
+    _savedReadPosition = ChatReadPositionStore.instance.get(
+      widget.selfId,
+      widget.model.peer.key,
+    );
+    _maybeRestoreInitialPosition();
+  }
+
+  void _notifyReachedBottomOnce() {
+    if (_notifiedReachedBottom) return;
+    _notifiedReachedBottom = true;
+    widget.onReachedBottom?.call();
+  }
+
+  /// 对照 Telegram 打开聊天默认定位到上次阅读处或首条未读消息，而不是直接跳到最底端。
+  void _maybeRestoreInitialPosition() {
+    if (!mounted || _restoredInitialPosition || !_scroll.hasClients) return;
+    final messages = widget.model.messages;
+    if (messages.isEmpty) return;
+
+    final unread = widget.initialUnreadCount;
+    final saved = _savedReadPosition;
+
+    if (unread > 0) {
+      final targetIndex = unread - 1;
+      if (targetIndex >= messages.length &&
+          widget.model.hasMore &&
+          _unreadAutoLoadPages < 5) {
+        if (!widget.model.loading) {
+          _unreadAutoLoadPages++;
+          unawaited(widget.model.load(older: true));
+        }
+        return;
+      }
+      final clampedIndex = targetIndex.clamp(0, messages.length - 1);
+      _restoredInitialPosition = true;
+      final bannerId = messages[clampedIndex].id;
+      if (_unreadBannerMsgId != bannerId && mounted) {
+        setState(() => _unreadBannerMsgId = bannerId);
+      }
+      _pendingUnread.value = unread;
+      if (clampedIndex > 0) {
+        _jumpToMessageIndexImmediate(clampedIndex);
+      } else {
+        _notifyReachedBottomOnce();
+      }
+      return;
+    }
+
+    if (saved != null && !saved.atBottom) {
+      var idx = -1;
+      if (saved.msgId.isNotEmpty) {
+        idx = messages.indexWhere((m) => m.id == saved.msgId);
+      }
+      if (idx < 0 && saved.sequence > 0) {
+        idx = messages.indexWhere((m) => m.sequence <= saved.sequence);
+      }
+      if (idx < 0 &&
+          saved.sequence > 0 &&
+          messages.last.sequence > saved.sequence &&
+          widget.model.hasMore &&
+          _unreadAutoLoadPages < 4) {
+        if (!widget.model.loading) {
+          _unreadAutoLoadPages++;
+          unawaited(widget.model.load(older: true));
+        }
+        return;
+      }
+      _restoredInitialPosition = true;
+      if (idx > 0) {
+        _jumpToMessageIndexImmediate(idx);
+      } else if (saved.scrollOffset > 48 && _scroll.hasClients) {
+        final target = saved.scrollOffset.clamp(
+          0.0,
+          _scroll.position.maxScrollExtent,
+        );
+        _scroll.jumpTo(target);
+        if (target > 160) _showPageDown.value = true;
+      } else {
+        _notifyReachedBottomOnce();
+      }
+      return;
+    }
+
+    _restoredInitialPosition = true;
+    _notifyReachedBottomOnce();
+  }
+
+  void _jumpToMessageIndexImmediate(int index) {
+    if (!_scroll.hasClients) return;
+    final messages = widget.model.messages;
+    if (index < 0 || index >= messages.length) return;
+    final targetId = messages[index].id;
+    final ratio = (index / math.max(1, messages.length - 1)).clamp(0.0, 1.0);
+    final approx = _scroll.position.maxScrollExtent * ratio;
+    _scroll.jumpTo(approx);
+    if (approx > 160) _showPageDown.value = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final ctx = _itemKeys[targetId]?.currentContext;
+      if (ctx != null) {
+        Scrollable.ensureVisible(
+          ctx,
+          alignment: 0.25,
+          duration: Duration.zero,
+        );
+      }
+      if (_scroll.hasClients && _scroll.position.pixels > 160) {
+        _showPageDown.value = true;
+      }
+    });
+  }
+
+  void _recordCurrentReadPosition() {
+    final messages = widget.model.messages;
+    if (messages.isEmpty || !_scroll.hasClients) return;
+    final pixels = _scroll.position.pixels;
+    if (pixels <= 48) {
+      final latest = messages.first;
+      ChatReadPositionStore.instance.save(
+        widget.selfId,
+        widget.model.peer.key,
+        ChatReadPosition(
+          msgId: latest.id,
+          sequence: latest.sequence,
+          atBottom: true,
+          scrollOffset: 0,
+        ),
+      );
+      return;
+    }
+    ChatMessage anchor = messages.first;
+    if (_itemBounds.isNotEmpty) {
+      double bestBottom = -1;
+      String? bestId;
+      for (final entry in _itemBounds.entries) {
+        if (entry.value.bottom > bestBottom) {
+          bestBottom = entry.value.bottom;
+          bestId = entry.key;
+        }
+      }
+      if (bestId != null) {
+        final idx = messages.indexWhere((m) => m.id == bestId);
+        if (idx >= 0) anchor = messages[idx];
+      }
+    } else if (_scroll.position.maxScrollExtent > 0) {
+      final frac = (pixels / _scroll.position.maxScrollExtent).clamp(0.0, 1.0);
+      final idx = (frac * (messages.length - 1)).round().clamp(0, messages.length - 1);
+      anchor = messages[idx];
+    }
+    ChatReadPositionStore.instance.save(
+      widget.selfId,
+      widget.model.peer.key,
+      ChatReadPosition(
+        msgId: anchor.id,
+        sequence: anchor.sequence,
+        atBottom: false,
+        scrollOffset: pixels,
+      ),
+    );
   }
 
   void _onModelChanged() {
@@ -509,6 +685,7 @@ class MessageHistoryState extends State<MessageHistory>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _maybeWarmOlder();
       _captureItemBounds();
+      _maybeRestoreInitialPosition();
     });
   }
 
@@ -614,9 +791,17 @@ class MessageHistoryState extends State<MessageHistory>
       _lastRenderedIds = const [];
       _clearCollapseGaps();
       _warmedOlder = false;
+      _restoredInitialPosition = false;
+      _notifiedReachedBottom = false;
+      _unreadAutoLoadPages = 0;
+      _unreadBannerMsgId = null;
       _lastTopSeq = widget.model.messages.firstOrNull?.sequence;
       _pendingUnread.value = 0;
-      WidgetsBinding.instance.addPostFrameCallback((_) => _maybeWarmOlder());
+      unawaited(_initReadPosition());
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _maybeWarmOlder();
+        _maybeRestoreInitialPosition();
+      });
     }
   }
 
@@ -634,6 +819,14 @@ class MessageHistoryState extends State<MessageHistory>
     if (_showPageDown.value != away) {
       _showPageDown.value = away;
       if (!away && _pendingUnread.value != 0) _pendingUnread.value = 0;
+    }
+    if (event.metrics.pixels <= 48 && _restoredInitialPosition) {
+      if (_pendingUnread.value != 0) _pendingUnread.value = 0;
+      _notifyReachedBottomOnce();
+    }
+    if (event is ScrollEndNotification && _restoredInitialPosition) {
+      _captureItemBounds();
+      _recordCurrentReadPosition();
     }
     final delta = event is ScrollUpdateNotification
         ? event.scrollDelta ?? 0.0
@@ -711,6 +904,7 @@ class MessageHistoryState extends State<MessageHistory>
   void scrollToLatest() {
     if (!_scroll.hasClients) return;
     if (_pendingUnread.value != 0) _pendingUnread.value = 0;
+    _notifyReachedBottomOnce();
     _scrollToOffset(0);
   }
 
@@ -718,6 +912,7 @@ class MessageHistoryState extends State<MessageHistory>
 
   @override
   void dispose() {
+    if (_restoredInitialPosition) _recordCurrentReadPosition();
     widget.jumpToMessageIndex?.removeListener(_onJumpRequest);
     widget.model.removeListener(_onModelChanged);
     widget.model.liveRecalledIds.removeListener(_onLiveRecalled);

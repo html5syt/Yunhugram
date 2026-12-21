@@ -41,6 +41,7 @@ import 'message.dart';
 import 'message_menu.dart';
 import 'bots/bot_command.dart';
 import 'bots/bot_command_runner.dart';
+import 'bots/slash_command_bar.dart';
 import 'bots/bot_menu_button.dart';
 import 'info/chat_board.dart';
 import 'info/chat_info.dart';
@@ -81,6 +82,8 @@ class MessagePage extends StatefulWidget {
     this.onBack,
     this.onSent,
     this.onRegisterBackHandler,
+    this.initialUnreadCount = 0,
+    this.onReachedBottom,
     super.key,
   });
   final CoreClient client;
@@ -91,8 +94,9 @@ class MessagePage extends StatefulWidget {
   final String selfAvatar;
   final ValueChanged<Peer>? onOpenPeer;
   final Strings strings;
-  final VoidCallback? onBack, onSent;
+  final VoidCallback? onBack, onSent, onReachedBottom;
   final ValueChanged<bool Function()?>? onRegisterBackHandler;
+  final int initialUnreadCount;
 
   /// 竖屏移动端界面启用透明系统栏延伸，横屏桌面端界面采用独立顶底栏。
   static bool usesWindowInsetsOf(BuildContext context) =>
@@ -114,6 +118,7 @@ class _MessagePageState extends State<MessagePage> {
   final _recording = ChatVoiceRecording();
   final _emojiPanel = GlobalKey<ChatEmojiPanelState>();
   final _historyKey = GlobalKey<MessageHistoryState>();
+  final _composerKey = GlobalKey();
   bool _emojiOpen = false, _desktopEmojiOpen = false, _emojiSearching = false;
   double? _keyboardHeight;
   ChatBoard? _board;
@@ -581,6 +586,37 @@ class _MessagePageState extends State<MessagePage> {
           onPick: _pickMention,
         );
 
+  Future<void> _pickSlashCommand(ChatBotCommand cmd) async {
+    _input.clear();
+    final selected = await runSelectedBotCommand(
+      context: context,
+      strings: widget.strings,
+      model: _model,
+      command: cmd,
+      onSent: widget.onSent,
+    );
+    if (!mounted || selected == null) return;
+    setState(() => _selectedCommand = selected);
+    final text = selected.defaultText;
+    if (text.isNotEmpty) {
+      _input.value = TextEditingValue(
+        text: text,
+        selection: TextSelection.collapsed(offset: text.length),
+      );
+    }
+    _inputFocus.requestFocus();
+  }
+
+  Widget _slashCommandBar({required bool desktop}) => !_botChat
+      ? const SizedBox.shrink()
+      : ChatSlashCommandBar(
+          controller: _input,
+          commands: _commands,
+          desktop: desktop,
+          onRequestLoad: () => unawaited(_loadCommands()),
+          onPick: (cmd) => unawaited(_pickSlashCommand(cmd)),
+        );
+
   Future<void> _showCommands() async {
     if (_commandMenuOpen || _model.sending.value) return;
     setState(() => _commandMenuOpen = true);
@@ -595,6 +631,7 @@ class _MessagePageState extends State<MessagePage> {
         commands: _commands,
         inputFocus: _inputFocus,
         onSent: widget.onSent,
+        composerAnchorKey: _composerKey,
       );
     } finally {
       if (mounted) setState(() => _commandMenuOpen = false);

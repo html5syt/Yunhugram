@@ -1,62 +1,112 @@
-//! 应用内通话本地录音与音视频录制器（纯 Rust WAV + OpenH264 H.264 + MP3 标准 MP4）：
-//! - 音频模式：直接输出 48kHz 双声道 16 位 PCM WAV 文件；
-//! - 音视频模式：使用内置 OpenH264 编码横屏／竖屏 H.264 画面，使用内置 MP3 编码伴音，
-//!   按标准 ISO MP4 格式（avc1 + mp4a/esds）写入文件，兼容各平台原生播放器。
-use crate::call_recorder_mp4::{
-    AUDIO_BITRATE_KBPS, AUDIO_CHANNELS, AUDIO_SAMPLE_RATE, MP3_SAMPLES_PER_FRAME, Mp4TrackTables,
-    write_mp4_header, write_mp4_moov,
+//! 应用内通话本地录音与音视频录制器：
+//! - 音频模式：内置零依赖 48kHz 双声道 16 位 PCM WAV 写入器，全平台（含移动端）原生可用；
+//! - 音视频模式：通过 FFmpeg（优先显卡硬件 H.264 编码器，自动回退 libx264）与 AAC 伴音
+//!   合成标准 MP4 文件（含 faststart 索引头），彻底替代老旧的自绘封装实现。
+use crate::media::ffmpeg::{
+    configure_background_command, pick_working_h264_encoder, probe_ffmpeg_capabilities,
+    resolve_ffmpeg_path,
 };
 use base64::Engine as _;
-use hound::{SampleFormat, WavSpec, WavWriter};
-use openh264::{
-    encoder::{Encoder as H264Encoder, EncoderConfig},
-    formats::{RgbaSliceU8, YUVBuffer},
-};
 use serde_json::{Value, json};
-use shine_rs::{Mp3Encoder, Mp3EncoderConfig, StereoMode};
 use std::{
     fs::File,
-    io::{BufWriter, Seek, Write},
+    io::{BufWriter, Seek, SeekFrom, Write},
     path::PathBuf,
+    process::{Child, ChildStdin, Command, Stdio},
     sync::{Arc, Mutex},
     time::Instant,
 };
 
-struct ActiveWav {
-    writer: WavWriter<BufWriter<File>>,
+const AUDIO_SAMPLE_RATE: u32 = 48_000;
+const AUDIO_CHANNELS: u16 = 2;
+
+/// 轻量级标准 RIFF/WAVE（48kHz 双声道 16 位小端 PCM）写入器。
+struct SimpleWavWriter {
+    writer: BufWriter<File>,
+    data_bytes: u32,
     samples_written: u64,
 }
 
-/// `Mp3Encoder` 内部仅持有自有堆缓冲区指针，且始终受会话互斥锁独占保护，可安全跨线程移交所有权。
-struct SendMp3Encoder(Mp3Encoder);
+impl SimpleWavWriter {
+    fn create(path: &PathBuf) -> Result<Self, String> {
+        let f = File::create(path).map_err(|e| format!("无法创建音频文件：{e}"))?;
+        let mut writer = BufWriter::new(f);
+        writer
+            .write_all(&build_wav_header(0))
+            .map_err(|e| format!("写入音频文件头失败：{e}"))?;
+        Ok(Self {
+            writer,
+            data_bytes: 0,
+            samples_written: 0,
+        })
+    }
 
-// SAFETY: `SendMp3Encoder` 仅在 `Mutex<Option<RecorderSession>>` 独占锁定下访问，不存在跨线程共享引用。
-unsafe impl Send for SendMp3Encoder {}
+    fn write_stereo_pcm(&mut self, samples: &[i16]) -> Result<(), String> {
+        let mut bytes = Vec::with_capacity(samples.len() * 2);
+        for &s in samples {
+            bytes.extend_from_slice(&s.to_le_bytes());
+        }
+        self.writer
+            .write_all(&bytes)
+            .map_err(|e| format!("写入音频数据失败：{e}"))?;
+        self.data_bytes = self.data_bytes.saturating_add(bytes.len() as u32);
+        self.samples_written += (samples.len() / 2) as u64;
+        Ok(())
+    }
 
-struct ActiveMp4 {
-    file: BufWriter<File>,
-    encoder: H264Encoder,
-    mp3_encoder: SendMp3Encoder,
-    mp3_pending: Vec<u8>,
+    fn finalize(mut self) -> Result<u64, String> {
+        self.writer
+            .flush()
+            .map_err(|e| format!("刷新音频数据失败：{e}"))?;
+        self.writer
+            .seek(SeekFrom::Start(0))
+            .map_err(|e| format!("定位音频文件头失败：{e}"))?;
+        self.writer
+            .write_all(&build_wav_header(self.data_bytes))
+            .map_err(|e| format!("更新音频文件头失败：{e}"))?;
+        self.writer
+            .flush()
+            .map_err(|e| format!("完成音频文件写入失败：{e}"))?;
+        Ok(self.samples_written)
+    }
+}
+
+fn build_wav_header(data_bytes: u32) -> [u8; 44] {
+    let byte_rate = AUDIO_SAMPLE_RATE * (AUDIO_CHANNELS as u32) * 2;
+    let block_align = AUDIO_CHANNELS * 2;
+    let riff_size = 36u32.saturating_add(data_bytes);
+    let mut h = [0u8; 44];
+    h[0..4].copy_from_slice(b"RIFF");
+    h[4..8].copy_from_slice(&riff_size.to_le_bytes());
+    h[8..12].copy_from_slice(b"WAVE");
+    h[12..16].copy_from_slice(b"fmt ");
+    h[16..20].copy_from_slice(&16u32.to_le_bytes());
+    h[20..22].copy_from_slice(&1u16.to_le_bytes()); // PCM
+    h[22..24].copy_from_slice(&AUDIO_CHANNELS.to_le_bytes());
+    h[24..28].copy_from_slice(&AUDIO_SAMPLE_RATE.to_le_bytes());
+    h[28..32].copy_from_slice(&byte_rate.to_le_bytes());
+    h[32..34].copy_from_slice(&block_align.to_le_bytes());
+    h[34..36].copy_from_slice(&16u16.to_le_bytes());
+    h[36..40].copy_from_slice(b"data");
+    h[40..44].copy_from_slice(&data_bytes.to_le_bytes());
+    h
+}
+
+struct ActiveFfmpegMp4 {
+    ffmpeg_path: PathBuf,
+    video_tmp: PathBuf,
+    audio_tmp: PathBuf,
+    video_child: Child,
+    video_stdin: Option<ChildStdin>,
+    audio_wav: SimpleWavWriter,
     width: u32,
     height: u32,
-    fps: u32,
-    started_at: Instant,
-    mdat_size_pos: u64,
-    sps: Vec<u8>,
-    pps: Vec<u8>,
-    video_offsets: Vec<u32>,
-    video_sizes: Vec<u32>,
-    video_timestamps_ms: Vec<u64>,
-    video_keyframes: Vec<u32>,
-    audio_offsets: Vec<u32>,
-    audio_sizes: Vec<u32>,
-    audio_total_samples: u64,
+    video_frames: u64,
 }
 
 enum RecorderKind {
-    Wav(ActiveWav),
-    Mp4(Box<ActiveMp4>),
+    Wav(SimpleWavWriter),
+    Mp4(Box<ActiveFfmpegMp4>),
 }
 
 struct RecorderSession {
@@ -77,7 +127,7 @@ impl CallRecorderManager {
         Self::default()
     }
 
-    /// 开始录制：根据 `record_video` 创建 WAV 音频文件或 H.264 + MP3 标准 MP4 视频文件。
+    /// 开始录制：根据 `record_video` 创建 WAV 音频文件或 FFmpeg H.264 + AAC 标准 MP4 视频文件。
     pub fn start(
         &self,
         path: &str,
@@ -99,65 +149,75 @@ impl CallRecorderManager {
         {
             std::fs::create_dir_all(parent).map_err(|e| format!("无法创建保存目录：{e}"))?;
         }
-        let safe_fps = fps.clamp(5, 30);
+        let safe_fps = fps.clamp(5, 60);
         let started_at = Instant::now();
         let kind = if record_video {
+            let ffmpeg_path = resolve_ffmpeg_path(None).ok_or_else(|| {
+                "当前环境未找到 FFmpeg 引擎，无法录制视频，请改用纯音频录制或安装 FFmpeg".to_owned()
+            })?;
+            let caps = probe_ffmpeg_capabilities(None);
+            let encoder = pick_working_h264_encoder(&ffmpeg_path, &caps.h264_encoders);
             let (w, h) = if landscape {
                 (1280u32, 720u32)
             } else {
                 (720u32, 1280u32)
             };
-            let f = File::create(&target).map_err(|e| format!("无法创建视频文件：{e}"))?;
-            let mut bw = BufWriter::new(f);
-            let mdat_size_pos = write_mp4_header(&mut bw)?;
+            let stamp = std::process::id();
+            let video_tmp = target.with_extension(format!("v{stamp}.tmp.mp4"));
+            let audio_tmp = target.with_extension(format!("a{stamp}.tmp.wav"));
 
-            let cfg = EncoderConfig::new()
-                .max_frame_rate(openh264::encoder::FrameRate::from_hz(safe_fps as f32))
-                .bitrate(openh264::encoder::BitRate::from_bps(1_800_000));
-            let encoder = H264Encoder::with_api_config(openh264::OpenH264API::from_source(), cfg)
-                .map_err(|e| format!("初始化内置视频编码器失败：{e:?}"))?;
+            let mut cmd = Command::new(&ffmpeg_path);
+            configure_background_command(&mut cmd);
+            cmd.args([
+                "-y",
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-f",
+                "rawvideo",
+                "-pix_fmt",
+                "rgba",
+                "-s",
+                &format!("{w}x{h}"),
+                "-r",
+                &safe_fps.to_string(),
+                "-i",
+                "pipe:0",
+                "-c:v",
+                &encoder,
+                "-pix_fmt",
+                "yuv420p",
+            ]);
+            if encoder == "libx264" {
+                cmd.args(["-preset", "veryfast", "-crf", "23"]);
+            } else {
+                cmd.args(["-b:v", "2500k"]);
+            }
+            cmd.args(["-movflags", "+faststart"]);
+            cmd.arg(&video_tmp);
+            cmd.stdin(Stdio::piped())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null());
 
-            let mp3_cfg = Mp3EncoderConfig::new()
-                .sample_rate(AUDIO_SAMPLE_RATE)
-                .bitrate(AUDIO_BITRATE_KBPS)
-                .channels(AUDIO_CHANNELS as u8)
-                .stereo_mode(StereoMode::JointStereo);
-            let mp3_encoder =
-                Mp3Encoder::new(mp3_cfg).map_err(|e| format!("初始化内置音频编码器失败：{e:?}"))?;
+            let mut video_child = cmd
+                .spawn()
+                .map_err(|e| format!("启动 FFmpeg 视频录制进程失败：{e}"))?;
+            let video_stdin = video_child.stdin.take();
+            let audio_wav = SimpleWavWriter::create(&audio_tmp)?;
 
-            RecorderKind::Mp4(Box::new(ActiveMp4 {
-                file: bw,
-                encoder,
-                mp3_encoder: SendMp3Encoder(mp3_encoder),
-                mp3_pending: Vec::new(),
+            RecorderKind::Mp4(Box::new(ActiveFfmpegMp4 {
+                ffmpeg_path,
+                video_tmp,
+                audio_tmp,
+                video_child,
+                video_stdin,
+                audio_wav,
                 width: w,
                 height: h,
-                fps: safe_fps,
-                started_at,
-                mdat_size_pos,
-                sps: Vec::new(),
-                pps: Vec::new(),
-                video_offsets: Vec::new(),
-                video_sizes: Vec::new(),
-                video_timestamps_ms: Vec::new(),
-                video_keyframes: Vec::new(),
-                audio_offsets: Vec::new(),
-                audio_sizes: Vec::new(),
-                audio_total_samples: 0,
+                video_frames: 0,
             }))
         } else {
-            let spec = WavSpec {
-                channels: AUDIO_CHANNELS,
-                sample_rate: AUDIO_SAMPLE_RATE,
-                bits_per_sample: 16,
-                sample_format: SampleFormat::Int,
-            };
-            let writer =
-                WavWriter::create(&target, spec).map_err(|e| format!("无法创建音频文件：{e}"))?;
-            RecorderKind::Wav(ActiveWav {
-                writer,
-                samples_written: 0,
-            })
+            RecorderKind::Wav(SimpleWavWriter::create(&target)?)
         };
 
         *guard = Some(RecorderSession {
@@ -216,30 +276,13 @@ impl CallRecorderManager {
             return Ok(json!({"ok": false}));
         };
         match &mut sess.kind {
-            RecorderKind::Wav(wav) => {
-                for &s in &stereo_48k {
-                    wav.writer
-                        .write_sample(s)
-                        .map_err(|e| format!("写入音频失败：{e}"))?;
-                }
-                wav.samples_written += (stereo_48k.len() / 2) as u64;
-            }
-            RecorderKind::Mp4(mp4) => {
-                let chunks = mp4
-                    .mp3_encoder
-                    .0
-                    .encode_interleaved(&stereo_48k)
-                    .map_err(|e| format!("编码伴音失败：{e:?}"))?;
-                for chunk in chunks {
-                    mp4.mp3_pending.extend_from_slice(&chunk);
-                }
-                drain_mp3_frames(mp4)?;
-            }
+            RecorderKind::Wav(wav) => wav.write_stereo_pcm(&stereo_48k)?,
+            RecorderKind::Mp4(mp4) => mp4.audio_wav.write_stereo_pcm(&stereo_48k)?,
         }
         Ok(json!({"ok": true}))
     }
 
-    /// 写入一帧 RGBA 画面（按选定的横屏／竖屏尺寸居中缩放并用内置 H.264 编码进 MP4）。
+    /// 写入一帧 RGBA 画面（按选定的横屏／竖屏尺寸居中缩放后交由 FFmpeg 编码）。
     pub fn push_video_rgba_base64(
         &self,
         rgba_b64: &str,
@@ -266,7 +309,6 @@ impl CallRecorderManager {
         let RecorderKind::Mp4(mp4) = &mut sess.kind else {
             return Ok(json!({"ok": false}));
         };
-
         let scaled = letterbox_scale_rgba(
             rgba,
             src_w as usize,
@@ -274,12 +316,16 @@ impl CallRecorderManager {
             mp4.width as usize,
             mp4.height as usize,
         );
-        let ts_ms = mp4.started_at.elapsed().as_millis() as u64;
-        encode_and_write_video_frame(mp4, &scaled, ts_ms)?;
-        Ok(json!({"ok": true, "videoFrames": mp4.video_offsets.len()}))
+        if let Some(ref mut stdin) = mp4.video_stdin {
+            stdin
+                .write_all(&scaled)
+                .map_err(|e| format!("写入视频帧至 FFmpeg 失败：{e}"))?;
+            mp4.video_frames += 1;
+        }
+        Ok(json!({"ok": true, "videoFrames": mp4.video_frames}))
     }
 
-    /// 结束当前录制并补写完整 WAV / MP4 索引头。
+    /// 结束当前录制并由 FFmpeg 完成 MP4 封装与音频合成。
     pub fn stop(&self) -> Result<Value, String> {
         let mut guard = self
             .session
@@ -292,18 +338,61 @@ impl CallRecorderManager {
         let path = sess.path.clone();
         let title = sess.title.clone();
         let (video_frames, audio_samples) = match sess.kind {
-            RecorderKind::Wav(wav) => {
-                let samples = wav.samples_written;
-                wav.writer
-                    .finalize()
-                    .map_err(|e| format!("完成音频文件写入失败：{e}"))?;
-                (0u64, samples)
-            }
+            RecorderKind::Wav(wav) => (0u64, wav.finalize()?),
             RecorderKind::Mp4(mut mp4) => {
-                finalize_mp4(&mut mp4)?;
-                let vf = mp4.video_offsets.len() as u64;
-                let aus = mp4.audio_total_samples;
-                (vf, aus)
+                if mp4.video_frames == 0
+                    && let Some(ref mut stdin) = mp4.video_stdin
+                {
+                    let blank = make_blank_rgba(mp4.width as usize, mp4.height as usize);
+                    let _ = stdin.write_all(&blank);
+                    mp4.video_frames = 1;
+                }
+                drop(mp4.video_stdin.take());
+                let v_status = mp4
+                    .video_child
+                    .wait()
+                    .map_err(|e| format!("等待视频编码完成失败：{e}"))?;
+                let audio_samples = mp4.audio_wav.finalize()?;
+                if !v_status.success() {
+                    let _ = std::fs::remove_file(&mp4.video_tmp);
+                    let _ = std::fs::remove_file(&mp4.audio_tmp);
+                    return Err("FFmpeg 视频编码异常结束".to_owned());
+                }
+
+                if audio_samples > 0 {
+                    let mux_ok = configure_background_command(&mut Command::new(&mp4.ffmpeg_path))
+                        .args(["-y", "-hide_banner", "-loglevel", "error", "-i"])
+                        .arg(&mp4.video_tmp)
+                        .arg("-i")
+                        .arg(&mp4.audio_tmp)
+                        .args([
+                            "-c:v",
+                            "copy",
+                            "-c:a",
+                            "aac",
+                            "-b:a",
+                            "128k",
+                            "-movflags",
+                            "+faststart",
+                        ])
+                        .arg(&path)
+                        .stdin(Stdio::null())
+                        .stdout(Stdio::null())
+                        .stderr(Stdio::null())
+                        .status()
+                        .is_ok_and(|s| s.success());
+                    let _ = std::fs::remove_file(&mp4.video_tmp);
+                    let _ = std::fs::remove_file(&mp4.audio_tmp);
+                    if !mux_ok {
+                        return Err("FFmpeg 合成音视频 MP4 失败".to_owned());
+                    }
+                } else {
+                    let _ = std::fs::remove_file(&mp4.audio_tmp);
+                    let _ = std::fs::remove_file(&path);
+                    std::fs::rename(&mp4.video_tmp, &path)
+                        .map_err(|e| format!("保存录制视频文件失败：{e}"))?;
+                }
+                (mp4.video_frames, audio_samples)
             }
         };
         let bytes = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
@@ -317,145 +406,6 @@ impl CallRecorderManager {
             "audioSamples": audio_samples,
         }))
     }
-}
-
-fn finalize_mp4(mp4: &mut ActiveMp4) -> Result<(), String> {
-    if mp4.video_offsets.is_empty() {
-        let blank = make_blank_rgba(mp4.width as usize, mp4.height as usize);
-        let ts_ms = mp4.started_at.elapsed().as_millis() as u64;
-        encode_and_write_video_frame(mp4, &blank, ts_ms)?;
-    }
-    if let Ok(tail) = mp4.mp3_encoder.0.finish()
-        && !tail.is_empty()
-    {
-        mp4.mp3_pending.extend_from_slice(&tail);
-        let _ = drain_mp3_frames(mp4);
-    }
-    let elapsed_ms = mp4.started_at.elapsed().as_millis() as u64;
-    let tables = Mp4TrackTables {
-        width: mp4.width,
-        height: mp4.height,
-        fps: mp4.fps,
-        elapsed_ms,
-        sps: &mp4.sps,
-        pps: &mp4.pps,
-        video_offsets: &mp4.video_offsets,
-        video_sizes: &mp4.video_sizes,
-        video_timestamps_ms: &mp4.video_timestamps_ms,
-        video_keyframes: &mp4.video_keyframes,
-        audio_offsets: &mp4.audio_offsets,
-        audio_sizes: &mp4.audio_sizes,
-        audio_total_samples: mp4.audio_total_samples,
-    };
-    write_mp4_moov(&mut mp4.file, mp4.mdat_size_pos, &tables)
-}
-
-fn encode_and_write_video_frame(
-    mp4: &mut ActiveMp4,
-    scaled_rgba: &[u8],
-    ts_ms: u64,
-) -> Result<(), String> {
-    let yuv = YUVBuffer::from_rgb_source(RgbaSliceU8::new(
-        scaled_rgba,
-        (mp4.width as usize, mp4.height as usize),
-    ));
-    let bs = mp4
-        .encoder
-        .encode(&yuv)
-        .map_err(|e| format!("编码视频帧失败：{e:?}"))?;
-    let annexb = bs.to_vec();
-    let nalus = split_annexb(&annexb);
-    let mut avcc_sample = Vec::with_capacity(annexb.len() + 16);
-    let mut is_key = false;
-    for nalu in nalus {
-        if nalu.is_empty() {
-            continue;
-        }
-        match nalu[0] & 0x1F {
-            7 if mp4.sps.is_empty() => mp4.sps = nalu.to_vec(),
-            8 if mp4.pps.is_empty() => mp4.pps = nalu.to_vec(),
-            5 => {
-                is_key = true;
-                avcc_sample.extend_from_slice(&(nalu.len() as u32).to_be_bytes());
-                avcc_sample.extend_from_slice(nalu);
-            }
-            1 => {
-                avcc_sample.extend_from_slice(&(nalu.len() as u32).to_be_bytes());
-                avcc_sample.extend_from_slice(nalu);
-            }
-            _ => {}
-        }
-    }
-    if !avcc_sample.is_empty() {
-        let offset = mp4
-            .file
-            .stream_position()
-            .map_err(|e| format!("读取写入位置失败：{e}"))?;
-        if offset <= u32::MAX as u64 {
-            mp4.file
-                .write_all(&avcc_sample)
-                .map_err(|e| format!("写入视频帧失败：{e}"))?;
-            mp4.video_offsets.push(offset as u32);
-            mp4.video_sizes.push(avcc_sample.len() as u32);
-            let monotonic_ts = mp4
-                .video_timestamps_ms
-                .last()
-                .map_or(ts_ms, |&prev| ts_ms.max(prev + 1));
-            mp4.video_timestamps_ms.push(monotonic_ts);
-            if is_key {
-                mp4.video_keyframes.push(mp4.video_offsets.len() as u32);
-            }
-        }
-    }
-    Ok(())
-}
-
-fn drain_mp3_frames(mp4: &mut ActiveMp4) -> Result<(), String> {
-    let mut cursor = 0usize;
-    while cursor + 4 <= mp4.mp3_pending.len() {
-        if mp4.mp3_pending[cursor] != 0xFF || (mp4.mp3_pending[cursor + 1] & 0xFE) != 0xFA {
-            cursor += 1;
-            continue;
-        }
-        let Some(frame_len) = mp3_frame_length(&mp4.mp3_pending[cursor..cursor + 4]) else {
-            cursor += 1;
-            continue;
-        };
-        if cursor + frame_len > mp4.mp3_pending.len() {
-            break;
-        }
-        let offset = mp4
-            .file
-            .stream_position()
-            .map_err(|e| format!("读取伴音写入位置失败：{e}"))?;
-        if offset <= u32::MAX as u64 {
-            mp4.file
-                .write_all(&mp4.mp3_pending[cursor..cursor + frame_len])
-                .map_err(|e| format!("写入伴音帧失败：{e}"))?;
-            mp4.audio_offsets.push(offset as u32);
-            mp4.audio_sizes.push(frame_len as u32);
-            mp4.audio_total_samples += MP3_SAMPLES_PER_FRAME as u64;
-        }
-        cursor += frame_len;
-    }
-    if cursor > 0 {
-        mp4.mp3_pending.drain(..cursor);
-    }
-    Ok(())
-}
-
-fn mp3_frame_length(hdr: &[u8]) -> Option<usize> {
-    const BITRATES: [u32; 16] = [
-        0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 0,
-    ];
-    const SAMPLE_RATES: [u32; 4] = [44_100, 48_000, 32_000, 0];
-    let bitrate_kbps = BITRATES[((hdr[2] >> 4) & 0x0F) as usize];
-    let sample_rate = SAMPLE_RATES[((hdr[2] >> 2) & 0x03) as usize];
-    let padding = ((hdr[2] >> 1) & 0x01) as usize;
-    if bitrate_kbps == 0 || sample_rate == 0 {
-        return None;
-    }
-    Some((144 * (bitrate_kbps as usize) * 1000) / (sample_rate as usize) + padding)
 }
 
 fn normalize_to_48k_stereo(pcm: &[i16], src_rate: u32, src_channels: u16) -> Vec<i16> {
@@ -518,46 +468,12 @@ fn make_blank_rgba(dw: usize, dh: usize) -> Vec<u8> {
     dst
 }
 
-fn split_annexb(data: &[u8]) -> Vec<&[u8]> {
-    let mut starts = Vec::new();
-    let mut i = 0;
-    while i + 3 < data.len() {
-        if i + 4 < data.len()
-            && data[i] == 0
-            && data[i + 1] == 0
-            && data[i + 2] == 0
-            && data[i + 3] == 1
-        {
-            starts.push((i, i + 4));
-            i += 4;
-        } else if data[i] == 0 && data[i + 1] == 0 && data[i + 2] == 1 {
-            starts.push((i, i + 3));
-            i += 3;
-        } else {
-            i += 1;
-        }
-    }
-    let mut out = Vec::new();
-    for idx in 0..starts.len() {
-        let body_start = starts[idx].1;
-        let body_end = if idx + 1 < starts.len() {
-            starts[idx + 1].0
-        } else {
-            data.len()
-        };
-        if body_end > body_start {
-            out.push(&data[body_start..body_end]);
-        }
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn records_valid_wav_and_mp4_in_app() {
+    fn records_valid_wav_and_ffmpeg_mp4() {
         let dir = std::env::temp_dir().join(format!("yh_rec_test_{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
 
@@ -573,31 +489,32 @@ mod tests {
         assert_eq!(&raw_wav[0..4], b"RIFF");
         assert_eq!(&raw_wav[8..12], b"WAVE");
 
-        let mp4_path = dir.join("call.mp4");
-        mgr.start(mp4_path.to_str().unwrap(), "视频会议", true, true, 10)
-            .unwrap();
-        let rgba = vec![80u8; 64 * 64 * 4];
-        mgr.push_video_rgba(&rgba, 64, 64).unwrap();
-        mgr.push_video_rgba(&rgba, 64, 64).unwrap();
-        mgr.push_audio_pcm(&pcm, 48000, 2).unwrap();
-        let mp4_res = mgr.stop().unwrap();
-        assert_eq!(mp4_res["videoFrames"].as_u64().unwrap(), 2);
-        assert!(mp4_res["audioSamples"].as_u64().unwrap() >= MP3_SAMPLES_PER_FRAME as u64);
-        assert!(mp4_res["bytes"].as_u64().unwrap() > 500);
-        let raw_mp4 = std::fs::read(&mp4_path).unwrap();
-        assert_eq!(&raw_mp4[4..8], b"ftyp");
-        assert!(raw_mp4.windows(4).any(|w| w == b"moov"));
-        assert!(raw_mp4.windows(4).any(|w| w == b"avc1"));
-        assert!(raw_mp4.windows(4).any(|w| w == b"mp4a"));
-        assert!(raw_mp4.windows(4).any(|w| w == b"esds"));
+        if resolve_ffmpeg_path(None).is_some() {
+            let mp4_path = dir.join("call.mp4");
+            mgr.start(mp4_path.to_str().unwrap(), "视频会议", true, true, 10)
+                .unwrap();
+            let rgba = vec![80u8; 64 * 64 * 4];
+            mgr.push_video_rgba(&rgba, 64, 64).unwrap();
+            mgr.push_video_rgba(&rgba, 64, 64).unwrap();
+            mgr.push_audio_pcm(&pcm, 48000, 2).unwrap();
+            let mp4_res = mgr.stop().unwrap();
+            assert_eq!(mp4_res["videoFrames"].as_u64().unwrap(), 2);
+            assert!(mp4_res["audioSamples"].as_u64().unwrap() >= 4800);
+            assert!(mp4_res["bytes"].as_u64().unwrap() > 500);
+            let raw_mp4 = std::fs::read(&mp4_path).unwrap();
+            assert_eq!(&raw_mp4[4..8], b"ftyp");
+            assert!(raw_mp4.windows(4).any(|w| w == b"moov"));
+            assert!(raw_mp4.windows(4).any(|w| w == b"avc1"));
+            assert!(raw_mp4.windows(4).any(|w| w == b"mp4a"));
 
-        let short_mp4 = dir.join("short.mp4");
-        mgr.start(short_mp4.to_str().unwrap(), "极短录制", true, false, 10)
-            .unwrap();
-        let short_res = mgr.stop().unwrap();
-        assert_eq!(short_res["videoFrames"].as_u64().unwrap(), 1);
-        let short_bytes = std::fs::read(&short_mp4).unwrap();
-        assert!(short_bytes.windows(4).any(|w| w == b"avc1"));
+            let short_mp4 = dir.join("short.mp4");
+            mgr.start(short_mp4.to_str().unwrap(), "极短录制", true, false, 10)
+                .unwrap();
+            let short_res = mgr.stop().unwrap();
+            assert_eq!(short_res["videoFrames"].as_u64().unwrap(), 1);
+            let short_bytes = std::fs::read(&short_mp4).unwrap();
+            assert!(short_bytes.windows(4).any(|w| w == b"avc1"));
+        }
 
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -65,7 +65,7 @@ class ProfileHeading extends StatelessWidget {
     return ColoredBox(
       color: palette.surface,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(23, 4, 23, 18),
+        padding: const EdgeInsets.fromLTRB(23, 28, 23, 18),
         child: Column(
           children: [
             RepaintBoundary(

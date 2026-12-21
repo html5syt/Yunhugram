@@ -221,13 +221,28 @@ class RtmpServerStatus {
     this.portAdjusted = false,
     this.portNotice = '',
     this.bitrateKbps = 2500,
+    this.hwaccel = 'auto',
+    this.decodeThreads = 0,
+    this.lowLatency = true,
+    this.bufferMs = 0,
+    this.maxFps = 0,
+    this.scalePreset = 'source',
+    this.ffmpegPath = '',
+    this.localAudioMute = true,
     this.activeCallCount = 0,
     this.rooms = const [],
   });
 
-  final bool running, portAdjusted;
-  final String bindIp, portNotice;
-  final int requestedPort, boundPort, bridgePort, bitrateKbps, activeCallCount;
+  final bool running, portAdjusted, lowLatency, localAudioMute;
+  final String bindIp, portNotice, hwaccel, scalePreset, ffmpegPath;
+  final int requestedPort,
+      boundPort,
+      bridgePort,
+      bitrateKbps,
+      decodeThreads,
+      bufferMs,
+      maxFps,
+      activeCallCount;
   final List<RtmpRoomStatus> rooms;
 
   RtmpRoomStatus? roomFor(String chatId) {
@@ -247,6 +262,14 @@ class RtmpServerStatus {
         portAdjusted: map['portAdjusted'] == true,
         portNotice: (map['portNotice'] as String?) ?? '',
         bitrateKbps: (map['bitrateKbps'] as num?)?.toInt() ?? 2500,
+        hwaccel: (map['hwaccel'] as String?) ?? 'auto',
+        decodeThreads: (map['decodeThreads'] as num?)?.toInt() ?? 0,
+        lowLatency: map['lowLatency'] != false,
+        bufferMs: (map['bufferMs'] as num?)?.toInt() ?? 0,
+        maxFps: (map['maxFps'] as num?)?.toInt() ?? 0,
+        scalePreset: (map['scalePreset'] as String?) ?? 'source',
+        ffmpegPath: (map['ffmpegPath'] as String?) ?? '',
+        localAudioMute: map['localAudioMute'] != false,
         activeCallCount: (map['activeCallCount'] as num?)?.toInt() ?? 0,
         rooms: [
           for (final item in (map['rooms'] as List? ?? const []))
@@ -264,13 +287,19 @@ typedef ChatCallInfo = ({
 });
 
 /// 从云湖 `contentType == 13` 的协议字段与 JSON 内容中解析语音/视频通话卡片信息。
-ChatCallInfo? parseChatCallInfo(int contentType, Map<String, dynamic>? content) {
+ChatCallInfo? parseChatCallInfo(
+  int contentType,
+  Map<String, dynamic>? content, {
+  String msgId = '',
+}) {
   if (contentType != 13 || content == null) return null;
-  var roomId = (content['roomName'] as String?)?.trim() ?? '';
+  // 云湖协议中 contentType=13 的 msgId 即房间标识，roomName 为通话显示标题。
+  final roomName = (content['roomName'] as String?)?.trim() ?? '';
+  var roomId = (content['roomId'] as String?)?.trim() ?? '';
   var statusText = (content['callStatusText'] as String?)?.trim() ?? '';
   final tip = (content['tip'] as String?)?.trim() ?? '';
   final rawText = (content['text'] as String?)?.trim() ?? '';
-  var title = '';
+  var title = roomName;
   var isVideo = false;
 
   if (rawText.startsWith('{')) {
@@ -279,14 +308,17 @@ ChatCallInfo? parseChatCallInfo(int contentType, Map<String, dynamic>? content) 
       if (decoded is Map<String, dynamic>) {
         final liveType = (decoded['liveType'] as String?)?.trim() ?? '';
         final liveStatus = (decoded['liveStatusText'] as String?)?.trim() ?? '';
-        final jsonRoom = (decoded['roomId'] as String?)?.trim() ??
-            (decoded['roomName'] as String?)?.trim() ??
-            '';
-        if (liveType.isNotEmpty) title = liveType;
+        final jsonRoomId = (decoded['roomId'] as String?)?.trim() ?? '';
+        final jsonRoomName = (decoded['roomName'] as String?)?.trim() ?? '';
+        if (liveType.isNotEmpty) {
+          title = liveType;
+        } else if (title.isEmpty && jsonRoomName.isNotEmpty) {
+          title = jsonRoomName;
+        }
         if (statusText.isEmpty && liveStatus.isNotEmpty) {
           statusText = liveStatus;
         }
-        if (roomId.isEmpty && jsonRoom.isNotEmpty) roomId = jsonRoom;
+        if (roomId.isEmpty && jsonRoomId.isNotEmpty) roomId = jsonRoomId;
       }
     } on FormatException {
       // 非标准结构内容按纯文本回退。
@@ -295,6 +327,9 @@ ChatCallInfo? parseChatCallInfo(int contentType, Map<String, dynamic>? content) 
     title = rawText;
   }
 
+  if (roomId.isEmpty && msgId.trim().isNotEmpty) {
+    roomId = msgId.trim();
+  }
   if (title.isEmpty) {
     title = tip.isNotEmpty ? tip : '语音通话';
   }

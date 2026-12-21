@@ -13,7 +13,9 @@
 -keep class com.llfbandit.record.** { *; }
 -keep class dev.steenbakker.mobile_scanner.** { *; }
 -keep class io.livekit.plugin.** { *; }
--keep class xyz.luan.audioplayers.** { *; }
+-keep class com.alexmercerind.media_kit.** { *; }
+-keep class com.alexmercerind.media_kit_video.** { *; }
+-keep class com.alexmercerind.mediakitandroidhelper.** { *; }
 -keep class dev.fluttercommunity.plus.** { *; }
 -keep class dev.flutter.packages.** { *; }
 

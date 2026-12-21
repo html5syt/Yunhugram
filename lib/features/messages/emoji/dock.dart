@@ -137,20 +137,29 @@ class ChatEmojiDock extends StatelessWidget {
                       : _duration,
                   curve: _curve,
                   builder: (context, progress, _) {
-                    // 搜索展开时保留系统键盘高度，同时向上扩展表情面板区域。
+                    final topPad = MediaQuery.paddingOf(context).top;
+                    // 搜索展开时保留系统键盘高度，同时确保顶部留出标题栏与输入区空间，避免表情面板被顶出屏幕或被输入法遮挡。
                     final keyboard = inset * expansion;
-                    final available = (maxHeight - keyboard - 56).clamp(
-                      0.0,
-                      maxHeight,
-                    );
-                    final panelHeight = (height + 175 * expansion).clamp(
-                      0.0,
-                      available,
-                    );
+                    final minChatRoom = topPad + (searching ? 120.0 : 96.0);
+                    final available = (maxHeight - keyboard - minChatRoom)
+                        .clamp(0.0, maxHeight);
+                    final targetHeight = searching
+                        ? (height + 96 * expansion)
+                        : height;
+                    final panelHeight = targetHeight.clamp(0.0, available);
                     final occupied = panelHeight * progress;
+                    final bottomSpace =
+                        keyboard +
+                        (inset - keyboard - occupied).clamp(0.0, inset);
                     return Column(
                       children: [
-                        Expanded(child: history!),
+                        Expanded(
+                          child: MediaQuery.removeViewInsets(
+                            context: context,
+                            removeBottom: true,
+                            child: history!,
+                          ),
+                        ),
                         if (occupied > 0)
                           ClipRect(
                             child: Align(
@@ -158,18 +167,18 @@ class ChatEmojiDock extends StatelessWidget {
                               heightFactor: progress,
                               child: SizedBox(
                                 height: panelHeight,
-                                child: IgnorePointer(
-                                  ignoring: !open,
-                                  child: panel,
+                                child: MediaQuery.removePadding(
+                                  context: context,
+                                  removeBottom: bottomSpace > 0,
+                                  child: IgnorePointer(
+                                    ignoring: !open,
+                                    child: panel,
+                                  ),
                                 ),
                               ),
                             ),
                           ),
-                        SizedBox(
-                          height:
-                              keyboard +
-                              (inset - keyboard - occupied).clamp(0, inset),
-                        ),
+                        SizedBox(height: bottomSpace),
                       ],
                     );
                   },

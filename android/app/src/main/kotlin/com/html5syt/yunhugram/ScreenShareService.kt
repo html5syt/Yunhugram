@@ -9,6 +9,7 @@ import android.app.Service
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.media.projection.MediaProjection
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -139,8 +140,19 @@ class ScreenShareService : Service() {
 
 internal fun registerScreenShare(engine: FlutterEngine, activity: Activity) {
     val mainHandler = Handler(Looper.getMainLooper())
-    MethodChannel(engine.dartExecutor.binaryMessenger, "yunhugram/screen_share")
-        .setMethodCallHandler { call, result ->
+    val channel = MethodChannel(engine.dartExecutor.binaryMessenger, "yunhugram/screen_share")
+    var watchedProjection: MediaProjection? = null
+    var watchedCallback: MediaProjection.Callback? = null
+    fun clearWatch() {
+        val proj = watchedProjection
+        val cb = watchedCallback
+        watchedProjection = null
+        watchedCallback = null
+        if (proj != null && cb != null) {
+            try { proj.unregisterCallback(cb) } catch (_: Throwable) {}
+        }
+    }
+    channel.setMethodCallHandler { call, result ->
             when (call.method) {
                 "startForeground" -> {
                     val finished = AtomicBoolean(false)
@@ -189,7 +201,38 @@ internal fun registerScreenShare(engine: FlutterEngine, activity: Activity) {
                     ScreenAudioMixer.stop()
                     result.success(null)
                 }
+                "watchProjectionStop" -> {
+                    clearWatch()
+                    thread(start = true, name = "YunhugramScreenProjectionWatch") {
+                        val proj = ScreenAudioMixer.findActiveMediaProjection()
+                        if (proj == null) {
+                            mainHandler.post { result.success(false) }
+                            return@thread
+                        }
+                        val cb = object : MediaProjection.Callback() {
+                            override fun onStop() {
+                                clearWatch()
+                                ScreenAudioMixer.stop()
+                                try {
+                                    activity.stopService(Intent(activity, ScreenShareService::class.java))
+                                } catch (_: Exception) {}
+                                mainHandler.post {
+                                    channel.invokeMethod("onSystemScreenShareStopped", null)
+                                }
+                            }
+                        }
+                        try {
+                            proj.registerCallback(cb, mainHandler)
+                            watchedProjection = proj
+                            watchedCallback = cb
+                            mainHandler.post { result.success(true) }
+                        } catch (_: Throwable) {
+                            mainHandler.post { result.success(false) }
+                        }
+                    }
+                }
                 "stopForeground" -> {
+                    clearWatch()
                     ScreenAudioMixer.stop()
                     try {
                         activity.stopService(Intent(activity, ScreenShareService::class.java))

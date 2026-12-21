@@ -12,6 +12,7 @@ import '../../ui/motion.dart';
 import '../../ui/theme/theme.dart';
 import '../../ui/toast.dart';
 import 'live_controller.dart';
+import 'live_rtmp_config_dialog.dart';
 
 /// 参照 Telegram `image-7.png` 设计的「使用其他应用程序直播」弹窗，集成 Rust 单端口多房间本地 RTMP 推流配置与启停。
 Future<void> showLiveRtmpDialog({
@@ -92,16 +93,13 @@ class _LiveRtmpDialogState extends State<_LiveRtmpDialog> {
   }
 
   Future<void> _openConfigSubDialog() async {
-    await showGeneralDialog<void>(
+    // 打开配置窗口前先从磁盘同步最新配置，避免多窗口或重启后读取到旧状态。
+    await widget.controller.refreshRtmpStatus();
+    if (!mounted) return;
+    await showRtmpConfigSubDialog(
       context: context,
-      barrierDismissible: true,
-      barrierLabel: widget.strings('liveRtmpConfig'),
-      barrierColor: const Color(0x99000000),
-      transitionDuration: TgMotion.of(context, TgMotion.modal),
-      pageBuilder: (_, _, _) => _RtmpConfigSubDialog(
-        controller: widget.controller,
-        strings: widget.strings,
-      ),
+      controller: widget.controller,
+      strings: widget.strings,
     );
   }
 
@@ -478,241 +476,6 @@ class _LiveRtmpDialogState extends State<_LiveRtmpDialog> {
             ),
           );
         },
-      ),
-    );
-  }
-}
-
-class _RtmpConfigSubDialog extends StatefulWidget {
-  const _RtmpConfigSubDialog({
-    required this.controller,
-    required this.strings,
-  });
-
-  final LiveCallController controller;
-  final Strings strings;
-
-  @override
-  State<_RtmpConfigSubDialog> createState() => _RtmpConfigSubDialogState();
-}
-
-class _RtmpConfigSubDialogState extends State<_RtmpConfigSubDialog> {
-  late final TextEditingController _ip;
-  late final TextEditingController _port;
-  late final TextEditingController _bitrate;
-  late final TextEditingController _key;
-  final _fIp = FocusNode(),
-      _fPort = FocusNode(),
-      _fBitrate = FocusNode(),
-      _fKey = FocusNode();
-  String? _error;
-  bool _saving = false;
-
-  @override
-  void initState() {
-    super.initState();
-    final st = widget.controller.rtmpStatus;
-    final room = widget.controller.currentRtmpRoom;
-    _ip = TextEditingController(text: st.bindIp);
-    _port = TextEditingController(text: '${st.requestedPort}');
-    _bitrate = TextEditingController(text: '${st.bitrateKbps}');
-    _key = TextEditingController(text: room?.streamKey ?? '');
-  }
-
-  @override
-  void dispose() {
-    _ip.dispose();
-    _port.dispose();
-    _bitrate.dispose();
-    _key.dispose();
-    _fIp.dispose();
-    _fPort.dispose();
-    _fBitrate.dispose();
-    _fKey.dispose();
-    super.dispose();
-  }
-
-  Future<void> _save({bool randomKey = false}) async {
-    if (_saving) return;
-    final parsedPort = int.tryParse(_port.text.trim()) ?? 0;
-    final parsedBitrate = int.tryParse(_bitrate.text.trim()) ?? 2500;
-    setState(() {
-      _saving = true;
-      _error = null;
-    });
-    final err = await widget.controller.configureRtmp(
-      bindIp: _ip.text.trim(),
-      port: parsedPort.clamp(0, 65535),
-      bitrateKbps: parsedBitrate.clamp(300, 20000),
-      streamKey: randomKey ? null : _key.text.trim(),
-      regenerateKey: randomKey,
-    );
-    if (!mounted) return;
-    if (err != null) {
-      setState(() {
-        _saving = false;
-        _error = err;
-      });
-      return;
-    }
-    final notice = widget.controller.rtmpStatus.portNotice;
-    if (widget.controller.rtmpStatus.portAdjusted && notice.isNotEmpty) {
-      showTgToast(context, notice);
-    }
-    if (randomKey) {
-      setState(() {
-        _saving = false;
-        _key.text = widget.controller.currentRtmpRoom?.streamKey ?? '';
-      });
-    } else {
-      Navigator.pop(context);
-    }
-  }
-
-  Widget _field(
-    String label,
-    TextEditingController ctrl,
-    FocusNode focus, {
-    Widget? trailing,
-  }) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Text(label, style: Tg.text(12.5, color: TgTheme.of(context).secondaryText)),
-      const SizedBox(height: 6),
-      DecoratedBox(
-        decoration: BoxDecoration(
-          color: TgTheme.of(context).groupedSurface,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: TgTheme.of(context).divider),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-          child: Row(
-            children: [
-              Expanded(
-                child: EditableText(
-                  controller: ctrl,
-                  focusNode: focus,
-                  style: Tg.text(14, color: TgTheme.of(context).primaryText),
-                  cursorColor: TgTheme.of(context).accentText,
-                  backgroundCursorColor: TgTheme.of(context).secondaryText,
-                ),
-              ),
-              ?trailing,
-            ],
-          ),
-        ),
-      ),
-    ],
-  );
-
-  @override
-  Widget build(BuildContext context) {
-    final s = widget.strings;
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 368),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(12),
-          child: ColoredBox(
-            color: TgTheme.of(context).panel.surface,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 18, 20, 14),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    s('liveRtmpConfig'),
-                    style: Tg.text(
-                      17,
-                      color: TgTheme.of(context).primaryText,
-                      weight: FontWeight.w600,
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  _field(s('liveRtmpBindIp'), _ip, _fIp),
-                  const SizedBox(height: 12),
-                  _field(s('liveRtmpPort'), _port, _fPort),
-                  const SizedBox(height: 12),
-                  _field(s('liveRtmpBitrate'), _bitrate, _fBitrate),
-                  const SizedBox(height: 12),
-                  _field(
-                    s('liveRtmpKeyLabel'),
-                    _key,
-                    _fKey,
-                    trailing: TgButton(
-                      label: s('liveRtmpRandomKey'),
-                      radius: 6,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 4,
-                      ),
-                      onPressed: () => _save(randomKey: true),
-                      child: Text(
-                        s('liveRtmpRandomKey'),
-                        style: Tg.text(
-                          12,
-                          color: TgTheme.of(context).accentText,
-                          weight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ),
-                  if (_error case final err?) ...[
-                    const SizedBox(height: 8),
-                    Text(
-                      err,
-                      style: Tg.text(12.5, color: TgTheme.of(context).errorText),
-                    ),
-                  ],
-                  const SizedBox(height: 16),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    children: [
-                      TgButton(
-                        label: s('cancel'),
-                        radius: 6,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 8,
-                        ),
-                        onPressed: () => Navigator.pop(context),
-                        child: Text(
-                          s('cancel'),
-                          style: Tg.text(
-                            14,
-                            color: TgTheme.of(context).accentText,
-                            weight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      TgButton(
-                        key: const ValueKey('rtmp_config_save'),
-                        label: s('save'),
-                        radius: 6,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 8,
-                        ),
-                        onPressed: _saving ? null : () => _save(),
-                        child: Text(
-                          s('save'),
-                          style: Tg.text(
-                            14,
-                            color: TgTheme.of(context).accentText,
-                            weight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
       ),
     );
   }

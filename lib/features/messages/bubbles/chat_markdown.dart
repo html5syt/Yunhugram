@@ -298,7 +298,7 @@ class _DocumentBlockState extends State<_DocumentBlock> {
   ) {
     final uri = _resolveImageUri(rawSrc);
     if (uri == null) {
-      return TextSpan(text: alt.isNotEmpty ? alt : '[??]', recognizer: tap);
+      return TextSpan(text: alt.isNotEmpty ? alt : '[图片]', recognizer: tap);
     }
     return WidgetSpan(
       alignment: PlaceholderAlignment.middle,
@@ -373,7 +373,7 @@ class _DocumentBlockState extends State<_DocumentBlock> {
     }
     if (node.tag == 'hr') {
       return TextSpan(
-        text: '????????',
+        text: '────────',
         style: TextStyle(color: p.secondaryText),
       );
     }
@@ -410,10 +410,12 @@ class _DocumentBlockState extends State<_DocumentBlock> {
     final list = node.tag == 'ol' || node.tag == 'ul';
     final start = int.tryParse(node.attributes['start'] ?? '') ?? 1;
     final separate = list || node.tag == 'blockquote';
+    final listIndent = depth > 0 ? '  ' * (depth ~/ 2) : '';
+    final bullet = depth >= 2 ? '◦ ' : '• ';
     final spans = <InlineSpan>[
       for (var i = 0; i < children.length; i++) ...[
         if (i > 0 && separate) const TextSpan(text: '\n'),
-        if (list) TextSpan(text: node.tag == 'ol' ? '${start + i}. ' : '? '),
+        if (list) TextSpan(text: '$listIndent${node.tag == 'ol' ? '${start + i}. ' : bullet}'),
         _span(children[i], p, link, depth + 1),
       ],
     ];
@@ -461,7 +463,7 @@ class _DocumentBlockState extends State<_DocumentBlock> {
   }
 }
 
-/// Markdown ???????????????????????????????????
+/// Markdown 文档内嵌图片展示组件，支持点击全屏查看与加载失败占位。
 class _MarkdownInlineImage extends StatelessWidget {
   const _MarkdownInlineImage({
     required this.uri,
@@ -523,8 +525,8 @@ class _MarkdownInlineImage extends StatelessWidget {
                   ),
                   child: Text(
                     alt.isNotEmpty && alt.toLowerCase() != 'image'
-                        ? '[??: $alt]'
-                        : '[??????]',
+                        ? '[图片：$alt]'
+                        : '[图片加载失败]',
                     style: Tg.text(13, color: palette.secondaryText),
                   ),
                 ),

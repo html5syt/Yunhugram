@@ -42,7 +42,61 @@ struct BridgeCanvasState {
   std::atomic<bool> running{true};
   std::atomic<bool> paint_pending{false};
   bool audio_only = false;
+  bool silent_local = true;
+
+  // 持久 DIBSection + MemoryDC，用于 60fps 零重分配高速 BitBlt 绘制。
+  HDC mem_dc = nullptr;
+  HBITMAP dib_bmp = nullptr;
+  HGDIOBJ old_bmp = nullptr;
+  void* dib_bits = nullptr;
+  uint32_t dib_w = 0;
+  uint32_t dib_h = 0;
 };
+
+void ReleaseDibResources(BridgeCanvasState* st) {
+  if (!st) return;
+  if (st->mem_dc) {
+    if (st->old_bmp) {
+      SelectObject(st->mem_dc, st->old_bmp);
+      st->old_bmp = nullptr;
+    }
+    DeleteDC(st->mem_dc);
+    st->mem_dc = nullptr;
+  }
+  if (st->dib_bmp) {
+    DeleteObject(st->dib_bmp);
+    st->dib_bmp = nullptr;
+  }
+  st->dib_bits = nullptr;
+  st->dib_w = 0;
+  st->dib_h = 0;
+}
+
+bool EnsureDibSurface(BridgeCanvasState* st, HDC ref_dc, uint32_t w, uint32_t h) {
+  if (!st || w == 0 || h == 0) return false;
+  if (st->mem_dc && st->dib_bmp && st->dib_bits && st->dib_w == w && st->dib_h == h) {
+    return true;
+  }
+  ReleaseDibResources(st);
+  st->mem_dc = CreateCompatibleDC(ref_dc);
+  if (!st->mem_dc) return false;
+  BITMAPINFO bmi{};
+  bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+  bmi.bmiHeader.biWidth = static_cast<LONG>(w);
+  bmi.bmiHeader.biHeight = -static_cast<LONG>(h);  // top-down
+  bmi.bmiHeader.biPlanes = 1;
+  bmi.bmiHeader.biBitCount = 32;
+  bmi.bmiHeader.biCompression = BI_RGB;
+  st->dib_bmp = CreateDIBSection(st->mem_dc, &bmi, DIB_RGB_COLORS, &st->dib_bits, nullptr, 0);
+  if (!st->dib_bmp || !st->dib_bits) {
+    ReleaseDibResources(st);
+    return false;
+  }
+  st->old_bmp = SelectObject(st->mem_dc, st->dib_bmp);
+  st->dib_w = w;
+  st->dib_h = h;
+  return true;
+}
 
 bool RecvExact(SOCKET sock, void* buf, size_t len) {
   auto* p = static_cast<char*>(buf);
@@ -118,25 +172,18 @@ LRESULT CALLBACK BridgeWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       if (st) {
         std::lock_guard<std::mutex> lock(st->frame_mutex);
         if (st->width > 0 && st->height > 0 &&
-            st->bgra.size() >= static_cast<size_t>(st->width) * st->height * 4) {
-          BITMAPINFO bmi{};
-          bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-          bmi.bmiHeader.biWidth = static_cast<LONG>(st->width);
-          bmi.bmiHeader.biHeight = -static_cast<LONG>(st->height);  // top-down
-          bmi.bmiHeader.biPlanes = 1;
-          bmi.bmiHeader.biBitCount = 32;
-          bmi.bmiHeader.biCompression = BI_RGB;
+            st->bgra.size() >= static_cast<size_t>(st->width) * st->height * 4 &&
+            EnsureDibSurface(st, hdc, st->width, st->height)) {
+          std::memcpy(st->dib_bits, st->bgra.data(),
+                      static_cast<size_t>(st->width) * st->height * 4);
           if (cw == static_cast<int>(st->width) &&
               ch == static_cast<int>(st->height)) {
-            // 原分辨率 1:1 直写，避免软件重采样拖慢帧率并增加延迟。
-            SetDIBitsToDevice(hdc, 0, 0, st->width, st->height, 0, 0, 0,
-                              st->height, st->bgra.data(), &bmi,
-                              DIB_RGB_COLORS);
+            BitBlt(hdc, 0, 0, cw, ch, st->mem_dc, 0, 0, SRCCOPY);
           } else {
             SetStretchBltMode(hdc, COLORONCOLOR);
-            StretchDIBits(hdc, 0, 0, cw, ch, 0, 0, static_cast<int>(st->width),
-                          static_cast<int>(st->height), st->bgra.data(), &bmi,
-                          DIB_RGB_COLORS, SRCCOPY);
+            StretchBlt(hdc, 0, 0, cw, ch, st->mem_dc, 0, 0,
+                       static_cast<int>(st->width),
+                       static_cast<int>(st->height), SRCCOPY);
           }
           painted = true;
         }
@@ -150,6 +197,7 @@ LRESULT CALLBACK BridgeWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       return 0;
     }
     case WM_DESTROY:
+      ReleaseDibResources(st);
       PostQuitMessage(0);
       return 0;
     default:
@@ -198,16 +246,12 @@ void RunWasapiRenderThread(BridgeCanvasState* st) {
       return true;
     }
     release_audio();
-    HRESULT hr = CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr,
-                                  CLSCTX_ALL, IID_PPV_ARGS(&enumerator));
-    if (SUCCEEDED(hr) && enumerator) {
-      hr = enumerator->GetDefaultAudioEndpoint(eRender, eConsole, &device);
-    }
-    if (SUCCEEDED(hr) && device) {
-      hr = device->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr,
-                            reinterpret_cast<void**>(&audio_client));
-    }
-    if (SUCCEEDED(hr) && audio_client) {
+    auto try_init_on_device = [&](IMMDevice* cand) -> bool {
+      if (!cand) return false;
+      IAudioClient* client = nullptr;
+      HRESULT ihr = cand->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr,
+                                   reinterpret_cast<void**>(&client));
+      if (FAILED(ihr) || !client) return false;
       WAVEFORMATEX wf{};
       wf.wFormatTag = WAVE_FORMAT_PCM;
       wf.nChannels = static_cast<WORD>(ch);
@@ -215,12 +259,76 @@ void RunWasapiRenderThread(BridgeCanvasState* st) {
       wf.wBitsPerSample = 16;
       wf.nBlockAlign = static_cast<WORD>((ch * 16) / 8);
       wf.nAvgBytesPerSec = sr * wf.nBlockAlign;
-      hr = audio_client->Initialize(
+      ihr = client->Initialize(
           AUDCLNT_SHAREMODE_SHARED,
           AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM |
               AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
           1000000, 0, &wf, nullptr);
+      if (FAILED(ihr)) {
+        client->Release();
+        return false;
+      }
+      cand->AddRef();
+      device = cand;
+      audio_client = client;
+      return true;
+    };
+
+    HRESULT hr = CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr,
+                                  CLSCTX_ALL, IID_PPV_ARGS(&enumerator));
+    bool initialized = false;
+    if (SUCCEEDED(hr) && enumerator) {
+      // 当启用“本地静音传输”时，优先选择非默认输出设备进行渲染：
+      // 本地扬声器与 OBS 默认桌面音频均完全无声（杜绝循环啸叫），
+      // 而 Windows Process Loopback 仍可完整采集本辅助进程的全部音频发往通话房间。
+      if (st->silent_local) {
+        std::wstring default_id;
+        IMMDevice* def_dev = nullptr;
+        if (SUCCEEDED(enumerator->GetDefaultAudioEndpoint(eRender, eConsole,
+                                                          &def_dev)) &&
+            def_dev) {
+          LPWSTR raw_id = nullptr;
+          if (SUCCEEDED(def_dev->GetId(&raw_id)) && raw_id) {
+            default_id = raw_id;
+            CoTaskMemFree(raw_id);
+          }
+          def_dev->Release();
+        }
+        IMMDeviceCollection* col = nullptr;
+        if (SUCCEEDED(enumerator->EnumAudioEndpoints(
+                eRender, DEVICE_STATE_ACTIVE, &col)) &&
+            col) {
+          UINT count = 0;
+          col->GetCount(&count);
+          for (UINT i = 0; i < count && !initialized; ++i) {
+            IMMDevice* cand = nullptr;
+            if (SUCCEEDED(col->Item(i, &cand)) && cand) {
+              LPWSTR cid = nullptr;
+              bool is_default = false;
+              if (SUCCEEDED(cand->GetId(&cid)) && cid) {
+                is_default = (!default_id.empty() && default_id == cid);
+                CoTaskMemFree(cid);
+              }
+              if (!is_default) {
+                initialized = try_init_on_device(cand);
+              }
+              cand->Release();
+            }
+          }
+          col->Release();
+        }
+      }
+      if (!initialized) {
+        IMMDevice* def_dev = nullptr;
+        if (SUCCEEDED(enumerator->GetDefaultAudioEndpoint(eRender, eConsole,
+                                                          &def_dev)) &&
+            def_dev) {
+          initialized = try_init_on_device(def_dev);
+          def_dev->Release();
+        }
+      }
     }
+    hr = initialized ? S_OK : E_FAIL;
     if (SUCCEEDED(hr) && audio_client) {
       hr = audio_client->GetBufferSize(&buffer_frames);
     }
@@ -372,7 +480,7 @@ void RunTcpReaderThread(BridgeCanvasState* st, uint16_t port,
 }  // namespace
 
 int RunRtmpBridgeHelper(uint16_t port, const std::string& chat_id,
-                        bool audio_only) {
+                        bool audio_only, bool silent_local) {
   HINSTANCE hinst = GetModuleHandleW(nullptr);
   constexpr wchar_t kClassName[] = L"YunhugramRtmpCanvas";
 
@@ -398,6 +506,7 @@ int RunRtmpBridgeHelper(uint16_t port, const std::string& chat_id,
   BridgeCanvasState state;
   state.hwnd = hwnd;
   state.audio_only = audio_only;
+  state.silent_local = silent_local;
   SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(&state));
   ShowWindow(hwnd, SW_SHOWNOACTIVATE);
   UpdateWindow(hwnd);
@@ -433,7 +542,8 @@ RtmpBridgeManager::~RtmpBridgeManager() { Stop(); }
 
 std::string RtmpBridgeManager::Start(uint16_t port,
                                      const std::string& chat_id,
-                                     bool audio_only) {
+                                     bool audio_only,
+                                     bool silent_local) {
   Stop();
   if (port == 0) return {};
 
@@ -455,7 +565,8 @@ std::string RtmpBridgeManager::Start(uint16_t port,
   std::wstring wide_chat(chat_id.begin(), chat_id.end());
   std::wstring cmd = std::wstring(L"\"") + exe_path + L"\" --rtmp-bridge=" +
                      std::to_wstring(port) + L" --chat=" + wide_chat +
-                     (audio_only ? L" --audio-only" : L"");
+                     (audio_only ? L" --audio-only" : L"") +
+                     (silent_local ? L" --silent-local" : L" --audible-local");
   std::vector<wchar_t> cmd_buf(cmd.begin(), cmd.end());
   cmd_buf.push_back(L'\0');
 

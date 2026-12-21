@@ -36,6 +36,35 @@ extension _MessageHistoryItem on MessageHistoryState {
                             );
                           }
                           final message = rows.messageAt(row);
+                          Widget wrapUnread(Widget child) {
+                            if (_unreadBannerMsgId != message.id) return child;
+                            final p = TgTheme.of(context);
+                            return Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(vertical: 8),
+                                  child: ColoredBox(
+                                    color: p.surface.withValues(alpha: 0.88),
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(vertical: 5),
+                                      child: Text(
+                                        strings('unreadMessages'),
+                                        textAlign: TextAlign.center,
+                                        style: Tg.text(
+                                          13,
+                                          color: p.accentText,
+                                          weight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                child,
+                              ],
+                            );
+                          }
                           if (!message.recalled && message.call != null) {
                             final call = message.call!;
                             final callBubble = CallMessageBubble(
@@ -78,7 +107,7 @@ extension _MessageHistoryItem on MessageHistoryState {
                                 ],
                               );
                             }
-                            return callBubble;
+                            return wrapUnread(callBubble);
                           }
                           final roleBadge =
                               group && !message.outgoing && !message.recalled
@@ -515,9 +544,11 @@ extension _MessageHistoryItem on MessageHistoryState {
                                 ),
                               ),
                             );
-                            return _topCollapseGaps.containsKey(message.id)
-                                ? withCollapseGap(voiceRow)
-                                : KeyedSubtree(key: row.key, child: voiceRow);
+                            return wrapUnread(
+                              _topCollapseGaps.containsKey(message.id)
+                                  ? withCollapseGap(voiceRow)
+                                  : KeyedSubtree(key: row.key, child: voiceRow),
+                            );
                           }
                           final rowInner = withRangeLine(
                             KeyedSubtree(
@@ -535,7 +566,7 @@ extension _MessageHistoryItem on MessageHistoryState {
                               child: built,
                             );
                           }
-                          return built;
+                          return wrapUnread(built);
   }
 
   Uri? _resolveQuotedImage(ChatMessage message) {

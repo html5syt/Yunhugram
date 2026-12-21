@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:audioplayers/audioplayers.dart';
+import 'package:media_kit/media_kit.dart';
 import 'package:flutter/foundation.dart';
 
 /// 只播放已经封装完成的文件；续录和删除前释放播放器。
@@ -18,7 +18,7 @@ class ChatVoiceDraft extends ChangeNotifier {
   final List<double> levels;
   final VoidCallback onError;
   final _subscriptions = <StreamSubscription<dynamic>>[];
-  AudioPlayer? _player;
+  Player? _player;
   Future<void>? _pending;
   var _closed = false;
   var _left = 0.0, _right = 1.0;
@@ -61,19 +61,26 @@ class ChatVoiceDraft extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<AudioPlayer> _open() async {
+  Future<Player> _open() async {
     if (_player case final player?) return player;
-    final player = AudioPlayer();
+    final player = Player();
     try {
-      await player.setReleaseMode(ReleaseMode.stop);
-      await player.setSourceDeviceFile(path);
-      _mediaDuration = await player.getDuration();
+      await player.setPlaylistMode(PlaylistMode.none);
+      await player.open(Media(path), play: false);
+      if (player.state.duration > Duration.zero) {
+        _mediaDuration = player.state.duration;
+      }
     } on Exception {
       await player.dispose();
       rethrow;
     }
     _subscriptions.addAll([
-      player.onPositionChanged.listen((position) {
+      player.stream.duration.listen((d) {
+        if (_closed || d <= Duration.zero) return;
+        _mediaDuration = d;
+        notifyListeners();
+      }),
+      player.stream.position.listen((position) {
         if (_closed) return;
         final total = (_mediaDuration ?? duration).inMicroseconds;
         if (total <= 0) return;
@@ -87,8 +94,8 @@ class ChatVoiceDraft extends ChangeNotifier {
         }
         notifyListeners();
       }),
-      player.onPlayerComplete.listen((_) {
-        if (_closed) return;
+      player.stream.completed.listen((done) {
+        if (_closed || !done) return;
         _position = right;
         playing = false;
         notifyListeners();
@@ -97,7 +104,7 @@ class ChatVoiceDraft extends ChangeNotifier {
     return _player = player;
   }
 
-  Future<void> _seek(AudioPlayer player, double fraction) async {
+  Future<void> _seek(Player player, double fraction) async {
     final position = (_mediaDuration ?? duration) * fraction;
     await player.seek(position);
     _position = fraction;
@@ -129,7 +136,7 @@ class ChatVoiceDraft extends ChangeNotifier {
     final player = await _open();
     final start = (fraction >= right ? left : fraction).clamp(left, right);
     await _seek(player, start);
-    await player.resume();
+    await player.play();
     playing = true;
   });
 
@@ -141,7 +148,7 @@ class ChatVoiceDraft extends ChangeNotifier {
     } else {
       final position = _position ?? right;
       if (position < left || position >= right) await _seek(player, left);
-      await player.resume();
+      await player.play();
       playing = true;
     }
   });

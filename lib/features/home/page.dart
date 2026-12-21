@@ -15,6 +15,7 @@ import '../../ui/painting/desktop_text.dart';
 import '../messages/page.dart';
 import '../messages/wallpaper/desktop_wallpaper.dart';
 import '../live/live_active_bars.dart';
+import '../live/incoming_call_overlay.dart';
 import '../live/live_call_page.dart';
 import '../live/live_session_manager.dart';
 import '../messages/wallpaper/wallpaper.dart';
@@ -62,7 +63,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   bool _settingsOpen = false;
   bool _sortName = false;
   Peer? _selected;
+  int _selectedInitialUnread = 0;
   Timer? _markReadTimer;
+  StreamSubscription<Map<String, dynamic>>? _liveInviteSub;
+  String? _activeIncomingRoomId;
+  final Set<String> _handledIncomingRooms = <String>{};
   Strings get s => widget.strings;
 
   @override
@@ -74,6 +79,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _home.conversations.addListener(_syncWindowTitle);
     LiveSessionManager.instance.onFocusMainRequested = _openCallConversation;
     LiveSessionManager.instance.onCallNotice = _showCallNotice;
+    IncomingCallBridge.bindNativeActions(_handleNativeIncomingCallAction);
+    _liveInviteSub = _client.updates.listen(_onHomeCoreUpdate);
+    unawaited(_checkPendingIncomingCalls());
     YunhuDeepLinkBridge.instance.bindHost(
       client: _client,
       generation: widget.app.generation,
@@ -151,6 +159,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     desktopWindowFocused.removeListener(_onWindowFocusChanged);
     HardwareKeyboard.instance.removeHandler(_onGlobalKeyEvent);
     _markReadTimer?.cancel();
+    unawaited(_liveInviteSub?.cancel());
+    IncomingCallBridge.bindNativeActions(null);
     if (LiveSessionManager.instance.onFocusMainRequested == _openCallConversation) {
       LiveSessionManager.instance.onFocusMainRequested = null;
     }
@@ -248,6 +258,93 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _open(target);
   }
 
+  void _onHomeCoreUpdate(Map<String, dynamic> event) {
+    if (event['@type'] != 'updateLive') return;
+    final cmd = (event['cmd'] as String?) ?? '';
+    if (cmd == 'group_live_invite_add' || cmd.contains('invite') || cmd.contains('call')) {
+      unawaited(_pollIncomingCallInvite());
+    }
+  }
+
+  Future<void> _checkPendingIncomingCalls() async {
+    final pending = await IncomingCallBridge.consumePendingAction();
+    if (!mounted) return;
+    if (pending != null) {
+      _handleNativeIncomingCallAction(pending.action, pending.info);
+      return;
+    }
+    await _pollIncomingCallInvite();
+  }
+
+  void _handleNativeIncomingCallAction(String action, IncomingCallInfo info) {
+    if (!mounted) return;
+    if (action == 'accept') {
+      _handledIncomingRooms.add(info.roomId);
+      unawaited(_acceptIncomingCall(info));
+    } else if (action == 'decline') {
+      _handledIncomingRooms.add(info.roomId);
+      unawaited(_declineIncomingCall(info));
+    } else {
+      unawaited(_presentIncomingCall(info));
+    }
+  }
+
+  Future<void> _pollIncomingCallInvite() async {
+    if (!mounted || LiveSessionManager.instance.hasActiveCall) return;
+    try {
+      final res = await _client.request('getCallingLive', const {});
+      if (!mounted) return;
+      final info = IncomingCallInfo.fromCallingApi(res);
+      if (info == null) return;
+      if (_activeIncomingRoomId == info.roomId ||
+          _handledIncomingRooms.contains(info.roomId)) {
+        return;
+      }
+      await _presentIncomingCall(info);
+    } catch (_) {}
+  }
+
+  Future<void> _presentIncomingCall(IncomingCallInfo info) async {
+    if (!mounted || _activeIncomingRoomId == info.roomId) return;
+    _activeIncomingRoomId = info.roomId;
+    final accepted = await showIncomingCallDialog(
+      context: context,
+      info: info,
+      strings: s,
+    );
+    _activeIncomingRoomId = null;
+    _handledIncomingRooms.add(info.roomId);
+    if (!mounted) return;
+    if (accepted == true) {
+      await _acceptIncomingCall(info);
+    } else if (accepted == false) {
+      await _declineIncomingCall(info);
+    }
+  }
+
+  Future<void> _acceptIncomingCall(IncomingCallInfo info) async {
+    if (!mounted) return;
+    await openLiveCallPage(
+      context: context,
+      client: _client,
+      strings: s,
+      chatId: info.chatId,
+      chatType: info.chatType,
+      initialTitle: info.title,
+      selfId: widget.app.activeAccountId ?? '',
+      selfName: (widget.app.user?['name'] as String?) ?? '',
+      selfAvatar: (widget.app.user?['avatarUrl'] as String?) ?? '',
+      chatAvatar: info.callerAvatar,
+      initialRoomId: info.roomId,
+    );
+  }
+
+  Future<void> _declineIncomingCall(IncomingCallInfo info) async {
+    try {
+      await _client.request('refuseLiveCall', {'roomId': info.roomId});
+    } catch (_) {}
+  }
+
   void _showCallNotice(String noticeKey) {
     if (!mounted || noticeKey.isEmpty) return;
     showTgToast(context, s(noticeKey), error: true);
@@ -266,20 +363,27 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   void _open(Peer p) {
-    final hasUnread = _home.conversations.value.any(
-      (c) => c.peer.key == p.key && c.unread > 0,
-    );
+    var unread = 0;
+    for (final c in _home.conversations.value) {
+      if (c.peer.key == p.key) {
+        unread = c.unread;
+        break;
+      }
+    }
     setState(() {
       _selected = p;
+      _selectedInitialUnread = unread;
       _settingsOpen = false;
     });
     _syncWindowTitle();
     _markReadTimer?.cancel();
-    // 延迟执行已读上报与列表刷新，避免竖屏进聊天转场期间抢占主线程与核心请求队列。
-    _markReadTimer = Timer(const Duration(milliseconds: 350), () {
-      if (!mounted || _selected?.key != p.key) return;
-      unawaited(_markRead(p, refreshList: hasUnread));
-    });
+    // 有未读消息时保留到用户滚动阅读至底部再上报已读；无未读时维持轻量已读同步。
+    if (unread == 0) {
+      _markReadTimer = Timer(const Duration(milliseconds: 350), () {
+        if (!mounted || _selected?.key != p.key) return;
+        unawaited(_markRead(p, refreshList: false));
+      });
+    }
   }
 
   Future<void> _markRead(Peer p, {required bool refreshList}) async {
@@ -558,6 +662,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           onBack: back ? _back : null,
           onSent: () => _home.refresh(),
           onRegisterBackHandler: (handler) => _chatBackHandler = handler,
+          initialUnreadCount: _selectedInitialUnread,
+          onReachedBottom: () {
+            final current = _selected;
+            if (current != null) {
+              unawaited(_markRead(current, refreshList: true));
+            }
+          },
         );
   @override
   Widget build(BuildContext context) => CallbackShortcuts(

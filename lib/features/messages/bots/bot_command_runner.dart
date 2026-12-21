@@ -15,6 +15,7 @@ Future<ChatBotCommand?> pickAndRunBotCommand({
   required List<ChatBotCommand>? commands,
   required FocusNode inputFocus,
   required VoidCallback? onSent,
+  GlobalKey? composerAnchorKey,
 }) async {
   if (commands == null) {
     showTgToast(context, strings('botCommandsLoadFailed'), error: true);
@@ -29,8 +30,33 @@ Future<ChatBotCommand?> pickAndRunBotCommand({
     context,
     commands,
     strings('botCommands'),
+    anchorKey: composerAnchorKey,
   );
   if (!context.mounted || command == null || model.sending.value) return null;
+  if (command.kind == 1) return command;
+  final form = command.kind == 5
+      ? await showBotForm(context, strings, command)
+      : null;
+  if (!context.mounted || (command.kind == 5 && form == null)) return null;
+  final text = command.defaultText.isEmpty
+      ? command.label
+      : command.defaultText;
+  if (await model.send(text, commandId: command.id, commandForm: form) &&
+      context.mounted) {
+    onSent?.call();
+  }
+  return null;
+}
+
+/// 直接执行已选中的机器人指令（直发或表单指令立即发送，普通指令交回输入栏）。
+Future<ChatBotCommand?> runSelectedBotCommand({
+  required BuildContext context,
+  required Strings strings,
+  required MessageController model,
+  required ChatBotCommand command,
+  required VoidCallback? onSent,
+}) async {
+  if (model.sending.value) return null;
   if (command.kind == 1) return command;
   final form = command.kind == 5
       ? await showBotForm(context, strings, command)

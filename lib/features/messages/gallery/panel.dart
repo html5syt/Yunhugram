@@ -22,6 +22,7 @@ typedef GalleryResult = ({
   List<ChatAttachment> items,
   bool browseFiles,
   ChatAttachmentKind? browseKind,
+  String caption,
 });
 
 /// 竖屏/移动端 Telegram 样式附件发送面板（对照 `ChatAttachAlert` 与 `ChatAttachAlertPhotoLayout`）：
@@ -65,6 +66,8 @@ class _AttachSheetState extends State<_AttachSheet> {
   static const _selectionLimit = 10;
   final _usePhotoManager = Platform.isAndroid || Platform.isIOS;
   final _scroll = ScrollController();
+  final _caption = TextEditingController();
+  final _captionFocus = FocusNode();
 
   // 移动端相册状态
   final _chosenAssets = <String, AssetEntity>{};
@@ -114,6 +117,8 @@ class _AttachSheetState extends State<_AttachSheet> {
 
   @override
   void dispose() {
+    _caption.dispose();
+    _captionFocus.dispose();
     _scroll.dispose();
     super.dispose();
   }
@@ -302,6 +307,7 @@ class _AttachSheetState extends State<_AttachSheet> {
         selectionLimit: _selectionLimit,
         loadMore: _loadPage,
         originFor: (asset) => GalleryTileKey(asset).readOrigin(),
+        captionController: _caption,
       );
       if (mounted) setState(() {});
       if (sendNow == true && mounted) {
@@ -327,6 +333,7 @@ class _AttachSheetState extends State<_AttachSheet> {
           items: items,
           browseFiles: false,
           browseKind: null,
+          caption: _caption.text.trim(),
         ));
       }
       return;
@@ -377,6 +384,7 @@ class _AttachSheetState extends State<_AttachSheet> {
       items: exported,
       browseFiles: false,
       browseKind: null,
+      caption: _caption.text.trim(),
     ));
   }
 
@@ -385,12 +393,14 @@ class _AttachSheetState extends State<_AttachSheet> {
         items: const [],
         browseFiles: true,
         browseKind: kind,
+        caption: _caption.text.trim(),
       ));
 
   void _sendCapturedPhoto(String path) => Navigator.pop<GalleryResult>(context, (
     items: [(kind: ChatAttachmentKind.image, path: path, duration: null)],
     browseFiles: false,
     browseKind: null,
+    caption: _caption.text.trim(),
   ));
 
   void _onDragHandleUpdate(DragUpdateDetails details, double screenHeight) {
@@ -789,6 +799,7 @@ class _AttachSheetState extends State<_AttachSheet> {
                                     ],
                                     browseFiles: false,
                                     browseKind: null,
+                                    caption: _caption.text.trim(),
                                   )),
                             ),
                           },
@@ -798,8 +809,10 @@ class _AttachSheetState extends State<_AttachSheet> {
                     Positioned(
                       left: 0,
                       right: 0,
-                      bottom: 0,
+                      bottom: MediaQuery.viewInsetsOf(context).bottom,
                       child: AttachBottomBar(
+                        captionController: _caption,
+                        captionFocus: _captionFocus,
                         strings: s,
                         tab: _tab,
                         selectedCount: _selectedCount,

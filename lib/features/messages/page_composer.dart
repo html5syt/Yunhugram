@@ -6,14 +6,21 @@ extension _MessagePageComposer on _MessagePageState {
     final imagePath = await readClipboardImage();
     if (!mounted) return;
     if (imagePath != null) {
-      if (await showPasteImageDialog(context, imagePath, widget.strings) &&
-          mounted) {
+      final pasted = await showPasteImageDialog(
+        context,
+        imagePath,
+        widget.strings,
+      );
+      if (pasted.confirmed && mounted) {
         try {
           if (await _model.sendAttachments([
                 (kind: ChatAttachmentKind.image, path: imagePath, duration: null),
               ]) &&
               mounted) {
-            widget.onSent?.call();
+            if (pasted.caption.isNotEmpty) {
+              await _model.send(pasted.caption);
+            }
+            if (mounted) widget.onSent?.call();
           }
         } on ClientError catch (e) {
           if (mounted) showTgToast(context, e.message, error: true);
@@ -54,20 +61,23 @@ extension _MessagePageComposer on _MessagePageState {
     final peer = widget.peer;
     final s = widget.strings;
     try {
-      final selected = await pickChatAttachments(
+      final selection = await pickChatAttachments(
         anchor,
         context,
         s,
         peer.title,
       );
       if (!mounted ||
-          selected.isEmpty ||
+          selection.items.isEmpty ||
           widget.generation != generation ||
           widget.peer.key != peer.key) {
         return;
       }
-      if (await _model.sendAttachments(selected) && mounted) {
-        widget.onSent?.call();
+      if (await _model.sendAttachments(selection.items) && mounted) {
+        if (selection.caption.isNotEmpty) {
+          await _model.send(selection.caption);
+        }
+        if (mounted) widget.onSent?.call();
       }
     } on ClientError catch (e) {
       if (mounted) showTgToast(context, e.message, error: true);
@@ -107,6 +117,8 @@ extension _MessagePageComposer on _MessagePageState {
     onEdit: _startEdit,
     onJoinCall: (call) =>
         unawaited(_joinLiveRoom(roomId: call.roomId, title: call.title)),
+    initialUnreadCount: widget.initialUnreadCount,
+    onReachedBottom: widget.onReachedBottom,
   );
 
   void _closeEmoji() {
@@ -225,6 +237,7 @@ extension _MessagePageComposer on _MessagePageState {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            _slashCommandBar(desktop: false),
             _mentionBar(desktop: false),
             ComposerContextBanner(
               strings: widget.strings,
@@ -233,8 +246,10 @@ extension _MessagePageComposer on _MessagePageState {
               editing: _editing,
               onCancel: _cancelBanner,
             ),
-            _withImagePaste(
-              TgComposer(
+            KeyedSubtree(
+              key: _composerKey,
+              child: _withImagePaste(
+                TgComposer(
           controller: _input,
           sending: _model.sending,
           hint: _hint,
@@ -253,7 +268,8 @@ extension _MessagePageComposer on _MessagePageState {
           ),
           onAttach: _attach,
           attachLabel: widget.strings('attach'),
-            ),
+                ),
+              ),
             ),
           ],
         ),
@@ -270,6 +286,7 @@ extension _MessagePageComposer on _MessagePageState {
       child: Column(
       children: [
         Expanded(child: _history(desktop: true)),
+        _slashCommandBar(desktop: true),
         _mentionBar(desktop: true),
         ComposerContextBanner(
           strings: widget.strings,
@@ -278,8 +295,10 @@ extension _MessagePageComposer on _MessagePageState {
           editing: _editing,
           onCancel: _cancelBanner,
         ),
-        _withImagePaste(
-          TgComposer.desktop(
+        KeyedSubtree(
+          key: _composerKey,
+          child: _withImagePaste(
+            TgComposer.desktop(
           availableHeight: constraints.maxHeight,
           controller: _input,
           sending: _model.sending,
@@ -304,7 +323,8 @@ extension _MessagePageComposer on _MessagePageState {
           ),
           onAttach: _attach,
           attachLabel: widget.strings('attach'),
-        ),
+            ),
+          ),
         ),
       ],
     ),

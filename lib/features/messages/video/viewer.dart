@@ -3,13 +3,14 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
-import 'package:video_player/video_player.dart';
+import 'package:media_kit/media_kit.dart';
+import 'package:media_kit_video/media_kit_video.dart';
 
 import '../../../core/system_ui.dart';
 import '../../../l10n/calendar.dart';
 import '../../../l10n/strings.dart';
-import '../../../ui/platform.dart';
 import '../../../ui/controls/media_zoom.dart';
+import '../../../ui/platform.dart';
 import '../../../ui/progress.dart';
 import '../../../ui/theme/theme.dart';
 import '../attachment_kind.dart';
@@ -17,25 +18,17 @@ import '../media/bubble_content.dart';
 import '../media/desktop_media_window.dart';
 import '../media/export.dart';
 import '../media/photo.dart';
-import '../media/page.dart';
 import '../media/transfer.dart';
 import '../media/viewer_chrome.dart';
 import 'controls.dart';
 
-/// 与图片查看器共用同一套 Telegram 风格全屏半透明预览（桌面端半透明遮罩、点击外部关闭、自动隐藏悬浮控制条）。
+/// 与图片查看器共用同一套 Telegram 风格全屏半透明预览（全平台统一由 libmpv 硬件加速解码渲染）。
 Future<void> openChatVideo(
   BuildContext context,
   Strings s,
   ChatMedia media, {
   ({String sender, DateTime sentAt})? details,
 }) async {
-  if (!(Platform.isAndroid ||
-      Platform.isIOS ||
-      Platform.isWindows ||
-      Platform.isMacOS)) {
-    await openChatMedia(context, s, media, details: details);
-    return;
-  }
   final uri = media.uri;
   if (uri == null) return;
   if (!MediaViewerGuard.tryAcquire()) return;
@@ -106,55 +99,77 @@ class _VideoPage extends StatefulWidget {
 class _VideoPageState extends State<_VideoPage> {
   static const _autoHideDelay = Duration(milliseconds: 1100);
 
-  late final _player = widget.uri.scheme == 'file'
-      ? VideoPlayerController.file(File.fromUri(widget.uri))
-      : VideoPlayerController.networkUrl(
-          widget.uri,
-          httpHeaders: chatMediaHeaders,
-        );
+  late final Player _player = Player();
+  late final VideoController _videoController = VideoController(_player);
+  final _subs = <StreamSubscription<dynamic>>[];
   bool _ready = false, _failed = false, _controls = true, _saving = false;
+  double _aspectRatio = 16 / 9;
   Timer? _hideTimer;
   ChatMediaTransfer? _transfer;
 
   @override
   void initState() {
     super.initState();
-    _player.addListener(_onPlayerUpdate);
+    final initialAspect = widget.media.aspect;
+    if (initialAspect != null && initialAspect > 0) _aspectRatio = initialAspect;
+    _subs.addAll([
+      _player.stream.playing.listen((playing) {
+        if (!mounted || !_ready) return;
+        if (!playing && !_controls) {
+          _hideTimer?.cancel();
+          setState(() => _controls = true);
+        }
+      }),
+      _player.stream.width.listen((_) => _updateAspect()),
+      _player.stream.height.listen((_) => _updateAspect()),
+      _player.stream.error.listen((err) {
+        if (err.isNotEmpty && mounted && !_ready) {
+          setState(() => _failed = true);
+        }
+      }),
+    ]);
     unawaited(_start());
+  }
+
+  void _updateAspect() {
+    final w = _player.state.width ?? 0;
+    final h = _player.state.height ?? 0;
+    if (w > 0 && h > 0) {
+      final ratio = w / h;
+      if ((ratio - _aspectRatio).abs() > 0.01 && mounted) {
+        setState(() => _aspectRatio = ratio);
+        if (Platform.isAndroid || Platform.isIOS) {
+          unawaited(TgSystemUi.enterFullscreenMedia(aspectRatio: ratio));
+        }
+      }
+    }
   }
 
   Future<void> _start() async {
     try {
-      await _player.initialize();
+      final media = widget.uri.scheme == 'file'
+          ? Media(File.fromUri(widget.uri).path)
+          : Media(widget.uri.toString(), httpHeaders: chatMediaHeaders);
+      await _player.setPlaylistMode(PlaylistMode.none);
+      await _player.open(media, play: true);
       if (!mounted) return;
+      _updateAspect();
       setState(() => _ready = true);
       if (Platform.isAndroid || Platform.isIOS) {
-        final ratio = _player.value.aspectRatio > 0
-            ? _player.value.aspectRatio
-            : widget.media.aspect;
-        unawaited(TgSystemUi.enterFullscreenMedia(aspectRatio: ratio));
+        unawaited(TgSystemUi.enterFullscreenMedia(aspectRatio: _aspectRatio));
       }
-      await _player.play();
       _scheduleAutoHide();
-    } on Exception {
+    } catch (_) {
       if (mounted) setState(() => _failed = true);
-    }
-  }
-
-  void _onPlayerUpdate() {
-    if (!mounted || !_ready) return;
-    if (!_player.value.isPlaying && !_controls) {
-      _hideTimer?.cancel();
-      setState(() => _controls = true);
     }
   }
 
   void _scheduleAutoHide() {
     _hideTimer?.cancel();
-    if (!mounted || !_ready || !_player.value.isPlaying) return;
+    if (!mounted || !_ready || !_player.state.playing) return;
     if (!tgIsDesktopLayout(context)) return;
     _hideTimer = Timer(_autoHideDelay, () {
-      if (mounted && _player.value.isPlaying && _controls) {
+      if (mounted && _player.state.playing && _controls) {
         setState(() => _controls = false);
       }
     });
@@ -167,12 +182,12 @@ class _VideoPageState extends State<_VideoPage> {
 
   Future<void> _togglePlay() async {
     if (!_ready || _failed) return;
-    if (_player.value.isPlaying) {
+    if (_player.state.playing) {
       await _player.pause();
       _hideTimer?.cancel();
       if (mounted && !_controls) setState(() => _controls = true);
     } else {
-      if (_player.value.isCompleted) await _player.seekTo(Duration.zero);
+      if (_player.state.completed) await _player.seek(Duration.zero);
       await _player.play();
       _scheduleAutoHide();
     }
@@ -180,20 +195,20 @@ class _VideoPageState extends State<_VideoPage> {
 
   Future<void> _seekBy(int seconds) async {
     if (!_ready || _failed) return;
-    final total = _player.value.duration;
+    final total = _player.state.duration;
     if (total <= Duration.zero) return;
-    final target = _player.value.position + Duration(seconds: seconds);
+    final target = _player.state.position + Duration(seconds: seconds);
     final clamped = target < Duration.zero
         ? Duration.zero
         : (target > total ? total : target);
-    await _player.seekTo(clamped);
+    await _player.seek(clamped);
     _revealControls();
   }
 
   Future<void> _toggleMute() async {
     if (!_ready || _failed) return;
-    final muted = _player.value.volume <= 0.01;
-    await _player.setVolume(muted ? 1.0 : 0.0);
+    final muted = _player.state.volume <= 0.5;
+    await _player.setVolume(muted ? 100.0 : 0.0);
     _revealControls();
   }
 
@@ -223,7 +238,9 @@ class _VideoPageState extends State<_VideoPage> {
     }
     _hideTimer?.cancel();
     _transfer?.close();
-    _player.removeListener(_onPlayerUpdate);
+    for (final sub in _subs) {
+      unawaited(sub.cancel());
+    }
     unawaited(_player.dispose());
     super.dispose();
   }
@@ -331,14 +348,17 @@ class _VideoPageState extends State<_VideoPage> {
                       ? const EdgeInsets.symmetric(horizontal: 64, vertical: 56)
                       : EdgeInsets.zero,
                   child: AspectRatio(
-                    aspectRatio: _player.value.aspectRatio > 0
-                        ? _player.value.aspectRatio
-                        : 16 / 9,
+                    aspectRatio: _aspectRatio,
                     child: ClipRRect(
                       borderRadius: BorderRadius.circular(desktop ? 6 : 0),
                       child: ColoredBox(
                         color: const Color(0xff000000),
-                        child: VideoPlayer(_player),
+                        child: Video(
+                          controller: _videoController,
+                          controls: NoVideoControls,
+                          fill: const Color(0xff000000),
+                          fit: BoxFit.contain,
+                        ),
                       ),
                     ),
                   ),

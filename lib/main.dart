@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:intl/date_symbol_data_local.dart';
+import 'package:media_kit/media_kit.dart';
 import 'app/app.dart';
 import 'app/controller.dart';
 import 'core/deep_link.dart';
@@ -12,6 +13,9 @@ import 'ui/theme/window_chrome.dart';
 /// 系统插件与 Dart FFI 初始化后，按启动参数打开独立媒体查看器、独立对话窗口或主应用。
 void main(List<String> args) {
   WidgetsFlutterBinding.ensureInitialized();
+  try {
+    MediaKit.ensureInitialized();
+  } catch (_) {}
   unawaited(initializeDateFormatting());
   unawaited(TgSystemUi.restoreNormalBars());
   final mediaPayload = parseMediaViewerArg(args);

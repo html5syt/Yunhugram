@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:audioplayers/audioplayers.dart';
+import 'package:media_kit/media_kit.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -28,8 +28,8 @@ const VoicePlaybackState _idleVoice = (
 class ChatVoicePlayback extends ValueNotifier<VoicePlaybackState> {
   ChatVoicePlayback() : super(_idleVoice);
 
-  AudioPlayer? _player;
-  StreamSubscription<void>? _completed;
+  Player? _player;
+  StreamSubscription<bool>? _completed;
   StreamSubscription<Duration>? _positionSub;
   StreamSubscription<Duration>? _durationSub;
   Future<void>? _pending;
@@ -93,13 +93,13 @@ class ChatVoicePlayback extends ValueNotifier<VoicePlaybackState> {
     return '.m4a';
   }
 
-  Future<Source> _resolveSource(Uri uri) async {
+  Future<Media> _resolveSource(Uri uri) async {
     if (uri.scheme == 'file') {
-      return DeviceFileSource(uri.toFilePath());
+      return Media(uri.toFilePath());
     }
     final cached = _cache[uri];
     if (cached != null && await File(cached).exists()) {
-      return DeviceFileSource(cached);
+      return Media(cached);
     }
     final tempRoot = await getTemporaryDirectory();
     final dir = Directory(
@@ -118,7 +118,7 @@ class ChatVoicePlayback extends ValueNotifier<VoicePlaybackState> {
       }
     }
     _cache[uri] = file.path;
-    return DeviceFileSource(file.path);
+    return Media(file.path);
   }
 
   Future<void> _toggle(
@@ -141,7 +141,7 @@ class ChatVoicePlayback extends ValueNotifier<VoicePlaybackState> {
             );
           }
         } else {
-          await player.resume();
+          await player.play();
           if (!_closed) {
             value = (
               id: id,
@@ -167,8 +167,8 @@ class ChatVoicePlayback extends ValueNotifier<VoicePlaybackState> {
       );
       final source = await _resolveSource(uri);
       if (_closed) return;
-      await player.setReleaseMode(ReleaseMode.stop);
-      await player.play(source);
+      await player.setPlaylistMode(PlaylistMode.none);
+      await player.open(source, play: true);
     } catch (_) {
       if (!_closed) {
         _currentUri = null;
@@ -180,16 +180,16 @@ class ChatVoicePlayback extends ValueNotifier<VoicePlaybackState> {
     }
   }
 
-  AudioPlayer _ensurePlayer() {
+  Player _ensurePlayer() {
     final existing = _player;
     if (existing != null) return existing;
-    final player = _player = AudioPlayer();
-    _completed = player.onPlayerComplete.listen((_) {
-      if (_closed) return;
+    final player = _player = Player();
+    _completed = player.stream.completed.listen((done) {
+      if (_closed || !done) return;
       _currentUri = null;
       value = _idleVoice;
     });
-    _durationSub = player.onDurationChanged.listen((duration) {
+    _durationSub = player.stream.duration.listen((duration) {
       if (_closed || value.id == null || duration <= Duration.zero) return;
       final progress =
           (value.position.inMilliseconds / duration.inMilliseconds).clamp(
@@ -204,7 +204,7 @@ class ChatVoicePlayback extends ValueNotifier<VoicePlaybackState> {
         duration: duration,
       );
     });
-    _positionSub = player.onPositionChanged.listen((position) {
+    _positionSub = player.stream.position.listen((position) {
       if (_closed || value.id == null) return;
       final total = value.duration;
       final progress = total > Duration.zero

@@ -1,13 +1,13 @@
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
-import 'package:video_player/video_player.dart';
+import 'package:media_kit/media_kit.dart';
 
 import '../../../l10n/strings.dart';
 import '../../../ui/button.dart';
 import '../../../ui/theme/theme.dart';
 
-/// 复刻 Telegram 媒体查看器视频控制条：桌面端悬浮深色圆角胶囊，移动端底边渐变条，
+/// 复刻 Telegram 媒体查看器视频控制条：桌面端悬浮深色圆角胶囊，移动端底边渐变条（基于 libmpv），
 /// 支持播放/暂停、缓冲与拖拽进度条、静音开关与倍速切换。
 class VideoControls extends StatefulWidget {
   const VideoControls({
@@ -18,7 +18,7 @@ class VideoControls extends StatefulWidget {
     super.key,
   });
 
-  final VideoPlayerController player;
+  final Player player;
   final Strings strings;
   final bool desktop;
   final VoidCallback? onInteraction;
@@ -30,24 +30,75 @@ class VideoControls extends StatefulWidget {
 class _VideoControlsState extends State<VideoControls> {
   static const _white = Color(0xffffffff);
   static const _speeds = [1.0, 1.5, 2.0, 0.5];
+  final _subs = <StreamSubscription<dynamic>>[];
   double? _drag;
   double _speed = 1.0;
+  bool _hasError = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _bind();
+  }
+
+  @override
+  void didUpdateWidget(covariant VideoControls oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.player != widget.player) {
+      _unbind();
+      _bind();
+    }
+  }
+
+  void _bind() {
+    final p = widget.player;
+    _subs.addAll([
+      p.stream.playing.listen((_) => _refresh()),
+      p.stream.position.listen((_) => _refresh()),
+      p.stream.duration.listen((_) => _refresh()),
+      p.stream.buffer.listen((_) => _refresh()),
+      p.stream.volume.listen((_) => _refresh()),
+      p.stream.completed.listen((_) => _refresh()),
+      p.stream.error.listen((msg) {
+        if (msg.isNotEmpty && mounted) {
+          setState(() => _hasError = true);
+        }
+      }),
+    ]);
+  }
+
+  void _unbind() {
+    for (final sub in _subs) {
+      unawaited(sub.cancel());
+    }
+    _subs.clear();
+  }
+
+  void _refresh() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    _unbind();
+    super.dispose();
+  }
 
   Future<void> _playPause() async {
     widget.onInteraction?.call();
     final player = widget.player;
-    if (player.value.isPlaying) {
+    if (player.state.playing) {
       await player.pause();
     } else {
-      if (player.value.isCompleted) await player.seekTo(Duration.zero);
+      if (player.state.completed) await player.seek(Duration.zero);
       await player.play();
     }
   }
 
   Future<void> _toggleMute() async {
     widget.onInteraction?.call();
-    final muted = widget.player.value.volume <= 0.01;
-    await widget.player.setVolume(muted ? 1.0 : 0.0);
+    final muted = widget.player.state.volume <= 0.5;
+    await widget.player.setVolume(muted ? 100.0 : 0.0);
   }
 
   Future<void> _cycleSpeed() async {
@@ -55,20 +106,17 @@ class _VideoControlsState extends State<VideoControls> {
     final idx = _speeds.indexOf(_speed);
     final next = _speeds[(idx + 1) % _speeds.length];
     _speed = next;
-    await widget.player.setPlaybackSpeed(next);
+    await widget.player.setRate(next);
     if (mounted) setState(() {});
   }
 
   void _seek(double fraction) {
     widget.onInteraction?.call();
+    final totalMs = widget.player.state.duration.inMilliseconds;
+    if (totalMs <= 0) return;
     unawaited(
-      widget.player.seekTo(
-        Duration(
-          milliseconds:
-              (fraction.clamp(0.0, 1.0) *
-                      widget.player.value.duration.inMilliseconds)
-                  .round(),
-        ),
+      widget.player.seek(
+        Duration(milliseconds: (fraction.clamp(0.0, 1.0) * totalMs).round()),
       ),
     );
   }
@@ -87,33 +135,32 @@ class _VideoControlsState extends State<VideoControls> {
       value == value.roundToDouble() ? '${value.round()}x' : '${value}x';
 
   @override
-  Widget build(BuildContext context) => ValueListenableBuilder(
-    valueListenable: widget.player,
-    builder: (context, video, _) {
-      if (video.hasError) {
-        return Padding(
-          padding: const EdgeInsets.all(16),
-          child: Text(
-            widget.strings('attachmentOpenFailed'),
-            style: Tg.text(15, color: _white),
-          ),
-        );
-      }
-      final total = video.duration.inMilliseconds;
-      final progress =
-          _drag ??
-          (total <= 0
-              ? 0.0
-              : (video.position.inMilliseconds / total).clamp(0.0, 1.0));
-      final buffered = total <= 0 || video.buffered.isEmpty
-          ? 0.0
-          : (video.buffered.last.end.inMilliseconds / total).clamp(0.0, 1.0);
-      final label = widget.strings(
-        video.isPlaying ? 'videoPause' : 'videoPlay',
+  Widget build(BuildContext context) {
+    final state = widget.player.state;
+    if (_hasError) {
+      return Padding(
+        padding: const EdgeInsets.all(16),
+        child: Text(
+          widget.strings('attachmentOpenFailed'),
+          style: Tg.text(15, color: _white),
+        ),
       );
-      final time =
-          '${_clock((total * progress) ~/ 1000)} / ${_clock(video.duration.inSeconds)}';
-      final muted = video.volume <= 0.01;
+    }
+    final total = state.duration.inMilliseconds;
+    final progress =
+        _drag ??
+        (total <= 0
+            ? 0.0
+            : (state.position.inMilliseconds / total).clamp(0.0, 1.0));
+    final buffered = total <= 0
+        ? 0.0
+        : (state.buffer.inMilliseconds / total).clamp(0.0, 1.0);
+    final label = widget.strings(
+      state.playing ? 'videoPause' : 'videoPlay',
+    );
+    final time =
+        '${_clock((total * progress) ~/ 1000)} / ${_clock(state.duration.inSeconds)}';
+    final muted = state.volume <= 0.5;
       final row = SizedBox(
         height: widget.desktop ? 48 : 50,
         child: Row(
@@ -129,7 +176,7 @@ class _VideoControlsState extends State<VideoControls> {
                 child: Center(
                   child: CustomPaint(
                     size: const Size.square(22),
-                    painter: _PlayIcon(video.isPlaying),
+                    painter: _PlayIcon(state.playing),
                   ),
                 ),
               ),
@@ -249,8 +296,7 @@ class _VideoControlsState extends State<VideoControls> {
           child: row,
         ),
       );
-    },
-  );
+  }
 }
 
 class _PlayIcon extends CustomPainter {

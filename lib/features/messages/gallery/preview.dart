@@ -32,6 +32,7 @@ Future<bool?> showGalleryPreview(
   required int selectionLimit,
   required Future<void> Function() loadMore,
   required MediaTransitionOrigin? Function(AssetEntity) originFor,
+  TextEditingController? captionController,
 }) {
   var current = initialIndex;
   return pushMediaViewer<bool>(
@@ -45,6 +46,7 @@ Future<bool?> showGalleryPreview(
       selectionLimit,
       loadMore,
       (index) => current = index,
+      captionController: captionController,
     ),
   );
 }
@@ -57,8 +59,9 @@ class _GalleryPreview extends StatefulWidget {
     this.chosen,
     this.selectionLimit,
     this.loadMore,
-    this.onPageChanged,
-  );
+    this.onPageChanged, {
+    this.captionController,
+  });
 
   final Strings s;
   final List<AssetEntity> assets;
@@ -66,6 +69,7 @@ class _GalleryPreview extends StatefulWidget {
   final int initialIndex, selectionLimit;
   final Future<void> Function() loadMore;
   final ValueChanged<int> onPageChanged;
+  final TextEditingController? captionController;
 
   @override
   State<_GalleryPreview> createState() => _GalleryPreviewState();
@@ -74,6 +78,7 @@ class _GalleryPreview extends StatefulWidget {
 class _GalleryPreviewState extends State<_GalleryPreview> {
   late int _index = widget.initialIndex;
   late final _pages = PageController(initialPage: _index);
+  final _captionFocus = FocusNode();
   bool _loadingMore = false, _zoomed = false;
 
   AssetEntity get _current => widget.assets[_index];
@@ -108,6 +113,7 @@ class _GalleryPreviewState extends State<_GalleryPreview> {
 
   @override
   void dispose() {
+    _captionFocus.dispose();
     _pages.dispose();
     super.dispose();
   }
@@ -132,24 +138,76 @@ class _GalleryPreviewState extends State<_GalleryPreview> {
     return ChatMediaViewer(
       strings: s,
       title: s('gallery'),
-      footer: Align(
-        alignment: AlignmentDirectional.centerEnd,
-        heightFactor: 1,
-        child: Padding(
-          padding: const EdgeInsetsDirectional.only(end: 12, bottom: 12),
-          child: TgButton(
-            label: sendLabel,
-            filled: true,
-            radius: 25,
-            padding: EdgeInsets.zero,
-            onPressed: _send,
-            child: const SizedBox.square(
-              dimension: 50,
-              child: Center(
-                child: TgIcon('msg_send', color: Color(0xffffffff)),
+      footer: Padding(
+        padding: EdgeInsets.fromLTRB(
+          12,
+          0,
+          12,
+          12 + MediaQuery.viewInsetsOf(context).bottom,
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            if (widget.captionController case final cap?)
+              Expanded(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: const Color(0xb3141b22),
+                    borderRadius: BorderRadius.circular(22),
+                    border: Border.all(
+                      color: const Color(0x33ffffff),
+                      width: 0.7,
+                    ),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 12,
+                    ),
+                    child: ValueListenableBuilder<TextEditingValue>(
+                      valueListenable: cap,
+                      builder: (_, val, _) => Stack(
+                        alignment: AlignmentDirectional.centerStart,
+                        children: [
+                          if (val.text.isEmpty)
+                            IgnorePointer(
+                              child: Text(
+                                s('addCaption'),
+                                style: Tg.text(14.5, color: const Color(0x99ffffff)),
+                              ),
+                            ),
+                          EditableText(
+                            controller: cap,
+                            focusNode: _captionFocus,
+                            maxLines: 3,
+                            minLines: 1,
+                            style: Tg.text(14.5, color: const Color(0xffffffff)),
+                            cursorColor: palette.accentText,
+                            backgroundCursorColor: const Color(0x55ffffff),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              )
+            else
+              const Spacer(),
+            const SizedBox(width: 10),
+            TgButton(
+              label: sendLabel,
+              filled: true,
+              radius: 25,
+              padding: EdgeInsets.zero,
+              onPressed: _send,
+              child: const SizedBox.square(
+                dimension: 50,
+                child: Center(
+                  child: TgIcon('msg_send', color: Color(0xffffffff)),
+                ),
               ),
             ),
-          ),
+          ],
         ),
       ),
       child: Stack(

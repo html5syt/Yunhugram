@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:audioplayers/audioplayers.dart';
+import 'package:media_kit/media_kit.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -19,7 +19,7 @@ class NotificationService {
   static const _channel = MethodChannel('yunhugram/notifications');
 
   bool _bound = false;
-  AudioPlayer? _soundPlayer;
+  Player? _soundPlayer;
   final _avatarCache = <String, String>{};
   void Function(String chatId, int chatType)? onOpenChat;
 
@@ -154,13 +154,16 @@ class NotificationService {
     if (kIsWeb) return;
     if (WidgetsBinding.instance.runtimeType.toString().contains('Test')) return;
     try {
-      final player = _soundPlayer ??= AudioPlayer();
-      await player.stop();
-      await player.setReleaseMode(ReleaseMode.stop);
+      final player = _soundPlayer ??= Player();
+      await player.setPlaylistMode(PlaylistMode.none);
+      await player.setVolume(90.0);
       if (customPath.isNotEmpty && await File(customPath).exists()) {
-        await player.play(DeviceFileSource(customPath));
+        await player.open(Media(customPath), play: true);
       } else {
-        await player.play(AssetSource('telegram/notification_default.wav'));
+        await player.open(
+          Media('asset:///assets/telegram/notification_default.wav'),
+          play: true,
+        );
       }
     } catch (_) {
       // 音频设备不可用时不影响通知展示。

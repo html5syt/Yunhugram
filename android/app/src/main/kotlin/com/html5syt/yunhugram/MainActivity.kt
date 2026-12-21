@@ -17,6 +17,7 @@ import io.flutter.plugin.common.StandardMethodCodec
 /** 负责系统分享、保存附件、系统通知及运行时权限等平台操作。 */
 class MainActivity : FlutterActivity() {
     private val notifications by lazy { NotificationBridge(this) }
+    private val incomingCall by lazy { IncomingCallBridge(this) }
     private val cameraBridge by lazy { CameraPreviewBridge(this) }
     private var deepLinkChannel: MethodChannel? = null
     private var pendingDeepLink: String? = null
@@ -83,6 +84,8 @@ class MainActivity : FlutterActivity() {
         registerDownloads(flutterEngine, this)
         registerVoiceSegments(flutterEngine)
         registerScreenShare(flutterEngine, this)
+        incomingCall.register(flutterEngine)
+        incomingCall.handleIntent(intent)
         cameraBridge.register(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "yunhugram/system_ui")
             .setMethodCallHandler { call, result ->
@@ -142,6 +145,7 @@ class MainActivity : FlutterActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         notifications.handleIntent(intent)
+        incomingCall.handleIntent(intent)
         handleDeepLinkIntent(intent)
     }
 

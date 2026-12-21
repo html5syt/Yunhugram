@@ -82,10 +82,10 @@ bool isLongMarkdownDocument(String source) {
   TextStyle baseStyle, {
   required Color linkColor,
   required Color codeBackground,
-  int maxRunes = 420,
+  int? maxRunes,
 }) {
   final normalized = normalizeMarkdownLinks(source);
-  final clipped = normalized.runes.length > maxRunes
+  final clipped = maxRunes != null && normalized.runes.length > maxRunes
       ? '${String.fromCharCodes(normalized.runes.take(maxRunes))}…'
       : normalized;
   final nodes = md.Document(
@@ -162,7 +162,7 @@ TextSpan buildBubbleMarkdownSpan(
   TextStyle baseStyle, {
   required Color linkColor,
   required Color codeBackground,
-  int maxRunes = 420,
+  int? maxRunes,
 }) => buildBubbleMarkdownDocument(
   source,
   baseStyle,
@@ -288,12 +288,30 @@ class _SpanCollector {
       final alt = (node.attributes['alt'] ?? '').trim();
       final lower = alt.toLowerCase();
       final label = (alt.isEmpty || lower == 'image' || lower == 'img' || lower == 'picture')
-          ? '[??]'
-          : '[??: $alt]';
+          ? '[图片]'
+          : '[图片：$alt]';
       final srcHref = parseChatLinkHref(node.attributes['src'])?.toString();
       return literal(label, href: activeHref ?? srcHref);
     }
     if (node.tag == 'hr') return literal(inline ? ' ' : '────────');
+    if (node.tag == 'tr') {
+      final cells = <InlineSpan>[
+        for (var i = 0; i < kids.length; i++) ...[
+          if (i > 0) literal(inline ? ' ' : '  |  '),
+          this.node(kids[i], depth + 1, activeHref: activeHref),
+        ],
+      ];
+      return TextSpan(children: cells);
+    }
+    if (node.tag == 'thead' || node.tag == 'tbody' || node.tag == 'table') {
+      final rows = <InlineSpan>[
+        for (var i = 0; i < kids.length; i++) ...[
+          if (i > 0) literal(inline ? ' ' : '\n'),
+          this.node(kids[i], depth + 1, activeHref: activeHref),
+        ],
+      ];
+      return TextSpan(children: rows);
+    }
     final parsedHref = node.tag == 'a'
         ? parseChatLinkHref(node.attributes['href'])?.toString()
         : null;

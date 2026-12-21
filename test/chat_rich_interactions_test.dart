@@ -149,11 +149,11 @@ void main() {
     try {
       expect(
         tester.getSemantics(find.byType(MessageBubble).first).label,
-        contains('全屏查看HTML'),
+        contains('全屏查看HTML消息'),
       );
       expect(
         tester.getSemantics(find.byType(MessageBubble).last).label,
-        contains('全屏查看A2UI'),
+        contains('全屏查看A2UI消息'),
       );
     } finally {
       semantics.dispose();

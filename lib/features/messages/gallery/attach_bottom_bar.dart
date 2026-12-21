@@ -19,6 +19,8 @@ class AttachBottomBar extends StatelessWidget {
     required this.onSelectTab,
     required this.onSend,
     required this.onClearSelection,
+    this.captionController,
+    this.captionFocus,
     super.key,
   });
 
@@ -29,6 +31,8 @@ class AttachBottomBar extends StatelessWidget {
   final ValueChanged<AttachSheetTab> onSelectTab;
   final VoidCallback onSend;
   final VoidCallback onClearSelection;
+  final TextEditingController? captionController;
+  final FocusNode? captionFocus;
 
   @override
   Widget build(BuildContext context) {
@@ -58,18 +62,59 @@ class AttachBottomBar extends StatelessWidget {
                   ),
                 ],
               ),
-              child: SizedBox(
-                height: 60,
-                child: selectedCount > 0 || exporting
-                    ? _buildSelectionBar(p)
-                    : _buildTabsBar(p, dark),
-              ),
+              child: selectedCount > 0 || exporting
+                  ? _buildSelectionColumn(p)
+                  : SizedBox(height: 60, child: _buildTabsBar(p, dark)),
             ),
           ),
         ),
       ),
     );
   }
+
+  Widget _buildSelectionColumn(TgPalette p) => Column(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      if (captionController != null && captionFocus != null)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 2),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: p.groupedSurface,
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              child: ValueListenableBuilder<TextEditingValue>(
+                valueListenable: captionController!,
+                builder: (_, val, _) => Stack(
+                  alignment: AlignmentDirectional.centerStart,
+                  children: [
+                    if (val.text.isEmpty)
+                      IgnorePointer(
+                        child: Text(
+                          strings('addCaption'),
+                          style: Tg.text(14, color: p.secondaryText),
+                        ),
+                      ),
+                    EditableText(
+                      controller: captionController!,
+                      focusNode: captionFocus!,
+                      maxLines: 3,
+                      minLines: 1,
+                      style: Tg.text(14, color: p.primaryText),
+                      cursorColor: p.accentText,
+                      backgroundCursorColor: p.divider,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      SizedBox(height: 58, child: _buildSelectionBar(p)),
+    ],
+  );
 
   Widget _buildSelectionBar(TgPalette p) => Padding(
     padding: const EdgeInsets.symmetric(horizontal: 10),

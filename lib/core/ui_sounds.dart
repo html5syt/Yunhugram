@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:audioplayers/audioplayers.dart';
+import 'package:media_kit/media_kit.dart';
 import 'package:flutter/widgets.dart';
 
 /// Telegram 官方界面与通话音效管理器（使用 `assets/telegram/sounds/` 内的原版音频素材）。
@@ -10,8 +10,8 @@ class TgUiSounds {
 
   static final TgUiSounds instance = TgUiSounds._();
 
-  AudioPlayer? _effectPlayer;
-  AudioPlayer? _loopPlayer;
+  Player? _effectPlayer;
+  Player? _loopPlayer;
   String? _activeLoopAsset;
 
   static bool get _isTestBinding =>
@@ -21,11 +21,10 @@ class TgUiSounds {
   Future<void> play(String assetRelativePath, {bool enabled = true, double volume = 0.85}) async {
     if (!enabled || _isTestBinding) return;
     try {
-      final player = _effectPlayer ??= AudioPlayer();
-      await player.stop();
-      await player.setReleaseMode(ReleaseMode.stop);
-      await player.setVolume(volume.clamp(0.0, 1.0));
-      await player.play(AssetSource(assetRelativePath));
+      final player = _effectPlayer ??= Player();
+      await player.setPlaylistMode(PlaylistMode.none);
+      await player.setVolume(volume.clamp(0.0, 1.0) * 100.0);
+      await player.open(Media('asset:///assets/$assetRelativePath'), play: true);
     } catch (_) {}
   }
 
@@ -35,11 +34,10 @@ class TgUiSounds {
     if (_activeLoopAsset == assetRelativePath) return;
     _activeLoopAsset = assetRelativePath;
     try {
-      final player = _loopPlayer ??= AudioPlayer();
-      await player.stop();
-      await player.setReleaseMode(ReleaseMode.loop);
-      await player.setVolume(volume.clamp(0.0, 1.0));
-      await player.play(AssetSource(assetRelativePath));
+      final player = _loopPlayer ??= Player();
+      await player.setPlaylistMode(PlaylistMode.single);
+      await player.setVolume(volume.clamp(0.0, 1.0) * 100.0);
+      await player.open(Media('asset:///assets/$assetRelativePath'), play: true);
     } catch (_) {
       _activeLoopAsset = null;
     }

@@ -68,6 +68,10 @@ extension _MessagePageHeaderActions on _MessagePageState {
   }
 
   Future<void> _joinLiveRoom({String roomId = '', String? title}) async {
+    var resolvedRoomId = roomId.trim();
+    if (resolvedRoomId.isEmpty && _liveRooms.isNotEmpty) {
+      resolvedRoomId = _liveRooms.first.roomId;
+    }
     await openLiveCallPage(
       context: context,
       client: widget.client,
@@ -81,7 +85,7 @@ extension _MessagePageHeaderActions on _MessagePageState {
       selfName: widget.selfName,
       selfAvatar: widget.selfAvatar,
       chatAvatar: widget.peer.avatar,
-      initialRoomId: roomId,
+      initialRoomId: resolvedRoomId,
     );
     if (mounted && widget.peer.type == 2) {
       unawaited(_loadLiveRooms());

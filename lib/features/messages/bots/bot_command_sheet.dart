@@ -12,12 +12,18 @@ import 'bot_command.dart';
 Future<ChatBotCommand?> showBotCommands(
   BuildContext context,
   List<ChatBotCommand> commands,
-  String label,
-) {
+  String label, {
+  GlobalKey? anchorKey,
+}) {
   final navigator = Navigator.of(context);
   final root = navigator.overlay!.context.findRenderObject()! as RenderBox;
   final chat = context.findRenderObject()! as RenderBox;
   final bounds = chat.localToGlobal(Offset.zero, ancestor: root) & chat.size;
+  double? anchorTop;
+  final anchorBox = anchorKey?.currentContext?.findRenderObject();
+  if (anchorBox is RenderBox && anchorBox.hasSize && anchorBox.attached) {
+    anchorTop = anchorBox.localToGlobal(Offset.zero, ancestor: root).dy;
+  }
   final themes = InheritedTheme.capture(from: context, to: navigator.context);
   final reduce = MediaQuery.disableAnimationsOf(context);
   return navigator.push(
@@ -35,12 +41,13 @@ Future<ChatBotCommand?> showBotCommands(
             final height = constraints.maxHeight;
             final scale = media.textScaler;
             final rowHeight = math.max(38.0, scale.scale(16) * 1.25 + 16);
-            final bottom =
-                math.max(
-                  height - bounds.bottom,
-                  math.max(media.padding.bottom, media.viewInsets.bottom),
-                ) +
-                48;
+            final bottom = anchorTop != null
+                ? math.max(0.0, height - anchorTop)
+                : (math.max(
+                    height - bounds.bottom,
+                    math.max(media.padding.bottom, media.viewInsets.bottom),
+                  ) +
+                  48);
             final available = math.max(
               0.0,
               height - math.max(bounds.top, media.padding.top) - bottom,

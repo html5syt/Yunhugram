@@ -208,7 +208,26 @@ class _LiveCallPageState extends State<LiveCallPage> {
   final GlobalKey _stageCaptureKey = GlobalKey();
   Timer? _videoRecordTimer;
   bool _capturingVideoFrame = false;
+  bool _closingPage = false;
   String? _fullscreenParticipantId;
+
+  /// 仅关闭一次当前通话界面，避免挂断回调与状态变更重复弹出导致连带退出聊天页。
+  void _closeCallSurface() {
+    if (_closingPage || !mounted) return;
+    _closingPage = true;
+    if (widget.detachedWindow) {
+      widget.onWindowClosed?.call();
+      return;
+    }
+    if (widget.mobileSheet && widget.onMinimize != null) {
+      widget.onMinimize!();
+      return;
+    }
+    final route = ModalRoute.of(context);
+    if (route != null && route.isCurrent) {
+      Navigator.of(context).pop();
+    }
+  }
 
   double? _participantVideoAspect(LiveParticipant participant) {
     final track = participant.videoTrack;
@@ -289,11 +308,7 @@ class _LiveCallPageState extends State<LiveCallPage> {
       }
     }
     if (_ctrl.state == LiveConnectionState.ended && !_ctrl.kickedDuplicate) {
-      if (widget.detachedWindow) {
-        widget.onWindowClosed?.call();
-      } else {
-        Navigator.maybePop(context);
-      }
+      _closeCallSurface();
     }
   }
 
@@ -577,12 +592,7 @@ class _LiveCallPageState extends State<LiveCallPage> {
     );
     if (!ok || !mounted) return;
     await _ctrl.endCallForAll();
-    if (!mounted) return;
-    if (widget.detachedWindow) {
-      widget.onWindowClosed?.call();
-    } else {
-      Navigator.maybePop(context);
-    }
+    _closeCallSurface();
   }
 
   Future<void> _hangUpAndClose() async {
@@ -597,12 +607,7 @@ class _LiveCallPageState extends State<LiveCallPage> {
     } else {
       await _ctrl.hangUp();
     }
-    if (!mounted) return;
-    if (widget.detachedWindow) {
-      widget.onWindowClosed?.call();
-    } else {
-      Navigator.maybePop(context);
-    }
+    _closeCallSurface();
   }
 
   /// 房主挂断时弹出 Telegram 风格确认框，允许勾选「结束视频聊天」直接关闭房间。
