@@ -18,6 +18,7 @@ class ChatMediaViewer extends StatelessWidget {
     this.subtitle,
     this.photoMenu = false,
     this.controlsVisible = true,
+    this.immersive = false,
     this.onDownload,
     this.onBackdropTap,
     this.onClose,
@@ -30,6 +31,7 @@ class ChatMediaViewer extends StatelessWidget {
   final String? title, subtitle;
   final bool photoMenu;
   final bool controlsVisible;
+  final bool immersive;
   final VoidCallback? onDownload;
   final VoidCallback? onBackdropTap;
   final VoidCallback? onClose;
@@ -91,7 +93,7 @@ class ChatMediaViewer extends StatelessWidget {
                       onSecondaryTap: onBackdropTap,
                     ),
                   ),
-                SafeArea(child: fading(child, flight?.reveal)),
+                immersive ? Positioned.fill(child: fading(child, flight?.reveal)) : SafeArea(child: fading(child, flight?.reveal)),
                 if (desktop) ...[
                   PositionedDirectional(
                     top: 16,

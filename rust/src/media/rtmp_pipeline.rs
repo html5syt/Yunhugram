@@ -1,46 +1,35 @@
-//! 基于 FFmpeg 的高性能 RTMP 音视频硬件加速解码与平滑送帧管线。
-//! 将 RTMP 接收与解码彻底解耦：网络协程仅向有界通道投递 FLV 数据包，
-//! 独立后台线程驱动 FFmpeg 输出原生 BGRA 画面与 48kHz PCM 音频直达桥接层。
-use crate::{
-    media::ffmpeg::{
-        configure_background_command, pick_best_hwaccel, probe_ffmpeg_capabilities,
-        resolve_ffmpeg_path,
-    },
-    rtmp_bridge::RtmpBridgeSender,
-};
+//! 纯 Rust 零外部命令行的 RTMP 音视频解包、AAC/MP3 音频解码与硬件直通管线：
+//! - 视频：在 Rust 层直接将 FLV AVC（H.264）拆包为 Annex-B 码流并解析 SPS 宽高，经本机回环桥接直通
+//!   至各平台原生硬件解码器（Windows Media Foundation / Android MediaCodec / Apple VideoToolbox）；
+//! - 音频：使用内置精简 `symphonia` 纯 Rust 解码器实时解码 AAC / MP3 / PCM 为 48kHz 双声道 PCM 送往桥接层。
+use crate::rtmp_bridge::RtmpBridgeSender;
 use serde::{Deserialize, Serialize};
-use std::{
-    collections::VecDeque,
-    io::{Read, Write},
-    path::PathBuf,
-    process::{Child, Command, Stdio},
-    sync::{
-        Arc, Condvar, Mutex,
-        atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
-        mpsc::{self, SyncSender},
-    },
-    thread::{self, JoinHandle},
-    time::{Duration, Instant},
+use serde_json::{Value, json};
+use std::time::{Duration, Instant};
+use symphonia::core::{
+    audio::SampleBuffer,
+    codecs::{CODEC_TYPE_AAC, CODEC_TYPE_MP3, CodecParameters, Decoder, DecoderOptions},
+    formats::Packet,
 };
 
-/// RTMP 媒体管线性能与音频控制参数。
+const TARGET_AUDIO_RATE: u32 = 48_000;
+
+/// RTMP 媒体管线性能与音频控制参数（无外部命令行路径）。
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
 pub struct RtmpPerfConfig {
-    /// 硬件解码器选择："auto" | "none" | "d3d11va" | "cuda" | "qsv" | "dxva2" | "videotoolbox" | "vaapi"
+    /// 硬件解码器选择："auto" | "none" | "hardware"
     pub hwaccel: String,
     /// 解码线程数：0 表示自动，1..=16 指定具体线程数
     pub threads: u8,
-    /// 低延迟解码模式（开启时启用无缓冲与低延迟参数，关闭时允许解码器内部平滑缓冲）
+    /// 低延迟模式（默认开启，优先降低画面与伴音端到端延迟）
     pub low_latency: bool,
-    /// 平滑缓冲时长（毫秒，0 表示解码即送出，50..=1000 表示按帧间隔平滑缓冲防卡顿）
+    /// 平滑缓冲时长（毫秒，0..=1000）
     pub buffer_ms: u32,
     /// 最大输出帧率限制（0 表示跟随推流源帧率，否则限制在 15..=60）
     pub max_fps: u8,
-    /// 输出分辨率缩放预设："source"（不限制分辨率） | "1080p" | "720p"
+    /// 输出分辨率预设："source"（不限制分辨率） | "1080p" | "720p"
     pub scale_preset: String,
-    /// 自定义 FFmpeg 可执行路径（留空则自动查找）
-    pub ffmpeg_path: String,
     /// 推流时本地静音但仍向房间传输音频（避免 OBS 桌面音频捕获形成循环噪音）
     pub local_audio_mute: bool,
 }
@@ -54,20 +43,20 @@ impl Default for RtmpPerfConfig {
             buffer_ms: 0,
             max_fps: 0,
             scale_preset: "source".to_owned(),
-            ffmpeg_path: String::new(),
             local_audio_mute: true,
         }
     }
 }
 
 impl RtmpPerfConfig {
-    /// 将所有性能参数裁剪到合法范围，防止异常输入影响解码进程启动。
+    /// 将所有性能参数裁剪到合法范围。
     pub fn sanitize(&mut self) {
         let hw = self.hwaccel.trim().to_ascii_lowercase();
         self.hwaccel = match hw.as_str() {
             "" | "auto" => "auto".to_owned(),
             "none" | "off" | "software" => "none".to_owned(),
-            "d3d11va" | "cuda" | "qsv" | "dxva2" | "videotoolbox" | "vaapi" | "vdpau" => hw,
+            "hardware" | "d3d11va" | "cuda" | "qsv" | "dxva2" | "videotoolbox" | "mediacodec"
+            | "vaapi" => "auto".to_owned(),
             _ => "auto".to_owned(),
         };
         self.threads = self.threads.min(16);
@@ -81,762 +70,504 @@ impl RtmpPerfConfig {
             "720p" => "720p".to_owned(),
             _ => "source".to_owned(),
         };
-        self.ffmpeg_path = self.ffmpeg_path.trim().to_owned();
     }
 }
 
-struct FlvTag {
-    tag_type: u8,
-    timestamp_ms: u32,
-    payload: Vec<u8>,
+/// 返回当前内置媒体能力信息（不依赖任何外部命令行工具）。
+pub fn media_capabilities_json() -> Value {
+    let hw_name = if cfg!(target_os = "windows") {
+        "Media Foundation (D3D11/DXVA)"
+    } else if cfg!(target_os = "android") {
+        "Android MediaCodec"
+    } else if cfg!(target_os = "ios") || cfg!(target_os = "macos") {
+        "Apple VideoToolbox"
+    } else {
+        "VAAPI / Built-in"
+    };
+    json!({
+        "engine": "builtin-native",
+        "hwDecoder": hw_name,
+        "zeroCli": true,
+        "rtmpSupported": true,
+        "audioDecoders": ["aac", "mp3", "pcm"],
+    })
 }
 
-struct VideoWorker {
-    tx: SyncSender<FlvTag>,
-    stop: Arc<AtomicBool>,
-    out_w: u32,
-    out_h: u32,
-    hw_failed_zero_frames: Arc<AtomicBool>,
-    handles: Vec<JoinHandle<()>>,
-}
-
-impl VideoWorker {
-    fn shutdown(mut self) {
-        self.stop.store(true, Ordering::Relaxed);
-        drop(self.tx);
-        for h in self.handles.drain(..) {
-            let _ = h.join();
-        }
-    }
-}
-
-struct AudioWorker {
-    tx: SyncSender<FlvTag>,
-    stop: Arc<AtomicBool>,
-    handles: Vec<JoinHandle<()>>,
-}
-
-impl AudioWorker {
-    fn shutdown(mut self) {
-        self.stop.store(true, Ordering::Relaxed);
-        drop(self.tx);
-        for h in self.handles.drain(..) {
-            let _ = h.join();
-        }
-    }
-}
-
-#[derive(Default)]
-struct PreviewFrameSlot {
-    width: u32,
-    height: u32,
-    bgra: Vec<u8>,
-}
-
-/// 跨线程按需读取最新预览图的轻量句柄（未打开预览窗口时零开销）。
-#[derive(Clone)]
-pub struct RtmpPreviewHandle {
-    slot: Arc<Mutex<PreviewFrameSlot>>,
-    deadline_ms: Arc<AtomicU64>,
-}
+/// 轻量预览占位句柄（视频预览直接由原生解码画布/LiveKit 渲染，零额外转码开销）。
+#[derive(Clone, Default)]
+pub struct RtmpPreviewHandle;
 
 impl RtmpPreviewHandle {
     pub fn read_preview_image(&self) -> Vec<u8> {
-        let now_ms = monotonic_ms();
-        self.deadline_ms
-            .store(now_ms.saturating_add(2500), Ordering::Relaxed);
-        let Ok(slot) = self.slot.lock() else {
-            return Vec::new();
-        };
-        if slot.width == 0 || slot.height == 0 || slot.bgra.is_empty() {
-            return Vec::new();
-        }
-        encode_bgra_to_preview_bmp(&slot.bgra, slot.width, slot.height)
+        Vec::new()
     }
 }
 
-/// 单个推流会话对应的 FFmpeg 音视频解码管线。
-pub struct FfmpegRtmpPipeline {
+/// 纯 Rust RTMP 音视频解包与音频解码管线。
+pub struct NativeRtmpPipeline {
     chat_id: String,
-    config: RtmpPerfConfig,
-    ffmpeg_bin: Option<PathBuf>,
-    picked_hwaccel: Option<String>,
-    force_software: bool,
+    perf: RtmpPerfConfig,
     bridge_tx: Option<RtmpBridgeSender>,
-    meta_dims: Option<(u32, u32)>,
-    sps_dims: Option<(u32, u32)>,
-    video_seq_header: Option<Vec<u8>>,
-    audio_seq_header: Option<Vec<u8>>,
-    video_worker: Option<VideoWorker>,
-    audio_worker: Option<AudioWorker>,
-    preview_slot: Arc<Mutex<PreviewFrameSlot>>,
-    preview_deadline_ms: Arc<AtomicU64>,
-    audio_level_bits: Arc<AtomicU32>,
-    decoded_video_frames: Arc<AtomicU64>,
+    meta_w: u32,
+    meta_h: u32,
+    nal_length_size: usize,
+    sps_pps_annex_b: Vec<u8>,
+    last_video_sent: Option<Instant>,
+    audio_decoder: Option<Box<dyn Decoder>>,
+    audio_codec_id: u8,
+    audio_sample_rate: u32,
+    audio_channels: u8,
+    sample_buf: Option<SampleBuffer<i16>>,
+    pcm_accum: Vec<i16>,
+    preview_handle: RtmpPreviewHandle,
 }
 
-impl FfmpegRtmpPipeline {
+impl NativeRtmpPipeline {
     pub fn new(
         chat_id: String,
-        mut config: RtmpPerfConfig,
+        mut perf: RtmpPerfConfig,
         bridge_tx: Option<RtmpBridgeSender>,
     ) -> Self {
-        config.sanitize();
-        let custom = if config.ffmpeg_path.is_empty() {
-            None
-        } else {
-            Some(config.ffmpeg_path.as_str())
-        };
-        let caps = probe_ffmpeg_capabilities(custom);
-        let ffmpeg_bin = resolve_ffmpeg_path(custom);
-        let picked_hwaccel = pick_best_hwaccel(&config.hwaccel, &caps.hwaccels);
+        perf.sanitize();
         Self {
             chat_id,
-            config,
-            ffmpeg_bin,
-            picked_hwaccel,
-            force_software: false,
+            perf,
             bridge_tx,
-            meta_dims: None,
-            sps_dims: None,
-            video_seq_header: None,
-            audio_seq_header: None,
-            video_worker: None,
-            audio_worker: None,
-            preview_slot: Arc::new(Mutex::new(PreviewFrameSlot::default())),
-            preview_deadline_ms: Arc::new(AtomicU64::new(0)),
-            audio_level_bits: Arc::new(AtomicU32::new(0)),
-            decoded_video_frames: Arc::new(AtomicU64::new(0)),
-        }
-    }
-
-    pub fn set_metadata_dims(&mut self, w: u32, h: u32) {
-        if w >= 16 && h >= 16 {
-            self.meta_dims = Some((w, h));
+            meta_w: 0,
+            meta_h: 0,
+            nal_length_size: 4,
+            sps_pps_annex_b: Vec::new(),
+            last_video_sent: None,
+            audio_decoder: None,
+            audio_codec_id: 0,
+            audio_sample_rate: TARGET_AUDIO_RATE,
+            audio_channels: 2,
+            sample_buf: None,
+            pcm_accum: Vec::with_capacity(4096),
+            preview_handle: RtmpPreviewHandle,
         }
     }
 
     pub fn preview_handle(&self) -> RtmpPreviewHandle {
-        RtmpPreviewHandle {
-            slot: self.preview_slot.clone(),
-            deadline_ms: self.preview_deadline_ms.clone(),
+        self.preview_handle.clone()
+    }
+
+    pub fn set_metadata_dims(&mut self, w: u32, h: u32) {
+        if w > 0 && h > 0 {
+            self.meta_w = w;
+            self.meta_h = h;
         }
     }
 
-    /// 推入一条 FLV 视频数据包，异步交由 FFmpeg 解码并直出桥接层。
-    pub fn push_video_tag(&mut self, ts_ms: u32, payload: &[u8]) -> Option<(u32, u32)> {
-        if payload.len() < 2 {
+    /// 处理一条 FLV 视频标签（H.264 AVCC -> Annex-B 直通硬件解码器），返回已知画面宽高。
+    pub fn push_video_tag(&mut self, _timestamp_ms: u32, payload: &[u8]) -> Option<(u32, u32)> {
+        if payload.len() < 5 {
+            return self.current_dims();
+        }
+        let frame_type = (payload[0] >> 4) & 0x0f;
+        let codec_id = payload[0] & 0x0f;
+        if codec_id != 7 {
+            return self.current_dims();
+        }
+        let avc_packet_type = payload[1];
+        let body = &payload[5..];
+
+        if avc_packet_type == 0 {
+            if let Some((nal_len, sps_pps, dims)) = parse_avc_decoder_config(body) {
+                self.nal_length_size = nal_len;
+                self.sps_pps_annex_b = sps_pps;
+                if let Some((w, h)) = dims {
+                    self.meta_w = w;
+                    self.meta_h = h;
+                }
+            }
+            return self.current_dims();
+        }
+
+        if avc_packet_type != 1 || body.is_empty() {
+            return self.current_dims();
+        }
+
+        let keyframe = frame_type == 1;
+
+        // 按 max_fps 限制发送频率，仅跳过多余非关键帧以保持参考帧完整。
+        if !keyframe && self.perf.max_fps > 0 {
+            let min_gap = Duration::from_secs_f64(1.0 / (self.perf.max_fps as f64));
+            if let Some(prev) = self.last_video_sent
+                && prev.elapsed() < min_gap
+            {
+                return self.current_dims();
+            }
+        }
+
+        let mut annex_b = Vec::with_capacity(self.sps_pps_annex_b.len() + body.len() + 32);
+        if keyframe && !self.sps_pps_annex_b.is_empty() {
+            annex_b.extend_from_slice(&self.sps_pps_annex_b);
+        }
+        let nalu_count = append_avcc_to_annex_b(body, self.nal_length_size, &mut annex_b);
+        if nalu_count == 0 || annex_b.is_empty() {
+            return self.current_dims();
+        }
+
+        self.last_video_sent = Some(Instant::now());
+        if let Some(tx) = &self.bridge_tx {
+            let w = self.meta_w;
+            let h = self.meta_h;
+            tx.publish_h264(&self.chat_id, w, h, keyframe, &annex_b);
+        }
+        self.current_dims()
+    }
+
+    /// 处理一条 FLV 音频标签（AAC / MP3 / PCM -> 48kHz 双声道 PCM），返回 `(采样率, 声道数, 电平 0..1)`。
+    pub fn push_audio_tag(&mut self, timestamp_ms: u32, payload: &[u8]) -> (u32, u8, f32) {
+        if payload.is_empty() {
+            return (self.audio_sample_rate, self.audio_channels, 0.0);
+        }
+        let header = payload[0];
+        let sound_format = (header >> 4) & 0x0f;
+        let flv_rate = match (header >> 2) & 0x03 {
+            0 => 5512,
+            1 => 11025,
+            2 => 22050,
+            _ => 44100,
+        };
+        let flv_bits_16 = ((header >> 1) & 0x01) != 0;
+        let flv_channels: u8 = if (header & 0x01) != 0 { 2 } else { 1 };
+
+        match sound_format {
+            10 => {
+                // AAC
+                if payload.len() < 2 {
+                    return (self.audio_sample_rate, self.audio_channels, 0.0);
+                }
+                let aac_type = payload[1];
+                let data = &payload[2..];
+                if aac_type == 0 {
+                    if let Some((sr, ch)) = parse_aac_audio_specific_config(data) {
+                        self.audio_sample_rate = sr;
+                        self.audio_channels = ch;
+                    }
+                    self.init_aac_decoder(data);
+                    return (self.audio_sample_rate, self.audio_channels, 0.0);
+                }
+                if aac_type == 1 && !data.is_empty() {
+                    return self.decode_symphonia_packet(timestamp_ms, data);
+                }
+            }
+            2 => {
+                // MP3
+                let data = &payload[1..];
+                if data.is_empty() {
+                    return (self.audio_sample_rate, self.audio_channels, 0.0);
+                }
+                if self.audio_codec_id != 2 || self.audio_decoder.is_none() {
+                    self.init_mp3_decoder(flv_rate, flv_channels);
+                }
+                return self.decode_symphonia_packet(timestamp_ms, data);
+            }
+            0 | 3 => {
+                // Linear PCM（0: 平台字节序, 3: 小端）
+                let data = &payload[1..];
+                if data.is_empty() {
+                    return (flv_rate, flv_channels, 0.0);
+                }
+                self.audio_sample_rate = flv_rate;
+                self.audio_channels = flv_channels;
+                let samples = decode_raw_pcm(data, flv_bits_16);
+                let stereo_48k = resample_to_48k_stereo(&samples, flv_rate, flv_channels as usize);
+                let level = compute_rms_level(&stereo_48k);
+                self.emit_pcm_48k(&stereo_48k);
+                return (flv_rate, flv_channels, level);
+            }
+            _ => {}
+        }
+        (self.audio_sample_rate, self.audio_channels, 0.0)
+    }
+
+    fn current_dims(&self) -> Option<(u32, u32)> {
+        if self.meta_w > 0 && self.meta_h > 0 {
+            Some((self.meta_w, self.meta_h))
+        } else {
+            None
+        }
+    }
+
+    fn init_aac_decoder(&mut self, asc: &[u8]) {
+        let mut params = CodecParameters::new();
+        params
+            .for_codec(CODEC_TYPE_AAC)
+            .with_sample_rate(self.audio_sample_rate)
+            .with_extra_data(asc.to_vec().into_boxed_slice());
+        if let Ok(dec) = symphonia::default::get_codecs().make(&params, &DecoderOptions::default())
+        {
+            self.audio_decoder = Some(dec);
+            self.audio_codec_id = 10;
+            self.sample_buf = None;
+        }
+    }
+
+    fn init_mp3_decoder(&mut self, sample_rate: u32, channels: u8) {
+        self.audio_sample_rate = sample_rate;
+        self.audio_channels = channels;
+        let mut params = CodecParameters::new();
+        params
+            .for_codec(CODEC_TYPE_MP3)
+            .with_sample_rate(sample_rate);
+        if let Ok(dec) = symphonia::default::get_codecs().make(&params, &DecoderOptions::default())
+        {
+            self.audio_decoder = Some(dec);
+            self.audio_codec_id = 2;
+            self.sample_buf = None;
+        }
+    }
+
+    fn decode_symphonia_packet(&mut self, timestamp_ms: u32, data: &[u8]) -> (u32, u8, f32) {
+        let Some(dec) = self.audio_decoder.as_mut() else {
+            return (self.audio_sample_rate, self.audio_channels, 0.0);
+        };
+        let pkt = Packet::new_from_slice(0, timestamp_ms as u64, 0, data);
+        let Ok(decoded) = dec.decode(&pkt) else {
+            return (self.audio_sample_rate, self.audio_channels, 0.0);
+        };
+        let spec = *decoded.spec();
+        let frames = decoded.frames();
+        if frames == 0 {
+            return (self.audio_sample_rate, self.audio_channels, 0.0);
+        }
+        let channels = spec.channels.count().max(1);
+        let rate = spec.rate.max(8000);
+        self.audio_sample_rate = rate;
+        self.audio_channels = channels.min(2) as u8;
+
+        let need_new = self
+            .sample_buf
+            .as_ref()
+            .is_none_or(|b| b.capacity() < frames * channels);
+        if need_new {
+            self.sample_buf = Some(SampleBuffer::<i16>::new(frames as u64, spec));
+        }
+        let buf = self.sample_buf.as_mut().unwrap();
+        buf.copy_interleaved_ref(decoded);
+        let stereo_48k = resample_to_48k_stereo(buf.samples(), rate, channels);
+        let level = compute_rms_level(&stereo_48k);
+        self.emit_pcm_48k(&stereo_48k);
+        (rate, self.audio_channels, level)
+    }
+
+    fn emit_pcm_48k(&mut self, samples: &[i16]) {
+        if samples.is_empty() {
+            return;
+        }
+        self.pcm_accum.extend_from_slice(samples);
+        // 每次发送 20ms（48000 * 0.02 * 2 = 1920 样本）平滑送达桥接层。
+        const CHUNK_SAMPLES: usize = 1920;
+        while self.pcm_accum.len() >= CHUNK_SAMPLES {
+            let chunk: Vec<i16> = self.pcm_accum.drain(..CHUNK_SAMPLES).collect();
+            if let Some(tx) = &self.bridge_tx {
+                tx.publish_audio(&self.chat_id, TARGET_AUDIO_RATE, 2, &chunk);
+            }
+        }
+    }
+}
+
+/// 解析 FLV `AVCDecoderConfigurationRecord`，提取 NALU 长度字节数、Annex-B SPS+PPS 与画面宽高。
+pub type AvcDecoderConfig = (usize, Vec<u8>, Option<(u32, u32)>);
+
+pub fn parse_avc_decoder_config(data: &[u8]) -> Option<AvcDecoderConfig> {
+    if data.len() < 7 || data[0] != 1 {
+        return None;
+    }
+    let nal_length_size = ((data[4] & 0x03) as usize) + 1;
+    let num_sps = (data[5] & 0x1f) as usize;
+    let mut pos = 6usize;
+    let mut out = Vec::new();
+    let mut dims = None;
+
+    for _ in 0..num_sps {
+        if pos + 2 > data.len() {
             return None;
         }
-        let codec_id = payload[0] & 0x0f;
-        let is_avc_seq = codec_id == 7 && payload.len() >= 5 && payload[1] == 0;
-        if is_avc_seq {
-            self.video_seq_header = Some(payload.to_vec());
-            if let Some(dims) = parse_avcc_dimensions(payload) {
-                self.sps_dims = Some(dims);
-            }
-            let (out_w, out_h) = self.target_output_dims();
-            let need_respawn = self
-                .video_worker
-                .as_ref()
-                .is_none_or(|w| w.out_w != out_w || w.out_h != out_h);
-            if need_respawn {
-                self.spawn_video_worker(out_w, out_h);
-            } else if let Some(w) = &self.video_worker {
-                let _ = w.tx.send(FlvTag {
-                    tag_type: 9,
-                    timestamp_ms: ts_ms,
-                    payload: payload.to_vec(),
-                });
-            }
-            return self.video_worker.as_ref().map(|w| (w.out_w, w.out_h));
+        let len = u16::from_be_bytes([data[pos], data[pos + 1]]) as usize;
+        pos += 2;
+        if pos + len > data.len() {
+            return None;
         }
-
-        // 若硬件解码启动后零帧退出，自动回退一次软件解码，避免黑屏。
-        if !self.force_software
-            && self
-                .video_worker
-                .as_ref()
-                .is_some_and(|w| w.hw_failed_zero_frames.load(Ordering::Relaxed))
-        {
-            self.force_software = true;
-            let (out_w, out_h) = self.target_output_dims();
-            self.spawn_video_worker(out_w, out_h);
+        let sps = &data[pos..pos + len];
+        if dims.is_none() {
+            dims = parse_h264_sps_dimensions(sps);
         }
-
-        if self.video_worker.is_none() {
-            let (out_w, out_h) = self.target_output_dims();
-            self.spawn_video_worker(out_w, out_h);
-        }
-
-        if let Some(w) = &self.video_worker {
-            let _ = w.tx.try_send(FlvTag {
-                tag_type: 9,
-                timestamp_ms: ts_ms,
-                payload: payload.to_vec(),
-            });
-            return Some((w.out_w, w.out_h));
-        }
-        None
+        out.extend_from_slice(&[0, 0, 0, 1]);
+        out.extend_from_slice(sps);
+        pos += len;
     }
 
-    /// 推入一条 FLV 音频数据包，异步交由 FFmpeg 解码为 48kHz 双声道 PCM 直出桥接层。
-    pub fn push_audio_tag(&mut self, ts_ms: u32, payload: &[u8]) -> (u32, u8, f32) {
-        if payload.is_empty() {
-            return (48000, 2, 0.0);
-        }
-        let sound_fmt = payload[0] >> 4;
-        let is_aac_seq = sound_fmt == 10 && payload.len() >= 2 && payload[1] == 0;
-        if is_aac_seq {
-            self.audio_seq_header = Some(payload.to_vec());
-        }
-        if self.audio_worker.is_none() {
-            self.spawn_audio_worker();
-        }
-        if let Some(w) = &self.audio_worker {
-            let tag = FlvTag {
-                tag_type: 8,
-                timestamp_ms: ts_ms,
-                payload: payload.to_vec(),
-            };
-            if is_aac_seq {
-                let _ = w.tx.send(tag);
-            } else {
-                let _ = w.tx.try_send(tag);
+    if pos < data.len() {
+        let num_pps = data[pos] as usize;
+        pos += 1;
+        for _ in 0..num_pps {
+            if pos + 2 > data.len() {
+                break;
             }
+            let len = u16::from_be_bytes([data[pos], data[pos + 1]]) as usize;
+            pos += 2;
+            if pos + len > data.len() {
+                break;
+            }
+            out.extend_from_slice(&[0, 0, 0, 1]);
+            out.extend_from_slice(&data[pos..pos + len]);
+            pos += len;
         }
-        let level = f32::from_bits(self.audio_level_bits.load(Ordering::Relaxed));
-        (48000, 2, level)
     }
-
-    fn target_output_dims(&self) -> (u32, u32) {
-        let (sw, sh) = self.sps_dims.or(self.meta_dims).unwrap_or((1280, 720));
-        compute_output_dims(sw, sh, &self.config.scale_preset)
-    }
-
-    fn spawn_video_worker(&mut self, out_w: u32, out_h: u32) {
-        if let Some(old) = self.video_worker.take() {
-            old.shutdown();
-        }
-        let Some(ffmpeg) = self.ffmpeg_bin.clone() else {
-            return;
-        };
-        let hw = if self.force_software {
-            None
-        } else {
-            self.picked_hwaccel.clone()
-        };
-
-        let mut cmd = Command::new(&ffmpeg);
-        configure_background_command(&mut cmd);
-        cmd.args(["-hide_banner", "-loglevel", "error"]);
-        if self.config.low_latency {
-            cmd.args([
-                "-fflags",
-                "discardcorrupt",
-                "-flags",
-                "low_delay",
-                "-probesize",
-                "32768",
-                "-analyzeduration",
-                "50000",
-            ]);
-        }
-        if self.config.threads > 0 {
-            cmd.args(["-threads", &self.config.threads.to_string()]);
-        }
-        if let Some(ref accel) = hw {
-            cmd.args(["-hwaccel", accel]);
-        }
-        cmd.args(["-f", "flv", "-i", "pipe:0", "-an", "-sn", "-dn"]);
-
-        let mut filters = Vec::new();
-        if self.config.max_fps > 0 {
-            filters.push(format!("fps={}", self.config.max_fps));
-        }
-        filters.push(format!("scale={out_w}:{out_h}:flags=fast_bilinear"));
-        cmd.args(["-vf", &filters.join(",")]);
-        cmd.args([
-            "-fps_mode",
-            "passthrough",
-            "-flush_packets",
-            "1",
-            "-f",
-            "rawvideo",
-            "-pix_fmt",
-            "bgra",
-            "pipe:1",
-        ]);
-        cmd.stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null());
-
-        let Ok(mut child) = cmd.spawn() else {
-            return;
-        };
-        let Some(mut stdin) = child.stdin.take() else {
-            let _ = child.kill();
-            return;
-        };
-        let Some(mut stdout) = child.stdout.take() else {
-            let _ = child.kill();
-            return;
-        };
-
-        let (tx, rx) = mpsc::sync_channel::<FlvTag>(64);
-        let stop = Arc::new(AtomicBool::new(false));
-        let hw_failed_zero = Arc::new(AtomicBool::new(false));
-        let seq_header = self.video_seq_header.clone();
-        let stop_w = stop.clone();
-
-        // 写入线程：向 FFmpeg stdin 持续写入标准 FLV 封装流。
-        let child_arc: Arc<Mutex<Option<Child>>> = Arc::new(Mutex::new(Some(child)));
-        let child_for_writer = child_arc.clone();
-        let writer_handle = thread::spawn(move || {
-            let header = build_flv_header(true, false);
-            if stdin.write_all(&header).is_err() {
-                return;
-            }
-            if let Some(seq) = seq_header
-                && write_flv_tag(&mut stdin, 9, 0, &seq).is_err()
-            {
-                return;
-            }
-            while !stop_w.load(Ordering::Relaxed) {
-                match rx.recv() {
-                    Ok(tag) => {
-                        if write_flv_tag(&mut stdin, tag.tag_type, tag.timestamp_ms, &tag.payload)
-                            .is_err()
-                        {
-                            break;
-                        }
-                    }
-                    Err(_) => break,
-                }
-            }
-            drop(stdin);
-            if let Ok(mut guard) = child_for_writer.lock()
-                && let Some(mut c) = guard.take()
-            {
-                let _ = c.kill();
-                let _ = c.wait();
-            }
-        });
-
-        let frame_bytes = (out_w as usize) * (out_h as usize) * 4;
-        let chat_id = self.chat_id.clone();
-        let bridge_tx = self.bridge_tx.clone();
-        let preview_slot = self.preview_slot.clone();
-        let preview_deadline = self.preview_deadline_ms.clone();
-        let decoded_counter = self.decoded_video_frames.clone();
-        let stop_r = stop.clone();
-        let hw_used = hw.is_some();
-        let hw_failed_r = hw_failed_zero.clone();
-        let buffer_ms = self.config.buffer_ms;
-
-        // 当用户配置了平滑缓冲时长时，用独立定时队列按帧送出以抑制网络抖动卡顿。
-        let mut handles = vec![writer_handle];
-        let jitter_queue = if buffer_ms > 0 {
-            let q = Arc::new((
-                Mutex::new(VecDeque::<(Instant, Vec<u8>)>::with_capacity(32)),
-                Condvar::new(),
-            ));
-            let q_pacer = q.clone();
-            let stop_p = stop.clone();
-            let bridge_p = bridge_tx.clone();
-            let chat_p = chat_id.clone();
-            let pacer_handle = thread::spawn(move || {
-                let (lock, cvar) = &*q_pacer;
-                loop {
-                    let mut guard = match lock.lock() {
-                        Ok(g) => g,
-                        Err(_) => break,
-                    };
-                    while guard.is_empty() && !stop_p.load(Ordering::Relaxed) {
-                        guard = match cvar.wait_timeout(guard, Duration::from_millis(50)) {
-                            Ok((g, _)) => g,
-                            Err(_) => return,
-                        };
-                    }
-                    if stop_p.load(Ordering::Relaxed) && guard.is_empty() {
-                        break;
-                    }
-                    if let Some((due, _)) = guard.front() {
-                        let now = Instant::now();
-                        if *due > now {
-                            let wait = due.saturating_duration_since(now);
-                            let _ = cvar.wait_timeout(guard, wait);
-                            continue;
-                        }
-                    }
-                    if let Some((_, frame)) = guard.pop_front() {
-                        drop(guard);
-                        if let Some(ref btx) = bridge_p {
-                            btx.publish_video(&chat_p, out_w, out_h, &frame);
-                        }
-                    }
-                }
-            });
-            handles.push(pacer_handle);
-            Some(q)
-        } else {
-            None
-        };
-
-        // 读取线程：从 FFmpeg stdout 零拷贝整帧读取 BGRA 画面。
-        let reader_handle = thread::spawn(move || {
-            let mut local_frames = 0u64;
-            let mut buf = vec![0u8; frame_bytes];
-            while !stop_r.load(Ordering::Relaxed) {
-                if stdout.read_exact(&mut buf).is_err() {
-                    break;
-                }
-                local_frames += 1;
-                decoded_counter.fetch_add(1, Ordering::Relaxed);
-
-                let now_ms = monotonic_ms();
-                if (local_frames == 1 || now_ms <= preview_deadline.load(Ordering::Relaxed))
-                    && let Ok(mut slot) = preview_slot.lock()
-                {
-                    slot.width = out_w;
-                    slot.height = out_h;
-                    slot.bgra.clear();
-                    slot.bgra.extend_from_slice(&buf);
-                }
-
-                if let Some(ref q) = jitter_queue {
-                    let (lock, cvar) = &**q;
-                    if let Ok(mut guard) = lock.lock() {
-                        while guard.len() >= 30 {
-                            guard.pop_front();
-                        }
-                        guard.push_back((
-                            Instant::now() + Duration::from_millis(buffer_ms as u64),
-                            buf.clone(),
-                        ));
-                        cvar.notify_one();
-                    }
-                } else if let Some(ref btx) = bridge_tx {
-                    btx.publish_video(&chat_id, out_w, out_h, &buf);
-                }
-            }
-            if hw_used && local_frames == 0 && !stop_r.load(Ordering::Relaxed) {
-                hw_failed_r.store(true, Ordering::Relaxed);
-            }
-            if let Some(ref q) = jitter_queue {
-                q.1.notify_all();
-            }
-        });
-        handles.push(reader_handle);
-
-        self.video_worker = Some(VideoWorker {
-            tx,
-            stop,
-            out_w,
-            out_h,
-            hw_failed_zero_frames: hw_failed_zero,
-            handles,
-        });
-    }
-
-    fn spawn_audio_worker(&mut self) {
-        if let Some(old) = self.audio_worker.take() {
-            old.shutdown();
-        }
-        let Some(ffmpeg) = self.ffmpeg_bin.clone() else {
-            return;
-        };
-
-        let mut cmd = Command::new(&ffmpeg);
-        configure_background_command(&mut cmd);
-        cmd.args([
-            "-hide_banner",
-            "-loglevel",
-            "error",
-            "-fflags",
-            "discardcorrupt",
-            "-probesize",
-            "16384",
-            "-analyzeduration",
-            "50000",
-            "-f",
-            "flv",
-            "-i",
-            "pipe:0",
-            "-vn",
-            "-sn",
-            "-dn",
-            "-f",
-            "s16le",
-            "-ar",
-            "48000",
-            "-ac",
-            "2",
-            "-flush_packets",
-            "1",
-            "pipe:1",
-        ]);
-        cmd.stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null());
-
-        let Ok(mut child) = cmd.spawn() else {
-            return;
-        };
-        let Some(mut stdin) = child.stdin.take() else {
-            let _ = child.kill();
-            return;
-        };
-        let Some(mut stdout) = child.stdout.take() else {
-            let _ = child.kill();
-            return;
-        };
-
-        let (tx, rx) = mpsc::sync_channel::<FlvTag>(128);
-        let stop = Arc::new(AtomicBool::new(false));
-        let seq_header = self.audio_seq_header.clone();
-        let stop_w = stop.clone();
-
-        let child_arc: Arc<Mutex<Option<Child>>> = Arc::new(Mutex::new(Some(child)));
-        let child_for_writer = child_arc.clone();
-        let writer_handle = thread::spawn(move || {
-            let header = build_flv_header(false, true);
-            if stdin.write_all(&header).is_err() {
-                return;
-            }
-            if let Some(seq) = seq_header
-                && write_flv_tag(&mut stdin, 8, 0, &seq).is_err()
-            {
-                return;
-            }
-            while !stop_w.load(Ordering::Relaxed) {
-                match rx.recv() {
-                    Ok(tag) => {
-                        if write_flv_tag(&mut stdin, tag.tag_type, tag.timestamp_ms, &tag.payload)
-                            .is_err()
-                        {
-                            break;
-                        }
-                    }
-                    Err(_) => break,
-                }
-            }
-            drop(stdin);
-            if let Ok(mut guard) = child_for_writer.lock()
-                && let Some(mut c) = guard.take()
-            {
-                let _ = c.kill();
-                let _ = c.wait();
-            }
-        });
-
-        let chat_id = self.chat_id.clone();
-        let bridge_tx = self.bridge_tx.clone();
-        let level_bits = self.audio_level_bits.clone();
-        let stop_r = stop.clone();
-
-        // 每次读取 20ms（960 帧 * 2 声道 * 2 字节 = 3840 字节）并计算实时音量。
-        let reader_handle = thread::spawn(move || {
-            let mut raw = [0u8; 3840];
-            let mut pcm = vec![0i16; 1920];
-            while !stop_r.load(Ordering::Relaxed) {
-                if stdout.read_exact(&mut raw).is_err() {
-                    break;
-                }
-                let mut sum_sq = 0f64;
-                for (i, chunk) in raw.as_chunks::<2>().0.iter().enumerate() {
-                    let s = i16::from_le_bytes([chunk[0], chunk[1]]);
-                    pcm[i] = s;
-                    let norm = (s as f64) / 32768.0;
-                    sum_sq += norm * norm;
-                }
-                let rms = ((sum_sq / pcm.len() as f64).sqrt() as f32).clamp(0.0, 1.0);
-                level_bits.store(rms.to_bits(), Ordering::Relaxed);
-                if let Some(ref btx) = bridge_tx {
-                    btx.publish_audio(&chat_id, 48000, 2, &pcm);
-                }
-            }
-        });
-
-        self.audio_worker = Some(AudioWorker {
-            tx,
-            stop,
-            handles: vec![writer_handle, reader_handle],
-        });
-    }
+    Some((nal_length_size, out, dims))
 }
 
-impl Drop for FfmpegRtmpPipeline {
-    fn drop(&mut self) {
-        if let Some(w) = self.video_worker.take() {
-            w.shutdown();
+/// 将 AVCC 长度前缀格式转换为 Annex-B 起始码格式（`00 00 00 01`）。
+pub fn append_avcc_to_annex_b(body: &[u8], nal_length_size: usize, out: &mut Vec<u8>) -> usize {
+    let len_bytes = nal_length_size.clamp(1, 4);
+    let mut pos = 0usize;
+    let mut count = 0usize;
+    while pos + len_bytes <= body.len() {
+        let mut nalu_len = 0usize;
+        for b in &body[pos..pos + len_bytes] {
+            nalu_len = (nalu_len << 8) | (*b as usize);
         }
-        if let Some(w) = self.audio_worker.take() {
-            w.shutdown();
+        pos += len_bytes;
+        if nalu_len == 0 || pos + nalu_len > body.len() {
+            break;
         }
+        out.extend_from_slice(&[0, 0, 0, 1]);
+        out.extend_from_slice(&body[pos..pos + nalu_len]);
+        pos += nalu_len;
+        count += 1;
     }
+    count
 }
 
-fn build_flv_header(has_video: bool, has_audio: bool) -> [u8; 13] {
-    let flags = (if has_video { 0x01 } else { 0 }) | (if has_audio { 0x04 } else { 0 });
-    [
-        b'F', b'L', b'V', 1, flags, 0, 0, 0, 9, // header size = 9
-        0, 0, 0, 0, // PreviousTagSize0 = 0
-    ]
-}
-
-fn write_flv_tag<W: Write>(
-    w: &mut W,
-    tag_type: u8,
-    ts_ms: u32,
-    payload: &[u8],
-) -> std::io::Result<()> {
-    let len = payload.len();
-    let mut hdr = [0u8; 11];
-    hdr[0] = tag_type;
-    hdr[1] = ((len >> 16) & 0xff) as u8;
-    hdr[2] = ((len >> 8) & 0xff) as u8;
-    hdr[3] = (len & 0xff) as u8;
-    hdr[4] = ((ts_ms >> 16) & 0xff) as u8;
-    hdr[5] = ((ts_ms >> 8) & 0xff) as u8;
-    hdr[6] = (ts_ms & 0xff) as u8;
-    hdr[7] = ((ts_ms >> 24) & 0xff) as u8;
-    w.write_all(&hdr)?;
-    w.write_all(payload)?;
-    let prev = (11 + len) as u32;
-    w.write_all(&prev.to_be_bytes())?;
-    w.flush()
-}
-
-/// 根据用户选择的缩放预设计算偶数对齐的输出分辨率。
-pub fn compute_output_dims(src_w: u32, src_h: u32, preset: &str) -> (u32, u32) {
-    let sw = src_w.max(16);
-    let sh = src_h.max(16);
-    let (max_long, max_short) = match preset {
-        "1080p" => (1920u32, 1080u32),
-        "720p" => (1280u32, 720u32),
-        _ => return ((sw & !1).max(2), (sh & !1).max(2)),
+/// 解析 AAC `AudioSpecificConfig` 得到采样率与声道数。
+pub fn parse_aac_audio_specific_config(asc: &[u8]) -> Option<(u32, u8)> {
+    if asc.len() < 2 {
+        return None;
+    }
+    let sr_index = ((asc[0] & 0x07) << 1) | ((asc[1] >> 7) & 0x01);
+    const RATES: [u32; 13] = [
+        96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350,
+    ];
+    let sample_rate = *RATES.get(sr_index as usize)?;
+    let ch_cfg = (asc[1] >> 3) & 0x0f;
+    let channels = match ch_cfg {
+        1 => 1,
+        2 => 2,
+        3..=6 => 2,
+        _ => 2,
     };
-    let (limit_w, limit_h) = if sw >= sh {
-        (max_long, max_short)
+    Some((sample_rate, channels))
+}
+
+fn decode_raw_pcm(data: &[u8], bits_16: bool) -> Vec<i16> {
+    if bits_16 {
+        data.as_chunks::<2>()
+            .0
+            .iter()
+            .map(|&c| i16::from_le_bytes(c))
+            .collect()
     } else {
-        (max_short, max_long)
-    };
-    if sw <= limit_w && sh <= limit_h {
-        return ((sw & !1).max(2), (sh & !1).max(2));
+        data.iter().map(|&b| ((b as i16) - 128) * 256).collect()
     }
-    let scale = (limit_w as f64 / sw as f64).min(limit_h as f64 / sh as f64);
-    let ow = ((sw as f64 * scale).round() as u32 & !1).max(2);
-    let oh = ((sh as f64 * scale).round() as u32 & !1).max(2);
-    (ow, oh)
 }
 
-/// 将 BGRA 画面缩小至最大宽度 320px 并封装为标准 24 位 BMP（无需第三方编码库）。
-pub fn encode_bgra_to_preview_bmp(bgra: &[u8], w: u32, h: u32) -> Vec<u8> {
-    if w == 0 || h == 0 || bgra.len() < (w as usize) * (h as usize) * 4 {
+fn resample_to_48k_stereo(samples: &[i16], src_rate: u32, src_channels: usize) -> Vec<i16> {
+    let ch = src_channels.max(1);
+    let src_frames = samples.len() / ch;
+    if src_frames == 0 {
         return Vec::new();
     }
-    let max_w = 320u32;
-    let (dw, dh) = if w > max_w {
-        let nh = ((h as u64 * max_w as u64) / w as u64).max(2) as u32;
-        (max_w, nh)
-    } else {
-        (w, h)
-    };
-    let row_bytes = (dw as usize) * 3;
-    let row_stride = (row_bytes + 3) & !3;
-    let pixel_bytes = row_stride * (dh as usize);
-    let file_size = 54 + pixel_bytes;
-
-    let mut out = vec![0u8; file_size];
-    out[0] = b'B';
-    out[1] = b'M';
-    out[2..6].copy_from_slice(&(file_size as u32).to_le_bytes());
-    out[10..14].copy_from_slice(&54u32.to_le_bytes());
-    out[14..18].copy_from_slice(&40u32.to_le_bytes());
-    out[18..22].copy_from_slice(&(dw as i32).to_le_bytes());
-    out[22..26].copy_from_slice(&(dh as i32).to_le_bytes());
-    out[26..28].copy_from_slice(&1u16.to_le_bytes());
-    out[28..30].copy_from_slice(&24u16.to_le_bytes());
-    out[34..38].copy_from_slice(&(pixel_bytes as u32).to_le_bytes());
-
-    let sw = w as usize;
-    let sh = h as usize;
-    for y in 0..(dh as usize) {
-        let sy = (y * sh) / (dh as usize);
-        let dst_row = 54 + ((dh as usize) - 1 - y) * row_stride;
-        for x in 0..(dw as usize) {
-            let sx = (x * sw) / (dw as usize);
-            let si = (sy * sw + sx) * 4;
-            let di = dst_row + x * 3;
-            out[di] = bgra[si];
-            out[di + 1] = bgra[si + 1];
-            out[di + 2] = bgra[si + 2];
-        }
+    if src_rate == TARGET_AUDIO_RATE && ch == 2 {
+        return samples[..src_frames * 2].to_vec();
+    }
+    let dst_frames =
+        ((src_frames as u64) * (TARGET_AUDIO_RATE as u64) / (src_rate as u64)).max(1) as usize;
+    let mut out = Vec::with_capacity(dst_frames * 2);
+    let step = (src_frames as f64) / (dst_frames as f64);
+    for i in 0..dst_frames {
+        let pos = (i as f64) * step;
+        let idx = (pos as usize).min(src_frames - 1);
+        let next = (idx + 1).min(src_frames - 1);
+        let frac = pos - (idx as f64);
+        let l0 = samples[idx * ch] as f64;
+        let l1 = samples[next * ch] as f64;
+        let r0 = if ch >= 2 {
+            samples[idx * ch + 1] as f64
+        } else {
+            l0
+        };
+        let r1 = if ch >= 2 {
+            samples[next * ch + 1] as f64
+        } else {
+            l1
+        };
+        let l = (l0 * (1.0 - frac) + l1 * frac)
+            .round()
+            .clamp(i16::MIN as f64, i16::MAX as f64) as i16;
+        let r = (r0 * (1.0 - frac) + r1 * frac)
+            .round()
+            .clamp(i16::MIN as f64, i16::MAX as f64) as i16;
+        out.push(l);
+        out.push(r);
     }
     out
 }
 
-/// 从 FLV AVC Sequence Header（avcC）中的首条 SPS 解析真实画面宽高。
-pub fn parse_avcc_dimensions(flv_payload: &[u8]) -> Option<(u32, u32)> {
-    if flv_payload.len() < 13 || (flv_payload[0] & 0x0f) != 7 || flv_payload[1] != 0 {
-        return None;
+fn compute_rms_level(pcm: &[i16]) -> f32 {
+    if pcm.is_empty() {
+        return 0.0;
     }
-    let avcc = &flv_payload[5..];
-    if avcc.len() < 8 {
-        return None;
-    }
-    let num_sps = avcc[5] & 0x1f;
-    if num_sps == 0 {
-        return None;
-    }
-    let sps_len = u16::from_be_bytes([avcc[6], avcc[7]]) as usize;
-    if sps_len < 4 || avcc.len() < 8 + sps_len {
-        return None;
-    }
-    let sps_nal = &avcc[8..8 + sps_len];
-    parse_h264_sps_dimensions(sps_nal)
+    let sum_sq: f64 = pcm.iter().map(|&s| (s as f64) * (s as f64)).sum();
+    let rms = (sum_sq / (pcm.len() as f64)).sqrt() / 32768.0;
+    (rms * 3.0).clamp(0.0, 1.0) as f32
 }
 
-fn parse_h264_sps_dimensions(nal: &[u8]) -> Option<(u32, u32)> {
-    if nal.len() < 4 || (nal[0] & 0x1f) != 7 {
+/// 精简 H.264 SPS 比特流解析器，用于直接提取推流分辨率（无需依赖外部解析器）。
+pub fn parse_h264_sps_dimensions(sps_nalu: &[u8]) -> Option<(u32, u32)> {
+    if sps_nalu.len() < 4 || (sps_nalu[0] & 0x1f) != 7 {
         return None;
     }
     // 去除防竞争字节 0x00 0x00 0x03 -> 0x00 0x00
-    let mut rbsp = Vec::with_capacity(nal.len());
-    let mut i = 1;
-    let mut zeros = 0u8;
-    while i < nal.len() {
-        let b = nal[i];
-        if zeros == 2 && b == 0x03 {
-            zeros = 0;
+    let mut rbsp = Vec::with_capacity(sps_nalu.len());
+    let mut i = 1usize;
+    while i < sps_nalu.len() {
+        if i + 2 < sps_nalu.len()
+            && sps_nalu[i] == 0
+            && sps_nalu[i + 1] == 0
+            && sps_nalu[i + 2] == 3
+        {
+            rbsp.push(0);
+            rbsp.push(0);
+            i += 3;
+        } else {
+            rbsp.push(sps_nalu[i]);
             i += 1;
-            continue;
         }
-        rbsp.push(b);
-        zeros = if b == 0 { zeros.saturating_add(1) } else { 0 };
-        i += 1;
     }
     let mut br = BitReader::new(&rbsp);
     let profile_idc = br.read_bits(8)?;
-    let _constraints = br.read_bits(8)?;
+    let _constraint = br.read_bits(8)?;
     let _level_idc = br.read_bits(8)?;
     let _sps_id = br.read_ue()?;
 
     let mut chroma_format_idc = 1u32;
+    let mut separate_colour_plane = false;
     if matches!(
         profile_idc,
-        100 | 110 | 122 | 244 | 44 | 83 | 86 | 118 | 128 | 138 | 139 | 134
+        100 | 110 | 122 | 244 | 44 | 83 | 86 | 118 | 128 | 138 | 139 | 134 | 135
     ) {
         chroma_format_idc = br.read_ue()?;
         if chroma_format_idc == 3 {
-            let _separate_colour_plane = br.read_bit()?;
+            separate_colour_plane = br.read_bit()? != 0;
         }
         let _bit_depth_luma = br.read_ue()?;
         let _bit_depth_chroma = br.read_ue()?;
         let _qpprime = br.read_bit()?;
-        let scaling_present = br.read_bit()?;
-        if scaling_present != 0 {
+        if br.read_bit()? != 0 {
             let count = if chroma_format_idc != 3 { 8 } else { 12 };
             for idx in 0..count {
                 if br.read_bit()? != 0 {
@@ -848,11 +579,9 @@ fn parse_h264_sps_dimensions(nal: &[u8]) -> Option<(u32, u32)> {
                             let delta = br.read_se()?;
                             next_scale = (last_scale + delta + 256) % 256;
                         }
-                        last_scale = if next_scale == 0 {
-                            last_scale
-                        } else {
-                            next_scale
-                        };
+                        if next_scale != 0 {
+                            last_scale = next_scale;
+                        }
                     }
                 }
             }
@@ -864,45 +593,45 @@ fn parse_h264_sps_dimensions(nal: &[u8]) -> Option<(u32, u32)> {
     if pic_order_cnt_type == 0 {
         let _log2_max_poc = br.read_ue()?;
     } else if pic_order_cnt_type == 1 {
-        let _delta_pic_order = br.read_bit()?;
-        let _offset_non_ref = br.read_se()?;
-        let _offset_top_bottom = br.read_se()?;
+        let _delta_pic_order_always_zero = br.read_bit()?;
+        let _offset_for_non_ref = br.read_se()?;
+        let _offset_for_top_to_bottom = br.read_se()?;
         let num_ref = br.read_ue()?;
-        for _ in 0..num_ref.min(256) {
+        for _ in 0..num_ref {
             let _ = br.read_se()?;
         }
     }
     let _max_num_ref_frames = br.read_ue()?;
-    let _gaps_in_frame_num = br.read_bit()?;
-
+    let _gaps = br.read_bit()?;
     let pic_width_in_mbs_minus1 = br.read_ue()?;
     let pic_height_in_map_units_minus1 = br.read_ue()?;
-    let frame_mbs_only_flag = br.read_bit()?;
-    if frame_mbs_only_flag == 0 {
-        let _mb_adaptive_frame_field = br.read_bit()?;
+    let frame_mbs_only = br.read_bit()?;
+    if frame_mbs_only == 0 {
+        let _mb_adaptive = br.read_bit()?;
     }
     let _direct_8x8 = br.read_bit()?;
-    let frame_cropping_flag = br.read_bit()?;
-    let (crop_l, crop_r, crop_t, crop_b) = if frame_cropping_flag != 0 {
-        (br.read_ue()?, br.read_ue()?, br.read_ue()?, br.read_ue()?)
+
+    let (mut crop_l, mut crop_r, mut crop_t, mut crop_b) = (0u32, 0u32, 0u32, 0u32);
+    if br.read_bit()? != 0 {
+        crop_l = br.read_ue()?;
+        crop_r = br.read_ue()?;
+        crop_t = br.read_ue()?;
+        crop_b = br.read_ue()?;
+    }
+
+    let (crop_unit_x, crop_unit_y) = if separate_colour_plane || chroma_format_idc == 0 {
+        (1u32, 2 - frame_mbs_only)
     } else {
-        (0, 0, 0, 0)
+        let sub_w = if chroma_format_idc == 3 { 1 } else { 2 };
+        let sub_h = if chroma_format_idc == 1 { 2 } else { 1 };
+        (sub_w, sub_h * (2 - frame_mbs_only))
     };
 
-    let (crop_unit_x, crop_unit_y) = match chroma_format_idc {
-        0 => (1, 2 - frame_mbs_only_flag),
-        1 => (2, 2 * (2 - frame_mbs_only_flag)),
-        2 => (2, 2 - frame_mbs_only_flag),
-        _ => (1, 2 - frame_mbs_only_flag),
-    };
-
-    let raw_w = (pic_width_in_mbs_minus1 + 1).saturating_mul(16);
-    let raw_h = (pic_height_in_map_units_minus1 + 1)
-        .saturating_mul(16)
-        .saturating_mul(2 - frame_mbs_only_flag);
-    let w = raw_w.saturating_sub((crop_l + crop_r).saturating_mul(crop_unit_x));
-    let h = raw_h.saturating_sub((crop_t + crop_b).saturating_mul(crop_unit_y));
-    if w >= 16 && h >= 16 && w <= 7680 && h <= 4320 {
+    let raw_w = (pic_width_in_mbs_minus1 + 1) * 16;
+    let raw_h = (2 - frame_mbs_only) * (pic_height_in_map_units_minus1 + 1) * 16;
+    let w = raw_w.saturating_sub((crop_l + crop_r) * crop_unit_x);
+    let h = raw_h.saturating_sub((crop_t + crop_b) * crop_unit_y);
+    if w > 0 && h > 0 && w <= 16384 && h <= 16384 {
         Some((w, h))
     } else {
         None
@@ -929,9 +658,9 @@ impl<'a> BitReader<'a> {
         Some(((self.data[byte_idx] >> bit_idx) & 1) as u32)
     }
 
-    fn read_bits(&mut self, n: usize) -> Option<u32> {
+    fn read_bits(&mut self, count: usize) -> Option<u32> {
         let mut val = 0u32;
-        for _ in 0..n {
+        for _ in 0..count {
             val = (val << 1) | self.read_bit()?;
         }
         Some(val)
@@ -949,23 +678,14 @@ impl<'a> BitReader<'a> {
             return Some(0);
         }
         let suffix = self.read_bits(zeros)?;
-        Some(((1u32 << zeros) - 1).saturating_add(suffix))
+        Some(((1u32 << zeros) - 1) + suffix)
     }
 
     fn read_se(&mut self) -> Option<i32> {
         let code = self.read_ue()?;
-        let val = code.div_ceil(2);
-        if code % 2 == 0 {
-            Some(-(val as i32))
-        } else {
-            Some(val as i32)
-        }
+        let val = code.div_ceil(2) as i32;
+        Some(if code % 2 == 0 { -val } else { val })
     }
-}
-
-fn monotonic_ms() -> u64 {
-    static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
-    START.get_or_init(Instant::now).elapsed().as_millis() as u64
 }
 
 #[cfg(test)]
@@ -973,19 +693,64 @@ mod tests {
     use super::*;
 
     #[test]
-    fn computes_output_dims_correctly() {
-        assert_eq!(compute_output_dims(1920, 1080, "source"), (1920, 1080));
-        assert_eq!(compute_output_dims(2560, 1440, "1080p"), (1920, 1080));
-        assert_eq!(compute_output_dims(1920, 1080, "720p"), (1280, 720));
-        assert_eq!(compute_output_dims(1080, 1920, "720p"), (720, 1280));
-        assert_eq!(compute_output_dims(640, 480, "720p"), (640, 480));
+    fn converts_avcc_to_annex_b_and_parses_aac_asc() {
+        // AVCDecoderConfigurationRecord with 1 dummy SPS + 1 dummy PPS
+        let avcc_cfg = [
+            1u8, 0x64, 0x00, 0x1f, 0xff, // version, profile, compat, level, nalLen=4
+            0xe1, 0x00, 0x04, 0x67, 0x64, 0x00, 0x1f, // 1 SPS (4 bytes)
+            0x01, 0x00, 0x03, 0x68, 0xee, 0x3c, // 1 PPS (3 bytes)
+        ];
+        let (nal_len, annex, _) = parse_avc_decoder_config(&avcc_cfg).unwrap();
+        assert_eq!(nal_len, 4);
+        assert_eq!(
+            annex,
+            vec![
+                0, 0, 0, 1, 0x67, 0x64, 0x00, 0x1f, 0, 0, 0, 1, 0x68, 0xee, 0x3c
+            ]
+        );
+
+        let body = [0, 0, 0, 3, 0x65, 0x88, 0x84];
+        let mut out = Vec::new();
+        assert_eq!(append_avcc_to_annex_b(&body, 4, &mut out), 1);
+        assert_eq!(out, vec![0, 0, 0, 1, 0x65, 0x88, 0x84]);
+
+        // AAC-LC 48000 Hz stereo ASC = 0x11 0x90
+        assert_eq!(
+            parse_aac_audio_specific_config(&[0x11, 0x90]),
+            Some((48000, 2))
+        );
+        // AAC-LC 44100 Hz mono ASC = 0x12 0x08
+        assert_eq!(
+            parse_aac_audio_specific_config(&[0x12, 0x08]),
+            Some((44100, 1))
+        );
     }
 
     #[test]
-    fn encodes_valid_bmp_preview() {
-        let bgra = vec![200u8; 64 * 32 * 4];
-        let bmp = encode_bgra_to_preview_bmp(&bgra, 64, 32);
-        assert_eq!(&bmp[0..2], b"BM");
-        assert!(bmp.len() > 54);
+    fn resamples_mono_to_48k_stereo_and_computes_rms() {
+        let mono_24k = vec![10000i16; 480];
+        let stereo_48k = resample_to_48k_stereo(&mono_24k, 24000, 1);
+        assert_eq!(stereo_48k.len(), 960 * 2);
+        let lvl = compute_rms_level(&stereo_48k);
+        assert!(lvl > 0.5 && lvl <= 1.0);
+    }
+
+    #[test]
+    fn perf_config_sanitizes_bounds() {
+        let mut cfg = RtmpPerfConfig {
+            hwaccel: "INVALID".to_owned(),
+            threads: 99,
+            low_latency: true,
+            buffer_ms: 5000,
+            max_fps: 120,
+            scale_preset: "4k".to_owned(),
+            local_audio_mute: true,
+        };
+        cfg.sanitize();
+        assert_eq!(cfg.hwaccel, "auto");
+        assert_eq!(cfg.threads, 16);
+        assert_eq!(cfg.buffer_ms, 1000);
+        assert_eq!(cfg.max_fps, 60);
+        assert_eq!(cfg.scale_preset, "source");
     }
 }

@@ -1,24 +1,24 @@
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
-import 'package:media_kit/media_kit.dart';
+import 'package:video_player/video_player.dart';
 
 import '../../../l10n/strings.dart';
 import '../../../ui/button.dart';
 import '../../../ui/theme/theme.dart';
 
-/// 复刻 Telegram 媒体查看器视频控制条：桌面端悬浮深色圆角胶囊，移动端底边渐变条（基于 libmpv），
+/// 复刻 Telegram 媒体查看器视频控制条：桌面端悬浮深色圆角胶囊，移动端底边渐变条，
 /// 支持播放/暂停、缓冲与拖拽进度条、静音开关与倍速切换。
 class VideoControls extends StatefulWidget {
   const VideoControls({
-    required this.player,
+    required this.controller,
     required this.strings,
     this.desktop = false,
     this.onInteraction,
     super.key,
   });
 
-  final Player player;
+  final VideoPlayerController controller;
   final Strings strings;
   final bool desktop;
   final VoidCallback? onInteraction;
@@ -30,48 +30,22 @@ class VideoControls extends StatefulWidget {
 class _VideoControlsState extends State<VideoControls> {
   static const _white = Color(0xffffffff);
   static const _speeds = [1.0, 1.5, 2.0, 0.5];
-  final _subs = <StreamSubscription<dynamic>>[];
   double? _drag;
   double _speed = 1.0;
-  bool _hasError = false;
 
   @override
   void initState() {
     super.initState();
-    _bind();
+    widget.controller.addListener(_refresh);
   }
 
   @override
   void didUpdateWidget(covariant VideoControls oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.player != widget.player) {
-      _unbind();
-      _bind();
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_refresh);
+      widget.controller.addListener(_refresh);
     }
-  }
-
-  void _bind() {
-    final p = widget.player;
-    _subs.addAll([
-      p.stream.playing.listen((_) => _refresh()),
-      p.stream.position.listen((_) => _refresh()),
-      p.stream.duration.listen((_) => _refresh()),
-      p.stream.buffer.listen((_) => _refresh()),
-      p.stream.volume.listen((_) => _refresh()),
-      p.stream.completed.listen((_) => _refresh()),
-      p.stream.error.listen((msg) {
-        if (msg.isNotEmpty && mounted) {
-          setState(() => _hasError = true);
-        }
-      }),
-    ]);
-  }
-
-  void _unbind() {
-    for (final sub in _subs) {
-      unawaited(sub.cancel());
-    }
-    _subs.clear();
   }
 
   void _refresh() {
@@ -80,25 +54,28 @@ class _VideoControlsState extends State<VideoControls> {
 
   @override
   void dispose() {
-    _unbind();
+    widget.controller.removeListener(_refresh);
     super.dispose();
   }
 
   Future<void> _playPause() async {
     widget.onInteraction?.call();
-    final player = widget.player;
-    if (player.state.playing) {
-      await player.pause();
+    final c = widget.controller;
+    final val = c.value;
+    if (val.isPlaying) {
+      await c.pause();
     } else {
-      if (player.state.completed) await player.seek(Duration.zero);
-      await player.play();
+      if (val.duration > Duration.zero && val.position >= val.duration) {
+        await c.seekTo(Duration.zero);
+      }
+      await c.play();
     }
   }
 
   Future<void> _toggleMute() async {
     widget.onInteraction?.call();
-    final muted = widget.player.state.volume <= 0.5;
-    await widget.player.setVolume(muted ? 100.0 : 0.0);
+    final muted = widget.controller.value.volume <= 0.01;
+    await widget.controller.setVolume(muted ? 1.0 : 0.0);
   }
 
   Future<void> _cycleSpeed() async {
@@ -106,16 +83,16 @@ class _VideoControlsState extends State<VideoControls> {
     final idx = _speeds.indexOf(_speed);
     final next = _speeds[(idx + 1) % _speeds.length];
     _speed = next;
-    await widget.player.setRate(next);
+    await widget.controller.setPlaybackSpeed(next);
     if (mounted) setState(() {});
   }
 
   void _seek(double fraction) {
     widget.onInteraction?.call();
-    final totalMs = widget.player.state.duration.inMilliseconds;
+    final totalMs = widget.controller.value.duration.inMilliseconds;
     if (totalMs <= 0) return;
     unawaited(
-      widget.player.seek(
+      widget.controller.seekTo(
         Duration(milliseconds: (fraction.clamp(0.0, 1.0) * totalMs).round()),
       ),
     );
@@ -136,8 +113,8 @@ class _VideoControlsState extends State<VideoControls> {
 
   @override
   Widget build(BuildContext context) {
-    final state = widget.player.state;
-    if (_hasError) {
+    final state = widget.controller.value;
+    if (state.hasError) {
       return Padding(
         padding: const EdgeInsets.all(16),
         child: Text(
@@ -152,150 +129,141 @@ class _VideoControlsState extends State<VideoControls> {
         (total <= 0
             ? 0.0
             : (state.position.inMilliseconds / total).clamp(0.0, 1.0));
-    final buffered = total <= 0
-        ? 0.0
-        : (state.buffer.inMilliseconds / total).clamp(0.0, 1.0);
-    final label = widget.strings(
-      state.playing ? 'videoPause' : 'videoPlay',
-    );
+    var bufferedEndMs = 0;
+    for (final range in state.buffered) {
+      final end = range.end.inMilliseconds;
+      if (end > bufferedEndMs) bufferedEndMs = end;
+    }
+    final buffered = total <= 0 ? 0.0 : (bufferedEndMs / total).clamp(0.0, 1.0);
+    final label = widget.strings(state.isPlaying ? 'videoPause' : 'videoPlay');
     final time =
         '${_clock((total * progress) ~/ 1000)} / ${_clock(state.duration.inSeconds)}';
-    final muted = state.volume <= 0.5;
-      final row = SizedBox(
-        height: widget.desktop ? 48 : 50,
-        child: Row(
-          children: [
-            SizedBox.square(
-              dimension: 44,
-              child: TgButton(
-                label: label,
-                radius: 22,
-                padding: EdgeInsets.zero,
-                highlightColor: const Color(0x28ffffff),
-                onPressed: _playPause,
-                child: Center(
-                  child: CustomPaint(
-                    size: const Size.square(22),
-                    painter: _PlayIcon(state.playing),
-                  ),
+    final muted = state.volume <= 0.01;
+    final row = SizedBox(
+      height: widget.desktop ? 48 : 50,
+      child: Row(
+        children: [
+          SizedBox.square(
+            dimension: 44,
+            child: TgButton(
+              label: label,
+              radius: 22,
+              padding: EdgeInsets.zero,
+              highlightColor: const Color(0x28ffffff),
+              onPressed: _playPause,
+              child: Center(
+                child: CustomPaint(
+                  size: const Size.square(22),
+                  painter: _PlayIcon(state.isPlaying),
                 ),
               ),
             ),
-            Expanded(
-              child: LayoutBuilder(
-                builder: (context, bounds) {
-                  double fraction(Offset offset) =>
-                      ((offset.dx - 6) /
-                              (bounds.maxWidth - 12).clamp(
-                                1.0,
-                                double.infinity,
-                              ))
-                          .clamp(0.0, 1.0);
-                  return Semantics(
-                    slider: true,
-                    value: time,
-                    onIncrease: total <= 0
-                        ? null
-                        : () => _seek(progress + 5000 / total),
-                    onDecrease: total <= 0
-                        ? null
-                        : () => _seek(progress - 5000 / total),
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTapUp: (event) => _seek(fraction(event.localPosition)),
-                      onHorizontalDragStart: (event) {
-                        widget.onInteraction?.call();
-                        setState(() => _drag = fraction(event.localPosition));
-                      },
-                      onHorizontalDragUpdate: (event) =>
-                          setState(() => _drag = fraction(event.localPosition)),
-                      onHorizontalDragCancel: () =>
-                          setState(() => _drag = null),
-                      onHorizontalDragEnd: (_) {
-                        if (_drag case final position?) _seek(position);
-                        setState(() => _drag = null);
-                      },
-                      child: CustomPaint(
-                        painter: _TimelinePainter(progress, buffered),
-                        child: const SizedBox.expand(),
-                      ),
+          ),
+          Expanded(
+            child: LayoutBuilder(
+              builder: (context, bounds) {
+                double fraction(Offset offset) =>
+                    ((offset.dx - 6) /
+                            (bounds.maxWidth - 12).clamp(1.0, double.infinity))
+                        .clamp(0.0, 1.0);
+                return Semantics(
+                  slider: true,
+                  value: time,
+                  onIncrease: total <= 0
+                      ? null
+                      : () => _seek(progress + 5000 / total),
+                  onDecrease: total <= 0
+                      ? null
+                      : () => _seek(progress - 5000 / total),
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTapUp: (event) => _seek(fraction(event.localPosition)),
+                    onHorizontalDragStart: (event) {
+                      widget.onInteraction?.call();
+                      setState(() => _drag = fraction(event.localPosition));
+                    },
+                    onHorizontalDragUpdate: (event) =>
+                        setState(() => _drag = fraction(event.localPosition)),
+                    onHorizontalDragCancel: () => setState(() => _drag = null),
+                    onHorizontalDragEnd: (_) {
+                      if (_drag case final position?) _seek(position);
+                      setState(() => _drag = null);
+                    },
+                    child: CustomPaint(
+                      painter: _TimelinePainter(progress, buffered),
+                      child: const SizedBox.expand(),
                     ),
-                  );
-                },
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              child: Text(
-                time,
-                style: Tg.text(12, color: const Color(0xffe6ebf2)),
-              ),
-            ),
-            SizedBox(
-              width: 38,
-              height: 36,
-              child: TgButton(
-                label: _speedLabel(_speed),
-                radius: 18,
-                padding: EdgeInsets.zero,
-                highlightColor: const Color(0x28ffffff),
-                onPressed: _cycleSpeed,
-                child: Center(
-                  child: Text(
-                    _speedLabel(_speed),
-                    style: Tg.text(12, color: _white, weight: FontWeight.w600),
                   ),
+                );
+              },
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: Text(
+              time,
+              style: Tg.text(12, color: const Color(0xffe6ebf2)),
+            ),
+          ),
+          TgButton(
+            label: _speedLabel(_speed),
+            radius: 14,
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+            highlightColor: const Color(0x28ffffff),
+            onPressed: _cycleSpeed,
+            child: Text(
+              _speedLabel(_speed),
+              style: Tg.text(12, color: _white, weight: FontWeight.w600),
+            ),
+          ),
+          SizedBox.square(
+            dimension: 40,
+            child: TgButton(
+              label: widget.strings(muted ? 'videoUnmute' : 'videoMute'),
+              radius: 20,
+              padding: EdgeInsets.zero,
+              highlightColor: const Color(0x28ffffff),
+              onPressed: _toggleMute,
+              child: Center(
+                child: CustomPaint(
+                  size: const Size.square(20),
+                  painter: _VolumeIcon(muted: muted),
                 ),
               ),
             ),
-            SizedBox.square(
-              dimension: 40,
-              child: TgButton(
-                label: muted ? 'Unmute' : 'Mute',
-                radius: 20,
-                padding: EdgeInsets.zero,
-                highlightColor: const Color(0x28ffffff),
-                onPressed: _toggleMute,
-                child: Center(
-                  child: CustomPaint(
-                    size: const Size.square(20),
-                    painter: _VolumeIcon(muted: muted),
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      );
-      if (widget.desktop) {
-        return ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 560),
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: const Color(0xcc14181e),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: const Color(0x1fffffff)),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 6),
-              child: row,
-            ),
           ),
-        );
-      }
-      return DecoratedBox(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [Color(0x00000000), Color(0xcc000000)],
+        ],
+      ),
+    );
+    if (widget.desktop) {
+      return ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 560),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: const Color(0xcc14181e),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: const Color(0x1fffffff)),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            child: row,
           ),
         ),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4),
-          child: row,
-        ),
       );
+    }
+    return DecoratedBox(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0x00000000), Color(0xcc000000)],
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        child: row,
+      ),
+    );
   }
 }
 

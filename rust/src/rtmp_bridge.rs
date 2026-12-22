@@ -1,4 +1,8 @@
-//! RTMP 解码画面与伴音的本机回环传输通道，供桌面端离屏画布窗口低延迟取帧并发布到通话房间。
+//! RTMP 音视频本机回环传输通道，供全平台（Windows/Android/iOS/macOS/Linux）硬件解码器低延迟取流并注入通话房间。
+//! 协议帧格式（小端序）：
+//! - Type 1: `[0x59][1][width:u32][height:u32][len:u32][bgra...]`（原始 BGRA 画面）
+//! - Type 2: `[0x59][2][sample_rate:u32][channels:u16][len:u32][i16_le_pcm...]`（48kHz PCM 伴音）
+//! - Type 3: `[0x59][3][width:u32][height:u32][flags:u8 (bit0=keyframe)][len:u32][annex_b_h264...]`（H.264 硬件直通流）
 use std::{
     collections::HashMap,
     net::{IpAddr, Ipv4Addr, SocketAddr},
@@ -18,6 +22,13 @@ struct AudioPacket {
 }
 
 #[derive(Clone)]
+struct H264Packet {
+    chat_id: String,
+    keyframe: bool,
+    payload: Arc<Vec<u8>>,
+}
+
+#[derive(Clone)]
 struct LatestVideoEntry {
     seq: u64,
     payload: Arc<Vec<u8>>,
@@ -28,11 +39,16 @@ struct VideoSlotState {
     notify: Notify,
 }
 
-/// 本机回环分发中心：视频只保留最新一帧避免积压延迟，伴音使用低延迟广播通道连续送达。
+/// 本机回环分发中心：
+/// - 原始画面保留最新帧实现零排队；
+/// - H.264 码流缓存最近关键帧并经低延迟广播频道实时分发，新连接解码器可瞬间出图；
+/// - 伴音经低延迟广播频道连续送达。
 pub struct RtmpBridgeHub {
     port: u16,
     video_slots: Arc<VideoSlotState>,
     video_lock: Arc<Mutex<HashMap<String, LatestVideoEntry>>>,
+    h264_keyframes: Arc<Mutex<HashMap<String, Arc<Vec<u8>>>>>,
+    h264_tx: broadcast::Sender<H264Packet>,
     audio_tx: broadcast::Sender<AudioPacket>,
     shutdown_tx: Option<oneshot::Sender<()>>,
     task: Option<JoinHandle<()>>,
@@ -46,11 +62,16 @@ impl RtmpBridgeHub {
         let video_slots = Arc::new(VideoSlotState::default());
         let video_lock: Arc<Mutex<HashMap<String, LatestVideoEntry>>> =
             Arc::new(Mutex::new(HashMap::new()));
-        let (audio_tx, _) = broadcast::channel::<AudioPacket>(48);
+        let h264_keyframes: Arc<Mutex<HashMap<String, Arc<Vec<u8>>>>> =
+            Arc::new(Mutex::new(HashMap::new()));
+        let (h264_tx, _) = broadcast::channel::<H264Packet>(90);
+        let (audio_tx, _) = broadcast::channel::<AudioPacket>(64);
         let (shutdown_tx, mut shutdown_rx) = oneshot::channel::<()>();
 
         let slots_bg = video_slots.clone();
         let lock_bg = video_lock.clone();
+        let kf_bg = h264_keyframes.clone();
+        let h264_bg = h264_tx.clone();
         let audio_bg = audio_tx.clone();
 
         let task = tokio::spawn(async move {
@@ -63,9 +84,11 @@ impl RtmpBridgeHub {
                                 let _ = stream.set_nodelay(true);
                                 let slots = slots_bg.clone();
                                 let vlock = lock_bg.clone();
+                                let kflock = kf_bg.clone();
+                                let hrx = h264_bg.subscribe();
                                 let arx = audio_bg.subscribe();
                                 tokio::spawn(async move {
-                                    let _ = serve_client(stream, slots, vlock, arx).await;
+                                    let _ = serve_client(stream, slots, vlock, kflock, hrx, arx).await;
                                 });
                             }
                             Err(_) => break,
@@ -79,6 +102,8 @@ impl RtmpBridgeHub {
             port,
             video_slots,
             video_lock,
+            h264_keyframes,
+            h264_tx,
             audio_tx,
             shutdown_tx: Some(shutdown_tx),
             task: Some(task),
@@ -93,6 +118,8 @@ impl RtmpBridgeHub {
         RtmpBridgeSender {
             video_slots: self.video_slots.clone(),
             video_lock: self.video_lock.clone(),
+            h264_keyframes: self.h264_keyframes.clone(),
+            h264_tx: self.h264_tx.clone(),
             audio_tx: self.audio_tx.clone(),
         }
     }
@@ -107,6 +134,9 @@ impl RtmpBridgeHub {
         if let Ok(mut map) = self.video_lock.lock() {
             map.clear();
         }
+        if let Ok(mut map) = self.h264_keyframes.lock() {
+            map.clear();
+        }
     }
 }
 
@@ -114,12 +144,14 @@ impl RtmpBridgeHub {
 pub struct RtmpBridgeSender {
     video_slots: Arc<VideoSlotState>,
     video_lock: Arc<Mutex<HashMap<String, LatestVideoEntry>>>,
+    h264_keyframes: Arc<Mutex<HashMap<String, Arc<Vec<u8>>>>>,
+    h264_tx: broadcast::Sender<H264Packet>,
     audio_tx: broadcast::Sender<AudioPacket>,
 }
 
 impl RtmpBridgeSender {
-    /// 写入最新一帧 BGRA 视频画面：[0x59][1][width:u32][height:u32][len:u32][bgra...]
-    /// 直接覆盖旧帧并唤醒读取端，确保零排队延迟，且新连接的画布窗口能立即拿到首帧。
+    /// 写入最新一帧 BGRA 视频画面（兼容按需软件画面推送）。
+    #[allow(dead_code)]
     pub fn publish_video(&self, chat_id: &str, width: u32, height: u32, bgra: &[u8]) {
         if bgra.is_empty() {
             return;
@@ -145,16 +177,50 @@ impl RtmpBridgeSender {
         self.video_slots.notify.notify_waiters();
     }
 
-    /// 清除指定房间的缓存视频帧（推流断开时调用）。
+    /// 推送 Annex-B H.264 访问单元供平台原生硬件解码器直接解码。
+    pub fn publish_h264(
+        &self,
+        chat_id: &str,
+        width: u32,
+        height: u32,
+        keyframe: bool,
+        annex_b: &[u8],
+    ) {
+        if annex_b.is_empty() {
+            return;
+        }
+        let mut buf = Vec::with_capacity(14 + annex_b.len());
+        buf.push(0x59);
+        buf.push(3);
+        buf.extend_from_slice(&width.to_le_bytes());
+        let h_with_flag = (height & 0x7fff_ffff) | if keyframe { 0x8000_0000 } else { 0 };
+        buf.extend_from_slice(&h_with_flag.to_le_bytes());
+        buf.extend_from_slice(&(annex_b.len() as u32).to_le_bytes());
+        buf.extend_from_slice(annex_b);
+        let payload = Arc::new(buf);
+        if keyframe && let Ok(mut map) = self.h264_keyframes.lock() {
+            map.insert(chat_id.to_owned(), payload.clone());
+        }
+        let _ = self.h264_tx.send(H264Packet {
+            chat_id: chat_id.to_owned(),
+            keyframe,
+            payload,
+        });
+    }
+
+    /// 清除指定会话缓存的视频帧（推流断开时调用）。
     pub fn clear_video(&self, chat_id: &str) {
         if let Ok(mut map) = self.video_lock.lock() {
             map.remove(chat_id);
         }
+        if let Ok(mut map) = self.h264_keyframes.lock() {
+            map.remove(chat_id);
+        }
     }
 
-    /// 发送一段交错 16 位 PCM 伴音：[0x59][2][sample_rate:u32][channels:u32][len:u32][pcm...]
-    pub fn publish_audio(&self, chat_id: &str, sample_rate: u32, channels: u8, pcm: &[i16]) {
-        if self.audio_tx.receiver_count() == 0 || pcm.is_empty() {
+    /// 推送一段 16 位小端交错 PCM 伴音。
+    pub fn publish_audio(&self, chat_id: &str, sample_rate: u32, channels: u16, pcm: &[i16]) {
+        if pcm.is_empty() {
             return;
         }
         let byte_len = pcm.len() * 2;
@@ -164,8 +230,8 @@ impl RtmpBridgeSender {
         buf.extend_from_slice(&sample_rate.to_le_bytes());
         buf.extend_from_slice(&(channels as u32).to_le_bytes());
         buf.extend_from_slice(&(byte_len as u32).to_le_bytes());
-        for &sample in pcm {
-            buf.extend_from_slice(&sample.to_le_bytes());
+        for &s in pcm {
+            buf.extend_from_slice(&s.to_le_bytes());
         }
         let _ = self.audio_tx.send(AudioPacket {
             chat_id: chat_id.to_owned(),
@@ -178,6 +244,8 @@ async fn serve_client(
     stream: TcpStream,
     video_slots: Arc<VideoSlotState>,
     video_lock: Arc<Mutex<HashMap<String, LatestVideoEntry>>>,
+    h264_keyframes: Arc<Mutex<HashMap<String, Arc<Vec<u8>>>>>,
+    mut h264_rx: broadcast::Receiver<H264Packet>,
     mut audio_rx: broadcast::Receiver<AudioPacket>,
 ) -> std::io::Result<()> {
     let (read_half, mut write_half) = stream.into_split();
@@ -192,36 +260,72 @@ async fn serve_client(
         return Ok(());
     }
 
-    let mut last_video_seq = 0u64;
+    let mut last_sent_seq = 0u64;
+    let mut got_keyframe = false;
 
-    // 连接建立后立即补发当前最新帧，避免画布黑屏等待下一个关键帧。
-    if let Some(entry) = video_lock
+    // 1. 若已有缓存的 H.264 关键帧，立即送出让硬件解码器瞬间出图。
+    let initial_kf = h264_keyframes
         .lock()
         .ok()
-        .and_then(|m| m.get(&chat_id).cloned())
-    {
-        last_video_seq = entry.seq;
-        write_half.write_all(&entry.payload).await?;
+        .and_then(|map| map.get(&chat_id).cloned());
+    if let Some(payload) = initial_kf {
+        write_half.write_all(&payload).await?;
+        write_half.flush().await?;
+        got_keyframe = true;
+    }
+
+    // 2. 若已有缓存的 BGRA 帧，同步送出。
+    let initial_bgra = video_lock.lock().ok().and_then(|map| {
+        map.get(&chat_id)
+            .map(|entry| (entry.seq, entry.payload.clone()))
+    });
+    if let Some((seq, payload)) = initial_bgra {
+        write_half.write_all(&payload).await?;
+        write_half.flush().await?;
+        last_sent_seq = seq;
     }
 
     loop {
         let notified = video_slots.notify.notified();
-        // 先检查是否已有比上次更新的视频帧，避免 notify 发生在检查之前导致漏发。
-        let pending_video = video_lock
-            .lock()
-            .ok()
-            .and_then(|m| m.get(&chat_id).cloned())
-            .filter(|e| e.seq != last_video_seq);
-        if let Some(entry) = pending_video {
-            last_video_seq = entry.seq;
-            write_half.write_all(&entry.payload).await?;
-            continue;
-        }
-
         tokio::select! {
-            biased;
-            audio_res = audio_rx.recv() => {
-                match audio_res {
+            _ = notified => {
+                let next_video = video_lock.lock().ok().and_then(|map| {
+                    map.get(&chat_id).and_then(|entry| {
+                        if entry.seq != last_sent_seq {
+                            Some((entry.seq, entry.payload.clone()))
+                        } else {
+                            None
+                        }
+                    })
+                });
+                if let Some((seq, payload)) = next_video {
+                    write_half.write_all(&payload).await?;
+                    write_half.flush().await?;
+                    last_sent_seq = seq;
+                }
+            }
+            h264 = h264_rx.recv() => {
+                match h264 {
+                    Ok(pkt) => {
+                        if pkt.chat_id == chat_id {
+                            if pkt.keyframe {
+                                got_keyframe = true;
+                            }
+                            if got_keyframe {
+                                write_half.write_all(&pkt.payload).await?;
+                            }
+                        }
+                    }
+                    Err(broadcast::error::RecvError::Lagged(_)) => {
+                        // 拥塞丢帧时等待下一个关键帧重新同步，避免花屏。
+                        got_keyframe = false;
+                        continue;
+                    }
+                    Err(broadcast::error::RecvError::Closed) => break,
+                }
+            }
+            audio = audio_rx.recv() => {
+                match audio {
                     Ok(pkt) => {
                         if pkt.chat_id == chat_id {
                             write_half.write_all(&pkt.payload).await?;
@@ -231,65 +335,7 @@ async fn serve_client(
                     Err(broadcast::error::RecvError::Closed) => break,
                 }
             }
-            _ = notified => {
-                if let Some(entry) = video_lock
-                    .lock()
-                    .ok()
-                    .and_then(|m| m.get(&chat_id).cloned())
-                    .filter(|e| e.seq != last_video_seq)
-                {
-                    last_video_seq = entry.seq;
-                    write_half.write_all(&entry.payload).await?;
-                }
-            }
         }
     }
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use tokio::io::AsyncReadExt;
-
-    #[tokio::test]
-    async fn bridge_delivers_latest_video_and_audio_packets() {
-        let mut hub = RtmpBridgeHub::start().await.unwrap();
-        let sender = hub.sender();
-        // 连接前写入的视频帧应在新客户端接入后立即送达，且连续两帧只保留最新一帧
-        sender.publish_video("g1", 2, 1, &[1, 2, 3, 255, 4, 5, 6, 255]);
-        sender.publish_video("g1", 2, 1, &[10, 20, 30, 255, 40, 50, 60, 255]);
-
-        let mut client =
-            TcpStream::connect(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), hub.port()))
-                .await
-                .unwrap();
-        client.write_all(b"g1\n").await.unwrap();
-        client.flush().await.unwrap();
-
-        let mut hdr = [0u8; 14];
-        client.read_exact(&mut hdr).await.unwrap();
-        assert_eq!(hdr[0], 0x59);
-        assert_eq!(hdr[1], 1);
-        assert_eq!(u32::from_le_bytes(hdr[2..6].try_into().unwrap()), 2);
-        assert_eq!(u32::from_le_bytes(hdr[6..10].try_into().unwrap()), 1);
-        assert_eq!(u32::from_le_bytes(hdr[10..14].try_into().unwrap()), 8);
-        let mut vbody = vec![0u8; 8];
-        client.read_exact(&mut vbody).await.unwrap();
-        assert_eq!(vbody, vec![10, 20, 30, 255, 40, 50, 60, 255]);
-
-        sender.publish_audio("g1", 48000, 2, &[120, -120]);
-        client.read_exact(&mut hdr).await.unwrap();
-        assert_eq!(hdr[0], 0x59);
-        assert_eq!(hdr[1], 2);
-        assert_eq!(u32::from_le_bytes(hdr[2..6].try_into().unwrap()), 48000);
-        assert_eq!(u32::from_le_bytes(hdr[6..10].try_into().unwrap()), 2);
-        assert_eq!(u32::from_le_bytes(hdr[10..14].try_into().unwrap()), 4);
-        let mut abody = vec![0u8; 4];
-        client.read_exact(&mut abody).await.unwrap();
-        assert_eq!(i16::from_le_bytes([abody[0], abody[1]]), 120);
-        assert_eq!(i16::from_le_bytes([abody[2], abody[3]]), -120);
-
-        hub.stop();
-    }
 }

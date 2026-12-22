@@ -88,6 +88,62 @@ Future<bool> revealChatMedia(String path) async {
   return launchUrl(file.parent.uri, mode: LaunchMode.externalApplication);
 }
 
-/// Android 只在用户点击后，把已保存的文档交给系统查看器。
-Future<bool> viewSavedChatMedia(String uri) async =>
-    await _downloads.invokeMethod<bool>('view', {'uri': uri}) ?? false;
+/// Android 只在用户点击后，把已保存的文件交给系统查看器或外部播放器。
+Future<bool> viewSavedChatMedia(String uri, {String? mime}) async =>
+    await _downloads.invokeMethod<bool>('view', {
+      'uri': uri,
+      if (mime != null && mime.isNotEmpty) 'mime': mime,
+    }) ??
+    false;
+/// 使用系统关联的外部程序（如外部音频播放器）打开本地文件。
+Future<bool> openChatMediaExternally(String path) async {
+  final file = File(path).absolute;
+  if (!await file.exists()) return false;
+  if (Platform.isWindows || Platform.isMacOS || Platform.isLinux) {
+    return launchUrl(file.uri, mode: LaunchMode.externalApplication);
+  }
+  return false;
+}
+
+/// 下载并直接使用系统外部播放器打开音频文件。
+Future<SavedChatMedia?> openChatAudioExternally(
+  ChatMediaTransfer transfer,
+  ChatMedia media,
+  Rect origin,
+  void Function(double?) progress,
+) async {
+  final name = chatMediaFilename(media);
+  if (Platform.isAndroid) {
+    final saved = await exportChatMedia(
+      transfer,
+      media,
+      origin,
+      progress,
+      toGallery: false,
+    );
+    final uri = saved?.androidUri;
+    if (uri != null) {
+      await viewSavedChatMedia(uri, mime: 'audio/*');
+    }
+    return saved;
+  }
+  final temp = await getTemporaryDirectory();
+  final dir = Directory('${temp.path}${Platform.pathSeparator}yunhugram_audio_open');
+  if (!await dir.exists()) await dir.create(recursive: true);
+  final hash = (media.uri?.toString() ?? name).hashCode.toUnsigned(32).toRadixString(16);
+  final file = File('${dir.path}${Platform.pathSeparator}${hash}_$name');
+  if (!await file.exists() || await file.length() == 0) {
+    await transfer.save(media.uri!, file, progress);
+  }
+  if (Platform.isIOS) {
+    final result = await SharePlus.instance.share(
+      ShareParams(files: [XFile(file.path)], sharePositionOrigin: origin),
+    );
+    return result.status == ShareResultStatus.success
+        ? (path: file.path, androidUri: null)
+        : null;
+  }
+  final opened = await openChatMediaExternally(file.path);
+  return opened ? (path: file.path, androidUri: null) : null;
+}
+

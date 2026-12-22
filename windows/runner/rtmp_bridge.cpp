@@ -4,6 +4,12 @@
 #include <audioclient.h>
 #include <mmdeviceapi.h>
 #include <shobjidl.h>
+#include <mfapi.h>
+#include <mfidl.h>
+#include <mftransform.h>
+#include <mferror.h>
+#include <codecapi.h>
+#include <wmcodecdsp.h>
 
 #include "rtmp_bridge.h"
 
@@ -388,6 +394,268 @@ void RunWasapiRenderThread(BridgeCanvasState* st) {
   CoUninitialize();
 }
 
+
+// Windows Media Foundation 原生 H.264 硬件/低延迟解码器（零外部 ffmpeg.exe 依赖）。
+class MfH264Decoder {
+ public:
+  MfH264Decoder() = default;
+  ~MfH264Decoder() { Shutdown(); }
+
+  bool EnsureInitialized(uint32_t hint_w, uint32_t hint_h) {
+    if (mft_) return true;
+    if (!com_init_) {
+      CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+      com_init_ = true;
+    }
+    if (!mf_started_) {
+      if (FAILED(MFStartup(MF_VERSION, MFSTARTUP_LITE))) return false;
+      mf_started_ = true;
+    }
+    HRESULT hr = CoCreateInstance(CLSID_CMSH264DecoderMFT, nullptr,
+                                  CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&mft_));
+    if (FAILED(hr) || !mft_) return false;
+
+    // 启用低延迟模式，避免 B 帧/重排缓冲拉高延迟。
+    IMFAttributes* attrs = nullptr;
+    if (SUCCEEDED(mft_->GetAttributes(&attrs)) && attrs) {
+      attrs->SetUINT32(CODECAPI_AVLowLatencyMode, TRUE);
+      attrs->Release();
+    }
+
+    IMFMediaType* in_type = nullptr;
+    hr = MFCreateMediaType(&in_type);
+    if (SUCCEEDED(hr) && in_type) {
+      in_type->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video);
+      in_type->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_H264);
+      if (hint_w > 0 && hint_h > 0) {
+        MFSetAttributeSize(in_type, MF_MT_FRAME_SIZE, hint_w, hint_h);
+      }
+      hr = mft_->SetInputType(0, in_type, 0);
+      in_type->Release();
+    }
+    if (FAILED(hr)) {
+      Shutdown();
+      return false;
+    }
+    if (!SelectNv12OutputType()) {
+      Shutdown();
+      return false;
+    }
+    mft_->ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0);
+    mft_->ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0);
+    return true;
+  }
+
+  bool Decode(const uint8_t* annex_b, size_t len, uint32_t hint_w, uint32_t hint_h,
+              bool keyframe, uint32_t* out_w, uint32_t* out_h,
+              std::vector<uint8_t>* out_bgra) {
+    if (!annex_b || len == 0) return false;
+    if (!EnsureInitialized(hint_w, hint_h)) return false;
+
+    IMFMediaBuffer* buf = nullptr;
+    if (FAILED(MFCreateMemoryBuffer(static_cast<DWORD>(len), &buf)) || !buf) {
+      return false;
+    }
+    BYTE* dst = nullptr;
+    if (SUCCEEDED(buf->Lock(&dst, nullptr, nullptr)) && dst) {
+      std::memcpy(dst, annex_b, len);
+      buf->Unlock();
+      buf->SetCurrentLength(static_cast<DWORD>(len));
+    } else {
+      buf->Release();
+      return false;
+    }
+    IMFSample* sample = nullptr;
+    if (FAILED(MFCreateSample(&sample)) || !sample) {
+      buf->Release();
+      return false;
+    }
+    sample->AddBuffer(buf);
+    buf->Release();
+    sample->SetSampleTime(pts_100ns_);
+    pts_100ns_ += 333333;
+    if (keyframe) {
+      sample->SetUINT32(MFSampleExtension_CleanPoint, TRUE);
+    }
+
+    HRESULT hr = mft_->ProcessInput(0, sample, 0);
+    sample->Release();
+    if (FAILED(hr) && hr != MF_E_NOTACCEPTING) {
+      return false;
+    }
+
+    bool produced = false;
+    for (int iter = 0; iter < 8; ++iter) {
+      MFT_OUTPUT_STREAM_INFO info{};
+      if (FAILED(mft_->GetOutputStreamInfo(0, &info))) break;
+      const bool mft_provides =
+          (info.dwFlags & (MFT_OUTPUT_STREAM_PROVIDES_SAMPLES |
+                           MFT_OUTPUT_STREAM_CAN_PROVIDE_SAMPLES)) != 0;
+      MFT_OUTPUT_DATA_BUFFER out_buf{};
+      out_buf.dwStreamID = 0;
+      IMFSample* out_sample = nullptr;
+      if (!mft_provides) {
+        if (FAILED(MFCreateSample(&out_sample)) || !out_sample) break;
+        IMFMediaBuffer* ob = nullptr;
+        const DWORD need = std::max<DWORD>(info.cbSize, 1920 * 1080 * 3 / 2);
+        if (FAILED(MFCreateMemoryBuffer(need, &ob)) || !ob) {
+          out_sample->Release();
+          break;
+        }
+        out_sample->AddBuffer(ob);
+        ob->Release();
+        out_buf.pSample = out_sample;
+      }
+
+      DWORD status = 0;
+      hr = mft_->ProcessOutput(0, 1, &out_buf, &status);
+      if (out_buf.pEvents) out_buf.pEvents->Release();
+
+      if (hr == MF_E_TRANSFORM_STREAM_CHANGE) {
+        if (out_sample) out_sample->Release();
+        if (!SelectNv12OutputType()) break;
+        continue;
+      }
+      if (hr == MF_E_TRANSFORM_NEED_MORE_INPUT || FAILED(hr)) {
+        if (out_sample) out_sample->Release();
+        break;
+      }
+      IMFSample* got = out_buf.pSample;
+      if (got) {
+        if (ConvertNv12SampleToBgra(got, out_w, out_h, out_bgra)) {
+          produced = true;
+        }
+        got->Release();
+      }
+    }
+    return produced;
+  }
+
+  void Shutdown() {
+    if (mft_) {
+      mft_->ProcessMessage(MFT_MESSAGE_NOTIFY_END_OF_STREAM, 0);
+      mft_->Release();
+      mft_ = nullptr;
+    }
+    if (mf_started_) {
+      MFShutdown();
+      mf_started_ = false;
+    }
+    if (com_init_) {
+      CoUninitialize();
+      com_init_ = false;
+    }
+  }
+
+ private:
+  bool SelectNv12OutputType() {
+    for (DWORD i = 0;; ++i) {
+      IMFMediaType* mt = nullptr;
+      HRESULT hr = mft_->GetOutputAvailableType(0, i, &mt);
+      if (FAILED(hr) || !mt) break;
+      GUID sub{};
+      if (SUCCEEDED(mt->GetGUID(MF_MT_SUBTYPE, &sub)) &&
+          sub == MFVideoFormat_NV12) {
+        hr = mft_->SetOutputType(0, mt, 0);
+        if (SUCCEEDED(hr)) {
+          UpdateOutputGeometry(mt);
+          mt->Release();
+          return true;
+        }
+      }
+      mt->Release();
+    }
+    return false;
+  }
+
+  void UpdateOutputGeometry(IMFMediaType* mt) {
+    UINT32 w = 0, h = 0;
+    if (SUCCEEDED(MFGetAttributeSize(mt, MF_MT_FRAME_SIZE, &w, &h)) && w > 0 &&
+        h > 0) {
+      out_w_ = w;
+      out_h_ = h;
+    }
+    UINT32 raw_stride = 0;
+    if (SUCCEEDED(mt->GetUINT32(MF_MT_DEFAULT_STRIDE, &raw_stride)) &&
+        raw_stride > 0) {
+      stride_ = static_cast<uint32_t>(
+          std::abs(static_cast<int32_t>(raw_stride)));
+    } else {
+      stride_ = out_w_;
+    }
+  }
+
+  bool ConvertNv12SampleToBgra(IMFSample* sample, uint32_t* out_w,
+                               uint32_t* out_h,
+                               std::vector<uint8_t>* out_bgra) {
+    IMFMediaType* cur = nullptr;
+    if (SUCCEEDED(mft_->GetOutputCurrentType(0, &cur)) && cur) {
+      UpdateOutputGeometry(cur);
+      cur->Release();
+    }
+    if (out_w_ == 0 || out_h_ == 0) return false;
+
+    IMFMediaBuffer* buf = nullptr;
+    if (FAILED(sample->ConvertToContiguousBuffer(&buf)) || !buf) return false;
+    BYTE* data = nullptr;
+    DWORD cur_len = 0;
+    if (FAILED(buf->Lock(&data, nullptr, &cur_len)) || !data) {
+      buf->Release();
+      return false;
+    }
+
+    const uint32_t w = out_w_;
+    const uint32_t h = out_h_;
+    const uint32_t stride = std::max<uint32_t>(stride_, w);
+    const size_t y_plane_bytes = static_cast<size_t>(stride) * h;
+    const size_t uv_plane_bytes = static_cast<size_t>(stride) * (h / 2);
+    if (cur_len < y_plane_bytes + uv_plane_bytes) {
+      buf->Unlock();
+      buf->Release();
+      return false;
+    }
+
+    const uint8_t* y_plane = data;
+    const uint8_t* uv_plane = data + y_plane_bytes;
+    out_bgra->resize(static_cast<size_t>(w) * h * 4);
+    uint8_t* dst = out_bgra->data();
+
+    auto clamp8 = [](int v) -> uint8_t {
+      return static_cast<uint8_t>(v < 0 ? 0 : (v > 255 ? 255 : v));
+    };
+
+    for (uint32_t y = 0; y < h; ++y) {
+      const uint8_t* y_row = y_plane + static_cast<size_t>(y) * stride;
+      const uint8_t* uv_row = uv_plane + static_cast<size_t>(y / 2) * stride;
+      uint8_t* d_row = dst + static_cast<size_t>(y) * w * 4;
+      for (uint32_t x = 0; x < w; ++x) {
+        const int Y = static_cast<int>(y_row[x]) - 16;
+        const int U = static_cast<int>(uv_row[(x & ~1u)]) - 128;
+        const int V = static_cast<int>(uv_row[(x & ~1u) + 1]) - 128;
+        const int C = Y * 298;
+        d_row[x * 4 + 0] = clamp8((C + 516 * U + 128) >> 8);
+        d_row[x * 4 + 1] = clamp8((C - 100 * U - 208 * V + 128) >> 8);
+        d_row[x * 4 + 2] = clamp8((C + 409 * V + 128) >> 8);
+        d_row[x * 4 + 3] = 255;
+      }
+    }
+
+    buf->Unlock();
+    buf->Release();
+    *out_w = w;
+    *out_h = h;
+    return true;
+  }
+
+  bool com_init_ = false;
+  bool mf_started_ = false;
+  IMFTransform* mft_ = nullptr;
+  uint32_t out_w_ = 0;
+  uint32_t out_h_ = 0;
+  uint32_t stride_ = 0;
+  LONGLONG pts_100ns_ = 0;
+};
+
 void RunTcpReaderThread(BridgeCanvasState* st, uint16_t port,
                         std::string chat_id) {
   WSADATA wsa{};
@@ -425,6 +693,8 @@ void RunTcpReaderThread(BridgeCanvasState* st, uint16_t port,
   const std::string hello = chat_id + "\n";
   send(sock, hello.data(), static_cast<int>(hello.size()), 0);
 
+  MfH264Decoder h264_decoder;
+  std::vector<uint8_t> decoded_bgra;
   uint8_t hdr[14];
   std::vector<uint8_t> body;
   while (st->running.load(std::memory_order_acquire)) {
@@ -465,6 +735,26 @@ void RunTcpReaderThread(BridgeCanvasState* st, uint16_t port,
         st->audio_queue.push_back(std::move(chunk));
       }
       st->audio_cv.notify_one();
+    } else if (kind == 3) {
+      if (!st->audio_only) {
+        const uint32_t hint_w = a;
+        const bool keyframe = (b & 0x80000000u) != 0;
+        const uint32_t hint_h = b & 0x7fffffffu;
+        uint32_t dw = 0, dh = 0;
+        if (h264_decoder.Decode(body.data(), len, hint_w, hint_h, keyframe,
+                                &dw, &dh, &decoded_bgra) &&
+            dw > 0 && dh > 0) {
+          {
+            std::lock_guard<std::mutex> lock(st->frame_mutex);
+            st->width = dw;
+            st->height = dh;
+            st->bgra.swap(decoded_bgra);
+          }
+          if (!st->paint_pending.exchange(true, std::memory_order_acq_rel)) {
+            PostMessageW(st->hwnd, kMsgNewFrame, 0, 0);
+          }
+        }
+      }
     }
   }
 

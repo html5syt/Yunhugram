@@ -1,7 +1,7 @@
 //! 云湖音视频通话（LiveKit）接口与本地 RTMP 推流服务命令路由。
 use crate::{
     engine::{Engine, required},
-    media::ffmpeg::media_capabilities_json,
+    media::rtmp_pipeline::media_capabilities_json,
     network::{CoreError, Result},
     protocol::{MessageContent, SendMessage, StatusResponse},
     rtmp_server::RtmpConfigureArgs,
@@ -245,7 +245,6 @@ impl Engine {
                     buffer_ms: args["bufferMs"].as_u64().map(|v| v.min(1000) as u32),
                     max_fps: args["maxFps"].as_u64().map(|v| v.min(60) as u8),
                     scale_preset: args["scalePreset"].as_str(),
-                    ffmpeg_path: args["ffmpegPath"].as_str(),
                     local_audio_mute: args["localAudioMute"].as_bool(),
                 };
                 self.rtmp
@@ -253,10 +252,7 @@ impl Engine {
                     .await
                     .map_err(|msg| CoreError::new("rtmp", msg))
             }
-            "getMediaCapabilities" => {
-                let custom = args["ffmpegPath"].as_str();
-                Ok(media_capabilities_json(custom))
-            }
+            "getMediaCapabilities" => Ok(media_capabilities_json()),
             "rtmpStartServer" => self
                 .rtmp
                 .start()

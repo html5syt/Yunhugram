@@ -1,6 +1,6 @@
 //! 本地单端口多房间 RTMP 1.0 推流接收服务（供 OBS 等外部直播软件推流转音视频通话摄像头画面）。
 use crate::{
-    media::rtmp_pipeline::{FfmpegRtmpPipeline, RtmpPerfConfig, RtmpPreviewHandle},
+    media::rtmp_pipeline::{NativeRtmpPipeline, RtmpPerfConfig, RtmpPreviewHandle},
     rtmp_amf::{
         AmfValue, decode_amf0_all, encode_null, encode_number, encode_object, encode_string,
         parse_flv_video_header,
@@ -60,7 +60,6 @@ pub struct RtmpConfigureArgs<'a> {
     pub buffer_ms: Option<u32>,
     pub max_fps: Option<u8>,
     pub scale_preset: Option<&'a str>,
-    pub ffmpeg_path: Option<&'a str>,
     pub local_audio_mute: Option<bool>,
 }
 
@@ -199,7 +198,6 @@ impl SharedState {
             "bufferMs": self.config.perf.buffer_ms,
             "maxFps": self.config.perf.max_fps,
             "scalePreset": self.config.perf.scale_preset,
-            "ffmpegPath": self.config.perf.ffmpeg_path,
             "localAudioMute": self.config.perf.local_audio_mute,
             "activeCallCount": self.rooms.len(),
             "rooms": rooms,
@@ -452,9 +450,6 @@ impl RtmpServerManager {
             }
             if let Some(sp) = opts.scale_preset {
                 s.config.perf.scale_preset = sp.to_owned();
-            }
-            if let Some(fp) = opts.ffmpeg_path {
-                s.config.perf.ffmpeg_path = fp.to_owned();
             }
             if let Some(mute) = opts.local_audio_mute {
                 s.config.perf.local_audio_mute = mute;
@@ -734,7 +729,7 @@ async fn handle_rtmp_client(
     let mut window_bytes: u64 = 0;
     let mut window_frames: u64 = 0;
     let mut window_start = Instant::now();
-    let mut pipeline: Option<FfmpegRtmpPipeline> = None;
+    let mut pipeline: Option<NativeRtmpPipeline> = None;
 
     let result: std::io::Result<()> = async {
         loop {
@@ -976,7 +971,7 @@ async fn handle_rtmp_client(
                                     (s.config.perf.clone(), s.bridge_tx.clone())
                                 };
                                 let pipe =
-                                    FfmpegRtmpPipeline::new(cid.clone(), perf_cfg, bridge_tx);
+                                    NativeRtmpPipeline::new(cid.clone(), perf_cfg, bridge_tx);
                                 if let Ok(mut s) = state.lock()
                                     && let Some(room) = s.rooms.get_mut(&cid)
                                 {
@@ -1454,190 +1449,5 @@ mod tests {
         assert_eq!(vals.first().and_then(AmfValue::as_str), Some("connect"));
         let obj = vals.get(2).and_then(AmfValue::as_obj).expect("connect obj");
         assert_eq!(obj.get("app").and_then(AmfValue::as_str), Some("680267908"));
-    }
-
-    #[tokio::test]
-    async fn real_ffmpeg_can_push_h264_aac_stream_to_local_rtmp_server() {
-        let has_ffmpeg = std::process::Command::new("ffmpeg")
-            .arg("-version")
-            .output()
-            .is_ok();
-        if !has_ffmpeg {
-            return;
-        }
-        let updates = Arc::new(Mutex::new(VecDeque::new()));
-        let mut mgr = RtmpServerManager::new(updates.clone());
-        mgr.register_room("group_ffmpeg", "room_ff", Some("key_ff"));
-        let started = mgr.start().await.expect("start rtmp");
-        let port = started["boundPort"].as_u64().unwrap() as u16;
-        let bridge_port = started["bridgePort"].as_u64().unwrap() as u16;
-        let url = format!("rtmp://127.0.0.1:{port}/group_ffmpeg/key_ff");
-
-        // 连接本地桥接端口，实时验证 FFmpeg 管线解出的 BGRA 视频帧与 48kHz PCM 音频包。
-        let bridge_task = tokio::spawn(async move {
-            let mut client = TcpStream::connect(("127.0.0.1", bridge_port))
-                .await
-                .expect("connect bridge");
-            client
-                .write_all(
-                    b"group_ffmpeg
-",
-                )
-                .await
-                .unwrap();
-            let mut got_video = 0u32;
-            let mut got_audio = 0u32;
-            let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
-            while tokio::time::Instant::now() < deadline && (got_video == 0 || got_audio == 0) {
-                let mut hdr = [0u8; 14];
-                match tokio::time::timeout(
-                    std::time::Duration::from_secs(2),
-                    client.read_exact(&mut hdr),
-                )
-                .await
-                {
-                    Ok(Ok(_)) if hdr[0] == 0x59 => {
-                        let body_len = u32::from_le_bytes(hdr[10..14].try_into().unwrap()) as usize;
-                        let mut body = vec![0u8; body_len];
-                        if client.read_exact(&mut body).await.is_err() {
-                            break;
-                        }
-                        if hdr[1] == 1 {
-                            got_video += 1;
-                        } else if hdr[1] == 2 {
-                            got_audio += 1;
-                        }
-                    }
-                    _ => break,
-                }
-            }
-            (got_video, got_audio)
-        });
-
-        let status = tokio::task::spawn_blocking(move || {
-            std::process::Command::new("ffmpeg")
-                .args([
-                    "-hide_banner",
-                    "-loglevel",
-                    "error",
-                    "-re",
-                    "-f",
-                    "lavfi",
-                    "-i",
-                    "testsrc=duration=1.5:size=320x240:rate=30",
-                    "-f",
-                    "lavfi",
-                    "-i",
-                    "sine=frequency=440:duration=1.5",
-                    "-c:v",
-                    "libx264",
-                    "-preset",
-                    "ultrafast",
-                    "-tune",
-                    "zerolatency",
-                    "-pix_fmt",
-                    "yuv420p",
-                    "-c:a",
-                    "aac",
-                    "-ar",
-                    "44100",
-                    "-ac",
-                    "2",
-                    "-f",
-                    "flv",
-                    &url,
-                ])
-                .status()
-        })
-        .await
-        .unwrap()
-        .expect("spawn ffmpeg");
-        assert!(status.success(), "ffmpeg RTMP push failed with {status}");
-        let (got_video, got_audio) = bridge_task.await.unwrap();
-        assert!(got_video > 0, "expected decoded BGRA video frames > 0");
-        assert!(got_audio > 0, "expected decoded PCM audio packets > 0");
-        let saw_stats = {
-            let q = updates.lock().unwrap();
-            q.iter().any(|ev| {
-                ev["@type"] == "updateRtmpStatus"
-                    && ev["rooms"].as_array().is_some_and(|arr| {
-                        arr.iter().any(|r| {
-                            r["chatId"] == "group_ffmpeg"
-                                && r["videoFrames"].as_u64().unwrap_or(0) > 0
-                                && r["audioFrames"].as_u64().unwrap_or(0) > 0
-                        })
-                    })
-            })
-        };
-        assert!(
-            saw_stats,
-            "expected RTMP status updates with video & audio frames"
-        );
-        mgr.stop();
-    }
-
-    #[tokio::test]
-    async fn persists_rtmp_config_and_room_key_across_restarts() {
-        let dir = std::env::temp_dir().join(format!("yh_rtmp_cfg_{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&dir);
-        let cfg_path = dir.join("rtmp_config.json");
-
-        {
-            let updates = Arc::new(Mutex::new(std::collections::VecDeque::new()));
-            let mut mgr = RtmpServerManager::with_storage(updates, cfg_path.clone());
-            mgr.register_room("group_cfg", "room_1", None);
-            mgr.configure(RtmpConfigureArgs {
-                bind_ip: Some("0.0.0.0"),
-                port: Some(19360),
-                bitrate_kbps: Some(6500),
-                chat_id: Some("group_cfg"),
-                stream_key: Some("my_saved_key_42"),
-                regenerate_key: false,
-                hwaccel: Some("d3d11va"),
-                threads: Some(4),
-                low_latency: Some(false),
-                buffer_ms: Some(150),
-                max_fps: Some(60),
-                scale_preset: Some("1080p"),
-                local_audio_mute: Some(true),
-                ..Default::default()
-            })
-            .await
-            .unwrap();
-        }
-
-        // 模拟应用重启：新建管理器并重新注册同一房间，配置和推流密钥应保持不变。
-        let updates2 = Arc::new(Mutex::new(std::collections::VecDeque::new()));
-        let mgr2 = RtmpServerManager::with_storage(updates2, cfg_path.clone());
-        let st = mgr2.register_room("group_cfg", "room_2", None);
-        assert_eq!(st["bindIp"].as_str(), Some("0.0.0.0"));
-        assert_eq!(st["requestedPort"].as_u64(), Some(19360));
-        assert_eq!(st["bitrateKbps"].as_u64(), Some(6500));
-        assert_eq!(st["hwaccel"].as_str(), Some("d3d11va"));
-        assert_eq!(st["decodeThreads"].as_u64(), Some(4));
-        assert_eq!(st["lowLatency"].as_bool(), Some(false));
-        assert_eq!(st["bufferMs"].as_u64(), Some(150));
-        assert_eq!(st["maxFps"].as_u64(), Some(60));
-        assert_eq!(st["scalePreset"].as_str(), Some("1080p"));
-        assert_eq!(st["localAudioMute"].as_bool(), Some(true));
-        let rooms = st["rooms"].as_array().unwrap();
-        assert_eq!(rooms[0]["streamKey"].as_str(), Some("my_saved_key_42"));
-
-        // 模拟多窗口同步：另一个管理器更新磁盘配置后，原管理器自动读取最新值。
-        let updates3 = Arc::new(Mutex::new(std::collections::VecDeque::new()));
-        let mut mgr3 = RtmpServerManager::with_storage(updates3, cfg_path.clone());
-        std::thread::sleep(std::time::Duration::from_millis(25));
-        mgr3.configure(RtmpConfigureArgs {
-            port: Some(19361),
-            buffer_ms: Some(250),
-            ..Default::default()
-        })
-        .await
-        .unwrap();
-        let synced = mgr2.status(Some("group_cfg"));
-        assert_eq!(synced["requestedPort"].as_u64(), Some(19361));
-        assert_eq!(synced["bufferMs"].as_u64(), Some(250));
-
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

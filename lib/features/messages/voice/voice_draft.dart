@@ -1,7 +1,7 @@
 import 'dart:async';
 
-import 'package:media_kit/media_kit.dart';
 import 'package:flutter/foundation.dart';
+import 'package:fvp/mdk.dart' as mdk;
 
 /// 只播放已经封装完成的文件；续录和删除前释放播放器。
 class ChatVoiceDraft extends ChangeNotifier {
@@ -17,8 +17,10 @@ class ChatVoiceDraft extends ChangeNotifier {
   final Duration duration, minimumTrim;
   final List<double> levels;
   final VoidCallback onError;
-  final _subscriptions = <StreamSubscription<dynamic>>[];
-  Player? _player;
+  StreamSubscription<({mdk.MediaStatus oldValue, mdk.MediaStatus newValue})>?
+  _statusSub;
+  Timer? _ticker;
+  mdk.Player? _player;
   Future<void>? _pending;
   var _closed = false;
   var _left = 0.0, _right = 1.0;
@@ -61,52 +63,66 @@ class ChatVoiceDraft extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<Player> _open() async {
+  Future<mdk.Player> _open() async {
     if (_player case final player?) return player;
-    final player = Player();
+    final player = mdk.Player();
+    player.activeVideoTracks = const [];
+    player.activeSubtitleTracks = const [];
+    player.loop = 0;
     try {
-      await player.setPlaylistMode(PlaylistMode.none);
-      await player.open(Media(path), play: false);
-      if (player.state.duration > Duration.zero) {
-        _mediaDuration = player.state.duration;
+      player.media = path;
+      await player.prepare();
+      final durMs = player.mediaInfo.duration;
+      if (durMs > 0) {
+        _mediaDuration = Duration(milliseconds: durMs);
       }
     } on Exception {
-      await player.dispose();
+      player.dispose();
       rethrow;
     }
-    _subscriptions.addAll([
-      player.stream.duration.listen((d) {
-        if (_closed || d <= Duration.zero) return;
-        _mediaDuration = d;
-        notifyListeners();
-      }),
-      player.stream.position.listen((position) {
-        if (_closed) return;
-        final total = (_mediaDuration ?? duration).inMicroseconds;
-        if (total <= 0) return;
-        _position = position.inMicroseconds / total;
-        if (playing && right < 1 && _position! >= right) {
-          playing = false;
-          _change(() async {
-            await player.pause();
-            await _seek(player, right);
-          });
+    _statusSub = player.onMediaStatus.listen((event) {
+      if (_closed) return;
+      if (event.newValue.test(mdk.MediaStatus.loaded)) {
+        final durMs = player.mediaInfo.duration;
+        if (durMs > 0) {
+          _mediaDuration = Duration(milliseconds: durMs);
+          notifyListeners();
         }
-        notifyListeners();
-      }),
-      player.stream.completed.listen((done) {
-        if (_closed || !done) return;
+      } else if (event.newValue.test(mdk.MediaStatus.end)) {
+        _ticker?.cancel();
+        _ticker = null;
         _position = right;
         playing = false;
         notifyListeners();
-      }),
-    ]);
+      }
+    });
     return _player = player;
   }
 
-  Future<void> _seek(Player player, double fraction) async {
-    final position = (_mediaDuration ?? duration) * fraction;
-    await player.seek(position);
+  void _startTicker(mdk.Player player) {
+    _ticker?.cancel();
+    _ticker = Timer.periodic(const Duration(milliseconds: 50), (_) {
+      if (_closed || !playing) return;
+      final totalMs = (_mediaDuration ?? duration).inMilliseconds;
+      if (totalMs <= 0) return;
+      _position = (player.position / totalMs).clamp(0.0, 1.0);
+      if (right < 1 && _position! >= right) {
+        playing = false;
+        _ticker?.cancel();
+        _ticker = null;
+        _change(() async {
+          player.state = mdk.PlaybackState.paused;
+          await _seek(player, right);
+        });
+      }
+      notifyListeners();
+    });
+  }
+
+  Future<void> _seek(mdk.Player player, double fraction) async {
+    final targetMs = ((_mediaDuration ?? duration).inMilliseconds * fraction)
+        .round();
+    await player.seek(position: targetMs);
     _position = fraction;
   }
 
@@ -119,6 +135,8 @@ class ChatVoiceDraft extends ChangeNotifier {
         if (!_closed) notifyListeners();
       } on Exception {
         playing = false;
+        _ticker?.cancel();
+        _ticker = null;
         if (!_closed) {
           notifyListeners();
           onError();
@@ -129,38 +147,46 @@ class ChatVoiceDraft extends ChangeNotifier {
 
   void pause() => _change(() async {
     playing = false;
-    await _player?.pause();
+    _ticker?.cancel();
+    _ticker = null;
+    _player?.state = mdk.PlaybackState.paused;
   });
 
   void playFrom(double fraction) => _change(() async {
     final player = await _open();
     final start = (fraction >= right ? left : fraction).clamp(left, right);
     await _seek(player, start);
-    await player.play();
+    player.state = mdk.PlaybackState.playing;
     playing = true;
+    _startTicker(player);
   });
 
   void toggle() => _change(() async {
     final player = await _open();
     if (playing) {
       playing = false;
-      await player.pause();
+      _ticker?.cancel();
+      _ticker = null;
+      player.state = mdk.PlaybackState.paused;
     } else {
       final position = _position ?? right;
       if (position < left || position >= right) await _seek(player, left);
-      await player.play();
+      player.state = mdk.PlaybackState.playing;
       playing = true;
+      _startTicker(player);
     }
   });
 
   Future<void> close() async {
     _closed = true;
+    _ticker?.cancel();
+    _ticker = null;
     await _pending;
     try {
-      for (final subscription in _subscriptions) {
-        await subscription.cancel();
-      }
-      await _player?.dispose();
+      await _statusSub?.cancel();
+      _statusSub = null;
+      _player?.dispose();
+      _player = null;
     } on Exception {
       // 音频设备断开时仍清理录音文件。
     } finally {

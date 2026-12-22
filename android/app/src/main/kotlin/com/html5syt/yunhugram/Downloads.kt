@@ -31,8 +31,15 @@ internal fun registerDownloads(engine: FlutterEngine, activity: Activity) {
                 }
                 activity.runOnUiThread {
                     try {
+                        val resolvedMime = resolver.getType(uri)
+                        val requestedMime = call.argument<String>("mime")?.takeIf { it.isNotBlank() }
+                        val finalMime = when {
+                            resolvedMime != null && resolvedMime != "application/octet-stream" -> resolvedMime
+                            requestedMime != null -> requestedMime
+                            else -> resolvedMime ?: "*/*"
+                        }
                         val intent = Intent(Intent.ACTION_VIEW).apply {
-                            setDataAndType(uri, resolver.getType(uri))
+                            setDataAndType(uri, finalMime)
                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         }
                         activity.startActivity(intent)

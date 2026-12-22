@@ -2,8 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:photo_manager/photo_manager.dart';
-import 'package:media_kit/media_kit.dart';
-import 'package:media_kit_video/media_kit_video.dart';
+import 'package:video_player/video_player.dart';
 
 import '../../../l10n/strings.dart';
 import '../../../ui/progress.dart';
@@ -79,8 +78,7 @@ class _GalleryVideo extends StatefulWidget {
 }
 
 class _GalleryVideoState extends State<_GalleryVideo> {
-  Player? _player;
-  VideoController? _controller;
+  VideoPlayerController? _controller;
   bool _ready = false, _failed = false;
   double _aspectRatio = 16 / 9;
 
@@ -101,11 +99,17 @@ class _GalleryVideoState extends State<_GalleryVideo> {
         setState(() => _failed = true);
         return;
       }
-      final player = _player = Player();
-      _controller = VideoController(player);
-      await player.setPlaylistMode(PlaylistMode.none);
-      await player.open(Media(file.path), play: false);
-      if (mounted) setState(() => _ready = true);
+      final controller = _controller = VideoPlayerController.file(file);
+      await controller.initialize();
+      if (!mounted) {
+        unawaited(controller.dispose());
+        return;
+      }
+      final size = controller.value.size;
+      if (size.width > 0 && size.height > 0) {
+        _aspectRatio = size.width / size.height;
+      }
+      setState(() => _ready = true);
     } catch (_) {
       if (mounted) setState(() => _failed = true);
     }
@@ -113,7 +117,7 @@ class _GalleryVideoState extends State<_GalleryVideo> {
 
   @override
   void dispose() {
-    unawaited(_player?.dispose());
+    unawaited(_controller?.dispose());
     super.dispose();
   }
 
@@ -123,18 +127,16 @@ class _GalleryVideoState extends State<_GalleryVideo> {
     if (!_ready) {
       return const Center(child: TgProgress(color: Color(0xffffffff)));
     }
-    final player = _player!;
+    final controller = _controller!;
     return Stack(
       fit: StackFit.expand,
       children: [
         Center(
           child: AspectRatio(
             aspectRatio: _aspectRatio,
-            child: Video(
-              controller: _controller!,
-              controls: NoVideoControls,
-              fill: const Color(0xff000000),
-              fit: BoxFit.contain,
+            child: ColoredBox(
+              color: const Color(0xff000000),
+              child: VideoPlayer(controller),
             ),
           ),
         ),
@@ -142,7 +144,7 @@ class _GalleryVideoState extends State<_GalleryVideo> {
           start: 0,
           end: 76,
           bottom: 12,
-          child: VideoControls(player: player, strings: widget.s),
+          child: VideoControls(controller: controller, strings: widget.s),
         ),
       ],
     );

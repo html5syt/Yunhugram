@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:intl/date_symbol_data_local.dart';
-import 'package:media_kit/media_kit.dart';
+import 'package:fvp/fvp.dart' as fvp;
 import 'app/app.dart';
 import 'app/controller.dart';
 import 'core/deep_link.dart';
@@ -14,7 +14,19 @@ import 'ui/theme/window_chrome.dart';
 void main(List<String> args) {
   WidgetsFlutterBinding.ensureInitialized();
   try {
-    MediaKit.ensureInitialized();
+    fvp.registerWith(
+      options: {
+        'video.decoders': [
+          'D3D11',
+          'DXVA',
+          'VT',
+          'AMediaCodec',
+          'VAAPI',
+          'FFmpeg',
+        ],
+        'lowLatency': 1,
+      },
+    );
   } catch (_) {}
   unawaited(initializeDateFormatting());
   unawaited(TgSystemUi.restoreNormalBars());

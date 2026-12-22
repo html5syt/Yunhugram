@@ -138,6 +138,25 @@ class _MediaPageState extends State<ChatMediaViewerPage> {
     'ods',
     'odp',
   };
+  static const _audioFileTypes = {
+    'mp3',
+    'flac',
+    'wav',
+    'aac',
+    'ogg',
+    'opus',
+    'm4a',
+    'wma',
+    'ape',
+    'alac',
+    'aiff',
+    'amr',
+    'mid',
+    'midi',
+  };
+  bool get _isAudioFile =>
+      _currentMedia.kind == ChatAttachmentKind.file &&
+      _audioFileTypes.contains(_ext);
   Future<String>? _text;
   SavedChatMedia? _saved;
   final _status = ValueNotifier<(String, double?)?>(null);
@@ -235,13 +254,52 @@ class _MediaPageState extends State<ChatMediaViewerPage> {
   Future<void> _openSaved({String? path, String? uri}) async {
     try {
       final opened = path != null
-          ? await revealChatMedia(path)
-          : await viewSavedChatMedia(uri!);
+          ? (_isAudioFile
+                ? await openChatMediaExternally(path)
+                : await revealChatMedia(path))
+          : await viewSavedChatMedia(uri!, mime: _isAudioFile ? 'audio/*' : null);
       if (opened) return;
     } on Exception {
       // 文件移动、删除或没有关联的应用时保留下载入口。
     }
     if (mounted) _status.value = ('attachmentOpenFailed', null);
+  }
+
+  Future<void> _openAudioExternal() async {
+    if (_saving) return;
+    if (_saved?.path case final savedPath?) {
+      await _openSaved(path: savedPath);
+      return;
+    }
+    if (_saved?.androidUri case final savedUri?) {
+      await _openSaved(uri: savedUri);
+      return;
+    }
+    final box = context.findRenderObject()! as RenderBox;
+    final origin = box.localToGlobal(Offset.zero) & box.size;
+    setState(() => _saving = true);
+    _status.value = ('attachmentDownloading', null);
+    final transfer = _download = ChatMediaTransfer();
+    try {
+      final saved = await openChatAudioExternally(
+        transfer,
+        _currentMedia,
+        origin,
+        (value) {
+          if (mounted) _status.value = ('attachmentDownloading', value);
+        },
+      );
+      if (mounted) {
+        if (saved != null) _saved = saved;
+        _status.value = saved == null ? ('attachmentOpenFailed', null) : null;
+      }
+    } on Exception {
+      if (mounted) _status.value = ('attachmentOpenFailed', null);
+    } finally {
+      transfer.close();
+      _download = null;
+      if (mounted) setState(() => _saving = false);
+    }
   }
 
   @override
@@ -352,6 +410,17 @@ class _MediaPageState extends State<ChatMediaViewerPage> {
     final s = widget.s;
     final path = _saved?.path, uri = _saved?.androidUri;
     if (tgIsDesktopLayout(context)) {
+      if (_isAudioFile) {
+        return DesktopMediaDocument(
+          name: _name,
+          extension: _ext,
+          description: _currentMedia.bytes > 0
+              ? chatMediaSize(_currentMedia.bytes)
+              : label,
+          downloadLabel: _saving ? null : s('attachmentOpenExternal'),
+          onDownload: _openAudioExternal,
+        );
+      }
       return DesktopMediaDocument(
         name: _name,
         extension: _ext,
@@ -364,7 +433,7 @@ class _MediaPageState extends State<ChatMediaViewerPage> {
         onDownload: path == null ? _save : () => _openSaved(path: path),
       );
     }
-    final open = uri != null && _systemDocumentTypes.contains(_ext);
+    final open = uri != null && (_systemDocumentTypes.contains(_ext) || _isAudioFile);
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(20),
@@ -381,7 +450,13 @@ class _MediaPageState extends State<ChatMediaViewerPage> {
               style: Tg.text(17, color: _white),
             ),
             const SizedBox(height: 6),
-            if (open)
+            if (_isAudioFile)
+              TgTextButton(
+                s('attachmentOpenExternal'),
+                textColor: _white,
+                onPressed: _saving ? null : _openAudioExternal,
+              )
+            else if (open)
               TgTextButton(
                 s('attachmentOpen'),
                 textColor: _white,

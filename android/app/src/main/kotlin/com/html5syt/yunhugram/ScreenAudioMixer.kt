@@ -18,12 +18,16 @@ import kotlin.concurrent.thread
 import kotlin.math.roundToInt
 
 /**
- * 负责 Android 10+ 屏幕共享时的系统内录音频采集，并将系统伴音实时混入 WebRTC 上行音频处理通道。
- * 当用户静音麦克风时，完全清零麦克风输入而仅输出系统伴音，确保麦克风严格遵守静音开关状态。
+ * 负责 Android 10+ 屏幕共享时的系统内录音频采集，并将系统伴音平滑混入 WebRTC 上行音频通道。
+ * 采用 10ms 采集块对齐 WebRTC 回调周期、20ms 抖动预缓冲、抗混叠重采样及无拉伸欠载衰减，
+ * 避免爆音与变调噪音；麦克风静音时同步清零全部频带的麦克风输入。
  */
 internal object ScreenAudioMixer {
     private const val CAPTURE_RATE = 48000
-    private const val RING_CAPACITY = 32768
+    private const val CHUNK_SAMPLES_10MS = 480
+    private const val PREBUFFER_SAMPLES = 960
+    private const val MAX_BUFFERED_SAMPLES = 4800
+    private const val RING_CAPACITY = 16384
     private const val PLUGIN_CLASS = "com.cloudwebrtc.webrtc.FlutterWebRTCPlugin"
     private const val PROCESSOR_IFACE =
         "com.cloudwebrtc.webrtc.audio.AudioProcessingAdapter\$ExternalAudioFrameProcessing"
@@ -33,6 +37,8 @@ internal object ScreenAudioMixer {
     private var readPos = 0
     private var writePos = 0
     private var ringCount = 0
+    private var primed = false
+    private var lastSample = 0f
 
     @Volatile private var running = false
     @Volatile private var suppressMic = false
@@ -43,43 +49,69 @@ internal object ScreenAudioMixer {
     private var registeredProcessor: Any? = null
 
     /**
-     * WebRTC ExternalAudioProcessor::Process 传入的是单声道 10ms 帧数据（audio->channels()[0]），
-     * 长度为 numFrames 个 32 位浮点数（例如 48kHz 时 numFrames = 480、capacity = 1920 字节）。
+     * 处理 WebRTC 传入的 10ms 音频帧：
+     * - 48kHz 分频模式常见 numBands=3, numFrames=160（低频带 0..160 对应 16kHz 基带）；
+     * - 全频带模式为 numBands=1, numFrames=480（48kHz）或 160（16kHz）。
      */
     private fun handleProcessFrame(numBands: Int, numFrames: Int, buffer: ByteBuffer) {
         if (!running || numFrames <= 0) return
         val capacity = buffer.capacity()
         if (capacity < numFrames * 2) return
+        val bands = numBands.coerceAtLeast(1)
         val isFloat = capacity >= numFrames * 4
-        val sampleCount = if (isFloat) {
-            minOf(numFrames, capacity / 4)
-        } else {
-            minOf(numFrames, capacity / 2)
+        val elemBytes = if (isFloat) 4 else 2
+        val totalElems = capacity / elemBytes
+        val baseCount = minOf(numFrames, totalElems)
+        val frameRate = when (numFrames) {
+            80 -> 8000
+            160 -> 16000
+            320 -> 32000
+            480 -> 48000
+            else -> if (numFrames >= 80) numFrames * 100 else targetSampleRate
         }
-        val frameRate = if (numFrames >= 80) numFrames * 100 else targetSampleRate
-        val mono = readResampledMono(sampleCount, frameRate)
+        val sysMono = readResampledMono(baseCount, frameRate)
         val muteMic = suppressMic
 
         buffer.order(ByteOrder.nativeOrder())
         if (isFloat) {
-            for (i in 0 until sampleCount) {
+            for (i in 0 until baseCount) {
                 val byteOffset = i * 4
                 val mic = if (muteMic) 0f else buffer.getFloat(byteOffset)
-                val sys = mono[i].toFloat()
-                val mixed = (mic + sys).coerceIn(-32768f, 32767f)
-                buffer.putFloat(byteOffset, mixed)
+                val sys = sysMono[i].toFloat()
+                buffer.putFloat(byteOffset, softClipFloat(mic + sys))
+            }
+            // 分频模式下如果静音了麦克风，同时清零高频子带，消除残留底噪。
+            if (muteMic && bands > 1) {
+                val extraEnd = minOf(bands * numFrames, totalElems)
+                for (i in baseCount until extraEnd) {
+                    buffer.putFloat(i * 4, 0f)
+                }
             }
         } else {
-            for (i in 0 until sampleCount) {
+            for (i in 0 until baseCount) {
                 val byteOffset = i * 2
                 val mic = if (muteMic) 0 else buffer.getShort(byteOffset).toInt()
-                val sys = mono[i].toInt()
+                val sys = sysMono[i].toInt()
                 val mixed = (mic + sys).coerceIn(
                     Short.MIN_VALUE.toInt(),
                     Short.MAX_VALUE.toInt(),
                 )
                 buffer.putShort(byteOffset, mixed.toShort())
             }
+            if (muteMic && bands > 1) {
+                val extraEnd = minOf(bands * numFrames, totalElems)
+                for (i in baseCount until extraEnd) {
+                    buffer.putShort(i * 2, 0)
+                }
+            }
+        }
+    }
+
+    private fun softClipFloat(x: Float): Float {
+        return when {
+            x > 32767f -> 32767f
+            x < -32768f -> -32768f
+            else -> x
         }
     }
 
@@ -128,7 +160,7 @@ internal object ScreenAudioMixer {
         val recorder = try {
             AudioRecord.Builder()
                 .setAudioFormat(format)
-                .setBufferSizeInBytes(maxOf(minBuf * 2, CAPTURE_RATE / 10 * 2))
+                .setBufferSizeInBytes(maxOf(minBuf * 2, CHUNK_SAMPLES_10MS * 8))
                 .setAudioPlaybackCaptureConfig(config)
                 .build()
         } catch (_: Throwable) {
@@ -144,6 +176,8 @@ internal object ScreenAudioMixer {
             readPos = 0
             writePos = 0
             ringCount = 0
+            primed = false
+            lastSample = 0f
         }
 
         audioRecord = recorder
@@ -166,7 +200,7 @@ internal object ScreenAudioMixer {
             try {
                 Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
             } catch (_: Exception) {}
-            val chunk = ShortArray(960)
+            val chunk = ShortArray(CHUNK_SAMPLES_10MS)
             while (running) {
                 val read = try {
                     recorder.read(chunk, 0, chunk.size)
@@ -208,6 +242,8 @@ internal object ScreenAudioMixer {
             readPos = 0
             writePos = 0
             ringCount = 0
+            primed = false
+            lastSample = 0f
         }
     }
 
@@ -222,9 +258,22 @@ internal object ScreenAudioMixer {
                     readPos = (readPos + 1) % RING_CAPACITY
                 }
             }
+            // 控制最大积压不超过 100ms，避免屏幕共享伴音越播越滞后。
+            if (ringCount > MAX_BUFFERED_SAMPLES) {
+                val drop = ringCount - PREBUFFER_SAMPLES * 2
+                readPos = (readPos + drop) % RING_CAPACITY
+                ringCount -= drop
+            }
+            if (!primed && ringCount >= PREBUFFER_SAMPLES) {
+                primed = true
+            }
         }
     }
 
+    /**
+     * 按严格采样率比例读取并重采样，绝不对不足的样本做时间拉伸；
+     * 当 48kHz 降至 16kHz 时使用 3 点均值抗混叠滤波，欠载时平滑淡出到零。
+     */
     private fun readResampledMono(outFrames: Int, targetRate: Int): ShortArray {
         val out = ShortArray(outFrames)
         if (outFrames <= 0) return out
@@ -233,30 +282,87 @@ internal object ScreenAudioMixer {
         val src = ShortArray(srcFrames)
         var available = 0
         synchronized(lock) {
-            available = minOf(srcFrames, ringCount)
+            if (!primed) {
+                return out
+            }
+            if (ringCount < srcFrames) {
+                available = ringCount
+                primed = false
+            } else {
+                available = srcFrames
+            }
             for (i in 0 until available) {
                 src[i] = ring[readPos]
                 readPos = (readPos + 1) % RING_CAPACITY
             }
             ringCount -= available
         }
-        if (available == 0) return out
-        if (safeRate == CAPTURE_RATE && available == outFrames) {
-            return src
+        if (available == 0) {
+            var tail = lastSample
+            for (i in 0 until minOf(outFrames, 32)) {
+                tail *= 0.85f
+                out[i] = tail.roundToInt().toShort()
+            }
+            lastSample = 0f
+            return out
         }
-        val ratio = (available - 1).coerceAtLeast(0).toDouble() /
-            (outFrames - 1).coerceAtLeast(1).toDouble()
+
+        if (safeRate == CAPTURE_RATE) {
+            val copy = minOf(available, outFrames)
+            System.arraycopy(src, 0, out, 0, copy)
+            if (copy < outFrames && copy > 0) {
+                fadeTail(out, copy, outFrames)
+            }
+            lastSample = out[outFrames - 1].toFloat()
+            return out
+        }
+
+        if (CAPTURE_RATE % safeRate == 0) {
+            val factor = CAPTURE_RATE / safeRate
+            val validOut = minOf(outFrames, available / factor)
+            for (i in 0 until validOut) {
+                var sum = 0
+                val base = i * factor
+                for (k in 0 until factor) {
+                    sum += src[base + k].toInt()
+                }
+                out[i] = (sum / factor).coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+            }
+            if (validOut < outFrames && validOut > 0) {
+                fadeTail(out, validOut, outFrames)
+            }
+            lastSample = out[outFrames - 1].toFloat()
+            return out
+        }
+
+        val step = CAPTURE_RATE.toDouble() / safeRate.toDouble()
+        var validOut = 0
         for (i in 0 until outFrames) {
-            val pos = i * ratio
-            val idx = pos.toInt().coerceIn(0, available - 1)
+            val pos = i * step
+            val idx = pos.toInt()
+            if (idx >= available) break
             val next = (idx + 1).coerceAtMost(available - 1)
             val frac = pos - idx
             val sample = src[idx] * (1.0 - frac) + src[next] * frac
             out[i] = sample.roundToInt()
                 .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
                 .toShort()
+            validOut = i + 1
         }
+        if (validOut < outFrames && validOut > 0) {
+            fadeTail(out, validOut, outFrames)
+        }
+        lastSample = out[outFrames - 1].toFloat()
         return out
+    }
+
+    private fun fadeTail(out: ShortArray, startIdx: Int, endIdx: Int) {
+        val fadeLen = minOf(endIdx - startIdx, 24)
+        val anchor = out[startIdx - 1].toFloat()
+        for (i in 0 until fadeLen) {
+            val gain = 1.0f - ((i + 1).toFloat() / fadeLen.toFloat())
+            out[startIdx + i] = (anchor * gain).roundToInt().toShort()
+        }
     }
 
     private fun getSharedPlugin(): Any? {
