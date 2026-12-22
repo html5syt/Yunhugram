@@ -1450,4 +1450,134 @@ mod tests {
         let obj = vals.get(2).and_then(AmfValue::as_obj).expect("connect obj");
         assert_eq!(obj.get("app").and_then(AmfValue::as_str), Some("680267908"));
     }
+
+    #[tokio::test]
+    async fn real_ffmpeg_rtmp_push_emits_h264_and_pcm_via_bridge() {
+        let ffmpeg_bin = if std::path::Path::new(r"C:\ffmpeg\bin\ffmpeg.exe").exists() {
+            r"C:\ffmpeg\bin\ffmpeg.exe"
+        } else {
+            "ffmpeg"
+        };
+        if std::process::Command::new(ffmpeg_bin)
+            .arg("-version")
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .is_err()
+        {
+            return;
+        }
+
+        let updates = Arc::new(Mutex::new(VecDeque::new()));
+        let mut mgr = RtmpServerManager::new(updates);
+        mgr.register_room("group_e2e", "room_e2e", Some("key_e2e"));
+        let started = mgr.start().await.expect("start rtmp");
+        let port = started["boundPort"].as_u64().unwrap() as u16;
+        let bridge_port = started["bridgePort"].as_u64().unwrap() as u16;
+        assert!(port > 0 && bridge_port > 0);
+
+        let bridge_task = tokio::spawn(async move {
+            let mut s = TcpStream::connect(("127.0.0.1", bridge_port))
+                .await
+                .unwrap();
+            s.write_all(b"group_e2e\n").await.unwrap();
+            s.flush().await.unwrap();
+            let mut h264_frames = 0u32;
+            let mut h264_keyframes = 0u32;
+            let mut audio_pkts = 0u32;
+            let mut audio_nonzero = false;
+            let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
+            while tokio::time::Instant::now() < deadline {
+                let mut hdr = [0u8; 14];
+                match tokio::time::timeout(
+                    std::time::Duration::from_millis(600),
+                    s.read_exact(&mut hdr),
+                )
+                .await
+                {
+                    Ok(Ok(_)) => {
+                        assert_eq!(hdr[0], 0x59);
+                        let kind = hdr[1];
+                        let _a = u32::from_le_bytes([hdr[2], hdr[3], hdr[4], hdr[5]]);
+                        let b = u32::from_le_bytes([hdr[6], hdr[7], hdr[8], hdr[9]]);
+                        let len = u32::from_le_bytes([hdr[10], hdr[11], hdr[12], hdr[13]]) as usize;
+                        let mut body = vec![0u8; len];
+                        s.read_exact(&mut body).await.unwrap();
+                        if kind == 3 {
+                            h264_frames += 1;
+                            if (b & 0x8000_0000) != 0 {
+                                h264_keyframes += 1;
+                            }
+                        } else if kind == 2 {
+                            audio_pkts += 1;
+                            if body
+                                .as_chunks::<2>()
+                                .0
+                                .iter()
+                                .any(|&c| i16::from_le_bytes(c).abs() > 100)
+                            {
+                                audio_nonzero = true;
+                            }
+                        }
+                        if h264_frames >= 5 && audio_pkts >= 5 && audio_nonzero {
+                            break;
+                        }
+                    }
+                    _ => break,
+                }
+            }
+            (h264_frames, h264_keyframes, audio_pkts, audio_nonzero)
+        });
+
+        let url = format!("rtmp://127.0.0.1:{port}/group_e2e/key_e2e");
+        let bin = ffmpeg_bin.to_owned();
+        let status = tokio::task::spawn_blocking(move || {
+            std::process::Command::new(bin)
+                .args([
+                    "-loglevel",
+                    "error",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "testsrc=duration=1.2:size=640x360:rate=25",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "sine=frequency=440:duration=1.2",
+                    "-c:v",
+                    "libx264",
+                    "-preset",
+                    "ultrafast",
+                    "-pix_fmt",
+                    "yuv420p",
+                    "-g",
+                    "15",
+                    "-bf",
+                    "2",
+                    "-c:a",
+                    "aac",
+                    "-ar",
+                    "48000",
+                    "-ac",
+                    "2",
+                    "-f",
+                    "flv",
+                    &url,
+                ])
+                .status()
+        })
+        .await
+        .unwrap()
+        .expect("spawn ffmpeg");
+        assert!(status.success(), "ffmpeg push failed: {status}");
+        let (h264_frames, h264_keyframes, audio_pkts, audio_nonzero) = bridge_task.await.unwrap();
+        eprintln!(
+            "E2E RTMP RESULT: h264_frames={h264_frames}, h264_keyframes={h264_keyframes}, audio_pkts={audio_pkts}, audio_nonzero={audio_nonzero}"
+        );
+        assert!(h264_frames > 0, "expected H.264 frames > 0");
+        assert!(h264_keyframes > 0, "expected H.264 keyframes > 0");
+        assert!(audio_pkts > 0, "expected PCM audio packets > 0");
+        assert!(audio_nonzero, "expected non-zero PCM audio samples");
+        mgr.stop();
+    }
 }

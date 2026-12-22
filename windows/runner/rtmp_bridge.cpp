@@ -167,6 +167,41 @@ LRESULT CALLBACK BridgeWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case kMsgStreamClosed:
       DestroyWindow(hwnd);
       return 0;
+    case WM_PRINTCLIENT: {
+      HDC hdc = reinterpret_cast<HDC>(wp);
+      if (hdc) {
+        RECT rc{};
+        GetClientRect(hwnd, &rc);
+        const int cw = std::max<int>(1, rc.right - rc.left);
+        const int ch = std::max<int>(1, rc.bottom - rc.top);
+        bool painted = false;
+        if (st) {
+          std::lock_guard<std::mutex> lock(st->frame_mutex);
+          if (st->width > 0 && st->height > 0 &&
+              st->bgra.size() >= static_cast<size_t>(st->width) * st->height * 4 &&
+              EnsureDibSurface(st, hdc, st->width, st->height)) {
+            std::memcpy(st->dib_bits, st->bgra.data(),
+                        static_cast<size_t>(st->width) * st->height * 4);
+            if (cw == static_cast<int>(st->width) &&
+                ch == static_cast<int>(st->height)) {
+              BitBlt(hdc, 0, 0, cw, ch, st->mem_dc, 0, 0, SRCCOPY);
+            } else {
+              SetStretchBltMode(hdc, COLORONCOLOR);
+              StretchBlt(hdc, 0, 0, cw, ch, st->mem_dc, 0, 0,
+                         static_cast<int>(st->width),
+                         static_cast<int>(st->height), SRCCOPY);
+            }
+            painted = true;
+          }
+        }
+        if (!painted) {
+          HBRUSH brush = CreateSolidBrush(RGB(14, 19, 25));
+          FillRect(hdc, &rc, brush);
+          DeleteObject(brush);
+        }
+      }
+      return 0;
+    }
     case WM_PAINT: {
       PAINTSTRUCT ps{};
       HDC hdc = BeginPaint(hwnd, &ps);
@@ -221,6 +256,8 @@ void RunWasapiRenderThread(BridgeCanvasState* st) {
   uint32_t active_sr = 0;
   uint32_t active_ch = 0;
   UINT32 buffer_frames = 0;
+  bool force_default_endpoint = false;
+  bool using_non_default = false;
 
   auto release_audio = [&]() {
     if (audio_client) audio_client->Stop();
@@ -287,7 +324,8 @@ void RunWasapiRenderThread(BridgeCanvasState* st) {
       // 当启用“本地静音传输”时，优先选择非默认输出设备进行渲染：
       // 本地扬声器与 OBS 默认桌面音频均完全无声（杜绝循环啸叫），
       // 而 Windows Process Loopback 仍可完整采集本辅助进程的全部音频发往通话房间。
-      if (st->silent_local) {
+      using_non_default = false;
+      if (st->silent_local && !force_default_endpoint) {
         std::wstring default_id;
         IMMDevice* def_dev = nullptr;
         if (SUCCEEDED(enumerator->GetDefaultAudioEndpoint(eRender, eConsole,
@@ -317,6 +355,7 @@ void RunWasapiRenderThread(BridgeCanvasState* st) {
               }
               if (!is_default) {
                 initialized = try_init_on_device(cand);
+                if (initialized) using_non_default = true;
               }
               cand->Release();
             }
@@ -371,18 +410,34 @@ void RunWasapiRenderThread(BridgeCanvasState* st) {
 
     const size_t total_frames = chunk.samples.size() / active_ch;
     size_t offset = 0;
+    int stall_ticks = 0;
     while (offset < total_frames && st->running.load(std::memory_order_acquire)) {
       UINT32 padding = 0;
-      if (FAILED(audio_client->GetCurrentPadding(&padding))) break;
+      if (FAILED(audio_client->GetCurrentPadding(&padding))) {
+        if (using_non_default) force_default_endpoint = true;
+        release_audio();
+        break;
+      }
       if (padding >= buffer_frames) {
+        if (++stall_ticks >= 80 && using_non_default) {
+          // 非默认端点时钟停滞（如断开的 HDMI/虚拟设备），自动切回默认端点。
+          force_default_endpoint = true;
+          release_audio();
+          break;
+        }
         Sleep(5);
         continue;
       }
+      stall_ticks = 0;
       const UINT32 avail = buffer_frames - padding;
       const UINT32 to_write =
           static_cast<UINT32>(std::min<size_t>(avail, total_frames - offset));
       BYTE* dst = nullptr;
-      if (FAILED(render_client->GetBuffer(to_write, &dst)) || !dst) break;
+      if (FAILED(render_client->GetBuffer(to_write, &dst)) || !dst) {
+        if (using_non_default) force_default_endpoint = true;
+        release_audio();
+        break;
+      }
       std::memcpy(dst, chunk.samples.data() + offset * active_ch,
                   static_cast<size_t>(to_write) * active_ch * sizeof(int16_t));
       render_client->ReleaseBuffer(to_write, 0);
@@ -478,56 +533,66 @@ class MfH264Decoder {
       sample->SetUINT32(MFSampleExtension_CleanPoint, TRUE);
     }
 
-    HRESULT hr = mft_->ProcessInput(0, sample, 0);
-    sample->Release();
-    if (FAILED(hr) && hr != MF_E_NOTACCEPTING) {
-      return false;
-    }
+    auto drain_outputs = [&](bool* produced) {
+      for (int iter = 0; iter < 8; ++iter) {
+        MFT_OUTPUT_STREAM_INFO info{};
+        if (FAILED(mft_->GetOutputStreamInfo(0, &info))) break;
+        const bool mft_provides =
+            (info.dwFlags & (MFT_OUTPUT_STREAM_PROVIDES_SAMPLES |
+                             MFT_OUTPUT_STREAM_CAN_PROVIDE_SAMPLES)) != 0;
+        MFT_OUTPUT_DATA_BUFFER out_buf{};
+        out_buf.dwStreamID = 0;
+        IMFSample* out_sample = nullptr;
+        if (!mft_provides) {
+          if (FAILED(MFCreateSample(&out_sample)) || !out_sample) break;
+          IMFMediaBuffer* ob = nullptr;
+          const DWORD est = static_cast<DWORD>(
+              std::max<size_t>(static_cast<size_t>(alloc_w_) * alloc_h_ * 3 / 2,
+                               1920u * 1080u * 3u / 2u));
+          const DWORD need = std::max<DWORD>(info.cbSize, est);
+          if (FAILED(MFCreateMemoryBuffer(need, &ob)) || !ob) {
+            out_sample->Release();
+            break;
+          }
+          out_sample->AddBuffer(ob);
+          ob->Release();
+          out_buf.pSample = out_sample;
+        }
 
-    bool produced = false;
-    for (int iter = 0; iter < 8; ++iter) {
-      MFT_OUTPUT_STREAM_INFO info{};
-      if (FAILED(mft_->GetOutputStreamInfo(0, &info))) break;
-      const bool mft_provides =
-          (info.dwFlags & (MFT_OUTPUT_STREAM_PROVIDES_SAMPLES |
-                           MFT_OUTPUT_STREAM_CAN_PROVIDE_SAMPLES)) != 0;
-      MFT_OUTPUT_DATA_BUFFER out_buf{};
-      out_buf.dwStreamID = 0;
-      IMFSample* out_sample = nullptr;
-      if (!mft_provides) {
-        if (FAILED(MFCreateSample(&out_sample)) || !out_sample) break;
-        IMFMediaBuffer* ob = nullptr;
-        const DWORD need = std::max<DWORD>(info.cbSize, 1920 * 1080 * 3 / 2);
-        if (FAILED(MFCreateMemoryBuffer(need, &ob)) || !ob) {
-          out_sample->Release();
+        DWORD status = 0;
+        HRESULT ohr = mft_->ProcessOutput(0, 1, &out_buf, &status);
+        if (out_buf.pEvents) out_buf.pEvents->Release();
+
+        if (ohr == MF_E_TRANSFORM_STREAM_CHANGE) {
+          if (out_sample) out_sample->Release();
+          if (!SelectNv12OutputType()) break;
+          continue;
+        }
+        if (ohr == MF_E_TRANSFORM_NEED_MORE_INPUT || FAILED(ohr)) {
+          if (out_sample) out_sample->Release();
           break;
         }
-        out_sample->AddBuffer(ob);
-        ob->Release();
-        out_buf.pSample = out_sample;
-      }
-
-      DWORD status = 0;
-      hr = mft_->ProcessOutput(0, 1, &out_buf, &status);
-      if (out_buf.pEvents) out_buf.pEvents->Release();
-
-      if (hr == MF_E_TRANSFORM_STREAM_CHANGE) {
-        if (out_sample) out_sample->Release();
-        if (!SelectNv12OutputType()) break;
-        continue;
-      }
-      if (hr == MF_E_TRANSFORM_NEED_MORE_INPUT || FAILED(hr)) {
-        if (out_sample) out_sample->Release();
-        break;
-      }
-      IMFSample* got = out_buf.pSample;
-      if (got) {
-        if (ConvertNv12SampleToBgra(got, out_w, out_h, out_bgra)) {
-          produced = true;
+        IMFSample* got = out_buf.pSample;
+        if (got) {
+          if (ConvertNv12SampleToBgra(got, out_w, out_h, out_bgra)) {
+            *produced = true;
+          }
+          got->Release();
         }
-        got->Release();
       }
+    };
+
+    bool produced = false;
+    HRESULT hr = mft_->ProcessInput(0, sample, 0);
+    if (hr == MF_E_NOTACCEPTING) {
+      drain_outputs(&produced);
+      hr = mft_->ProcessInput(0, sample, 0);
     }
+    sample->Release();
+    if (FAILED(hr) && hr != MF_E_NOTACCEPTING) {
+      return produced;
+    }
+    drain_outputs(&produced);
     return produced;
   }
 
@@ -572,8 +637,19 @@ class MfH264Decoder {
     UINT32 w = 0, h = 0;
     if (SUCCEEDED(MFGetAttributeSize(mt, MF_MT_FRAME_SIZE, &w, &h)) && w > 0 &&
         h > 0) {
+      alloc_w_ = w;
+      alloc_h_ = h;
       out_w_ = w;
       out_h_ = h;
+    }
+    MFVideoArea area{};
+    UINT32 blob_len = 0;
+    if (SUCCEEDED(mt->GetBlob(MF_MT_MINIMUM_DISPLAY_APERTURE,
+                              reinterpret_cast<UINT8*>(&area), sizeof(area),
+                              &blob_len)) &&
+        blob_len == sizeof(area) && area.Area.cx > 0 && area.Area.cy > 0) {
+      out_w_ = std::min<uint32_t>(alloc_w_, static_cast<uint32_t>(area.Area.cx));
+      out_h_ = std::min<uint32_t>(alloc_h_, static_cast<uint32_t>(area.Area.cy));
     }
     UINT32 raw_stride = 0;
     if (SUCCEEDED(mt->GetUINT32(MF_MT_DEFAULT_STRIDE, &raw_stride)) &&
@@ -581,7 +657,7 @@ class MfH264Decoder {
       stride_ = static_cast<uint32_t>(
           std::abs(static_cast<int32_t>(raw_stride)));
     } else {
-      stride_ = out_w_;
+      stride_ = alloc_w_;
     }
   }
 
@@ -593,7 +669,9 @@ class MfH264Decoder {
       UpdateOutputGeometry(cur);
       cur->Release();
     }
-    if (out_w_ == 0 || out_h_ == 0) return false;
+    if (out_w_ == 0 || out_h_ == 0 || alloc_w_ == 0 || alloc_h_ == 0) {
+      return false;
+    }
 
     IMFMediaBuffer* buf = nullptr;
     if (FAILED(sample->ConvertToContiguousBuffer(&buf)) || !buf) return false;
@@ -606,9 +684,9 @@ class MfH264Decoder {
 
     const uint32_t w = out_w_;
     const uint32_t h = out_h_;
-    const uint32_t stride = std::max<uint32_t>(stride_, w);
-    const size_t y_plane_bytes = static_cast<size_t>(stride) * h;
-    const size_t uv_plane_bytes = static_cast<size_t>(stride) * (h / 2);
+    const uint32_t stride = std::max<uint32_t>(stride_, alloc_w_);
+    const size_t y_plane_bytes = static_cast<size_t>(stride) * alloc_h_;
+    const size_t uv_plane_bytes = static_cast<size_t>(stride) * (alloc_h_ / 2);
     if (cur_len < y_plane_bytes + uv_plane_bytes) {
       buf->Unlock();
       buf->Release();
@@ -650,6 +728,8 @@ class MfH264Decoder {
   bool com_init_ = false;
   bool mf_started_ = false;
   IMFTransform* mft_ = nullptr;
+  uint32_t alloc_w_ = 0;
+  uint32_t alloc_h_ = 0;
   uint32_t out_w_ = 0;
   uint32_t out_h_ = 0;
   uint32_t stride_ = 0;
@@ -771,6 +851,14 @@ void RunTcpReaderThread(BridgeCanvasState* st, uint16_t port,
 
 int RunRtmpBridgeHelper(uint16_t port, const std::string& chat_id,
                         bool audio_only, bool silent_local) {
+  // 启用每显示器 DPI 感知，确保离屏窗口像素尺寸与推流原画 1:1 匹配。
+  if (HMODULE u32 = GetModuleHandleW(L"user32.dll")) {
+    using SetDpiFn = BOOL(WINAPI*)(DPI_AWARENESS_CONTEXT);
+    if (auto fn = reinterpret_cast<SetDpiFn>(
+            GetProcAddress(u32, "SetProcessDpiAwarenessContext"))) {
+      fn(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    }
+  }
   HINSTANCE hinst = GetModuleHandleW(nullptr);
   constexpr wchar_t kClassName[] = L"YunhugramRtmpCanvas";
 

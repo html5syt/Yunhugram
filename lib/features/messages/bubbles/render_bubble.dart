@@ -56,6 +56,7 @@ class RenderMessageBubble extends RenderBox implements MouseTrackerAnnotation {
   MouseCursor _cursor = MouseCursor.defer;
   LongPressGestureRecognizer? _longPress;
   HorizontalDragGestureRecognizer? _voiceDrag;
+  int? _voiceWavePointer;
   ValueChanged<Offset>? _onContextMenu;
   VoidCallback? _onQuoteTap, _onToggleSelect;
   BubbleSwipeReply? _swipe;

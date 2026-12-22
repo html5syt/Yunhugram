@@ -339,6 +339,7 @@ class LiveMediaBridge {
   createScreenAsCameraTrack({
     String? sourceId,
     bool captureSystemAudio = false,
+    bool skipAudioTargetResolve = false,
     int? width,
     int? height,
     int? bitrateKbps,
@@ -357,6 +358,7 @@ class LiveMediaBridge {
     String? resolvedAudioHwnd;
     if (Platform.isWindows &&
         captureSystemAudio &&
+        !skipAudioTargetResolve &&
         sourceId != null &&
         sourceId.isNotEmpty &&
         sourceId != '0') {

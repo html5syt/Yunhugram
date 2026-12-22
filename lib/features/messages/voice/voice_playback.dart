@@ -28,14 +28,25 @@ const VoicePlaybackState _idleVoice = (
 class ChatVoicePlayback extends ValueNotifier<VoicePlaybackState> {
   ChatVoicePlayback() : super(_idleVoice);
 
+  static const _exactSeekFlags = mdk.SeekFlag(mdk.SeekFlag.fromStart);
+
   mdk.Player? _player;
   StreamSubscription<({mdk.MediaStatus oldValue, mdk.MediaStatus newValue})>?
   _statusSub;
+  StreamSubscription<
+    ({mdk.PlaybackState oldValue, mdk.PlaybackState newValue})
+  >?
+  _stateSub;
   Timer? _ticker;
   Future<void>? _pending;
   Uri? _currentUri;
   final _cache = <Uri, String>{};
   bool _closed = false;
+  bool _switching = false;
+  bool _seenPlaying = false;
+  bool _seekInFlight = false;
+  int? _queuedSeekMs;
+  DateTime? _seekGuardUntil;
 
   /// 当前正在播放或暂停的消息编号。
   String? get activeId => value.id;
@@ -46,7 +57,7 @@ class ChatVoicePlayback extends ValueNotifier<VoicePlaybackState> {
     return _pending ??= _toggle(id, uri, fallbackSeconds: fallbackSeconds);
   }
 
-  /// 将指定语音消息拖动跳转到归一化进度位置（0..1）。
+  /// 将指定语音消息拖动或点击跳转到归一化进度位置（0..1）。
   Future<void> seek(
     String id,
     Uri uri,
@@ -64,6 +75,7 @@ class ChatVoicePlayback extends ValueNotifier<VoicePlaybackState> {
         : Duration(seconds: fallbackSeconds);
     if (total <= Duration.zero) return;
     final targetMs = (total.inMilliseconds * clamped).round();
+    _seekGuardUntil = DateTime.now().add(const Duration(milliseconds: 300));
     value = (
       id: id,
       playing: value.playing,
@@ -71,10 +83,32 @@ class ChatVoicePlayback extends ValueNotifier<VoicePlaybackState> {
       position: Duration(milliseconds: targetMs),
       duration: total,
     );
+    _enqueueSeek(targetMs);
+  }
+
+  void _enqueueSeek(int targetMs) {
+    _queuedSeekMs = targetMs;
+    if (_seekInFlight) return;
+    unawaited(_drainSeekQueue());
+  }
+
+  Future<void> _drainSeekQueue() async {
+    if (_seekInFlight) return;
+    _seekInFlight = true;
     try {
-      await _player?.seek(position: targetMs);
-    } on Exception {
-      // 部分音频源未就绪时忽略本次跳转错误。
+      while (!_closed && _queuedSeekMs != null) {
+        final target = _queuedSeekMs!;
+        _queuedSeekMs = null;
+        final player = _player;
+        if (player == null) break;
+        try {
+          await player.seek(position: target, flags: _exactSeekFlags);
+        } on Exception {
+          // 音频源尚未准备完成时忽略本次跳转错误。
+        }
+      }
+    } finally {
+      _seekInFlight = false;
     }
   }
 
@@ -126,13 +160,11 @@ class ChatVoicePlayback extends ValueNotifier<VoicePlaybackState> {
     player.activeVideoTracks = const [];
     player.activeSubtitleTracks = const [];
     player.loop = 0;
+    // 注意：短语音文件在播放开始几毫秒内解复用器即到达文件尾（MediaStatus.end），
+    // 此时声卡仍在播放已解码音频，绝不可用 MediaStatus.end 复位界面状态。
     _statusSub = player.onMediaStatus.listen((event) {
       if (_closed) return;
-      if (event.newValue.test(mdk.MediaStatus.end)) {
-        _ticker?.cancel();
-        _ticker = null;
-        value = _idleVoice;
-      } else if (event.newValue.test(mdk.MediaStatus.loaded)) {
+      if (event.newValue.test(mdk.MediaStatus.loaded)) {
         final durMs = player.mediaInfo.duration;
         if (durMs > 0 && value.id != null) {
           final dur = Duration(milliseconds: durMs);
@@ -140,11 +172,25 @@ class ChatVoicePlayback extends ValueNotifier<VoicePlaybackState> {
           value = (
             id: value.id,
             playing: value.playing,
-            progress: durMs > 0 ? (pos.inMilliseconds / durMs).clamp(0.0, 1.0) : 0,
+            progress: (pos.inMilliseconds / durMs).clamp(0.0, 1.0),
             position: pos,
             duration: dur,
           );
         }
+      }
+    });
+    _stateSub = player.onStateChanged.listen((event) {
+      if (_closed || _switching) return;
+      if (event.newValue == mdk.PlaybackState.playing) {
+        _seenPlaying = true;
+      } else if (event.oldValue == mdk.PlaybackState.playing &&
+          event.newValue == mdk.PlaybackState.stopped &&
+          value.playing &&
+          _seenPlaying) {
+        _seenPlaying = false;
+        _ticker?.cancel();
+        _ticker = null;
+        value = _idleVoice;
       }
     });
     return _player = player;
@@ -156,12 +202,27 @@ class ChatVoicePlayback extends ValueNotifier<VoicePlaybackState> {
       if (_closed || !value.playing || value.id == null) return;
       final player = _player;
       if (player == null) return;
+      if (_seekGuardUntil case final guard? when DateTime.now().isBefore(guard)) {
+        return;
+      }
       final durMs = player.mediaInfo.duration > 0
           ? player.mediaInfo.duration
           : value.duration.inMilliseconds;
-      final posMs = player.position.clamp(0, durMs > 0 ? durMs : 1 << 30);
+      final rawPos = player.position;
+      final posMs = rawPos.clamp(0, durMs > 0 ? durMs : 1 << 30);
       final duration = durMs > 0 ? Duration(milliseconds: durMs) : value.duration;
       final progress = durMs > 0 ? (posMs / durMs).clamp(0.0, 1.0) : 0.0;
+      if (player.state == mdk.PlaybackState.playing) {
+        _seenPlaying = true;
+      } else if (_seenPlaying &&
+          player.state == mdk.PlaybackState.stopped &&
+          !_switching) {
+        _seenPlaying = false;
+        _ticker?.cancel();
+        _ticker = null;
+        value = _idleVoice;
+        return;
+      }
       value = (
         id: value.id,
         playing: true,
@@ -204,6 +265,10 @@ class ChatVoicePlayback extends ValueNotifier<VoicePlaybackState> {
         }
         return;
       }
+      _switching = true;
+      _seenPlaying = false;
+      _queuedSeekMs = null;
+      _seekGuardUntil = null;
       _ticker?.cancel();
       _ticker = null;
       player.state = mdk.PlaybackState.stopped;
@@ -219,19 +284,39 @@ class ChatVoicePlayback extends ValueNotifier<VoicePlaybackState> {
         duration: initialDuration,
       );
       player.media = path;
+      await player.prepare();
+      if (_closed) return;
+      final preparedMs = player.mediaInfo.duration;
+      if (preparedMs > 0) {
+        value = (
+          id: id,
+          playing: true,
+          progress: 0,
+          position: Duration.zero,
+          duration: Duration(milliseconds: preparedMs),
+        );
+      }
+      _switching = false;
       player.state = mdk.PlaybackState.playing;
       _startTicker();
     } on Exception {
+      _switching = false;
+      _seenPlaying = false;
       _ticker?.cancel();
       _ticker = null;
       if (!_closed) value = _idleVoice;
     } finally {
+      _switching = false;
       _pending = null;
     }
   }
 
   /// 停止当前语音播放并重置状态。
   Future<void> stop() async {
+    _switching = true;
+    _seenPlaying = false;
+    _queuedSeekMs = null;
+    _seekGuardUntil = null;
     _ticker?.cancel();
     _ticker = null;
     if (_closed) return;
@@ -240,6 +325,7 @@ class ChatVoicePlayback extends ValueNotifier<VoicePlaybackState> {
     try {
       _player?.state = mdk.PlaybackState.stopped;
     } catch (_) {}
+    _switching = false;
   }
 
   @override
@@ -249,6 +335,8 @@ class ChatVoicePlayback extends ValueNotifier<VoicePlaybackState> {
     _ticker = null;
     unawaited(_statusSub?.cancel());
     _statusSub = null;
+    unawaited(_stateSub?.cancel());
+    _stateSub = null;
     final player = _player;
     _player = null;
     if (player != null) player.dispose();

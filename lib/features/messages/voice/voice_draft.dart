@@ -19,6 +19,10 @@ class ChatVoiceDraft extends ChangeNotifier {
   final VoidCallback onError;
   StreamSubscription<({mdk.MediaStatus oldValue, mdk.MediaStatus newValue})>?
   _statusSub;
+  StreamSubscription<
+    ({mdk.PlaybackState oldValue, mdk.PlaybackState newValue})
+  >?
+  _stateSub;
   Timer? _ticker;
   mdk.Player? _player;
   Future<void>? _pending;
@@ -88,7 +92,13 @@ class ChatVoiceDraft extends ChangeNotifier {
           _mediaDuration = Duration(milliseconds: durMs);
           notifyListeners();
         }
-      } else if (event.newValue.test(mdk.MediaStatus.end)) {
+      }
+    });
+    _stateSub = player.onStateChanged.listen((event) {
+      if (_closed) return;
+      if (event.oldValue == mdk.PlaybackState.playing &&
+          event.newValue == mdk.PlaybackState.stopped &&
+          playing) {
         _ticker?.cancel();
         _ticker = null;
         _position = right;
@@ -122,7 +132,10 @@ class ChatVoiceDraft extends ChangeNotifier {
   Future<void> _seek(mdk.Player player, double fraction) async {
     final targetMs = ((_mediaDuration ?? duration).inMilliseconds * fraction)
         .round();
-    await player.seek(position: targetMs);
+    await player.seek(
+      position: targetMs,
+      flags: const mdk.SeekFlag(mdk.SeekFlag.fromStart),
+    );
     _position = fraction;
   }
 
@@ -185,6 +198,8 @@ class ChatVoiceDraft extends ChangeNotifier {
     try {
       await _statusSub?.cancel();
       _statusSub = null;
+      await _stateSub?.cancel();
+      _stateSub = null;
       _player?.dispose();
       _player = null;
     } on Exception {

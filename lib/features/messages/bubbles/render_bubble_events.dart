@@ -485,7 +485,15 @@ extension _BubbleInteraction on RenderMessageBubble {
       }
       return;
     }
-    _swipe?.handlePointer(event);
+    if (event is PointerDownEvent && _voiceWaveAt(event.localPosition)) {
+      _voiceWavePointer = event.pointer;
+    } else if (_voiceWavePointer != null && event.pointer == _voiceWavePointer) {
+      if (event is PointerUpEvent || event is PointerCancelEvent) {
+        _voiceWavePointer = null;
+      }
+    } else {
+      _swipe?.handlePointer(event);
+    }
     if (event is PointerDownEvent) {
       if (_onContextMenu != null &&
           (event.buttons & kSecondaryMouseButton) != 0 &&
@@ -522,12 +530,25 @@ extension _BubbleInteraction on RenderMessageBubble {
       if (_mediaAt(event.localPosition)) {
         if (_voiceWaveAt(event.localPosition)) {
           (_voiceDrag ??= HorizontalDragGestureRecognizer()
-                ..onUpdate = (details) => _seekVoice(details.localPosition))
+                ..onStart = (details) {
+                  _seekVoice(details.localPosition);
+                }
+                ..onUpdate = (details) {
+                  _seekVoice(details.localPosition);
+                })
               .addPointer(event);
         }
         (_mediaTap ??= TapGestureRecognizer()
               ..onTapUp = (details) {
-                if (_mediaAt(details.localPosition)) _activateMedia();
+                if (!_mediaAt(details.localPosition)) return;
+                final active =
+                    _voicePlayback != null &&
+                    (_voicePlayback!.playing || _voicePlayback!.progress > 0);
+                if (active && _voiceWaveAt(details.localPosition)) {
+                  _seekVoice(details.localPosition);
+                } else {
+                  _activateMedia();
+                }
               })
             .addPointer(event);
         return;

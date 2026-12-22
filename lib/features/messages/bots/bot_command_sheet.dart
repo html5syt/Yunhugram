@@ -48,18 +48,18 @@ Future<ChatBotCommand?> showBotCommands(
                     math.max(media.padding.bottom, media.viewInsets.bottom),
                   ) +
                   48);
+            final desktop = tgIsDesktopLayout(context);
+            final sideMargin = desktop ? 0.0 : 8.0;
+            final bottomGap = desktop ? 0.0 : 6.0;
             final available = math.max(
               0.0,
-              height - math.max(bounds.top, media.padding.top) - bottom,
+              height - math.max(bounds.top, media.padding.top) - bottom - bottomGap,
             );
             if (available < 24) return const SizedBox.shrink();
             final listHeight = math.min(
               available,
               24 + commands.length * rowHeight,
             );
-            final desktop = tgIsDesktopLayout(context);
-            final sideMargin = desktop ? 0.0 : 8.0;
-            final bottomGap = desktop ? 0.0 : 6.0;
             return Stack(
               children: [
                 Positioned(
@@ -68,7 +68,7 @@ Future<ChatBotCommand?> showBotCommands(
                       .clamp(0, width)
                       .toDouble(),
                   bottom: bottom + bottomGap,
-                  height: math.max(24.0, listHeight - bottomGap),
+                  height: math.max(24.0, listHeight),
                   child: AnimatedBuilder(
                     animation: animation,
                     child: _CommandSurface(

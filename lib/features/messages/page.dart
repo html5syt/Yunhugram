@@ -215,6 +215,12 @@ class _MessagePageState extends State<MessagePage> {
       if (event['@type'] == 'updateLive' && widget.peer.type == 2) {
         unawaited(_loadLiveRooms());
       }
+      if (_botChat &&
+          event['generation'] == widget.generation &&
+          (event['@type'] == 'updateChatBoard' ||
+              event['reason'] == 'connectionClosed')) {
+        unawaited(_loadCommands());
+      }
     });
     _inputFocus.addListener(_inputFocusChanged);
     final savedDraft = ChatDraftStore.instance.draftOf(widget.peer.id, client: widget.client);
@@ -244,13 +250,16 @@ class _MessagePageState extends State<MessagePage> {
         widget.peer,
         widget.generation,
       );
+      unawaited(_loadCommands());
       history.then((_) async {
         await board.refresh();
         await _model.loadGroupRoles();
-        await _loadCommands();
+        if (_commands == null || _commandLoadFailed) {
+          await _loadCommands();
+        }
       });
     } else if (_botChat) {
-      history.then((_) => _loadCommands());
+      unawaited(_loadCommands());
     }
   }
 
@@ -412,6 +421,9 @@ class _MessagePageState extends State<MessagePage> {
       oldWidget.onRegisterBackHandler?.call(null);
       widget.onRegisterBackHandler?.call(_handleBack);
     }
+    if (oldWidget.generation != widget.generation && _botChat) {
+      unawaited(_loadCommands());
+    }
   }
 
   @override
@@ -557,7 +569,7 @@ class _MessagePageState extends State<MessagePage> {
               _commandLoadFailed = false;
             });
           }
-        } on ClientError {
+        } catch (_) {
           if (mounted) setState(() => _commandLoadFailed = true);
         } finally {
           _commandLoad = null;
@@ -613,6 +625,7 @@ class _MessagePageState extends State<MessagePage> {
           controller: _input,
           commands: _commands,
           desktop: desktop,
+          loadFailed: _commandLoadFailed,
           onRequestLoad: () => unawaited(_loadCommands()),
           onPick: (cmd) => unawaited(_pickSlashCommand(cmd)),
         );
@@ -622,7 +635,7 @@ class _MessagePageState extends State<MessagePage> {
     setState(() => _commandMenuOpen = true);
     ChatBotCommand? command;
     try {
-      if (_commands == null) await _loadCommands();
+      if (_commands == null || _commandLoadFailed) await _loadCommands();
       if (!mounted || _model.sending.value) return;
       command = await pickAndRunBotCommand(
         context: context,

@@ -105,7 +105,11 @@ class _VideoPageState extends State<_VideoPage> {
           widget.uri,
           httpHeaders: chatMediaHeaders,
         );
-  bool _ready = false, _failed = false, _controls = true, _saving = false;
+  bool _ready = false,
+      _failed = false,
+      _controls = true,
+      _saving = false,
+      _fullscreen = false;
   double _aspectRatio = 16 / 9;
   Timer? _hideTimer;
   ChatMediaTransfer? _transfer;
@@ -228,6 +232,23 @@ class _VideoPageState extends State<_VideoPage> {
     _revealControls();
   }
 
+  void _toggleFullscreen() {
+    setState(() {
+      _fullscreen = !_fullscreen;
+      _controls = true;
+    });
+    _scheduleAutoHide();
+  }
+
+  void _exitFullscreen() {
+    if (!_fullscreen) return;
+    setState(() {
+      _fullscreen = false;
+      _controls = true;
+    });
+    _scheduleAutoHide();
+  }
+
   Future<void> _download() async {
     if (_saving) return;
     setState(() => _saving = true);
@@ -280,24 +301,36 @@ class _VideoPageState extends State<_VideoPage> {
         ? Duration.zero
         : Duration(milliseconds: desktop && !_controls ? 600 : 200);
 
+    final desktopFullscreen = desktop && _fullscreen;
+    final videoInset = desktop && !desktopFullscreen
+        ? const EdgeInsets.symmetric(horizontal: 64, vertical: 56)
+        : EdgeInsets.zero;
+
     return CallbackShortcuts(
       bindings: {
         const SingleActivator(LogicalKeyboardKey.space): _togglePlay,
         const SingleActivator(LogicalKeyboardKey.arrowLeft): () => _seekBy(-5),
         const SingleActivator(LogicalKeyboardKey.arrowRight): () => _seekBy(5),
         const SingleActivator(LogicalKeyboardKey.keyM): _toggleMute,
+        if (desktop)
+          const SingleActivator(LogicalKeyboardKey.keyF): _toggleFullscreen,
       },
       child: MouseRegion(
+        cursor: desktopFullscreen && !_controls
+            ? SystemMouseCursors.none
+            : MouseCursor.defer,
         onHover: desktop ? (_) => _revealControls() : null,
         child: ChatMediaViewer(
           strings: s,
           title: title,
           subtitle: subtitle,
           controlsVisible: _controls,
-          immersive: !desktop,
+          immersive: !desktop || desktopFullscreen,
+          fullscreen: desktopFullscreen,
           onDownload: _saving ? null : _download,
           onClose: widget.onRequestClose,
-          onBackdropTap: desktop
+          onEscape: desktopFullscreen ? _exitFullscreen : null,
+          onBackdropTap: desktop && !desktopFullscreen
               ? (widget.onRequestClose ?? () => Navigator.pop(context))
               : null,
           footer: _ready && !_failed
@@ -310,12 +343,19 @@ class _VideoPageState extends State<_VideoPage> {
                       duration: fadeDuration,
                       child: Padding(
                         padding: desktop
-                            ? const EdgeInsets.fromLTRB(24, 0, 24, 42)
+                            ? EdgeInsets.fromLTRB(
+                                24,
+                                0,
+                                24,
+                                desktopFullscreen ? 18 : 42,
+                              )
                             : EdgeInsets.zero,
                         child: VideoControls(
                           controller: _controller,
                           strings: s,
                           desktop: desktop,
+                          fullscreen: desktopFullscreen,
+                          onToggleFullscreen: desktop ? _toggleFullscreen : null,
                           onInteraction: _revealControls,
                         ),
                       ),
@@ -330,9 +370,7 @@ class _VideoPageState extends State<_VideoPage> {
                 style: Tg.text(16, color: white),
               ),
               (false, _) => Padding(
-                padding: desktop
-                    ? const EdgeInsets.symmetric(horizontal: 64, vertical: 56)
-                    : EdgeInsets.zero,
+                padding: videoInset,
                 child: Stack(
                   alignment: Alignment.center,
                   children: [
@@ -357,13 +395,13 @@ class _VideoPageState extends State<_VideoPage> {
               _ => TgMediaZoom(
                 onTap: desktop ? _togglePlay : _toggleControls,
                 child: Padding(
-                  padding: desktop
-                      ? const EdgeInsets.symmetric(horizontal: 64, vertical: 56)
-                      : EdgeInsets.zero,
+                  padding: videoInset,
                   child: AspectRatio(
                     aspectRatio: _aspectRatio,
                     child: ClipRRect(
-                      borderRadius: BorderRadius.circular(desktop ? 6 : 0),
+                      borderRadius: BorderRadius.circular(
+                        desktop && !desktopFullscreen ? 6 : 0,
+                      ),
                       child: ColoredBox(
                         color: const Color(0xff000000),
                         child: VideoPlayer(_controller),

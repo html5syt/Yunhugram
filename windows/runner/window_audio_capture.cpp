@@ -232,6 +232,12 @@ WindowAudioTarget ResolveWindowAudioTarget(HWND hwnd) {
 
   wchar_t cls[128] = {0};
   GetClassNameW(hwnd, cls, 128);
+  // RTMP 独立桥接画布进程自身负责渲染伴音（含非默认设备静音传输），绝不重定向到主界面同名的 yunhugram.exe。
+  if (wcscmp(cls, L"YunhugramRtmpCanvas") == 0) {
+    info.has_active_session = true;
+    info.needs_custom_bridge = false;
+    return info;
+  }
   const std::wstring lower_exe = ToLower(info.process_name);
   if (wcscmp(cls, L"ApplicationFrameWindow") == 0 ||
       lower_exe == L"applicationframehost.exe") {

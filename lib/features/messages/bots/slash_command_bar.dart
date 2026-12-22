@@ -25,6 +25,7 @@ class ChatSlashCommandBar extends StatefulWidget {
     required this.commands,
     required this.desktop,
     required this.onPick,
+    this.loadFailed = false,
     this.onRequestLoad,
     super.key,
   });
@@ -32,6 +33,7 @@ class ChatSlashCommandBar extends StatefulWidget {
   final TextEditingController controller;
   final List<ChatBotCommand>? commands;
   final bool desktop;
+  final bool loadFailed;
   final ValueChanged<ChatBotCommand> onPick;
   final VoidCallback? onRequestLoad;
 
@@ -73,7 +75,9 @@ class _ChatSlashCommandBarState extends State<ChatSlashCommandBar> {
 
   void _syncQuery({required bool notify}) {
     final next = activeSlashCommandQuery(widget.controller.value);
-    if (next != null && widget.commands == null && !_requestedLoad) {
+    if (next != null &&
+        (widget.commands == null || widget.loadFailed) &&
+        !_requestedLoad) {
       _requestedLoad = true;
       widget.onRequestLoad?.call();
     }

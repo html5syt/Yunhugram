@@ -790,7 +790,13 @@ class LiveCallController extends ChangeNotifier {
   }
 
   void _scheduleRtmpLiveKitSync({bool immediate = false}) {
-    if (!enableLiveKit || !Platform.isWindows) return;
+    if (!enableLiveKit ||
+        (!Platform.isWindows &&
+            !Platform.isAndroid &&
+            !Platform.isIOS &&
+            !Platform.isMacOS)) {
+      return;
+    }
     final wantVideo = rtmpHasVideoInput;
     final wantAudio = rtmpHasAudioInput;
     if (!wantVideo && !wantAudio) {
@@ -1429,18 +1435,23 @@ class LiveCallController extends ChangeNotifier {
         await LiveMediaBridge.stopRtmpBridge();
         return;
       }
-      // 等待离屏 Win32 窗口完成注册，再刷新窗口源列表以确保命中句柄。
-      await Future<void>.delayed(const Duration(milliseconds: 120));
-      if (_disposed || (!rtmpHasVideoInput && !rtmpHasAudioInput)) {
-        await LiveMediaBridge.stopRtmpBridge();
-        return;
-      }
-      try {
-        await rtc.desktopCapturer.getSources(
-          types: const [rtc.SourceType.Window],
-          thumbnailSize: rtc.ThumbnailSize(160, 90),
+      // 轮询等待离屏 Win32 窗口出现在系统窗口采集列表中，避免窗口刚创建即查询失败。
+      for (var attempt = 0; attempt < 8; attempt++) {
+        await Future<void>.delayed(
+          Duration(milliseconds: attempt == 0 ? 120 : 100),
         );
-      } catch (_) {}
+        if (_disposed || (!rtmpHasVideoInput && !rtmpHasAudioInput)) {
+          await LiveMediaBridge.stopRtmpBridge();
+          return;
+        }
+        try {
+          final sources = await rtc.desktopCapturer.getSources(
+            types: const [rtc.SourceType.Window],
+            thumbnailSize: rtc.ThumbnailSize(160, 90),
+          );
+          if (sources.any((s) => s.id == hwnd)) break;
+        } catch (_) {}
+      }
 
       final liveLocal = _room?.localParticipant;
       if (_disposed || liveLocal == null) {
@@ -1483,6 +1494,7 @@ class LiveCallController extends ChangeNotifier {
       final tracks = await LiveMediaBridge.createScreenAsCameraTrack(
         sourceId: hwnd,
         captureSystemAudio: wantAudio,
+        skipAudioTargetResolve: true,
         width: srcW,
         height: srcH,
         bitrateKbps: configuredKbps,

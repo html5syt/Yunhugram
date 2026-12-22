@@ -19,9 +19,11 @@ class ChatMediaViewer extends StatelessWidget {
     this.photoMenu = false,
     this.controlsVisible = true,
     this.immersive = false,
+    this.fullscreen = false,
     this.onDownload,
     this.onBackdropTap,
     this.onClose,
+    this.onEscape,
     this.footer,
     super.key,
   });
@@ -32,9 +34,11 @@ class ChatMediaViewer extends StatelessWidget {
   final bool photoMenu;
   final bool controlsVisible;
   final bool immersive;
+  final bool fullscreen;
   final VoidCallback? onDownload;
   final VoidCallback? onBackdropTap;
   final VoidCallback? onClose;
+  final VoidCallback? onEscape;
   final Widget? footer;
 
   static const white = Color(0xffffffff);
@@ -70,8 +74,33 @@ class ChatMediaViewer extends StatelessWidget {
     final height = MediaQuery.orientationOf(context) == Orientation.landscape
         ? 48.0
         : 56.0;
+    final desktopFullscreen = desktop && fullscreen;
+    final closeButton = SizedBox.square(
+      dimension: 40,
+      child: DecoratedBox(
+        decoration: const BoxDecoration(
+          color: Color(0xe020242a),
+          shape: BoxShape.circle,
+        ),
+        child: TgButton(
+          label: strings('attachmentClose'),
+          radius: 20,
+          padding: EdgeInsets.zero,
+          highlightColor: const Color(0x33ffffff),
+          onPressed: close,
+          child: const Center(
+            child: CustomPaint(
+              size: Size.square(18),
+              painter: _DesktopCloseCrossPainter(),
+            ),
+          ),
+        ),
+      ),
+    );
     return CallbackShortcuts(
-      bindings: {const SingleActivator(LogicalKeyboardKey.escape): close},
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.escape): onEscape ?? close,
+      },
       child: Focus(
         autofocus: true,
         child: AnnotatedRegion(
@@ -79,13 +108,13 @@ class ChatMediaViewer extends StatelessWidget {
           child: ColoredBox(
             color: flight != null
                 ? const Color(0x00000000)
-                : desktop
+                : desktop && !desktopFullscreen
                 ? const Color(0xdc0a0c10)
                 : const Color(0xff000000),
             child: Stack(
               fit: StackFit.expand,
               children: [
-                if (desktop && onBackdropTap != null)
+                if (desktop && !desktopFullscreen && onBackdropTap != null)
                   Positioned.fill(
                     child: GestureDetector(
                       behavior: HitTestBehavior.translucent,
@@ -93,39 +122,21 @@ class ChatMediaViewer extends StatelessWidget {
                       onSecondaryTap: onBackdropTap,
                     ),
                   ),
-                immersive ? Positioned.fill(child: fading(child, flight?.reveal)) : SafeArea(child: fading(child, flight?.reveal)),
+                (immersive || desktopFullscreen)
+                    ? Positioned.fill(child: fading(child, flight?.reveal))
+                    : SafeArea(child: fading(child, flight?.reveal)),
                 if (desktop) ...[
                   PositionedDirectional(
                     top: 16,
                     end: 16,
-                    child: SizedBox.square(
-                      dimension: 40,
-                      child: DecoratedBox(
-                        decoration: const BoxDecoration(
-                          color: Color(0xe020242a),
-                          shape: BoxShape.circle,
-                        ),
-                        child: TgButton(
-                          label: strings('attachmentClose'),
-                          radius: 20,
-                          padding: EdgeInsets.zero,
-                          highlightColor: const Color(0x33ffffff),
-                          onPressed: close,
-                          child: const Center(
-                            child: CustomPaint(
-                              size: Size.square(18),
-                              painter: _DesktopCloseCrossPainter(),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
+                    child: desktopFullscreen ? chrome(closeButton) : closeButton,
                   ),
                   if ((title != null && title!.isNotEmpty) ||
                       (subtitle != null && subtitle!.isNotEmpty))
                     PositionedDirectional(
                       start: 20,
-                      bottom: 14,
+                      top: desktopFullscreen ? 24 : null,
+                      bottom: desktopFullscreen ? null : 14,
                       child: chrome(
                         IgnorePointer(
                           child: Text(
@@ -143,8 +154,9 @@ class ChatMediaViewer extends StatelessWidget {
                     ),
                   if (onDownload != null)
                     PositionedDirectional(
-                      end: 16,
-                      bottom: 12,
+                      end: desktopFullscreen ? 64 : 16,
+                      top: desktopFullscreen ? 14 : null,
+                      bottom: desktopFullscreen ? null : 12,
                       child: chrome(
                         _desktopAction(
                           'download',

@@ -14,6 +14,8 @@ class VideoControls extends StatefulWidget {
     required this.controller,
     required this.strings,
     this.desktop = false,
+    this.fullscreen = false,
+    this.onToggleFullscreen,
     this.onInteraction,
     super.key,
   });
@@ -21,6 +23,8 @@ class VideoControls extends StatefulWidget {
   final VideoPlayerController controller;
   final Strings strings;
   final bool desktop;
+  final bool fullscreen;
+  final VoidCallback? onToggleFullscreen;
   final VoidCallback? onInteraction;
 
   @override
@@ -232,12 +236,34 @@ class _VideoControlsState extends State<VideoControls> {
               ),
             ),
           ),
+          if (widget.desktop && widget.onToggleFullscreen != null)
+            SizedBox.square(
+              dimension: 40,
+              child: TgButton(
+                label: widget.strings(
+                  widget.fullscreen ? 'videoExitFullscreen' : 'videoFullscreen',
+                ),
+                radius: 20,
+                padding: EdgeInsets.zero,
+                highlightColor: const Color(0x28ffffff),
+                onPressed: () {
+                  widget.onInteraction?.call();
+                  widget.onToggleFullscreen?.call();
+                },
+                child: Center(
+                  child: CustomPaint(
+                    size: const Size.square(18),
+                    painter: _FullscreenIcon(fullscreen: widget.fullscreen),
+                  ),
+                ),
+              ),
+            ),
         ],
       ),
     );
     if (widget.desktop) {
       return ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 560),
+        constraints: BoxConstraints(maxWidth: widget.fullscreen ? 720 : 560),
         child: DecoratedBox(
           decoration: BoxDecoration(
             color: const Color(0xcc14181e),
@@ -394,4 +420,64 @@ class _TimelinePainter extends CustomPainter {
   @override
   bool shouldRepaint(_TimelinePainter old) =>
       old.progress != progress || old.buffered != buffered;
+}
+
+class _FullscreenIcon extends CustomPainter {
+  const _FullscreenIcon({required this.fullscreen});
+  final bool fullscreen;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final p = Paint()
+      ..isAntiAlias = true
+      ..color = const Color(0xffffffff)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.8
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    final w = size.width;
+    final h = size.height;
+    const m = 2.0;
+    const arm = 4.6;
+    if (!fullscreen) {
+      // 四角向外展开的全屏图标
+      canvas.drawPath(
+        Path()
+          ..moveTo(m, m + arm)
+          ..lineTo(m, m)
+          ..lineTo(m + arm, m)
+          ..moveTo(w - m - arm, m)
+          ..lineTo(w - m, m)
+          ..lineTo(w - m, m + arm)
+          ..moveTo(w - m, h - m - arm)
+          ..lineTo(w - m, h - m)
+          ..lineTo(w - m - arm, h - m)
+          ..moveTo(m + arm, h - m)
+          ..lineTo(m, h - m)
+          ..lineTo(m, h - m - arm),
+        p,
+      );
+    } else {
+      // 四角向内收起的退出全屏图标
+      canvas.drawPath(
+        Path()
+          ..moveTo(m, m + arm)
+          ..lineTo(m + arm, m + arm)
+          ..lineTo(m + arm, m)
+          ..moveTo(w - m - arm, m)
+          ..lineTo(w - m - arm, m + arm)
+          ..lineTo(w - m, m + arm)
+          ..moveTo(w - m, h - m - arm)
+          ..lineTo(w - m - arm, h - m - arm)
+          ..lineTo(w - m - arm, h - m)
+          ..moveTo(m + arm, h - m)
+          ..lineTo(m + arm, h - m - arm)
+          ..lineTo(m, h - m - arm),
+        p,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_FullscreenIcon old) => old.fullscreen != fullscreen;
 }

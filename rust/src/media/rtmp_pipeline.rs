@@ -159,18 +159,37 @@ impl NativeRtmpPipeline {
         }
     }
 
-    /// 处理一条 FLV 视频标签（H.264 AVCC -> Annex-B 直通硬件解码器），返回已知画面宽高。
+    /// 处理一条 FLV 视频标签（兼容传统 FLV AVC 与 OBS Enhanced RTMP avc1），返回已知画面宽高。
     pub fn push_video_tag(&mut self, _timestamp_ms: u32, payload: &[u8]) -> Option<(u32, u32)> {
         if payload.len() < 5 {
             return self.current_dims();
         }
-        let frame_type = (payload[0] >> 4) & 0x0f;
-        let codec_id = payload[0] & 0x0f;
-        if codec_id != 7 {
-            return self.current_dims();
-        }
-        let avc_packet_type = payload[1];
-        let body = &payload[5..];
+        let is_ex = (payload[0] & 0x80) != 0;
+        let (frame_type, avc_packet_type, body) = if is_ex {
+            let ft = (payload[0] >> 4) & 0x07;
+            let pkt_type = payload[0] & 0x0f;
+            if &payload[1..5] != b"avc1" {
+                return self.current_dims();
+            }
+            match pkt_type {
+                0 => (ft, 0u8, &payload[5..]),
+                1 => {
+                    if payload.len() < 8 {
+                        return self.current_dims();
+                    }
+                    (ft, 1u8, &payload[8..])
+                }
+                3 => (ft, 1u8, &payload[5..]),
+                _ => return self.current_dims(),
+            }
+        } else {
+            let ft = (payload[0] >> 4) & 0x0f;
+            let codec_id = payload[0] & 0x0f;
+            if codec_id != 7 {
+                return self.current_dims();
+            }
+            (ft, payload[1], &payload[5..])
+        };
 
         if avc_packet_type == 0 {
             if let Some((nal_len, sps_pps, dims)) = parse_avc_decoder_config(body) {
@@ -235,6 +254,32 @@ impl NativeRtmpPipeline {
         let flv_channels: u8 = if (header & 0x01) != 0 { 2 } else { 1 };
 
         match sound_format {
+            9 => {
+                // Enhanced RTMP 音频（mp4a / AAC）
+                if payload.len() < 5 {
+                    return (self.audio_sample_rate, self.audio_channels, 0.0);
+                }
+                let pkt_type = header & 0x0f;
+                if &payload[1..5] != b"mp4a" {
+                    return (self.audio_sample_rate, self.audio_channels, 0.0);
+                }
+                let data = &payload[5..];
+                if pkt_type == 0 {
+                    if let Some((sr, ch)) = parse_aac_audio_specific_config(data) {
+                        self.audio_sample_rate = sr;
+                        self.audio_channels = ch;
+                    }
+                    self.init_aac_decoder(data);
+                    return (self.audio_sample_rate, self.audio_channels, 0.0);
+                }
+                if pkt_type == 1 && !data.is_empty() {
+                    if self.audio_decoder.is_none() {
+                        let fallback_asc = build_aac_lc_asc(TARGET_AUDIO_RATE, 2);
+                        self.init_aac_decoder(&fallback_asc);
+                    }
+                    return self.decode_symphonia_packet(timestamp_ms, data);
+                }
+            }
             10 => {
                 // AAC
                 if payload.len() < 2 {
@@ -251,6 +296,10 @@ impl NativeRtmpPipeline {
                     return (self.audio_sample_rate, self.audio_channels, 0.0);
                 }
                 if aac_type == 1 && !data.is_empty() {
+                    if self.audio_decoder.is_none() {
+                        let fallback_asc = build_aac_lc_asc(flv_rate, flv_channels);
+                        self.init_aac_decoder(&fallback_asc);
+                    }
                     return self.decode_symphonia_packet(timestamp_ms, data);
                 }
             }
@@ -327,6 +376,7 @@ impl NativeRtmpPipeline {
         };
         let pkt = Packet::new_from_slice(0, timestamp_ms as u64, 0, data);
         let Ok(decoded) = dec.decode(&pkt) else {
+            dec.reset();
             return (self.audio_sample_rate, self.audio_channels, 0.0);
         };
         let spec = *decoded.spec();
@@ -461,6 +511,29 @@ pub fn parse_aac_audio_specific_config(asc: &[u8]) -> Option<(u32, u8)> {
         _ => 2,
     };
     Some((sample_rate, channels))
+}
+
+/// 构造 2 字节 AAC-LC AudioSpecificConfig（缺少序列头时按 FLV 头部参数回退初始化）。
+fn build_aac_lc_asc(sample_rate: u32, channels: u8) -> [u8; 2] {
+    let sr_idx: u8 = match sample_rate {
+        96000 => 0,
+        88200 => 1,
+        64000 => 2,
+        48000 => 3,
+        44100 => 4,
+        32000 => 5,
+        24000 => 6,
+        22050 => 7,
+        16000 => 8,
+        12000 => 9,
+        11025 => 10,
+        8000 => 11,
+        _ => 3,
+    };
+    let ch = channels.clamp(1, 2);
+    let b0 = (2u8 << 3) | ((sr_idx >> 1) & 0x07);
+    let b1 = ((sr_idx & 0x01) << 7) | ((ch & 0x0f) << 3);
+    [b0, b1]
 }
 
 fn decode_raw_pcm(data: &[u8], bits_16: bool) -> Vec<i16> {
@@ -752,5 +825,24 @@ mod tests {
         assert_eq!(cfg.buffer_ms, 1000);
         assert_eq!(cfg.max_fps, 60);
         assert_eq!(cfg.scale_preset, "source");
+    }
+
+    #[test]
+    fn parses_enhanced_rtmp_avc1_and_builds_fallback_aac_asc() {
+        let mut pipe = NativeRtmpPipeline::new("g_ex".to_owned(), RtmpPerfConfig::default(), None);
+        // Enhanced RTMP SequenceStart (0x90 = ex|keyframe|seq_start) + FourCC "avc1"
+        let mut seq_start = vec![0x90u8, b'a', b'v', b'c', b'1'];
+        seq_start.extend_from_slice(&[
+            1, 0x64, 0x00, 0x1f, 0xff, 0xe1, 0x00, 0x04, 0x67, 0x64, 0x00, 0x1f, 0x01, 0x00, 0x03,
+            0x68, 0xee, 0x3c,
+        ]);
+        pipe.push_video_tag(0, &seq_start);
+        assert!(!pipe.sps_pps_annex_b.is_empty());
+        assert_eq!(pipe.nal_length_size, 4);
+
+        let asc = build_aac_lc_asc(48000, 2);
+        assert_eq!(parse_aac_audio_specific_config(&asc), Some((48000, 2)));
+        let asc_mono = build_aac_lc_asc(44100, 1);
+        assert_eq!(parse_aac_audio_specific_config(&asc_mono), Some((44100, 1)));
     }
 }

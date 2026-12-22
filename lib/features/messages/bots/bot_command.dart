@@ -3,14 +3,14 @@ import 'dart:convert';
 /// 元信息只描述云湖指令；显示用斜杠不参与编号解析。
 class ChatBotCommand {
   ChatBotCommand.fromJson(Map<String, dynamic> json)
-    : id = json['id'] as int,
-      kind = json['kind'] as int,
-      name = json['name'] as String,
-      description = json['description'] as String,
-      botName = json['botName'] as String,
-      hint = json['hint'] as String,
-      defaultText = json['defaultText'] as String,
-      form = json['form'] as String;
+    : id = (json['id'] as num?)?.toInt() ?? 0,
+      kind = (json['kind'] as num?)?.toInt() ?? 1,
+      name = (json['name'] as String?) ?? '',
+      description = (json['description'] as String?) ?? '',
+      botName = (json['botName'] as String?) ?? '',
+      hint = (json['hint'] as String?) ?? '',
+      defaultText = (json['defaultText'] as String?) ?? '',
+      form = (json['form'] as String?) ?? '';
 
   final int id, kind;
   final String name, description, botName, hint, defaultText, form;
