@@ -98,7 +98,7 @@ class BubbleMediaContent {
       );
     } else if (photo) {
       provider = ResizeImage(
-        ChatPhoto(media!.uri!),
+        ChatPhoto(media!.uri!, thumbnailWidth: 540),
         width: 540,
         height: 540,
         policy: ResizeImagePolicy.fit,

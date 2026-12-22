@@ -7,7 +7,6 @@ import 'package:photo_manager/photo_manager.dart';
 import '../../../core/notifications.dart';
 import '../../../l10n/strings.dart';
 import '../../../ui/button.dart';
-import '../../../ui/controls/menu.dart';
 import '../../../ui/theme/theme.dart';
 import '../attachment_kind.dart';
 import 'attach_bottom_bar.dart';
@@ -76,6 +75,7 @@ class _AttachSheetState extends State<_AttachSheet> {
   Map<String, int> _albumCounts = const {};
   PermissionState? _permission;
   int _album = 0, _page = 0, _loadRevision = 0;
+  bool _albumPickerOpen = false;
   bool _more = true, _loading = false, _exporting = false, _failed = false;
   Future<void>? _paging;
   bool _previewing = false;
@@ -424,26 +424,30 @@ class _AttachSheetState extends State<_AttachSheet> {
     });
   }
 
-  Future<void> _pickAlbum(BuildContext anchor) async {
-    if (_albums.length <= 1) return;
-    final choice = await showTgMenu(
-      anchor,
-      [
-        for (var i = 0; i < _albums.length; i++)
-          TgMenuItem(
-            '$i',
-            _albumCounts[_albums[i].id] != null
-                ? '${_albums[i].name} (${_albumCounts[_albums[i].id]})'
-                : _albums[i].name,
-            'msg_gallery',
-          ),
-      ],
-      label: widget.s('gallery'),
-    );
-    final idx = int.tryParse(choice ?? '');
-    if (idx != null && idx >= 0 && idx < _albums.length && mounted) {
-      _selectAlbum(idx);
+  String _localizedAlbumName(AssetPathEntity album) {
+    final raw = album.name.trim();
+    final isZh = widget.s('gallery') != 'Gallery';
+    if (album.isAll || raw.isEmpty) {
+      return isZh ? '最近' : 'Recent';
     }
+    if (!isZh) return raw;
+    return switch (raw.toLowerCase()) {
+      'recent' || 'recents' || 'all' || 'all photos' || 'all media' => '最近',
+      'camera' || 'dcim' => '相机',
+      'screenshots' || 'screenshot' => '截屏',
+      'download' || 'downloads' => '下载',
+      'pictures' => '图片',
+      'movies' || 'video' || 'videos' => '视频',
+      'favorites' || 'favourites' => '收藏',
+      'weixin' || 'wechat' => '微信',
+      'screenrecords' || 'screen recordings' => '录屏',
+      _ => raw,
+    };
+  }
+
+  void _toggleAlbumPicker() {
+    if (_albums.length <= 1) return;
+    setState(() => _albumPickerOpen = !_albumPickerOpen);
   }
 
   Widget _buildMediaContent(BuildContext context, {required bool videosOnly}) {
@@ -726,38 +730,42 @@ class _AttachSheetState extends State<_AttachSheet> {
                             _albums.isNotEmpty)
                           Padding(
                             padding: const EdgeInsets.only(bottom: 6),
-                            child: Builder(
-                              builder: (btnCtx) => TgButton(
-                                label: _albums[_album].name,
-                                radius: 14,
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 4,
-                                ),
-                                onPressed: _albums.length > 1
-                                    ? () => _pickAlbum(btnCtx)
-                                    : null,
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Text(
-                                      _albums[_album].name,
-                                      style: Tg.text(
-                                        14.5,
-                                        color: palette.primaryText,
-                                        weight: FontWeight.w600,
-                                      ),
+                            child: TgButton(
+                              label: _localizedAlbumName(_albums[_album]),
+                              radius: 14,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 4,
+                              ),
+                              onPressed: _albums.length > 1
+                                  ? _toggleAlbumPicker
+                                  : null,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    _localizedAlbumName(_albums[_album]),
+                                    style: Tg.text(
+                                      14.5,
+                                      color: palette.primaryText,
+                                      weight: FontWeight.w600,
                                     ),
-                                    if (_albums.length > 1) ...[
-                                      const SizedBox(width: 4),
-                                      TgIcon(
+                                  ),
+                                  if (_albums.length > 1) ...[
+                                    const SizedBox(width: 4),
+                                    AnimatedRotation(
+                                      turns: _albumPickerOpen ? 0.5 : 0.0,
+                                      duration: const Duration(
+                                        milliseconds: 160,
+                                      ),
+                                      child: TgIcon(
                                         'expand_arrow_small',
                                         size: 12,
                                         color: palette.secondaryText,
                                       ),
-                                    ],
+                                    ),
                                   ],
-                                ),
+                                ],
                               ),
                             ),
                           ),
@@ -806,6 +814,100 @@ class _AttachSheetState extends State<_AttachSheet> {
                         ),
                       ],
                     ),
+                    if (_albumPickerOpen && _albums.length > 1) ...[
+                      Positioned.fill(
+                        top: 56,
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () => setState(() => _albumPickerOpen = false),
+                          child: const ColoredBox(color: Color(0x66000000)),
+                        ),
+                      ),
+                      Positioned(
+                        top: 56,
+                        left: 16,
+                        right: 16,
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxHeight: screenH * 0.48,
+                          ),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(12),
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: palette.panel.surface,
+                                border: Border.all(
+                                  color: palette.divider,
+                                  width: 0.5,
+                                ),
+                              ),
+                              child: ListView.separated(
+                                shrinkWrap: true,
+                                padding: const EdgeInsets.symmetric(vertical: 6),
+                                itemCount: _albums.length,
+                                separatorBuilder: (_, _) => ColoredBox(
+                                  color: palette.divider,
+                                  child: const SizedBox(height: 0.5),
+                                ),
+                                itemBuilder: (_, i) {
+                                  final album = _albums[i];
+                                  final count = _albumCounts[album.id];
+                                  final selected = i == _album;
+                                  return TgButton(
+                                    label: _localizedAlbumName(album),
+                                    radius: 0,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 16,
+                                      vertical: 12,
+                                    ),
+                                    onPressed: () {
+                                      setState(() => _albumPickerOpen = false);
+                                      _selectAlbum(i);
+                                    },
+                                    child: Row(
+                                      children: [
+                                        TgIcon(
+                                          'msg_gallery',
+                                          size: 20,
+                                          color: selected
+                                              ? palette.accentText
+                                              : palette.secondaryText,
+                                        ),
+                                        const SizedBox(width: 12),
+                                        Expanded(
+                                          child: Text(
+                                            _localizedAlbumName(album),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: Tg.text(
+                                              15,
+                                              color: selected
+                                                  ? palette.accentText
+                                                  : palette.primaryText,
+                                              weight: selected
+                                                  ? FontWeight.w600
+                                                  : FontWeight.w400,
+                                            ),
+                                          ),
+                                        ),
+                                        if (count != null)
+                                          Text(
+                                            '$count',
+                                            style: Tg.text(
+                                              13,
+                                              color: palette.secondaryText,
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  );
+                                },
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                     Positioned(
                       left: 0,
                       right: 0,
@@ -820,6 +922,7 @@ class _AttachSheetState extends State<_AttachSheet> {
                         onSelectTab: (next) {
                           setState(() {
                             _tab = next;
+                            _albumPickerOpen = false;
                             _error = null;
                           });
                           if (next == AttachSheetTab.file) {

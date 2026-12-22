@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter/widgets.dart';
 
 import '../../../core/client.dart';
@@ -13,6 +14,8 @@ import '../../../ui/platform.dart';
 import '../../../ui/progress.dart';
 import '../../../ui/theme/theme.dart';
 import '../../../ui/toast.dart';
+import '../attachment_kind.dart';
+import '../media/page.dart';
 import '../media/photo.dart';
 import 'sticker_grid.dart';
 import 'sticker_models.dart';
@@ -300,6 +303,7 @@ class _StickerPackDialogBodyState extends State<_StickerPackDialogBody> {
       [
         if (widget.onPickSticker != null)
           TgMenuItem('send', s('stickerSend'), 'msg_send'),
+        TgMenuItem('view', s('openMedia'), 'msg_gallery'),
         TgMenuItem('fav', s('addToExpressions'), 'msg_pin'),
         if (_isOwner) TgMenuItem('rename', s('stickerItemRename'), 'msg_edit'),
         if (_isOwner)
@@ -323,6 +327,22 @@ class _StickerPackDialogBodyState extends State<_StickerPackDialogBody> {
           packId: item.packId > 0 ? item.packId : widget.packId,
         ));
         Navigator.of(context).pop();
+      case 'view':
+        final fullUri = Uri.tryParse(item.url);
+        if (fullUri != null) {
+          await openChatMedia(
+            context,
+            s,
+            (
+              kind: ChatAttachmentKind.image,
+              uri: fullUri,
+              name: item.name.isNotEmpty ? item.name : (_pack?.name ?? ''),
+              seconds: 0,
+              bytes: 0,
+              aspect: null,
+            ),
+          );
+        }
       case 'fav':
         try {
           await widget.client.request('addExpression', {'url': item.url});
@@ -467,6 +487,7 @@ class _StickerPackDialogBodyState extends State<_StickerPackDialogBody> {
                 )
               : GridView.builder(
                   shrinkWrap: true,
+                  scrollCacheExtent: const ScrollCacheExtent.pixels(120),
                   padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
                   gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                     crossAxisCount: 5,
@@ -502,7 +523,7 @@ class _StickerPackDialogBodyState extends State<_StickerPackDialogBody> {
                             ? ColoredBox(color: p.groupedSurface)
                             : Image(
                                 image: ResizeImage(
-                                  ChatPhoto(uri),
+                                  ChatPhoto(uri, thumbnailWidth: 160, persistCache: false),
                                   width: 192,
                                   height: 192,
                                   policy: ResizeImagePolicy.fit,

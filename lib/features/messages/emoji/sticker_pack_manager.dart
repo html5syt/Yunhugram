@@ -528,7 +528,7 @@ class _StickerPackManagerBodyState extends State<_StickerPackManagerBody> {
                                   ? ColoredBox(color: p.groupedSurface)
                                   : Image(
                                       image: ResizeImage(
-                                        ChatPhoto(thumb),
+                                        ChatPhoto(thumb, thumbnailWidth: 96, persistCache: false),
                                         width: 128,
                                         height: 128,
                                         policy: ResizeImagePolicy.fit,

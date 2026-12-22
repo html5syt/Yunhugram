@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter/widgets.dart';
 
 import '../../../core/client.dart';
@@ -10,6 +11,8 @@ import '../../../ui/dialogs.dart';
 import '../../../ui/progress.dart';
 import '../../../ui/theme/theme.dart';
 import '../../../ui/toast.dart';
+import '../attachment_kind.dart';
+import '../media/page.dart';
 import '../media/photo.dart';
 import 'sticker_grid.dart';
 import 'sticker_models.dart';
@@ -24,6 +27,7 @@ class ChatStickerPacksView extends StatefulWidget {
     required this.desktop,
     required this.onPick,
     this.selfId,
+    this.onSearchModeChanged,
     super.key,
   });
 
@@ -32,6 +36,7 @@ class ChatStickerPacksView extends StatefulWidget {
   final bool desktop;
   final ValueChanged<StickerPick> onPick;
   final String? selfId;
+  final ValueChanged<bool>? onSearchModeChanged;
 
   @override
   ChatStickerPacksViewState createState() => ChatStickerPacksViewState();
@@ -47,12 +52,14 @@ class ChatStickerPacksViewState extends State<ChatStickerPacksView> {
   bool _loading = true;
   String? _error;
   String _query = '';
+  bool _searchActive = false;
   int _activePackId = 0;
 
   @override
   void initState() {
     super.initState();
     _searchInput.addListener(_onQueryChanged);
+    _searchFocus.addListener(_onSearchFocus);
     final cached = StickerPackCache.instance.packs;
     if (cached != null) {
       _packs = cached;
@@ -64,6 +71,7 @@ class ChatStickerPacksViewState extends State<ChatStickerPacksView> {
 
   @override
   void dispose() {
+    _searchFocus.removeListener(_onSearchFocus);
     _searchInput.dispose();
     _searchFocus.dispose();
     _scroll.dispose();
@@ -74,6 +82,26 @@ class ChatStickerPacksViewState extends State<ChatStickerPacksView> {
     final next = _searchInput.text.trim().toLowerCase();
     if (next == _query) return;
     setState(() => _query = next);
+  }
+
+  void _onSearchFocus() {
+    if (widget.desktop) return;
+    if (_searchFocus.hasFocus && !_searchActive) {
+      setState(() => _searchActive = true);
+      widget.onSearchModeChanged?.call(true);
+    }
+  }
+
+  /// 退出贴纸搜索状态并收起软键盘，返回本次是否处理了返回动作。
+  bool closeSearch() {
+    if (!_searchActive && _searchInput.text.isEmpty) return false;
+    _searchInput.clear();
+    if (_searchActive) {
+      _searchFocus.unfocus();
+      setState(() => _searchActive = false);
+      widget.onSearchModeChanged?.call(false);
+    }
+    return true;
   }
 
   /// 打开贴纸包管理弹窗／抽屉（供移动端底栏与桌面端底栏齿轮按钮共用）。
@@ -174,6 +202,7 @@ class ChatStickerPacksViewState extends State<ChatStickerPacksView> {
       context,
       [
         TgMenuItem('send', s('stickerSend'), 'msg_send'),
+        TgMenuItem('view', s('openMedia'), 'msg_gallery'),
         TgMenuItem('fav', s('addToExpressions'), 'msg_pin'),
         TgMenuItem('pack', s('stickerPackView'), 'msg_search'),
       ],
@@ -189,6 +218,22 @@ class ChatStickerPacksViewState extends State<ChatStickerPacksView> {
           itemId: item.id,
           packId: pack.id,
         ));
+      case 'view':
+        final fullUri = Uri.tryParse(item.url);
+        if (fullUri != null) {
+          await openChatMedia(
+            context,
+            s,
+            (
+              kind: ChatAttachmentKind.image,
+              uri: fullUri,
+              name: item.name.isNotEmpty ? item.name : pack.name,
+              seconds: 0,
+              bytes: 0,
+              aspect: null,
+            ),
+          );
+        }
       case 'fav':
         try {
           await widget.client.request('addExpression', {'url': item.url});
@@ -277,10 +322,16 @@ class ChatStickerPacksViewState extends State<ChatStickerPacksView> {
                 ],
               ),
             ),
-            if (_query.isNotEmpty)
+            if (_query.isNotEmpty || _searchActive)
               GestureDetector(
                 behavior: HitTestBehavior.opaque,
-                onTap: () => _searchInput.clear(),
+                onTap: () {
+                  if (_query.isNotEmpty) {
+                    _searchInput.clear();
+                  } else {
+                    closeSearch();
+                  }
+                },
                 child: Padding(
                   padding: const EdgeInsets.all(4),
                   child: TgIcon(
@@ -342,7 +393,7 @@ class ChatStickerPacksViewState extends State<ChatStickerPacksView> {
                             )
                           : Image(
                               image: ResizeImage(
-                                ChatPhoto(uri),
+                                ChatPhoto(uri, thumbnailWidth: 80, persistCache: false),
                                 width: 96,
                                 height: 96,
                                 policy: ResizeImagePolicy.fit,
@@ -410,6 +461,7 @@ class ChatStickerPacksViewState extends State<ChatStickerPacksView> {
     }
     return ListView.builder(
       controller: _scroll,
+      scrollCacheExtent: const ScrollCacheExtent.pixels(120),
       padding: EdgeInsets.fromLTRB(
         10,
         2,
@@ -565,7 +617,7 @@ class _StickerThumbTileState extends State<_StickerThumbTile> {
                 ? ColoredBox(color: p.groupedSurface)
                 : Image(
                     image: ResizeImage(
-                      ChatPhoto(uri),
+                      ChatPhoto(uri, thumbnailWidth: 160, persistCache: false),
                       width: 192,
                       height: 192,
                       policy: ResizeImagePolicy.fit,

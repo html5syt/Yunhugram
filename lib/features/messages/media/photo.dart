@@ -37,6 +37,17 @@ String _mediaCacheFileName(Uri uri) {
   return 'media_$hash.img';
 }
 
+/// 为云湖七牛图片地址生成轻量缩略图链接，未点击全屏预览前不拉取高清原图。
+Uri chatImageThumbnailUri(Uri uri, {required int maxWidth}) {
+  if (uri.scheme != 'https' || uri.hasQuery) return uri;
+  final host = uri.host.toLowerCase();
+  if (!host.startsWith('chat-img') || !host.endsWith('.jwznb.com')) {
+    return uri;
+  }
+  final w = maxWidth.clamp(64, 1080);
+  return uri.replace(query: 'imageView2/2/w/$w/q/75');
+}
+
 /// 同步检查某个媒体地址是否已缓存在本地磁盘，命中时可在数毫秒内直接打开原生悬浮查看器。
 File? chatMediaCachedFileSync(Uri uri) {
   if (uri.scheme == 'file') {
@@ -88,11 +99,23 @@ Future<void> saveChatMediaCacheBytes(Uri uri, Uint8List bytes) async {
   } catch (_) {}
 }
 
-/// 全屏照片与聊天缩略图共用同一套 CDN 规则，并实时上报字节级下载进度供气泡绘制圆形进度环。
+/// 全屏照片与聊天/表情缩略图共用同一套 CDN 规则：
+/// - 传入 [thumbnailWidth] 时优先拉取轻量缩略图（失败时自动退回原址），避免未点击预览前下载高清大图；
+/// - 贴纸与收藏面板缩略图可设 [persistCache] 为 false，防止大量贴纸占用本地磁盘空间。
 class ChatPhoto extends ImageProvider<ChatPhoto> {
-  const ChatPhoto(this.uri);
+  const ChatPhoto(
+    this.uri, {
+    this.thumbnailWidth,
+    this.persistCache = true,
+  });
 
   final Uri uri;
+  final int? thumbnailWidth;
+  final bool persistCache;
+
+  Uri get _effectiveUri => thumbnailWidth != null
+      ? chatImageThumbnailUri(uri, maxWidth: thumbnailWidth!)
+      : uri;
 
   @override
   Future<ChatPhoto> obtainKey(ImageConfiguration configuration) =>
@@ -112,7 +135,11 @@ class ChatPhoto extends ImageProvider<ChatPhoto> {
     ImageDecoderCallback decode,
     StreamController<ImageChunkEvent> chunks,
   ) async {
-    final cached = chatMediaCachedFileSync(uri);
+    final targetUri = _effectiveUri;
+    // 若高清原图或目标缩略图已在磁盘缓存中，直接复用本地文件不发起网络请求。
+    final cached =
+        chatMediaCachedFileSync(uri) ??
+        (targetUri != uri ? chatMediaCachedFileSync(targetUri) : null);
     if (cached != null) {
       try {
         final bytes = await cached.readAsBytes();
@@ -130,23 +157,47 @@ class ChatPhoto extends ImageProvider<ChatPhoto> {
         }
       } catch (_) {}
     }
+
     final transfer = ChatMediaTransfer();
     try {
-      final bytes = await transfer.bytes(
-        uri,
-        limit: 40 * 1024 * 1024,
-        onBytes: (received, total) {
-          if (!chunks.isClosed) {
-            chunks.add(
-              ImageChunkEvent(
-                cumulativeBytesLoaded: received,
-                expectedTotalBytes: total > 0 ? total : null,
-              ),
-            );
-          }
-        },
-      );
-      unawaited(saveChatMediaCacheBytes(uri, bytes));
+      Uint8List bytes;
+      var usedUri = targetUri;
+      try {
+        bytes = await transfer.bytes(
+          targetUri,
+          limit: thumbnailWidth != null ? 4 * 1024 * 1024 : 40 * 1024 * 1024,
+          onBytes: (received, total) {
+            if (!chunks.isClosed) {
+              chunks.add(
+                ImageChunkEvent(
+                  cumulativeBytesLoaded: received,
+                  expectedTotalBytes: total > 0 ? total : null,
+                ),
+              );
+            }
+          },
+        );
+      } catch (_) {
+        if (targetUri == uri) rethrow;
+        usedUri = uri;
+        bytes = await transfer.bytes(
+          uri,
+          limit: 40 * 1024 * 1024,
+          onBytes: (received, total) {
+            if (!chunks.isClosed) {
+              chunks.add(
+                ImageChunkEvent(
+                  cumulativeBytesLoaded: received,
+                  expectedTotalBytes: total > 0 ? total : null,
+                ),
+              );
+            }
+          },
+        );
+      }
+      if (persistCache) {
+        unawaited(saveChatMediaCacheBytes(usedUri, bytes));
+      }
       return await decode(await ui.ImmutableBuffer.fromUint8List(bytes));
     } finally {
       transfer.close();
@@ -155,8 +206,12 @@ class ChatPhoto extends ImageProvider<ChatPhoto> {
   }
 
   @override
-  bool operator ==(Object other) => other is ChatPhoto && other.uri == uri;
+  bool operator ==(Object other) =>
+      other is ChatPhoto &&
+      other.uri == uri &&
+      other.thumbnailWidth == thumbnailWidth &&
+      other.persistCache == persistCache;
 
   @override
-  int get hashCode => uri.hashCode;
+  int get hashCode => Object.hash(uri, thumbnailWidth, persistCache);
 }

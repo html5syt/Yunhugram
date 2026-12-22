@@ -109,8 +109,14 @@ class ChatEmojiPanelState extends State<ChatEmojiPanel> {
     widget.onSearchModeChanged?.call(true);
   }
 
-  /// 退出表情搜索状态并清空关键词，返回本次是否处理了返回动作。
+  /// 退出表情或贴纸搜索状态并清空关键词，返回本次是否处理了返回动作。
   bool closeSearch() {
+    if (_stickerPacks.currentState?.closeSearch() == true) {
+      if (_searchActive) {
+        setState(() => _searchActive = false);
+      }
+      return true;
+    }
     if (!_searchActive && _searchInput.text.isEmpty) return false;
     _searchInput.clear();
     if (_searchActive) {
@@ -579,6 +585,12 @@ class ChatEmojiPanelState extends State<ChatEmojiPanel> {
               strings: widget.strings,
               desktop: widget.desktop,
               onPick: widget.onPickSticker!,
+              onSearchModeChanged: (active) {
+                if (mounted && _searchActive != active) {
+                  setState(() => _searchActive = active);
+                }
+                widget.onSearchModeChanged?.call(active);
+              },
             ),
             _ => ChatStickerGrid(
               key: const ValueKey('emoji_body_2'),

@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter/widgets.dart';
 
 import '../../../core/client.dart';
@@ -6,6 +7,8 @@ import '../../../ui/controls/menu.dart';
 import '../../../ui/dialogs.dart';
 import '../../../ui/progress.dart';
 import '../../../ui/theme/theme.dart';
+import '../attachment_kind.dart';
+import '../media/page.dart';
 import '../media/photo.dart';
 import '../../../ui/toast.dart';
 
@@ -80,6 +83,7 @@ class _ChatStickerGridState extends State<ChatStickerGrid> {
     final action = await showTgMenu(
       context,
       [
+        TgMenuItem('view', s('openMedia'), 'msg_gallery'),
         TgMenuItem('pin', s('pinExpression'), 'msg_pin'),
         TgMenuItem(
           'delete',
@@ -92,6 +96,24 @@ class _ChatStickerGridState extends State<ChatStickerGrid> {
       position: position,
     );
     if (!mounted || action == null) return;
+    if (action == 'view') {
+      final fullUri = Uri.tryParse((item['url'] as String?) ?? '');
+      if (fullUri != null) {
+        await openChatMedia(
+          context,
+          s,
+          (
+            kind: ChatAttachmentKind.image,
+            uri: fullUri,
+            name: (item['name'] as String?) ?? s('favoritesTab'),
+            seconds: 0,
+            bytes: 0,
+            aspect: null,
+          ),
+        );
+      }
+      return;
+    }
     if (action == 'pin') {
       try {
         await widget.client.request('toppingExpression', {'id': id});
@@ -157,6 +179,7 @@ class _ChatStickerGridState extends State<ChatStickerGrid> {
       );
     }
     return GridView.builder(
+      scrollCacheExtent: const ScrollCacheExtent.pixels(120),
       padding: EdgeInsets.fromLTRB(8, 8, 8, widget.desktop ? 8 : 56),
       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: columns,
@@ -210,7 +233,7 @@ class _ExpressionTile extends StatelessWidget {
             ? ColoredBox(color: palette.groupedSurface)
             : Image(
                 image: ResizeImage(
-                  ChatPhoto(uri),
+                  ChatPhoto(uri, thumbnailWidth: 160, persistCache: false),
                   width: 192,
                   height: 192,
                   policy: ResizeImagePolicy.fit,

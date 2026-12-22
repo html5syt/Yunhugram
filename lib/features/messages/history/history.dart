@@ -19,7 +19,7 @@ import '../bubbles/bubble.dart';
 import '../bubbles/bubble_tooltip.dart';
 import '../edit_history_sheet.dart';
 import '../attachment_kind.dart';
-import 'package:flutter/gestures.dart' show kPrimaryMouseButton;
+import 'package:flutter/gestures.dart' show PointerDeviceKind, kPrimaryMouseButton;
 import 'package:flutter/services.dart' show HardwareKeyboard;
 import '../a2ui/page.dart';
 import '../../../core/deep_link.dart';
@@ -411,6 +411,7 @@ class MessageHistoryState extends State<MessageHistory>
   void _onMarqueeDown(PointerDownEvent event) {
     if (!widget.desktop ||
         widget.onMarqueeSelect == null ||
+        event.kind != PointerDeviceKind.mouse ||
         (event.buttons & kPrimaryMouseButton) == 0) {
       return;
     }
