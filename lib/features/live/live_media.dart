@@ -127,14 +127,16 @@ class LiveMediaBridge {
     return null;
   }
 
-  /// Windows 下启动独立 RTMP 离屏渲染与伴音桥接进程，返回供 WebRTC 采集的十进制窗口句柄。
+  /// 启动全平台原生 RTMP 硬件解码与伴音直通桥接（Windows 返回窗口句柄，移动端返回桥接标识）。
   static Future<String> startRtmpBridge({
     required int port,
     required String chatId,
     bool audioOnly = false,
     bool silentLocal = true,
+    String videoTrackId = '',
+    bool suppressMic = false,
   }) async {
-    if (!Platform.isWindows || port <= 0) return '';
+    if (port <= 0) return '';
     try {
       final res = await _liveNativeChannel.invokeMethod<String>(
         'startRtmpBridge',
@@ -143,6 +145,8 @@ class LiveMediaBridge {
           'chatId': chatId,
           'audioOnly': audioOnly,
           'silentLocal': silentLocal,
+          'videoTrackId': videoTrackId,
+          'suppressMic': suppressMic,
         },
       );
       return (res ?? '').trim();
@@ -151,9 +155,18 @@ class LiveMediaBridge {
     }
   }
 
-  /// 停止 Windows RTMP 离屏桥接进程。
+  /// 更新移动端 RTMP 伴音混流时的麦克风静音状态。
+  static Future<void> setRtmpSuppressMic(bool suppress) async {
+    if (!Platform.isAndroid && !Platform.isIOS) return;
+    try {
+      await _liveNativeChannel.invokeMethod<void>('setRtmpSuppressMic', {
+        'suppress': suppress,
+      });
+    } catch (_) {}
+  }
+
+  /// 停止全平台 RTMP 硬件解码与伴音桥接。
   static Future<void> stopRtmpBridge() async {
-    if (!Platform.isWindows) return;
     try {
       await _liveNativeChannel.invokeMethod<void>('stopRtmpBridge');
     } catch (_) {}

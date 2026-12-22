@@ -40,7 +40,7 @@ class TgPreferencesData {
     this.reduceAnimations = false,
     this.powerSavingMode = false,
     this.connectTimeoutSec = 20,
-    this.keepaliveTimeoutSec = 90,
+    this.keepaliveTimeoutSec = 45,
     this.preferredMicId = '',
     this.alignMessagesLeftWide = false,
     this.chatWallpaperUrl = '',
@@ -179,7 +179,7 @@ class TgPreferencesData {
     connectTimeoutSec:
         (connectTimeoutSec ?? this.connectTimeoutSec).clamp(5, 60),
     keepaliveTimeoutSec:
-        (keepaliveTimeoutSec ?? this.keepaliveTimeoutSec).clamp(30, 300),
+        (keepaliveTimeoutSec ?? this.keepaliveTimeoutSec).clamp(25, 300),
     preferredMicId: preferredMicId ?? this.preferredMicId,
     alignMessagesLeftWide:
         alignMessagesLeftWide ?? this.alignMessagesLeftWide,
@@ -278,7 +278,7 @@ class TgPreferencesData {
       connectTimeoutSec:
           ((map['connectTimeoutSec'] as num?)?.toInt() ?? 20).clamp(5, 60),
       keepaliveTimeoutSec:
-          ((map['keepaliveTimeoutSec'] as num?)?.toInt() ?? 90).clamp(30, 300),
+          ((map['keepaliveTimeoutSec'] as num?)?.toInt() ?? 45).clamp(25, 300),
       preferredMicId: (map['preferredMicId'] as String?) ?? '',
       alignMessagesLeftWide: flag('alignMessagesLeftWide', false),
       chatWallpaperUrl: (map['chatWallpaperUrl'] as String?) ?? '',

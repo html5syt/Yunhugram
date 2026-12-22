@@ -36,6 +36,7 @@ class HomeNotificationOverlay extends StatefulWidget {
     this.app,
     this.onOpenSettings,
     this.onReturnHome,
+    this.onNetworkAvailable,
     super.key,
   });
 
@@ -45,6 +46,7 @@ class HomeNotificationOverlay extends StatefulWidget {
   final ValueChanged<Peer> onOpen;
   final VoidCallback? onOpenSettings;
   final VoidCallback? onReturnHome;
+  final VoidCallback? onNetworkAvailable;
   final Widget child;
 
   @override
@@ -81,6 +83,12 @@ class _HomeNotificationOverlayState extends State<HomeNotificationOverlay>
 
   void _bindPlatformCallbacks() {
     NotificationService.instance.bind(
+      onNetworkAvailable: () {
+        if (!mounted) return;
+        unawaited(widget.home.retryConnection());
+        unawaited(widget.home.refresh());
+        widget.onNetworkAvailable?.call();
+      },
       onOpenChat: (chatId, chatType) {
         if (!mounted) return;
         final nav = Navigator.maybeOf(context);

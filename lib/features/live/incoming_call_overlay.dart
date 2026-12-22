@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -6,6 +7,7 @@ import 'package:flutter/widgets.dart';
 
 import 'dart:math' as math;
 import 'live_icons.dart';
+import '../../core/notifications.dart';
 import '../../core/ui_sounds.dart';
 import '../../l10n/strings.dart';
 import '../../ui/avatar.dart';
@@ -44,47 +46,101 @@ class IncomingCallInfo {
     Map<String, dynamic>? item;
     if (list is List && list.isNotEmpty && list.first is Map) {
       item = Map<String, dynamic>.from(list.first as Map);
+    } else if (data['message'] is Map) {
+      item = data;
     } else if ((data['roomId'] as String?)?.isNotEmpty == true ||
-        (data['roomName'] as String?)?.isNotEmpty == true) {
+        (data['roomName'] as String?)?.isNotEmpty == true ||
+        (data['msgId'] as String?)?.isNotEmpty == true) {
       item = data;
     }
     if (item == null) return null;
+
+    final msg = (item['message'] is Map)
+        ? Map<String, dynamic>.from(item['message'] as Map)
+        : const <String, dynamic>{};
+    Map<String, dynamic> contentJson = const {};
+    final rawContent = msg['content'] ?? item['content'];
+    if (rawContent is Map) {
+      contentJson = Map<String, dynamic>.from(rawContent);
+    } else if (rawContent is String && rawContent.trim().startsWith('{')) {
+      try {
+        final decoded = jsonDecode(rawContent);
+        if (decoded is Map) {
+          contentJson = Map<String, dynamic>.from(decoded);
+        }
+      } catch (_) {}
+    }
+
     final roomId =
-        ((item['roomId'] ?? item['room_id'] ?? item['id']) as String?)?.trim() ?? '';
+        ((item['roomId'] ??
+                    item['room_id'] ??
+                    contentJson['liveRoomId'] ??
+                    contentJson['roomId'] ??
+                    msg['msgId'] ??
+                    item['msgId'] ??
+                    item['id'])
+                as Object?)
+            ?.toString()
+            .trim() ??
+        '';
     if (roomId.isEmpty) return null;
-    final chatId =
-        ((item['chatId'] ?? item['chat_id'] ?? item['groupId'] ?? item['group_id'])
-                as String?)
-            ?.trim() ??
-        '';
+
     final chatType =
-        ((item['chatType'] ?? item['chat_type']) as num?)?.toInt() ??
+        ((item['chatType'] ?? item['chat_type'] ?? msg['chatType'] ?? msg['chat_type'])
+                as num?)
+            ?.toInt() ??
         ((item['groupId'] != null || item['group_id'] != null) ? 2 : 1);
-    final title =
-        ((item['title'] ?? item['roomName'] ?? item['groupName']) as String?)
-            ?.trim() ??
+
+    final chatId =
+        ((item['chatId'] ??
+                    item['chat_id'] ??
+                    msg['chatId'] ??
+                    msg['chat_id'] ??
+                    item['groupId'] ??
+                    item['group_id'] ??
+                    msg['senderId'] ??
+                    item['senderId'])
+                as Object?)
+            ?.toString()
+            .trim() ??
         '';
+
     final caller =
-        ((item['callerName'] ??
+        ((item['senderNickname'] ??
+                    item['callerName'] ??
                     item['inviterName'] ??
                     item['nickname'] ??
                     item['name'] ??
-                    title)
+                    contentJson['senderNickname'])
+                as String?)
+            ?.trim() ??
+        '';
+    final title =
+        ((item['title'] ??
+                    item['roomName'] ??
+                    item['groupName'] ??
+                    contentJson['liveTitle'] ??
+                    contentJson['title'] ??
+                    caller)
                 as String?)
             ?.trim() ??
         '';
     final avatar =
-        ((item['callerAvatar'] ??
+        ((item['senderAvatar'] ??
+                    item['callerAvatar'] ??
                     item['inviterAvatar'] ??
                     item['avatarUrl'] ??
                     item['avatar'])
                 as String?)
             ?.trim() ??
         '';
-    final liveType = (item['liveType'] as String? ?? '').toLowerCase();
+    final liveType =
+        ((item['liveType'] ?? contentJson['liveType'] ?? '') as String)
+            .toLowerCase();
     final isVideo =
         item['isVideo'] == true ||
         liveType.contains('video') ||
+        liveType.contains('视频') ||
         title.contains('视频');
     return IncomingCallInfo(
       roomId: roomId,
@@ -103,8 +159,18 @@ class IncomingCallInfo {
 /// - Windows/桌面端：置前提醒并循环播放来电铃声；
 /// - 应用内弹出 Telegram 风格来电全屏接听/拒绝界面。
 class IncomingCallBridge {
+  static String? _activeDesktopNotifId;
+  static VoidCallback? _activeDialogDismiss;
+
+  /// 若应用内来电界面正在展示，收到原生通知按钮动作时立即关闭它以避免叠层与铃声残留。
+  static void dismissActiveDialog() {
+    final fn = _activeDialogDismiss;
+    _activeDialogDismiss = null;
+    fn?.call();
+  }
+
   static Future<void> showSystemAlert(IncomingCallInfo info) async {
-    if (Platform.isAndroid) {
+    if (Platform.isAndroid || Platform.isIOS) {
       try {
         await _incomingCallChannel.invokeMethod<void>('showIncomingCall', {
           'roomId': info.roomId,
@@ -115,23 +181,50 @@ class IncomingCallBridge {
           'isVideo': info.isVideo,
         });
       } catch (_) {}
-    } else if (Platform.isWindows) {
-      focusDesktopWindow();
+    } else if (Platform.isWindows || Platform.isMacOS || Platform.isLinux) {
+      if (Platform.isWindows) {
+        focusDesktopWindow();
+      }
+      final display = info.callerName.isNotEmpty ? info.callerName : info.title;
+      final notifId = 'call_${info.roomId}';
+      _activeDesktopNotifId = notifId;
+      unawaited(
+        NotificationService.instance.showMessageNotification(
+          chatId: notifId,
+          chatType: info.chatType,
+          title: display,
+          body: info.isVideo ? '邀请你加入视频通话' : '邀请你加入语音通话',
+          sound: false,
+          vibrate: true,
+          useNative: true,
+          corner: 'bottomRight',
+          maxCount: 3,
+          dark: true,
+          avatarUrl: info.callerAvatar,
+          flashTaskbar: true,
+        ),
+      );
     }
   }
 
   static Future<void> dismissSystemAlert() async {
-    if (Platform.isAndroid) {
+    if (Platform.isAndroid || Platform.isIOS) {
       try {
         await _incomingCallChannel.invokeMethod<void>('dismissIncomingCall');
       } catch (_) {}
+    } else {
+      final notifId = _activeDesktopNotifId;
+      _activeDesktopNotifId = null;
+      if (notifId != null && notifId.isNotEmpty) {
+        unawaited(NotificationService.instance.cancelChat(notifId));
+      }
     }
   }
 
   static void bindNativeActions(
     void Function(String action, IncomingCallInfo info)? handler,
   ) {
-    if (!Platform.isAndroid) return;
+    if (!Platform.isAndroid && !Platform.isIOS) return;
     if (handler == null) {
       _incomingCallChannel.setMethodCallHandler(null);
       return;
@@ -159,7 +252,7 @@ class IncomingCallBridge {
 
   static Future<({String action, IncomingCallInfo info})?>
   consumePendingAction() async {
-    if (!Platform.isAndroid) return null;
+    if (!Platform.isAndroid && !Platform.isIOS) return null;
     try {
       final raw = await _incomingCallChannel.invokeMethod<dynamic>(
         'consumePendingAction',
@@ -194,7 +287,7 @@ Future<bool?> showIncomingCallDialog({
   required Strings strings,
 }) async {
   unawaited(IncomingCallBridge.showSystemAlert(info));
-  unawaited(TgUiSounds.instance.startCallConnecting());
+  unawaited(TgUiSounds.instance.startIncomingRing());
   try {
     return await showGeneralDialog<bool>(
       context: context,
@@ -202,19 +295,27 @@ Future<bool?> showIncomingCallDialog({
       barrierLabel: strings('liveIncomingCallTitle'),
       barrierColor: const Color(0xcc090f17),
       transitionDuration: TgMotion.of(context, TgMotion.modal),
-      pageBuilder: (dialogCtx, _, _) => _IncomingCallSurface(
-        info: info,
-        strings: strings,
-        onAccept: () => Navigator.of(dialogCtx).pop(true),
-        onDecline: () => Navigator.of(dialogCtx).pop(false),
-      ),
+      pageBuilder: (dialogCtx, _, _) {
+        IncomingCallBridge._activeDialogDismiss = () {
+          if (dialogCtx.mounted && Navigator.of(dialogCtx).canPop()) {
+            Navigator.of(dialogCtx).pop(null);
+          }
+        };
+        return _IncomingCallSurface(
+          info: info,
+          strings: strings,
+          onAccept: () => Navigator.of(dialogCtx).pop(true),
+          onDecline: () => Navigator.of(dialogCtx).pop(false),
+        );
+      },
       transitionBuilder: (_, anim, _, child) => FadeTransition(
         opacity: CurvedAnimation(parent: anim, curve: Curves.easeOut),
         child: child,
       ),
     );
   } finally {
-    await TgUiSounds.instance.stopCallConnecting();
+    IncomingCallBridge._activeDialogDismiss = null;
+    await TgUiSounds.instance.stopLoop();
     await IncomingCallBridge.dismissSystemAlert();
   }
 }

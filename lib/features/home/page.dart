@@ -65,6 +65,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   Peer? _selected;
   int _selectedInitialUnread = 0;
   Timer? _markReadTimer;
+  Timer? _incomingCallTimer;
   StreamSubscription<Map<String, dynamic>>? _liveInviteSub;
   String? _activeIncomingRoomId;
   final Set<String> _handledIncomingRooms = <String>{};
@@ -82,6 +83,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     IncomingCallBridge.bindNativeActions(_handleNativeIncomingCallAction);
     _liveInviteSub = _client.updates.listen(_onHomeCoreUpdate);
     unawaited(_checkPendingIncomingCalls());
+    _incomingCallTimer = Timer.periodic(
+      const Duration(seconds: 6),
+      (_) => unawaited(_pollIncomingCallInvite()),
+    );
     YunhuDeepLinkBridge.instance.bindHost(
       client: _client,
       generation: widget.app.generation,
@@ -159,6 +164,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     desktopWindowFocused.removeListener(_onWindowFocusChanged);
     HardwareKeyboard.instance.removeHandler(_onGlobalKeyEvent);
     _markReadTimer?.cancel();
+    _incomingCallTimer?.cancel();
     unawaited(_liveInviteSub?.cancel());
     IncomingCallBridge.bindNativeActions(null);
     if (LiveSessionManager.instance.onFocusMainRequested == _openCallConversation) {
@@ -260,10 +266,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   void _onHomeCoreUpdate(Map<String, dynamic> event) {
     if (event['@type'] != 'updateLive') return;
-    final cmd = (event['cmd'] as String?) ?? '';
-    if (cmd == 'group_live_invite_add' || cmd.contains('invite') || cmd.contains('call')) {
-      unawaited(_pollIncomingCallInvite());
-    }
+    unawaited(_pollIncomingCallInvite());
   }
 
   Future<void> _checkPendingIncomingCalls() async {
@@ -280,9 +283,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (!mounted) return;
     if (action == 'accept') {
       _handledIncomingRooms.add(info.roomId);
+      IncomingCallBridge.dismissActiveDialog();
       unawaited(_acceptIncomingCall(info));
     } else if (action == 'decline') {
       _handledIncomingRooms.add(info.roomId);
+      IncomingCallBridge.dismissActiveDialog();
       unawaited(_declineIncomingCall(info));
     } else {
       unawaited(_presentIncomingCall(info));
@@ -700,6 +705,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           selectedKey: _selected?.key,
           onOpen: _open,
           onOpenSettings: _openSettings,
+          onNetworkAvailable: () => unawaited(_pollIncomingCallInvite()),
           onReturnHome: () {
             if (!mounted) return;
             setState(() {

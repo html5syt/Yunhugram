@@ -18,7 +18,7 @@ class HomeController {
     this.generation, {
     required String accountId,
     ConnectionStatus? initialConnection,
-    Duration? periodicRefreshInterval = const Duration(seconds: 20),
+    Duration? periodicRefreshInterval = const Duration(seconds: 8),
   }) : _accountId = accountId,
        folders = ChatFolderStore(accountId),
        connection = ValueNotifier(initialConnection) {
@@ -36,8 +36,7 @@ class HomeController {
       }
       if (v['@type'] == 'updateRefresh') {
         _refreshTimer?.cancel();
-    _periodicRefreshTimer?.cancel();
-        _refreshTimer = Timer(const Duration(milliseconds: 300), refresh);
+        _refreshTimer = Timer(const Duration(milliseconds: 120), refresh);
       }
     });
     _periodicInterval = periodicRefreshInterval;

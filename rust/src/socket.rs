@@ -40,7 +40,7 @@ impl Default for Timeouts {
     fn default() -> Self {
         Self {
             connect_secs: Arc::new(AtomicU64::new(20)),
-            keepalive_secs: Arc::new(AtomicU64::new(90)),
+            keepalive_secs: Arc::new(AtomicU64::new(45)),
         }
     }
 }
@@ -50,7 +50,7 @@ impl Timeouts {
         self.connect_secs
             .store(connect_secs.clamp(5, 60), Ordering::Relaxed);
         self.keepalive_secs
-            .store(keepalive_secs.clamp(30, 300), Ordering::Relaxed);
+            .store(keepalive_secs.clamp(25, 300), Ordering::Relaxed);
     }
 
     pub fn connect(&self) -> Duration {
@@ -58,7 +58,7 @@ impl Timeouts {
     }
 
     pub fn keepalive(&self) -> Duration {
-        Duration::from_secs(self.keepalive_secs.load(Ordering::Relaxed).clamp(30, 300))
+        Duration::from_secs(self.keepalive_secs.load(Ordering::Relaxed).clamp(25, 300))
     }
 }
 
@@ -222,7 +222,7 @@ async fn run(
             {
                 let mut interval = tokio::time::interval_at(
                     tokio::time::Instant::now() + Duration::from_millis(400),
-                    Duration::from_secs(25),
+                    Duration::from_secs(15),
                 );
                 let mut last = tokio::time::Instant::now();
                 let mut online = false;
@@ -268,6 +268,21 @@ async fn run(
                                             ) && let Ok(push) =
                                                 WsPushMessage::decode(any.value.as_slice())
                                             {
+                                                if cmd_str == "push_message"
+                                                    && matches!(push.content_type, 12 | 13)
+                                                {
+                                                    publish(
+                                                        &queue,
+                                                        json!({
+                                                            "@type": "updateLive",
+                                                            "cmd": "push_message_call",
+                                                            "chatId": push.chat_id,
+                                                            "chatType": push.chat_type,
+                                                            "msgId": push.msg_id,
+                                                            "generation": generation,
+                                                        }),
+                                                    );
+                                                }
                                                 let dir = cache_dir.clone();
                                                 let uid = user_id.clone();
                                                 let cmd_owned = cmd_str.to_owned();
@@ -330,7 +345,7 @@ async fn run(
                                 if matches!(cmd.as_str(), "bot_board_message" | "bot_board_message_dismiss") {
                                     publish(&queue, json!({"@type":"updateChatBoard","generation":generation}));
                                 }
-                                if cmd.starts_with("live_") || cmd == "group_live_invite_add" {
+                                if cmd.starts_with("live_") || cmd.starts_with("call_") || cmd == "group_live_invite_add" || cmd == "offer" {
                                     publish(&queue, json!({"@type":"updateLive","cmd":cmd,"generation":generation}));
                                 }
                                 if matches!(
@@ -388,7 +403,7 @@ async fn run(
                 json!({"@type":"updateRefresh","generation":generation,"reason":"connectionClosed"}),
             );
         }).await;
-        delay = (delay * 2).min(30);
+        delay = (delay * 2).min(15);
     }
 }
 
@@ -428,10 +443,10 @@ mod tests {
     fn timeouts_clamp_to_safe_bounds() {
         let timeouts = Timeouts::default();
         assert_eq!(timeouts.connect(), Duration::from_secs(20));
-        assert_eq!(timeouts.keepalive(), Duration::from_secs(90));
+        assert_eq!(timeouts.keepalive(), Duration::from_secs(45));
         timeouts.update(2, 10);
         assert_eq!(timeouts.connect(), Duration::from_secs(5));
-        assert_eq!(timeouts.keepalive(), Duration::from_secs(30));
+        assert_eq!(timeouts.keepalive(), Duration::from_secs(25));
         timeouts.update(120, 600);
         assert_eq!(timeouts.connect(), Duration::from_secs(60));
         assert_eq!(timeouts.keepalive(), Duration::from_secs(300));

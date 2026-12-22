@@ -1,7 +1,10 @@
 package com.html5syt.yunhugram
 
 import android.content.ContentValues
+import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.Network
 import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
@@ -22,10 +25,14 @@ class MainActivity : FlutterActivity() {
     private var deepLinkChannel: MethodChannel? = null
     private var pendingDeepLink: String? = null
     private var mediaFullscreen: Boolean = false
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private var notifChannelForNetwork: MethodChannel? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         applySystemBarsVisibility(fullscreen = false)
+        KeepAliveService.start(this)
+        registerNetworkObserver()
     }
 
     override fun onResume() {
@@ -34,6 +41,8 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        unregisterNetworkObserver()
+        RtmpMediaBridge.stop()
         cameraBridge.stop()
         super.onDestroy()
     }
@@ -84,6 +93,7 @@ class MainActivity : FlutterActivity() {
         registerDownloads(flutterEngine, this)
         registerVoiceSegments(flutterEngine)
         registerScreenShare(flutterEngine, this)
+        RtmpMediaBridge.register(flutterEngine)
         incomingCall.register(flutterEngine)
         incomingCall.handleIntent(intent)
         cameraBridge.register(flutterEngine)
@@ -97,6 +107,7 @@ class MainActivity : FlutterActivity() {
                 }
             }
         notifications.register(flutterEngine)
+        notifChannelForNetwork = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "yunhugram/network")
         notifications.handleIntent(intent)
         registerDeepLink(flutterEngine)
         handleDeepLinkIntent(intent)
@@ -221,5 +232,31 @@ class MainActivity : FlutterActivity() {
         } else {
             pendingDeepLink = url
         }
+    }
+
+    private fun registerNetworkObserver() {
+        try {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+            val cb = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    runOnUiThread {
+                        try {
+                            notifChannelForNetwork?.invokeMethod("onNetworkAvailable", null)
+                        } catch (_: Throwable) {}
+                    }
+                }
+            }
+            cm.registerDefaultNetworkCallback(cb)
+            networkCallback = cb
+        } catch (_: Throwable) {}
+    }
+
+    private fun unregisterNetworkObserver() {
+        val cb = networkCallback ?: return
+        networkCallback = null
+        try {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            cm?.unregisterNetworkCallback(cb)
+        } catch (_: Throwable) {}
     }
 }

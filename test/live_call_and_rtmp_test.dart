@@ -7,6 +7,8 @@ import 'package:yunhugram/core/client.dart';
 import 'package:yunhugram/features/home/models.dart';
 import 'package:yunhugram/features/live/call_message_bubble.dart';
 import 'package:yunhugram/features/live/group_call_bar.dart';
+import 'package:yunhugram/features/live/incoming_call_overlay.dart';
+import 'package:yunhugram/features/messages/media/photo.dart';
 import 'package:yunhugram/features/live/live_active_bars.dart';
 import 'package:yunhugram/features/live/live_call_page.dart';
 import 'package:yunhugram/features/live/live_call_stage.dart';
@@ -360,15 +362,15 @@ void main() {
     expect(find.byType(Lottie), findsOneWidget);
     expect(find.byKey(const ValueKey('rtmp_copy_url')), findsOneWidget);
     expect(find.byKey(const ValueKey('rtmp_config_button')), findsOneWidget);
-    expect(find.text('启动RTMP服务器'), findsOneWidget);
+    expect(find.text('启动推流服务'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('rtmp_toggle_server')));
     await tester.pump(const Duration(milliseconds: 200));
-    expect(find.text('停止RTMP服务器'), findsOneWidget);
+    expect(find.text('停止推流服务'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('rtmp_toggle_server')));
     await tester.pump(const Duration(milliseconds: 200));
-    expect(find.text('启动RTMP服务器'), findsOneWidget);
+    expect(find.text('启动推流服务'), findsOneWidget);
   });
 
   test('画面来源严格遵循优先级互斥（外部推流 > 屏幕共享 > 摄像头）与外部推流音频混音', () async {
@@ -612,4 +614,41 @@ void main() {
       expect(find.text('已断开'), findsNWidgets(2));
     },
   );
+
+  test('IncomingCallInfo 正确解析云湖 /v1/live/get-calling 真实单聊与群聊来电结构', () {
+    final single = IncomingCallInfo.fromCallingApi({
+      'code': 1,
+      'data': {
+        'chatType': 1,
+        'senderNickname': '测试好友',
+        'senderAvatar': 'https://chat-img.jwznb.com/avatar/u1.png',
+        'message': {
+          'msgId': 'room-single-99',
+          'senderId': 'u_888',
+          'content': '{"liveRoomId":"room-single-99","liveTitle":"视频通话","liveType":"video"}',
+        },
+      },
+    });
+    expect(single, isNotNull);
+    expect(single!.roomId, 'room-single-99');
+    expect(single.chatId, 'u_888');
+    expect(single.chatType, 1);
+    expect(single.callerName, '测试好友');
+    expect(single.isVideo, isTrue);
+
+    final empty = IncomingCallInfo.fromCallingApi({'code': 1, 'data': {}});
+    expect(empty, isNull);
+  });
+
+  test('chatImageThumbnailUri 仅为七牛原图生成轻量缩略图链接', () {
+    final src = Uri.parse('https://chat-img.jwznb.com/sticker/demo.png');
+    final thumb = chatImageThumbnailUri(src, maxWidth: 160);
+    expect(thumb.toString(), 'https://chat-img.jwznb.com/sticker/demo.png?imageView2/2/w/160/q/75');
+
+    final alreadyQueried = Uri.parse('https://chat-img.jwznb.com/a.png?token=1');
+    expect(chatImageThumbnailUri(alreadyQueried, maxWidth: 160), alreadyQueried);
+
+    final otherHost = Uri.parse('https://example.com/demo.png');
+    expect(chatImageThumbnailUri(otherHost, maxWidth: 160), otherHost);
+  });
 }

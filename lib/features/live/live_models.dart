@@ -227,14 +227,13 @@ class RtmpServerStatus {
     this.bufferMs = 0,
     this.maxFps = 0,
     this.scalePreset = 'source',
-    this.ffmpegPath = '',
     this.localAudioMute = true,
     this.activeCallCount = 0,
     this.rooms = const [],
   });
 
   final bool running, portAdjusted, lowLatency, localAudioMute;
-  final String bindIp, portNotice, hwaccel, scalePreset, ffmpegPath;
+  final String bindIp, portNotice, hwaccel, scalePreset;
   final int requestedPort,
       boundPort,
       bridgePort,
@@ -268,7 +267,6 @@ class RtmpServerStatus {
         bufferMs: (map['bufferMs'] as num?)?.toInt() ?? 0,
         maxFps: (map['maxFps'] as num?)?.toInt() ?? 0,
         scalePreset: (map['scalePreset'] as String?) ?? 'source',
-        ffmpegPath: (map['ffmpegPath'] as String?) ?? '',
         localAudioMute: map['localAudioMute'] != false,
         activeCallCount: (map['activeCallCount'] as num?)?.toInt() ?? 0,
         rooms: [

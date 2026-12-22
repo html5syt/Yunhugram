@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:media_kit/media_kit.dart';
+import 'package:fvp/mdk.dart' as mdk;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -17,17 +17,28 @@ class NotificationService {
 
   static final NotificationService instance = NotificationService._();
   static const _channel = MethodChannel('yunhugram/notifications');
+  static const _networkChannel = MethodChannel('yunhugram/network');
 
   bool _bound = false;
-  Player? _soundPlayer;
+  mdk.Player? _soundPlayer;
   final _avatarCache = <String, String>{};
   void Function(String chatId, int chatType)? onOpenChat;
+  VoidCallback? onNetworkAvailable;
 
-  void bind({void Function(String chatId, int chatType)? onOpenChat}) {
+  void bind({
+    void Function(String chatId, int chatType)? onOpenChat,
+    VoidCallback? onNetworkAvailable,
+  }) {
     this.onOpenChat = onOpenChat;
+    this.onNetworkAvailable = onNetworkAvailable;
     if (!_bound) {
       _bound = true;
       _channel.setMethodCallHandler(_handleNativeCall);
+      _networkChannel.setMethodCallHandler((call) async {
+        if (call.method == 'onNetworkAvailable') {
+          this.onNetworkAvailable?.call();
+        }
+      });
     }
     if (onOpenChat != null && !kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
       unawaited(_consumeInitialChat());
@@ -154,17 +165,21 @@ class NotificationService {
     if (kIsWeb) return;
     if (WidgetsBinding.instance.runtimeType.toString().contains('Test')) return;
     try {
-      final player = _soundPlayer ??= Player();
-      await player.setPlaylistMode(PlaylistMode.none);
-      await player.setVolume(90.0);
+      final player = _soundPlayer ??= () {
+        final p = mdk.Player();
+        p.activeVideoTracks = const [];
+        p.activeSubtitleTracks = const [];
+        return p;
+      }();
+      player.state = mdk.PlaybackState.stopped;
+      player.loop = 0;
+      player.volume = 0.9;
       if (customPath.isNotEmpty && await File(customPath).exists()) {
-        await player.open(Media(customPath), play: true);
+        player.media = customPath;
       } else {
-        await player.open(
-          Media('asset:///assets/telegram/notification_default.wav'),
-          play: true,
-        );
+        player.setAsset('assets/telegram/notification_default.wav');
       }
+      player.state = mdk.PlaybackState.playing;
     } catch (_) {
       // 音频设备不可用时不影响通知展示。
     }

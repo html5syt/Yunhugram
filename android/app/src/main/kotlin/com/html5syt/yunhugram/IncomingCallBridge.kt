@@ -11,6 +11,7 @@ import android.content.Intent
 import android.media.AudioAttributes
 import android.media.RingtoneManager
 import android.os.Build
+import android.os.PowerManager
 import android.view.WindowManager
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -214,6 +215,15 @@ internal class IncomingCallBridge(private val activity: Activity) {
         val notif = builder.build().apply {
             flags = flags or Notification.FLAG_INSISTENT or Notification.FLAG_NO_CLEAR
         }
+        try {
+            val pm = activity.getSystemService(Context.POWER_SERVICE) as? PowerManager
+            @Suppress("DEPRECATION")
+            val wl = pm?.newWakeLock(
+                PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP,
+                "yunhugram:incoming_call",
+            )
+            wl?.acquire(15_000L)
+        } catch (_: Throwable) {}
         try {
             val nm = activity.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             nm.notify(NOTIF_ID, notif)

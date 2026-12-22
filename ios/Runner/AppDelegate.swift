@@ -2,10 +2,12 @@ import AVFoundation
 import Flutter
 import Photos
 import UIKit
+import UserNotifications
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
   private var cameraPlugin: IosCameraPreviewPlugin?
+  private var incomingCallPlugin: IosIncomingCallPlugin?
 
   override func application(
     _ application: UIApplication,
@@ -42,6 +44,18 @@ import UIKit
         .setMethodCallHandler { [weak plugin] call, result in
           plugin?.handle(call: call, result: result)
         }
+    }
+
+    if let callRegistrar = registry.registrar(forPlugin: "YunhugramIncomingCall") {
+      let callChannel = FlutterMethodChannel(
+        name: "yunhugram/incoming_call",
+        binaryMessenger: callRegistrar.messenger()
+      )
+      let plugin = IosIncomingCallPlugin(channel: callChannel)
+      incomingCallPlugin = plugin
+      callChannel.setMethodCallHandler { [weak plugin] call, result in
+        plugin?.handle(call: call, result: result)
+      }
     }
   }
 }
@@ -261,5 +275,119 @@ final class IosCameraPreviewPlugin: NSObject,
     } catch {
       DispatchQueue.main.async { callback?(nil) }
     }
+  }
+}
+
+
+/// iOS 系统通话优先级通知与接听/拒绝回调桥接（iOS 15+ 使用 timeSensitive 通道）。
+final class IosIncomingCallPlugin: NSObject, UNUserNotificationCenterDelegate {
+  private let channel: FlutterMethodChannel
+  private let categoryId = "YUNHUGRAM_INCOMING_CALL"
+  private let notifId = "yunhugram_incoming_call_active"
+  private var pendingAction: [String: Any]?
+
+  init(channel: FlutterMethodChannel) {
+    self.channel = channel
+    super.init()
+    let center = UNUserNotificationCenter.current()
+    center.delegate = self
+    let accept = UNNotificationAction(
+      identifier: "ACCEPT_CALL",
+      title: "接听",
+      options: [.foreground]
+    )
+    let decline = UNNotificationAction(
+      identifier: "DECLINE_CALL",
+      title: "拒绝",
+      options: [.destructive]
+    )
+    let cat = UNNotificationCategory(
+      identifier: categoryId,
+      actions: [accept, decline],
+      intentIdentifiers: [],
+      options: [.customDismissAction]
+    )
+    center.setNotificationCategories([cat])
+  }
+
+  func handle(call: FlutterMethodCall, result: @escaping FlutterResult) {
+    switch call.method {
+    case "showIncomingCall":
+      guard let args = call.arguments as? [String: Any] else {
+        result(nil)
+        return
+      }
+      showCallNotification(args: args)
+      result(nil)
+    case "dismissIncomingCall":
+      UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [notifId])
+      UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [notifId])
+      result(nil)
+    case "consumePendingAction":
+      let act = pendingAction
+      pendingAction = nil
+      result(act)
+    default:
+      result(FlutterMethodNotImplemented)
+    }
+  }
+
+  private func showCallNotification(args: [String: Any]) {
+    let center = UNUserNotificationCenter.current()
+    center.requestAuthorization(options: [.alert, .sound, .badge]) { [weak self] granted, _ in
+      guard granted, let self = self else { return }
+      let content = UNMutableNotificationContent()
+      let caller = (args["callerName"] as? String) ?? ""
+      let title = (args["title"] as? String) ?? ""
+      let isVideo = (args["isVideo"] as? Bool) ?? false
+      content.title = caller.isEmpty ? title : caller
+      content.body = isVideo ? "邀请你加入视频通话" : "邀请你加入语音通话"
+      content.categoryIdentifier = self.categoryId
+      content.userInfo = args
+      if #available(iOS 15.0, *) {
+        content.interruptionLevel = .timeSensitive
+      }
+      if #available(iOS 15.2, *) {
+        content.sound = UNNotificationSound.defaultRingtone
+      } else {
+        content.sound = UNNotificationSound.default
+      }
+      let req = UNNotificationRequest(identifier: self.notifId, content: content, trigger: nil)
+      center.add(req, withCompletionHandler: nil)
+    }
+  }
+
+  func userNotificationCenter(
+    _ center: UNUserNotificationCenter,
+    willPresent notification: UNNotification,
+    withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+  ) {
+    if #available(iOS 14.0, *) {
+      completionHandler([.banner, .sound, .list])
+    } else {
+      completionHandler([.alert, .sound])
+    }
+  }
+
+  func userNotificationCenter(
+    _ center: UNUserNotificationCenter,
+    didReceive response: UNNotificationResponse,
+    withCompletionHandler completionHandler: @escaping () -> Void
+  ) {
+    if response.notification.request.identifier == notifId {
+      var payload = response.notification.request.content.userInfo as? [String: Any] ?? [:]
+      let act: String
+      switch response.actionIdentifier {
+      case "ACCEPT_CALL": act = "accept"
+      case "DECLINE_CALL": act = "decline"
+      default: act = "open"
+      }
+      payload["action"] = act
+      pendingAction = payload
+      DispatchQueue.main.async { [weak self] in
+        self?.channel.invokeMethod("onIncomingCallAction", arguments: payload)
+      }
+    }
+    completionHandler()
   }
 }

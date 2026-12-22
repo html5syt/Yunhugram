@@ -328,12 +328,18 @@ class LiveCallController extends ChangeNotifier {
         roomOptions: lk.RoomOptions(
           adaptiveStream: true,
           dynacast: true,
+          stopLocalTrackOnUnpublish: true,
           defaultAudioCaptureOptions: LiveMediaBridge.buildAudioOptions(
             _settings,
+          ),
+          defaultAudioPublishOptions: const lk.AudioPublishOptions(
+            dtx: true,
+            red: true,
           ),
           defaultVideoPublishOptions: const lk.VideoPublishOptions(
             videoCodec: 'h264',
             simulcast: true,
+            degradationPreference: lk.DegradationPreference.balanced,
             backupVideoCodec: lk.BackupVideoCodec(enabled: true, codec: 'vp8'),
           ),
         ),
@@ -368,7 +374,21 @@ class LiveCallController extends ChangeNotifier {
           _handleRemoteDisconnect(event.reason);
         });
 
-      await room.connect(_serverUrl, _joinToken);
+      await room.connect(
+        _serverUrl,
+        _joinToken,
+        connectOptions: const lk.ConnectOptions(
+          autoSubscribe: true,
+          timeouts: lk.Timeouts(
+            connection: Duration(seconds: 15),
+            debounce: Duration(milliseconds: 20),
+            publish: Duration(seconds: 15),
+            subscribe: Duration(seconds: 15),
+            peerConnection: Duration(seconds: 15),
+            iceRestart: Duration(seconds: 15),
+          ),
+        ),
+      );
       if (_disposed) {
         await room.disconnect();
         await room.dispose();
@@ -956,6 +976,14 @@ class LiveCallController extends ChangeNotifier {
             true,
             audioCaptureOptions: LiveMediaBridge.buildAudioOptions(_settings),
           );
+        } else if ((Platform.isAndroid || Platform.isIOS) &&
+            _rtmpPublishing &&
+            _rtmpPublishedAudio) {
+          await LiveMediaBridge.setRtmpSuppressMic(nextMuted);
+          await _room!.localParticipant!.setMicrophoneEnabled(
+            true,
+            audioCaptureOptions: LiveMediaBridge.buildAudioOptions(_settings),
+          );
         } else {
           await _room!.localParticipant!.setMicrophoneEnabled(
             !nextMuted,
@@ -1363,7 +1391,7 @@ class LiveCallController extends ChangeNotifier {
   }) async {
     if (_disposed ||
         !enableLiveKit ||
-        !Platform.isWindows ||
+        (!Platform.isWindows && !Platform.isAndroid && !Platform.isIOS && !Platform.isMacOS) ||
         _rtmpStarting ||
         _rtmpPublishing ||
         (!wantVideo && !wantAudio)) {
@@ -1380,6 +1408,14 @@ class LiveCallController extends ChangeNotifier {
         }
         // 顺序移除旧的摄像头轨道（包含之前关闭摄像头残留的静音发布），避免远端只读到旧的静音轨道而看不到画面。
         await _disableCameraInternal(removePublication: true);
+      }
+      if (!Platform.isWindows) {
+        await _startMobileOrAppleRtmpPublish(
+          bridgePort: bridgePort,
+          wantVideo: wantVideo,
+          wantAudio: wantAudio,
+        );
+        return;
       }
       final hwnd = await LiveMediaBridge.startRtmpBridge(
         port: bridgePort,
@@ -1493,6 +1529,78 @@ class LiveCallController extends ChangeNotifier {
     } finally {
       _rtmpStarting = false;
     }
+  }
+
+
+  /// Android / iOS / macOS 端 RTMP 原生硬件解码与 WebRTC 直通注入发布。
+  Future<void> _startMobileOrAppleRtmpPublish({
+    required int bridgePort,
+    required bool wantVideo,
+    required bool wantAudio,
+  }) async {
+    final local = _room?.localParticipant;
+    if (_disposed || local == null) return;
+    final roomInfo = currentRtmpRoom;
+    final configuredKbps = _rtmpStatus.bitrateKbps.clamp(500, 20000);
+    final targetFps = (roomInfo != null && roomInfo.fps >= 15)
+        ? roomInfo.fps.round().clamp(15, 60)
+        : 30;
+    String videoTrackId = '';
+    if (wantVideo) {
+      final track = await lk.LocalVideoTrack.createCameraTrack(
+        const lk.CameraCaptureOptions(
+          cameraPosition: lk.CameraPosition.front,
+        ),
+      );
+      if (_disposed || !rtmpHasVideoInput || _room?.localParticipant == null) {
+        await track.stop();
+        return;
+      }
+      _rtmpVideoTrack = track;
+      videoTrackId = track.mediaStreamTrack.id ?? '';
+      final publishOptions = lk.VideoPublishOptions(
+        videoCodec: 'h264',
+        simulcast: false,
+        degradationPreference: lk.DegradationPreference.maintainResolution,
+        videoEncoding: lk.VideoEncoding(
+          maxBitrate: configuredKbps * 1000,
+          maxFramerate: targetFps,
+        ),
+      );
+      _rtmpVideoPub = await _room!.localParticipant!.publishVideoTrack(
+        track,
+        publishOptions: publishOptions,
+      );
+      if (_rtmpVideoPub?.muted == true) {
+        await _rtmpVideoPub!.unmute();
+      }
+    }
+    if (wantAudio) {
+      try {
+        await _room!.localParticipant!.setMicrophoneEnabled(
+          true,
+          audioCaptureOptions: LiveMediaBridge.buildAudioOptions(_settings),
+        );
+      } catch (_) {}
+    }
+    final token = await LiveMediaBridge.startRtmpBridge(
+      port: bridgePort,
+      chatId: chatId,
+      audioOnly: !wantVideo,
+      silentLocal: _rtmpStatus.localAudioMute,
+      videoTrackId: videoTrackId,
+      suppressMic: _muted,
+    );
+    if (token.isEmpty || _disposed) {
+      await _stopRtmpLiveKitPublish();
+      return;
+    }
+    _rtmpPublishing = true;
+    _rtmpPublishedVideo = wantVideo;
+    _rtmpPublishedAudio = wantAudio;
+    _stopRtmpFramePolling();
+    _syncParticipantsFromRoom();
+    if (!_disposed) notifyListeners();
   }
 
   Future<void> _stopRtmpLiveKitPublish() async {
@@ -1636,7 +1744,6 @@ class LiveCallController extends ChangeNotifier {
     int? bufferMs,
     int? maxFps,
     String? scalePreset,
-    String? ffmpegPath,
     bool? localAudioMute,
   }) async {
     if (_disposed) return null;
@@ -1654,7 +1761,6 @@ class LiveCallController extends ChangeNotifier {
         'bufferMs': ?bufferMs,
         'maxFps': ?maxFps,
         'scalePreset': ?scalePreset,
-        'ffmpegPath': ?ffmpegPath,
         'localAudioMute': ?localAudioMute,
       });
       if (!_disposed && res.isNotEmpty) {
@@ -1666,15 +1772,11 @@ class LiveCallController extends ChangeNotifier {
     }
   }
 
-  /// 查询当前本机 FFmpeg 硬件解码与 libmpv 运行时能力。
-  Future<Map<String, dynamic>> getMediaCapabilities({
-    String? ffmpegPath,
-  }) async {
+  /// 查询当前内置媒体引擎与原生硬件解码能力。
+  Future<Map<String, dynamic>> getMediaCapabilities() async {
     if (_disposed) return const {};
     try {
-      return await client.request('getMediaCapabilities', {
-        'ffmpegPath': ?ffmpegPath,
-      });
+      return await client.request('getMediaCapabilities', const {});
     } catch (_) {
       return const {};
     }

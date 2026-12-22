@@ -126,7 +126,7 @@ impl Engine {
             }
             "setNetworkTimeouts" => {
                 let connect = args["connectTimeoutSec"].as_u64().unwrap_or(20);
-                let keepalive = args["keepaliveTimeoutSec"].as_u64().unwrap_or(90);
+                let keepalive = args["keepaliveTimeoutSec"].as_u64().unwrap_or(45);
                 self.timeouts.update(connect, keepalive);
                 Ok(json!({
                     "connectTimeoutSec": self.timeouts.connect().as_secs(),
