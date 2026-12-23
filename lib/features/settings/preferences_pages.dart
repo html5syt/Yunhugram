@@ -3,13 +3,14 @@ import 'package:flutter/widgets.dart';
 
 import '../../app/controller.dart';
 import '../../l10n/strings.dart';
-import '../../ui/controls/selection_marks.dart';
+import '../../ui/controls/slider.dart';
 import '../../ui/controls/switch_mark.dart';
 import '../../ui/dialogs.dart';
 import '../../ui/theme/theme.dart';
 import '../profile/subpage.dart';
 import 'audio_input_section.dart';
 import 'card.dart';
+import 'recording_merge_dialog.dart';
 import 'row.dart';
 import '../../ui/toast.dart';
 
@@ -75,16 +76,14 @@ class AdvancedSettingsPage extends StatelessWidget {
           ],
           SettingsSectionCard(
             header: s('interfaceScaleSection'),
-            dividerIndent: 52,
             children: [
-              for (final (value, label) in scales)
-                SettingsRow(
-                  leading: TgRadioMark(
-                    selected: (prefs.interfaceScale - value).abs() < 0.01,
-                  ),
-                  title: label,
-                  onTap: () => app.updatePreferences(interfaceScale: value),
-                ),
+              _InterfaceScaleSliderRow(
+                scales: scales,
+                currentScale: prefs.interfaceScale,
+                label: s('interfaceScaleSection'),
+                onChanged: (value) =>
+                    app.updatePreferences(interfaceScale: value),
+              ),
             ],
           ),
           const SizedBox(height: 12),
@@ -153,6 +152,20 @@ class AdvancedSettingsPage extends StatelessWidget {
                 trailing: TgSwitchMark(checked: prefs.autoPlayMedia),
                 onTap: () =>
                     app.updatePreferences(autoPlayMedia: !prefs.autoPlayMedia),
+              ),
+              SettingsRow(
+                key: const ValueKey('settings_merge_recording_row'),
+                title: s('mergeCallRecording'),
+                subtitle: s('mergeCallRecordingSubtitle'),
+                onTap: () {
+                  final client = app.client;
+                  if (client == null) return;
+                  showRecordingMergeDialog(
+                    context: context,
+                    client: client,
+                    strings: s,
+                  );
+                },
               ),
             ],
           ),
@@ -355,6 +368,110 @@ class _QuickClearRecalledButtonState extends State<_QuickClearRecalledButton> {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// 界面缩放分段滑动条，节省设置页纵向空间并支持直接点击档位或拖动切换。
+class _InterfaceScaleSliderRow extends StatelessWidget {
+  const _InterfaceScaleSliderRow({
+    required this.scales,
+    required this.currentScale,
+    required this.label,
+    required this.onChanged,
+  });
+
+  final List<(double, String)> scales;
+  final double currentScale;
+  final String label;
+  final ValueChanged<double> onChanged;
+
+  int _nearestIndex() {
+    var best = 0;
+    var bestDiff = (scales[0].$1 - currentScale).abs();
+    for (var i = 1; i < scales.length; i++) {
+      final diff = (scales[i].$1 - currentScale).abs();
+      if (diff < bestDiff) {
+        bestDiff = diff;
+        best = i;
+      }
+    }
+    return best;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = TgTheme.of(context);
+    final index = _nearestIndex();
+    final currentLabel = scales[index].$2;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(18, 10, 18, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  label,
+                  style: Tg.text(15, color: palette.primaryText),
+                ),
+              ),
+              Text(
+                currentLabel,
+                key: const ValueKey('interface_scale_value'),
+                style: Tg.text(
+                  14,
+                  color: palette.accentText,
+                  weight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 2),
+          TgSlider(
+            key: const ValueKey('interface_scale_slider'),
+            value: index.toDouble(),
+            min: 0,
+            max: (scales.length - 1).toDouble(),
+            divisions: scales.length - 1,
+            semanticLabel: label,
+            semanticValue: currentLabel,
+            onChanged: (raw) {
+              final next = raw.round().clamp(0, scales.length - 1);
+              if (next != index) onChanged(scales[next].$1);
+            },
+          ),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              for (var i = 0; i < scales.length; i++)
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () {
+                    if (i != index) onChanged(scales[i].$1);
+                  },
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 2,
+                      vertical: 2,
+                    ),
+                    child: Text(
+                      scales[i].$2,
+                      style: Tg.text(
+                        11.5,
+                        color: i == index
+                            ? palette.accentText
+                            : palette.secondaryText,
+                        weight: i == index ? FontWeight.w600 : FontWeight.w400,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ],
       ),
     );
   }

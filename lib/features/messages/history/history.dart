@@ -814,16 +814,51 @@ class MessageHistoryState extends State<MessageHistory>
     }
   }
 
+  /// 向下滚动浏览未读消息时，根据视口底部最新已进入视野的消息位置实时递减未读角标计数。
+  void _updateUnreadWhileScrollingDown() {
+    final current = _pendingUnread.value;
+    if (current <= 0) return;
+    final stackBox =
+        _stackKey.currentContext?.findRenderObject() as RenderBox?;
+    if (stackBox == null || !stackBox.attached) return;
+    final messages = widget.model.messages;
+    if (messages.isEmpty) return;
+    final viewportBottom = stackBox.size.height;
+    final scanLimit = math.min(messages.length, current + 40);
+    for (var i = 0; i < scanLimit; i++) {
+      final ctx = _itemKeys[messages[i].id]?.currentContext;
+      if (ctx == null) continue;
+      final ro = ctx.findRenderObject();
+      if (ro is! RenderBox || !ro.attached || !ro.hasSize) continue;
+      final topLeft = ro.localToGlobal(Offset.zero, ancestor: stackBox);
+      final readLine = topLeft.dy + math.min(ro.size.height * 0.45, 28.0);
+      if (readLine <= viewportBottom) {
+        if (i < current) {
+          _pendingUnread.value = i;
+        }
+        return;
+      }
+    }
+  }
+
   bool _onScroll(ScrollNotification event) {
     if (event.depth != 0) return false;
-    final away = event.metrics.pixels > 160;
-    if (_showPageDown.value != away) {
-      _showPageDown.value = away;
-      if (!away && _pendingUnread.value != 0) _pendingUnread.value = 0;
-    }
+    final scrollDelta = event is ScrollUpdateNotification
+        ? event.scrollDelta ?? 0.0
+        : 0.0;
     if (event.metrics.pixels <= 48 && _restoredInitialPosition) {
       if (_pendingUnread.value != 0) _pendingUnread.value = 0;
       _notifyReachedBottomOnce();
+    } else if (_pendingUnread.value > 0 &&
+        _restoredInitialPosition &&
+        (scrollDelta < 0 || event is ScrollEndNotification)) {
+      _updateUnreadWhileScrollingDown();
+    }
+    final away =
+        event.metrics.pixels > 160 ||
+        (event.metrics.pixels > 48 && _pendingUnread.value > 0);
+    if (_showPageDown.value != away) {
+      _showPageDown.value = away;
     }
     if (event is ScrollEndNotification && _restoredInitialPosition) {
       _captureItemBounds();

@@ -13,12 +13,14 @@ class TgSlider extends StatelessWidget {
     required this.onChanged,
     this.divisions,
     this.semanticLabel,
+    this.semanticValue,
     super.key,
   });
 
   final double value, min, max;
   final int? divisions;
   final String? semanticLabel;
+  final String? semanticValue;
   final ValueChanged<double>? onChanged;
 
   double _snap(double raw) {
@@ -48,7 +50,7 @@ class TgSlider extends StatelessWidget {
     final nextDown = _snap(value - step);
     return Semantics(
       label: semanticLabel,
-      value: value.round().toString(),
+      value: semanticValue ?? value.round().toString(),
       increasedValue: nextUp.round().toString(),
       decreasedValue: nextDown.round().toString(),
       slider: true,

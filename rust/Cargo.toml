@@ -1,6 +1,6 @@
 [package]
 name = "yhlib"
-version = "0.2.6"
+version = "0.2.7"
 edition = "2024"
 license = "GPL-2.0-or-later"
 description = "YunhuLib: 云湖客户端核心库"
@@ -21,6 +21,7 @@ tokio-tungstenite = { version = "0.28", features = ["rustls-tls-webpki-roots"] }
 uuid = { version = "1", features = ["v4"] }
 symphonia = { version = "0.5", default-features = false, features = ["aac", "mp3", "pcm"] }
 jpeg-encoder = "0.6"
+jpeg-decoder = { version = "0.3", default-features = false }
 
 [profile.release]
 opt-level = "z"

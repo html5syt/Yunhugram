@@ -112,6 +112,8 @@ pub struct NativeRtmpPipeline {
     meta_h: u32,
     nal_length_size: usize,
     sps_pps_annex_b: Vec<u8>,
+    hevc_nal_length_size: usize,
+    hevc_vps_sps_pps_annex_b: Vec<u8>,
     last_video_sent: Option<Instant>,
     audio_decoder: Option<Box<dyn Decoder>>,
     audio_codec_id: u8,
@@ -137,6 +139,8 @@ impl NativeRtmpPipeline {
             meta_h: 0,
             nal_length_size: 4,
             sps_pps_annex_b: Vec::new(),
+            hevc_nal_length_size: 4,
+            hevc_vps_sps_pps_annex_b: Vec::new(),
             last_video_sent: None,
             audio_decoder: None,
             audio_codec_id: 0,
@@ -159,40 +163,53 @@ impl NativeRtmpPipeline {
         }
     }
 
-    /// 处理一条 FLV 视频标签（兼容传统 FLV AVC 与 OBS Enhanced RTMP avc1），返回已知画面宽高。
+    /// 处理一条 FLV 视频标签（兼容传统 FLV AVC/HEVC 与 OBS Enhanced RTMP avc1/hvc1/hev1），返回已知画面宽高。
     pub fn push_video_tag(&mut self, _timestamp_ms: u32, payload: &[u8]) -> Option<(u32, u32)> {
         if payload.len() < 5 {
             return self.current_dims();
         }
         let is_ex = (payload[0] & 0x80) != 0;
-        let (frame_type, avc_packet_type, body) = if is_ex {
+        let (is_hevc, frame_type, packet_type, body) = if is_ex {
             let ft = (payload[0] >> 4) & 0x07;
             let pkt_type = payload[0] & 0x0f;
-            if &payload[1..5] != b"avc1" {
-                return self.current_dims();
-            }
+            let is_hevc = match &payload[1..5] {
+                b"avc1" => false,
+                b"hvc1" | b"hev1" => true,
+                _ => return self.current_dims(),
+            };
             match pkt_type {
-                0 => (ft, 0u8, &payload[5..]),
+                0 => (is_hevc, ft, 0u8, &payload[5..]),
                 1 => {
                     if payload.len() < 8 {
                         return self.current_dims();
                     }
-                    (ft, 1u8, &payload[8..])
+                    (is_hevc, ft, 1u8, &payload[8..])
                 }
-                3 => (ft, 1u8, &payload[5..]),
+                3 => (is_hevc, ft, 1u8, &payload[5..]),
                 _ => return self.current_dims(),
             }
         } else {
             let ft = (payload[0] >> 4) & 0x0f;
             let codec_id = payload[0] & 0x0f;
-            if codec_id != 7 {
-                return self.current_dims();
-            }
-            (ft, payload[1], &payload[5..])
+            let is_hevc = match codec_id {
+                7 => false,
+                12 => true,
+                _ => return self.current_dims(),
+            };
+            (is_hevc, ft, payload[1], &payload[5..])
         };
 
-        if avc_packet_type == 0 {
-            if let Some((nal_len, sps_pps, dims)) = parse_avc_decoder_config(body) {
+        if packet_type == 0 {
+            if is_hevc {
+                if let Some((nal_len, vps_sps_pps, dims)) = parse_hevc_decoder_config(body) {
+                    self.hevc_nal_length_size = nal_len;
+                    self.hevc_vps_sps_pps_annex_b = vps_sps_pps;
+                    if let Some((w, h)) = dims {
+                        self.meta_w = w;
+                        self.meta_h = h;
+                    }
+                }
+            } else if let Some((nal_len, sps_pps, dims)) = parse_avc_decoder_config(body) {
                 self.nal_length_size = nal_len;
                 self.sps_pps_annex_b = sps_pps;
                 if let Some((w, h)) = dims {
@@ -203,7 +220,7 @@ impl NativeRtmpPipeline {
             return self.current_dims();
         }
 
-        if avc_packet_type != 1 || body.is_empty() {
+        if packet_type != 1 || body.is_empty() {
             return self.current_dims();
         }
 
@@ -219,11 +236,16 @@ impl NativeRtmpPipeline {
             }
         }
 
-        let mut annex_b = Vec::with_capacity(self.sps_pps_annex_b.len() + body.len() + 32);
-        if keyframe && !self.sps_pps_annex_b.is_empty() {
-            annex_b.extend_from_slice(&self.sps_pps_annex_b);
+        let (param_sets, nal_len_size) = if is_hevc {
+            (&self.hevc_vps_sps_pps_annex_b, self.hevc_nal_length_size)
+        } else {
+            (&self.sps_pps_annex_b, self.nal_length_size)
+        };
+        let mut annex_b = Vec::with_capacity(param_sets.len() + body.len() + 32);
+        if keyframe && !param_sets.is_empty() {
+            annex_b.extend_from_slice(param_sets);
         }
-        let nalu_count = append_avcc_to_annex_b(body, self.nal_length_size, &mut annex_b);
+        let nalu_count = append_avcc_to_annex_b(body, nal_len_size, &mut annex_b);
         if nalu_count == 0 || annex_b.is_empty() {
             return self.current_dims();
         }
@@ -232,7 +254,11 @@ impl NativeRtmpPipeline {
         if let Some(tx) = &self.bridge_tx {
             let w = self.meta_w;
             let h = self.meta_h;
-            tx.publish_h264(&self.chat_id, w, h, keyframe, &annex_b);
+            if is_hevc {
+                tx.publish_hevc(&self.chat_id, w, h, keyframe, &annex_b);
+            } else {
+                tx.publish_h264(&self.chat_id, w, h, keyframe, &annex_b);
+            }
         }
         self.current_dims()
     }
@@ -761,6 +787,135 @@ impl<'a> BitReader<'a> {
     }
 }
 
+/// 解析 ISO/IEC 14496-15 `HEVCDecoderConfigurationRecord`，提取 NALU 长度字节数、Annex-B VPS+SPS+PPS 与画面宽高。
+pub fn parse_hevc_decoder_config(data: &[u8]) -> Option<AvcDecoderConfig> {
+    if data.len() < 23 {
+        return None;
+    }
+    let nal_length_size = ((data[21] & 0x03) as usize) + 1;
+    let num_arrays = data[22] as usize;
+    let mut pos = 23usize;
+    let mut out = Vec::new();
+    let mut dims = None;
+
+    for _ in 0..num_arrays {
+        if pos + 3 > data.len() {
+            break;
+        }
+        let nal_type = data[pos] & 0x3f;
+        let num_nalus = u16::from_be_bytes([data[pos + 1], data[pos + 2]]) as usize;
+        pos += 3;
+        for _ in 0..num_nalus {
+            if pos + 2 > data.len() {
+                break;
+            }
+            let len = u16::from_be_bytes([data[pos], data[pos + 1]]) as usize;
+            pos += 2;
+            if pos + len > data.len() {
+                break;
+            }
+            let nalu = &data[pos..pos + len];
+            if nal_type == 33 && dims.is_none() {
+                dims = parse_hevc_sps_dimensions(nalu);
+            }
+            out.extend_from_slice(&[0, 0, 0, 1]);
+            out.extend_from_slice(nalu);
+            pos += len;
+        }
+    }
+    if out.is_empty() {
+        return None;
+    }
+    Some((nal_length_size, out, dims))
+}
+
+/// 从 HEVC SPS NALU 解析精确画面宽高（含一致性裁剪窗口）。
+fn parse_hevc_sps_dimensions(sps_nalu: &[u8]) -> Option<(u32, u32)> {
+    if sps_nalu.len() < 4 {
+        return None;
+    }
+    let mut rbsp = Vec::with_capacity(sps_nalu.len());
+    let mut i = 2usize; // 跳过 2 字节 HEVC NALU 头
+    while i < sps_nalu.len() {
+        if i + 2 < sps_nalu.len()
+            && sps_nalu[i] == 0
+            && sps_nalu[i + 1] == 0
+            && sps_nalu[i + 2] == 3
+        {
+            rbsp.push(0);
+            rbsp.push(0);
+            i += 3;
+        } else {
+            rbsp.push(sps_nalu[i]);
+            i += 1;
+        }
+    }
+    let mut br = BitReader::new(&rbsp);
+    let _vps_id = br.read_bits(4)?;
+    let max_sub_layers_minus1 = br.read_bits(3)? as usize;
+    let _temporal_id_nesting = br.read_bits(1)?;
+
+    // profile_tier_level(1, max_sub_layers_minus1)
+    let _general_profile_space = br.read_bits(2)?;
+    let _general_tier_flag = br.read_bits(1)?;
+    let _general_profile_idc = br.read_bits(5)?;
+    let _compat_flags = br.read_bits(32)?;
+    let _constraint_hi = br.read_bits(32)?;
+    let _constraint_lo = br.read_bits(16)?;
+    let _general_level_idc = br.read_bits(8)?;
+
+    let mut sub_profile_present = vec![false; max_sub_layers_minus1];
+    let mut sub_level_present = vec![false; max_sub_layers_minus1];
+    for idx in 0..max_sub_layers_minus1 {
+        sub_profile_present[idx] = br.read_bits(1)? != 0;
+        sub_level_present[idx] = br.read_bits(1)? != 0;
+    }
+    if max_sub_layers_minus1 > 0 {
+        for _ in max_sub_layers_minus1..8 {
+            let _reserved = br.read_bits(2)?;
+        }
+    }
+    for idx in 0..max_sub_layers_minus1 {
+        if sub_profile_present[idx] {
+            let _ = br.read_bits(32)?;
+            let _ = br.read_bits(32)?;
+            let _ = br.read_bits(24)?;
+        }
+        if sub_level_present[idx] {
+            let _ = br.read_bits(8)?;
+        }
+    }
+
+    let _sps_id = br.read_ue()?;
+    let chroma_format_idc = br.read_ue()?;
+    if chroma_format_idc == 3 {
+        let _separate_colour_plane = br.read_bits(1)?;
+    }
+    let pic_w = br.read_ue()?;
+    let pic_h = br.read_ue()?;
+    let conformance_window_flag = br.read_bits(1)?;
+    let (mut crop_l, mut crop_r, mut crop_t, mut crop_b) = (0u32, 0u32, 0u32, 0u32);
+    if conformance_window_flag != 0 {
+        crop_l = br.read_ue()?;
+        crop_r = br.read_ue()?;
+        crop_t = br.read_ue()?;
+        crop_b = br.read_ue()?;
+    }
+    let sub_w = if chroma_format_idc == 1 || chroma_format_idc == 2 {
+        2
+    } else {
+        1
+    };
+    let sub_h = if chroma_format_idc == 1 { 2 } else { 1 };
+    let w = pic_w.saturating_sub((crop_l + crop_r) * sub_w);
+    let h = pic_h.saturating_sub((crop_t + crop_b) * sub_h);
+    if w >= 16 && h >= 16 && w <= 8192 && h <= 8192 {
+        Some((w, h))
+    } else {
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -844,5 +999,26 @@ mod tests {
         assert_eq!(parse_aac_audio_specific_config(&asc), Some((48000, 2)));
         let asc_mono = build_aac_lc_asc(44100, 1);
         assert_eq!(parse_aac_audio_specific_config(&asc_mono), Some((44100, 1)));
+    }
+
+    #[test]
+    fn parses_enhanced_rtmp_hevc_hvc1_sequence_and_frame() {
+        let mut pipe =
+            NativeRtmpPipeline::new("g_hevc".to_owned(), RtmpPerfConfig::default(), None);
+        // 最小合法 HEVCDecoderConfigurationRecord（23 字节头 + 1 个 VPS 数组）
+        let mut hvcc = vec![0u8; 23];
+        hvcc[0] = 1;
+        hvcc[21] = 0xff; // nal_length_size = 4
+        hvcc[22] = 1; // num_arrays = 1
+        hvcc.push(32); // VPS
+        hvcc.extend_from_slice(&1u16.to_be_bytes());
+        hvcc.extend_from_slice(&4u16.to_be_bytes());
+        hvcc.extend_from_slice(&[0x40, 0x01, 0x0c, 0x01]);
+
+        let mut seq_start = vec![0x90u8, b'h', b'v', b'c', b'1'];
+        seq_start.extend_from_slice(&hvcc);
+        pipe.push_video_tag(0, &seq_start);
+        assert!(!pipe.hevc_vps_sps_pps_annex_b.is_empty());
+        assert_eq!(pipe.hevc_nal_length_size, 4);
     }
 }

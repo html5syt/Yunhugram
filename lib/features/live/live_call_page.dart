@@ -1,9 +1,6 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:ui' as ui;
 
-import 'package:flutter/rendering.dart';
-import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
@@ -205,9 +202,6 @@ class _LiveCallPageState extends State<LiveCallPage> {
   bool _sidebarOpen = true;
   bool _lastWideStage = false;
   double _sheetDragOffset = 0;
-  final GlobalKey _stageCaptureKey = GlobalKey();
-  Timer? _videoRecordTimer;
-  bool _capturingVideoFrame = false;
   bool _closingPage = false;
   String? _fullscreenParticipantId;
 
@@ -314,8 +308,6 @@ class _LiveCallPageState extends State<LiveCallPage> {
 
   @override
   void dispose() {
-    _videoRecordTimer?.cancel();
-    _videoRecordTimer = null;
     if (_fullscreenParticipantId != null) {
       unawaited(_exitFullscreen());
     }
@@ -428,12 +420,14 @@ class _LiveCallPageState extends State<LiveCallPage> {
   Future<void> _handleRecordAction() async {
     final s = widget.strings;
     if (_ctrl.recording) {
-      _videoRecordTimer?.cancel();
-      _videoRecordTimer = null;
-      final saved = await _ctrl.stopRecording();
-      if (mounted && saved != null && saved.isNotEmpty) {
-        showTgToast(context, '${s('liveRecordSaved')}：$saved');
-      } else if (mounted) {
+      final result = await _ctrl.stopRecording();
+      if (!mounted) return;
+      if (result != null && result.manifestPath.isNotEmpty) {
+        showTgToast(
+          context,
+          '${s('liveRecordSaved')}：${result.sessionDir.isNotEmpty ? result.sessionDir : result.manifestPath}',
+        );
+      } else {
         showTgToast(context, s('liveRecordSaved'));
       }
       return;
@@ -444,58 +438,10 @@ class _LiveCallPageState extends State<LiveCallPage> {
       defaultTitle: _ctrl.title,
     );
     if (cfg == null || !mounted) return;
-    final ok = await _ctrl.startRecording(
-      path: cfg.savePath,
-      title: cfg.title,
-      recordVideo: cfg.recordVideo,
-      landscape: cfg.landscape,
-      fps: 10,
-    );
+    final ok = await _ctrl.startRecordingConfig(cfg);
     if (!mounted) return;
     if (!ok) {
-      showTgToast(context, s('liveRecordFailed'));
-      return;
-    }
-    if (cfg.recordVideo) {
-      _startVideoCaptureLoop();
-    }
-  }
-
-  void _startVideoCaptureLoop() {
-    _videoRecordTimer?.cancel();
-    unawaited(_captureStageFrame());
-    _videoRecordTimer = Timer.periodic(
-      const Duration(milliseconds: 100),
-      (_) => unawaited(_captureStageFrame()),
-    );
-  }
-
-  Future<void> _captureStageFrame() async {
-    if (!mounted || !_ctrl.recording || !_ctrl.recordingVideo || _capturingVideoFrame) {
-      return;
-    }
-    _capturingVideoFrame = true;
-    try {
-      // 等待当前帧绘制完成后再截屏，避免因顶栏红点动画脏标记导致画面持续被跳过。
-      await SchedulerBinding.instance.endOfFrame;
-      if (!mounted || !_ctrl.recording || !_ctrl.recordingVideo) return;
-      final ro = _stageCaptureKey.currentContext?.findRenderObject();
-      if (ro is! RenderRepaintBoundary || !ro.hasSize || ro.size.isEmpty) return;
-      final img = await ro.toImage(pixelRatio: 1.0);
-      final bytes = await img.toByteData(format: ui.ImageByteFormat.rawRgba);
-      final w = img.width;
-      final h = img.height;
-      img.dispose();
-      if (bytes != null && mounted && _ctrl.recording) {
-        await _ctrl.pushRecordVideoFrame(
-          bytes.buffer.asUint8List(bytes.offsetInBytes, bytes.lengthInBytes),
-          w,
-          h,
-        );
-      }
-    } catch (_) {
-    } finally {
-      _capturingVideoFrame = false;
+      showTgToast(context, s('liveRecordFailed'), error: true);
     }
   }
 
@@ -1029,7 +975,6 @@ class _LiveCallPageState extends State<LiveCallPage> {
               ),
             Expanded(
               child: RepaintBoundary(
-                key: _stageCaptureKey,
                 child: hasStage
                   ? Row(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1284,7 +1229,6 @@ class _LiveCallPageState extends State<LiveCallPage> {
             ),
               Expanded(
                 child: RepaintBoundary(
-                  key: _stageCaptureKey,
                   child: Column(
                     children: [
                       if (hasStage)

@@ -35,9 +35,15 @@ impl Engine {
                 | "rtmpGetStatus"
                 | "rtmpReadLatestFrame"
                 | "callRecordStart"
+                | "callRecordSyncRoom"
+                | "callRecordSaveAvatar"
+                | "callRecordEvent"
                 | "callRecordPushAudio"
-                | "callRecordPushVideoFrame"
+                | "callRecordPushVideo"
+                | "callRecordCloseTrack"
                 | "callRecordStop"
+                | "callRecordInspect"
+                | "callRecordMerge"
                 | "getMediaCapabilities"
         )
     }
@@ -269,30 +275,50 @@ impl Engine {
                 let title = args["title"].as_str().unwrap_or("");
                 let record_video = args["recordVideo"] == true;
                 let landscape = args["landscape"].as_bool().unwrap_or(true);
-                let fps = args["fps"].as_u64().unwrap_or(15) as u32;
                 self.recorder
-                    .start(path, title, record_video, landscape, fps)
+                    .start_session(path, title, record_video, landscape)
                     .map_err(|msg| CoreError::new("recording", msg))
             }
-            "callRecordPushAudio" => {
-                let b64 = required(args, "pcmBase64")?;
-                let sr = args["sampleRate"].as_u64().unwrap_or(48000) as u32;
-                let ch = args["channels"].as_u64().unwrap_or(2) as u16;
+            "callRecordSyncRoom" => self
+                .recorder
+                .sync_room(args)
+                .map_err(|msg| CoreError::new("recording", msg)),
+            "callRecordSaveAvatar" => self
+                .recorder
+                .save_avatar(args)
+                .map_err(|msg| CoreError::new("recording", msg)),
+            "callRecordEvent" => self
+                .recorder
+                .record_event(args)
+                .map_err(|msg| CoreError::new("recording", msg)),
+            "callRecordPushAudio" => self
+                .recorder
+                .push_track_audio(args)
+                .map_err(|msg| CoreError::new("recording", msg)),
+            "callRecordPushVideo" => self
+                .recorder
+                .push_track_video(args)
+                .map_err(|msg| CoreError::new("recording", msg)),
+            "callRecordCloseTrack" => {
+                let tid = required(args, "trackId")?;
+                let kind = args["kind"].as_str().unwrap_or("");
                 self.recorder
-                    .push_audio_pcm_base64(b64, sr, ch)
-                    .map_err(|msg| CoreError::new("recording", msg))
-            }
-            "callRecordPushVideoFrame" => {
-                let b64 = required(args, "rgbaBase64")?;
-                let w = args["width"].as_u64().unwrap_or(0) as u32;
-                let h = args["height"].as_u64().unwrap_or(0) as u32;
-                self.recorder
-                    .push_video_rgba_base64(b64, w, h)
+                    .close_track(tid, kind)
                     .map_err(|msg| CoreError::new("recording", msg))
             }
             "callRecordStop" => self
                 .recorder
-                .stop()
+                .stop_session()
+                .map_err(|msg| CoreError::new("recording", msg)),
+            "callRecordInspect" => {
+                let path = required(args, "manifestPath")?;
+                self.recorder
+                    .inspect_manifest(path)
+                    .map_err(|msg| CoreError::new("recording", msg))
+            }
+            "callRecordMerge" => self
+                .recorder
+                .merge_recording(args)
                 .map_err(|msg| CoreError::new("recording", msg)),
             _ => Err(CoreError::new("request", "未知的通话命令")),
         }

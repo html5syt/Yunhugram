@@ -201,7 +201,7 @@ pub fn parse_flv_video_header(payload: &[u8]) -> Option<FlvVideoInfo> {
         let packet_type = first & 0x0f;
         let codec_id = if payload.len() >= 5 {
             match &payload[1..5] {
-                b"hvc1" => 12,
+                b"hvc1" | b"hev1" => 12,
                 b"av01" => 13,
                 b"vp09" => 14,
                 _ => 7,
@@ -217,7 +217,7 @@ pub fn parse_flv_video_header(payload: &[u8]) -> Option<FlvVideoInfo> {
     }
     let frame_type = (first >> 4) & 0x0f;
     let codec_id = first & 0x0f;
-    let avc_packet_type = if codec_id == 7 && payload.len() >= 2 {
+    let avc_packet_type = if (codec_id == 7 || codec_id == 12) && payload.len() >= 2 {
         payload[1]
     } else {
         1

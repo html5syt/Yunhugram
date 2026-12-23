@@ -4,7 +4,7 @@ mod auth;
 mod backup;
 mod bot_commands;
 mod cache;
-mod call_recorder;
+mod call_recording;
 mod chat_settings;
 mod chats;
 mod engine;

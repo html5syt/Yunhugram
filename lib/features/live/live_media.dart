@@ -236,6 +236,73 @@ class LiveMediaBridge {
     }
   }
 
+  /// 读取本机可用的摄像头列表。
+  static Future<List<LiveAudioDevice>> listVideoInputs() async {
+    try {
+      final list = await lk.Hardware.instance.videoInputs();
+      return [
+        for (final d in list)
+          LiveAudioDevice(
+            id: d.deviceId,
+            label: d.label.trim().isNotEmpty ? d.label.trim() : d.deviceId,
+            kind: d.kind,
+            isDefault: d.deviceId == 'default',
+          ),
+      ];
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// 根据通话设置构造摄像头采集参数（桌面端指定 deviceId，移动端兼容前后置切换）。
+  static lk.CameraCaptureOptions buildCameraOptions(LiveCallSettings settings) {
+    final lower = settings.camera.toLowerCase();
+    final isBack =
+        lower.contains('back') ||
+        lower.contains('rear') ||
+        lower.contains('environment') ||
+        lower.contains('后置');
+    return lk.CameraCaptureOptions(
+      deviceId: settings.cameraId.isNotEmpty ? settings.cameraId : null,
+      cameraPosition: isBack ? lk.CameraPosition.back : lk.CameraPosition.front,
+    );
+  }
+
+  /// 切换当前摄像头设备；若摄像头已开启，直接无缝重启本地摄像头轨道。
+  static Future<void> selectVideoInput(
+    LiveAudioDevice? device, {
+    lk.Room? room,
+    lk.LocalParticipant? local,
+    required LiveCallSettings settings,
+    bool cameraActive = false,
+  }) async {
+    final opts = buildCameraOptions(
+      settings.copyWith(
+        cameraId: device?.id ?? '',
+        camera: device?.label ?? '',
+      ),
+    );
+    try {
+      if (room != null && device != null && device.id.isNotEmpty) {
+        final mediaDev = lk.MediaDevice(
+          device.id,
+          device.label.isNotEmpty ? device.label : device.id,
+          'videoinput',
+          null,
+        );
+        await room.setVideoInputDevice(mediaDev);
+      }
+    } catch (_) {}
+    if (!cameraActive || local == null) return;
+    final pub = local.getTrackPublicationBySource(lk.TrackSource.camera);
+    final track = pub?.track;
+    if (track is lk.LocalVideoTrack) {
+      try {
+        await track.restartTrack(opts);
+      } catch (_) {}
+    }
+  }
+
   /// 切换音频输出设备（传 null 或空 ID 时恢复系统默认设备）。
   static Future<void> selectAudioOutput(
     LiveAudioDevice? device, {

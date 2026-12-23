@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
-import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -14,6 +13,8 @@ import '../../core/notifications.dart';
 import '../../core/ui_sounds.dart';
 import 'live_media.dart';
 import 'live_models.dart';
+import 'live_record_dialog.dart';
+import 'live_recorder.dart';
 
 enum LiveConnectionState { connecting, connected, reconnecting, failed, ended }
 
@@ -74,13 +75,8 @@ class LiveCallController extends ChangeNotifier {
   bool _rtmpStarting = false;
   bool _rtmpPublishedVideo = false;
   bool _rtmpPublishedAudio = false;
-  bool _recordingVideo = false;
-  String _recordingPath = '';
-  bool _pushingRecordVideo = false;
-  bool _pushingRecordAudio = false;
-  final BytesBuilder _recordAudioBuffer = BytesBuilder(copy: false);
-  int _recordAudioSampleRate = 48000;
-  int _recordAudioChannels = 2;
+  late final LiveCallRecorder _recorder = LiveCallRecorder(client: client);
+  LiveRecordStopResult? _lastRecordResult;
 
   Timer? _meterTimer;
   Timer? _durationTimer;
@@ -113,7 +109,6 @@ class LiveCallController extends ChangeNotifier {
   bool _cameraOn = false;
   bool _screenOn = false;
   bool _androidScreenAudioActive = false;
-  bool _recording = false;
   bool _pttPressed = false;
   int _elapsedSeconds = 0;
   double _audioLevel = 0.0;
@@ -123,6 +118,7 @@ class LiveCallController extends ChangeNotifier {
   List<LiveParticipant> _participants = const [];
   List<LiveAudioDevice> _audioOutputs = const [];
   List<LiveAudioDevice> _audioInputs = const [];
+  List<LiveAudioDevice> _videoInputs = const [];
 
   String get roomId => _roomId;
   String get title => _title;
@@ -141,9 +137,10 @@ class LiveCallController extends ChangeNotifier {
   bool get muted => _muted;
   bool get cameraOn => _cameraOn;
   bool get screenOn => _screenOn;
-  bool get recording => _recording;
-  bool get recordingVideo => _recordingVideo;
-  String get recordingPath => _recordingPath;
+  bool get recording => _recorder.recording;
+  bool get recordingVideo => _recorder.recordingVideo;
+  String get recordingPath => _recorder.manifestPath;
+  LiveRecordStopResult? get lastRecordResult => _lastRecordResult;
   int get elapsedSeconds => _elapsedSeconds;
   double get audioLevel => _audioLevel;
   LiveCallSettings get settings => _settings;
@@ -152,6 +149,7 @@ class LiveCallController extends ChangeNotifier {
   List<LiveParticipant> get participants => _participants;
   List<LiveAudioDevice> get audioOutputs => _audioOutputs;
   List<LiveAudioDevice> get audioInputs => _audioInputs;
+  List<LiveAudioDevice> get videoInputs => _videoInputs;
   lk.Room? get room => _room;
 
   /// 外部 RTMP 已启动且已有实际视频画面输入（最高优先级）。
@@ -571,6 +569,13 @@ class LiveCallController extends ChangeNotifier {
       );
     }
     _participants = list;
+    if (_recorder.recording) {
+      _recorder.syncRoomState(
+        participants: _participants,
+        roomTitle: _title,
+        focusedUserId: _pinnedVideoParticipantId,
+      );
+    }
   }
 
   lk.VideoTrack? _extractVideoTrack(lk.Participant? p) {
@@ -711,7 +716,7 @@ class LiveCallController extends ChangeNotifier {
       notifyListeners();
     });
     _meterTimer?.cancel();
-    _meterTimer = Timer.periodic(const Duration(milliseconds: 180), (_) {
+    _meterTimer = Timer.periodic(const Duration(milliseconds: 65), (_) {
       if (_disposed || _state == LiveConnectionState.ended) return;
       final localLevel = (!_muted || _pttPressed)
           ? (_room?.localParticipant?.audioLevel ?? 0.0).clamp(0.0, 1.0)
@@ -719,9 +724,15 @@ class LiveCallController extends ChangeNotifier {
       final rtmpLevel = rtmpHasAudioInput
           ? (currentRtmpRoom?.audioLevel ?? 0.0).clamp(0.0, 1.0)
           : 0.0;
-      final next = math.min(1.0, localLevel + rtmpLevel);
-      if ((next - _audioLevel).abs() > 0.01) {
-        _audioLevel = next;
+      final combined = math.min(1.0, localLevel + rtmpLevel);
+      final target = combined <= 0.003
+          ? 0.0
+          : math.pow(((combined - 0.003) * 3.0).clamp(0.0, 1.0), 0.55).toDouble();
+      final next = target >= _audioLevel
+          ? _audioLevel + (target - _audioLevel) * 0.7
+          : _audioLevel + (target - _audioLevel) * 0.3;
+      if ((next - _audioLevel).abs() > 0.006 || (next == 0 && _audioLevel != 0)) {
+        _audioLevel = next < 0.005 ? 0.0 : next;
         notifyListeners();
       }
     });
@@ -877,11 +888,17 @@ class LiveCallController extends ChangeNotifier {
 
   Future<void> refreshAudioDevices() async {
     if (_disposed || !enableLiveKit) return;
-    final outputs = await LiveMediaBridge.listAudioOutputs();
-    final inputs = await LiveMediaBridge.listAudioInputs();
+    final results = await Future.wait([
+      LiveMediaBridge.listAudioOutputs(),
+      LiveMediaBridge.listAudioInputs(),
+      LiveMediaBridge.listVideoInputs(),
+    ]);
     if (_disposed) return;
+    final outputs = results[0];
+    final inputs = results[1];
     _audioOutputs = outputs;
     _audioInputs = inputs;
+    _videoInputs = results[2];
     if (!_appliedInitialMic && initialPreferredMicId.isNotEmpty && inputs.isNotEmpty) {
       _appliedInitialMic = true;
       LiveAudioDevice? matched;
@@ -939,6 +956,25 @@ class LiveCallController extends ChangeNotifier {
         room: _room,
         local: _room?.localParticipant,
         settings: _settings,
+      );
+    }
+    if (!_disposed) notifyListeners();
+  }
+
+  /// 选择视频通话使用的摄像头设备；若当前已开启摄像头则立即切换画面来源。
+  Future<void> selectCamera(LiveAudioDevice? device) async {
+    if (_disposed) return;
+    _settings = _settings.copyWith(
+      cameraId: device?.id ?? '',
+      camera: device?.label ?? '',
+    );
+    if (enableLiveKit) {
+      await LiveMediaBridge.selectVideoInput(
+        device,
+        room: _room,
+        local: _room?.localParticipant,
+        settings: _settings,
+        cameraActive: _cameraOn && !_screenOn && !rtmpHasVideoInput,
       );
     }
     if (!_disposed) notifyListeners();
@@ -1060,7 +1096,10 @@ class LiveCallController extends ChangeNotifier {
       _setPriorityNotice(null);
       if (enableLiveKit && _room?.localParticipant != null) {
         try {
-          await _room!.localParticipant!.setCameraEnabled(true);
+          await _room!.localParticipant!.setCameraEnabled(
+            true,
+            cameraCaptureOptions: LiveMediaBridge.buildCameraOptions(_settings),
+          );
         } catch (e) {
           _cameraOn = false;
           _error = e.toString();
@@ -1144,7 +1183,18 @@ class LiveCallController extends ChangeNotifier {
         }
         final local = _room?.localParticipant;
         if (local != null) {
-          _screenPub = await local.publishVideoTrack(tracks.video);
+          _screenPub = await local.publishVideoTrack(
+            tracks.video,
+            publishOptions: const lk.VideoPublishOptions(
+              videoCodec: 'h264',
+              simulcast: false,
+              degradationPreference: lk.DegradationPreference.maintainResolution,
+              videoEncoding: lk.VideoEncoding(
+                maxBitrate: 4500 * 1000,
+                maxFramerate: 30,
+              ),
+            ),
+          );
           if (tracks.audio != null) {
             _screenAudioPub = await local.publishAudioTrack(tracks.audio!);
           }
@@ -1255,136 +1305,30 @@ class LiveCallController extends ChangeNotifier {
     } catch (_) {}
   }
 
-  void toggleRecording() {
-    if (_disposed) return;
-    if (_recording) {
-      unawaited(stopRecording());
-      return;
-    }
-    _recording = true;
-    unawaited(TgUiSounds.instance.playRecordStart());
-    notifyListeners();
-  }
-
-  /// 开始真实本地通话录音／录屏，写入用户指定的本地 WAV 或 MP4 文件。
-  Future<bool> startRecording({
-    required String path,
-    required String title,
-    required bool recordVideo,
-    required bool landscape,
-    int fps = 12,
-  }) async {
-    if (_disposed || _recording) return false;
-    try {
-      await client.request('callRecordStart', {
-        'path': path,
-        'title': title,
-        'recordVideo': recordVideo,
-        'landscape': landscape,
-        'fps': fps,
-      });
-      _recording = true;
-      _recordingVideo = recordVideo;
-      _recordingPath = path;
+  /// 按新分轨方案启动通话录制（建立临时会话文件夹、分轨写入原始音视频并记录统一时间码操作清单）。
+  Future<bool> startRecordingConfig(LiveRecordConfig config) async {
+    if (_disposed || _recorder.recording) return false;
+    final ok = await _recorder.start(
+      config: config,
+      participants: _participants,
+      roomTitle: _title,
+      focusedUserId: _pinnedVideoParticipantId,
+    );
+    if (ok) {
       unawaited(TgUiSounds.instance.playRecordStart());
-      await LiveMediaBridge.startCallRecordingLoopback((pcm, sr, ch) {
-        unawaited(pushRecordAudio(pcm, sampleRate: sr, channels: ch));
-      });
-      notifyListeners();
-      return true;
-    } catch (e) {
-      _error = e.toString();
-      notifyListeners();
-      return false;
     }
+    if (!_disposed) notifyListeners();
+    return ok;
   }
 
-  /// 喂入一段 16 位交错 PCM 音频数据到本地通话录音器（使用连续缓冲队列，避免繁忙时丢音）。
-  Future<void> pushRecordAudio(
-    Uint8List pcmBytes, {
-    int sampleRate = 48000,
-    int channels = 2,
-  }) async {
-    if (_disposed || !_recording || pcmBytes.isEmpty) {
-      return;
+  /// 停止分轨录制；若 `fromHangup` 为真且开启了挂断后自动合并，将自动合成并保留全部原始文件。
+  Future<LiveRecordStopResult?> stopRecording({bool fromHangup = false}) async {
+    final result = await _recorder.stop(fromHangup: fromHangup);
+    if (result != null) {
+      _lastRecordResult = result;
     }
-    _recordAudioSampleRate = sampleRate;
-    _recordAudioChannels = channels;
-    _recordAudioBuffer.add(pcmBytes);
-    await _drainRecordAudioBuffer();
-  }
-
-  Future<void> _drainRecordAudioBuffer({bool force = false}) async {
-    if (_pushingRecordAudio) return;
-    _pushingRecordAudio = true;
-    try {
-      while (_recordAudioBuffer.isNotEmpty && (force || (_recording && !_disposed))) {
-        final chunk = _recordAudioBuffer.takeBytes();
-        if (chunk.isEmpty) break;
-        await client.request('callRecordPushAudio', {
-          'pcmBase64': base64Encode(chunk),
-          'sampleRate': _recordAudioSampleRate,
-          'channels': _recordAudioChannels,
-        });
-      }
-    } catch (_) {
-    } finally {
-      _pushingRecordAudio = false;
-    }
-  }
-
-  /// 喂入一帧 RGBA 通话画面到本地 MP4 编码器。
-  Future<void> pushRecordVideoFrame(
-    Uint8List rgbaBytes,
-    int width,
-    int height,
-  ) async {
-    if (_disposed ||
-        !_recording ||
-        !_recordingVideo ||
-        rgbaBytes.isEmpty ||
-        width <= 0 ||
-        height <= 0 ||
-        _pushingRecordVideo) {
-      return;
-    }
-    _pushingRecordVideo = true;
-    try {
-      await client.request('callRecordPushVideoFrame', {
-        'rgbaBase64': base64Encode(rgbaBytes),
-        'width': width,
-        'height': height,
-      });
-    } catch (_) {
-    } finally {
-      _pushingRecordVideo = false;
-    }
-  }
-
-  /// 停止本地通话录音并完成文件封包，返回保存路径。
-  Future<String?> stopRecording() async {
-    if (!_recording) return null;
-    final savedPath = _recordingPath;
-    _recording = false;
-    _recordingVideo = false;
-    _recordingPath = '';
-    await LiveMediaBridge.stopCallRecordingLoopback();
-    // 等待已采集的尾段音频与在途帧写入完成后再封包索引头，确保文件完整。
-    final deadline = DateTime.now().add(const Duration(milliseconds: 600));
-    while ((_pushingRecordAudio || _pushingRecordVideo) &&
-        DateTime.now().isBefore(deadline)) {
-      await Future<void>.delayed(const Duration(milliseconds: 15));
-    }
-    await _drainRecordAudioBuffer(force: true);
-    try {
-      final res = await client.request('callRecordStop', const {});
-      final p = (res['path'] as String?)?.trim() ?? '';
-      if (!_disposed) notifyListeners();
-      return p.isNotEmpty ? p : savedPath;
-    } catch (_) {
-      if (!_disposed) notifyListeners();
-      return savedPath.isNotEmpty ? savedPath : null;
-    }
+    if (!_disposed) notifyListeners();
+    return result;
   }
 
   /// 将本地 RTMP 解码流发布到 LiveKit 房间：
@@ -1509,9 +1453,13 @@ class LiveCallController extends ChangeNotifier {
       tracks.video.mediaStreamTrack.enabled = true;
       _rtmpVideoTrack = tracks.video;
       _rtmpAudioTrack = tracks.audio;
+      final isHevcSrc = (roomInfo?.codec ?? '').toUpperCase().contains('HEVC') ||
+          (roomInfo?.codec ?? '').toUpperCase().contains('265');
       final publishOptions = lk.VideoPublishOptions(
+        videoCodec: isHevcSrc ? 'h265' : 'h264',
         simulcast: false,
         degradationPreference: lk.DegradationPreference.maintainResolution,
+        backupVideoCodec: const lk.BackupVideoCodec(enabled: true, codec: 'h264'),
         videoEncoding: lk.VideoEncoding(
           maxBitrate: configuredKbps * 1000,
           maxFramerate: targetFps,
@@ -1570,10 +1518,13 @@ class LiveCallController extends ChangeNotifier {
       }
       _rtmpVideoTrack = track;
       videoTrackId = track.mediaStreamTrack.id ?? '';
+      final isHevcSrc = (roomInfo?.codec ?? '').toUpperCase().contains('HEVC') ||
+          (roomInfo?.codec ?? '').toUpperCase().contains('265');
       final publishOptions = lk.VideoPublishOptions(
-        videoCodec: 'h264',
+        videoCodec: isHevcSrc ? 'h265' : 'h264',
         simulcast: false,
         degradationPreference: lk.DegradationPreference.maintainResolution,
+        backupVideoCodec: const lk.BackupVideoCodec(enabled: true, codec: 'h264'),
         videoEncoding: lk.VideoEncoding(
           maxBitrate: configuredKbps * 1000,
           maxFramerate: targetFps,
@@ -1848,8 +1799,8 @@ class LiveCallController extends ChangeNotifier {
     _rtmpSyncDebounceTimer = null;
     _priorityNoticeTimer?.cancel();
     _priorityNoticeTimer = null;
-    if (_recording) {
-      await stopRecording();
+    if (_recorder.recording || _recorder.hasPendingAutoMerge) {
+      await stopRecording(fromHangup: true);
     }
     await _stopRtmpLiveKitPublish();
     await stopScreenShare();

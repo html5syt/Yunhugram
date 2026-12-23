@@ -19,7 +19,7 @@ use std::{
     time::{Instant, SystemTime, UNIX_EPOCH},
 };
 use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
+    io::{AsyncReadExt, AsyncWriteExt, BufReader},
     net::{TcpListener, TcpStream},
     sync::oneshot,
     task::JoinHandle,
@@ -696,27 +696,29 @@ struct ChunkHeaderState {
 }
 
 async fn handle_rtmp_client(
-    mut stream: TcpStream,
+    stream: TcpStream,
     state: Arc<Mutex<SharedState>>,
 ) -> std::io::Result<()> {
     let _ = stream.set_nodelay(true);
+    let (read_half, mut write_half) = stream.into_split();
+    let mut reader = BufReader::with_capacity(256 * 1024, read_half);
     let mut c0 = [0u8; 1];
-    stream.read_exact(&mut c0).await?;
+    reader.read_exact(&mut c0).await?;
     if c0[0] != 0x03 {
         return Ok(());
     }
     let mut c1 = vec![0u8; 1536];
-    stream.read_exact(&mut c1).await?;
+    reader.read_exact(&mut c1).await?;
 
     let mut s012 = Vec::with_capacity(1 + 1536 + 1536);
     s012.push(0x03);
     s012.extend_from_slice(&[0u8; 1536]);
     s012.extend_from_slice(&c1);
-    stream.write_all(&s012).await?;
-    stream.flush().await?;
+    write_half.write_all(&s012).await?;
+    write_half.flush().await?;
 
     let mut c2 = vec![0u8; 1536];
-    stream.read_exact(&mut c2).await?;
+    reader.read_exact(&mut c2).await?;
 
     let mut in_chunk_size: usize = 128;
     let mut out_chunk_size: usize = 128;
@@ -734,7 +736,7 @@ async fn handle_rtmp_client(
     let result: std::io::Result<()> = async {
         loop {
             let mut b0 = [0u8; 1];
-            if stream.read_exact(&mut b0).await.is_err() {
+            if reader.read_exact(&mut b0).await.is_err() {
                 break;
             }
             total_bytes_in = total_bytes_in.wrapping_add(1);
@@ -742,12 +744,12 @@ async fn handle_rtmp_client(
             let mut csid = (b0[0] & 0x3f) as u32;
             if csid == 0 {
                 let mut b1 = [0u8; 1];
-                stream.read_exact(&mut b1).await?;
+                reader.read_exact(&mut b1).await?;
                 total_bytes_in = total_bytes_in.wrapping_add(1);
                 csid = 64 + b1[0] as u32;
             } else if csid == 1 {
                 let mut b12 = [0u8; 2];
-                stream.read_exact(&mut b12).await?;
+                reader.read_exact(&mut b12).await?;
                 total_bytes_in = total_bytes_in.wrapping_add(2);
                 csid = 64 + b12[0] as u32 + 256 * b12[1] as u32;
             }
@@ -756,7 +758,7 @@ async fn handle_rtmp_client(
             match fmt {
                 0 => {
                     let mut h = [0u8; 11];
-                    stream.read_exact(&mut h).await?;
+                    reader.read_exact(&mut h).await?;
                     total_bytes_in = total_bytes_in.wrapping_add(11);
                     let ts = ((h[0] as u32) << 16) | ((h[1] as u32) << 8) | h[2] as u32;
                     entry.msg_len =
@@ -766,7 +768,7 @@ async fn handle_rtmp_client(
                     entry.has_ext_timestamp = ts == 0x00ff_ffff;
                     if entry.has_ext_timestamp {
                         let mut ext = [0u8; 4];
-                        stream.read_exact(&mut ext).await?;
+                        reader.read_exact(&mut ext).await?;
                         total_bytes_in = total_bytes_in.wrapping_add(4);
                         entry.timestamp = u32::from_be_bytes(ext);
                     } else {
@@ -777,7 +779,7 @@ async fn handle_rtmp_client(
                 }
                 1 => {
                     let mut h = [0u8; 7];
-                    stream.read_exact(&mut h).await?;
+                    reader.read_exact(&mut h).await?;
                     total_bytes_in = total_bytes_in.wrapping_add(7);
                     let delta = ((h[0] as u32) << 16) | ((h[1] as u32) << 8) | h[2] as u32;
                     entry.msg_len =
@@ -786,7 +788,7 @@ async fn handle_rtmp_client(
                     entry.has_ext_timestamp = delta == 0x00ff_ffff;
                     let actual_delta = if entry.has_ext_timestamp {
                         let mut ext = [0u8; 4];
-                        stream.read_exact(&mut ext).await?;
+                        reader.read_exact(&mut ext).await?;
                         total_bytes_in = total_bytes_in.wrapping_add(4);
                         u32::from_be_bytes(ext)
                     } else {
@@ -798,13 +800,13 @@ async fn handle_rtmp_client(
                 }
                 2 => {
                     let mut h = [0u8; 3];
-                    stream.read_exact(&mut h).await?;
+                    reader.read_exact(&mut h).await?;
                     total_bytes_in = total_bytes_in.wrapping_add(3);
                     let delta = ((h[0] as u32) << 16) | ((h[1] as u32) << 8) | h[2] as u32;
                     entry.has_ext_timestamp = delta == 0x00ff_ffff;
                     let actual_delta = if entry.has_ext_timestamp {
                         let mut ext = [0u8; 4];
-                        stream.read_exact(&mut ext).await?;
+                        reader.read_exact(&mut ext).await?;
                         total_bytes_in = total_bytes_in.wrapping_add(4);
                         u32::from_be_bytes(ext)
                     } else {
@@ -817,7 +819,7 @@ async fn handle_rtmp_client(
                 _ => {
                     if entry.has_ext_timestamp {
                         let mut ext = [0u8; 4];
-                        stream.read_exact(&mut ext).await?;
+                        reader.read_exact(&mut ext).await?;
                         total_bytes_in = total_bytes_in.wrapping_add(4);
                         if entry.buffer.is_empty() {
                             entry.timestamp = u32::from_be_bytes(ext);
@@ -835,13 +837,13 @@ async fn handle_rtmp_client(
             if to_read > 0 {
                 let start_len = entry.buffer.len();
                 entry.buffer.resize(start_len + to_read, 0);
-                stream.read_exact(&mut entry.buffer[start_len..]).await?;
+                reader.read_exact(&mut entry.buffer[start_len..]).await?;
                 total_bytes_in = total_bytes_in.wrapping_add(to_read as u64);
             }
             if ack_window > 0 && total_bytes_in.saturating_sub(last_ack_sent) >= ack_window / 2 {
                 last_ack_sent = total_bytes_in;
-                send_ack(&mut stream, total_bytes_in as u32, out_chunk_size).await?;
-                stream.flush().await?;
+                send_ack(&mut write_half, total_bytes_in as u32, out_chunk_size).await?;
+                write_half.flush().await?;
             }
             if entry.buffer.len() < entry.msg_len {
                 continue;
@@ -862,8 +864,8 @@ async fn handle_rtmp_client(
                         let mut resp = Vec::with_capacity(6);
                         resp.extend_from_slice(&7u16.to_be_bytes());
                         resp.extend_from_slice(&payload[2..6]);
-                        write_rtmp_message(&mut stream, 2, 4, 0, &resp, out_chunk_size).await?;
-                        stream.flush().await?;
+                        write_rtmp_message(&mut write_half, 2, 4, 0, &resp, out_chunk_size).await?;
+                        write_half.flush().await?;
                     }
                 }
                 5 if payload.len() >= 4 => {
@@ -903,33 +905,33 @@ async fn handle_rtmp_client(
                                     current_app = parsed.path().trim_matches('/').to_owned();
                                 }
                             }
-                            send_window_ack(&mut stream, 2_500_000, out_chunk_size).await?;
-                            send_peer_bandwidth(&mut stream, 2_500_000, out_chunk_size).await?;
-                            send_stream_begin(&mut stream, 0, out_chunk_size).await?;
-                            send_set_chunk_size(&mut stream, 4096, out_chunk_size).await?;
+                            send_window_ack(&mut write_half, 2_500_000, out_chunk_size).await?;
+                            send_peer_bandwidth(&mut write_half, 2_500_000, out_chunk_size).await?;
+                            send_stream_begin(&mut write_half, 0, out_chunk_size).await?;
+                            send_set_chunk_size(&mut write_half, 4096, out_chunk_size).await?;
                             out_chunk_size = 4096;
-                            send_connect_result(&mut stream, tx_id, out_chunk_size).await?;
-                            stream.flush().await?;
+                            send_connect_result(&mut write_half, tx_id, out_chunk_size).await?;
+                            write_half.flush().await?;
                         }
                         "releaseStream" | "FCUnpublish" => {
                             if tx_id > 0.0 {
-                                send_simple_result(&mut stream, tx_id, None, out_chunk_size)
+                                send_simple_result(&mut write_half, tx_id, None, out_chunk_size)
                                     .await?;
-                                stream.flush().await?;
+                                write_half.flush().await?;
                             }
                         }
                         "FCPublish" => {
-                            send_on_fc_publish(&mut stream, out_chunk_size).await?;
+                            send_on_fc_publish(&mut write_half, out_chunk_size).await?;
                             if tx_id > 0.0 {
-                                send_simple_result(&mut stream, tx_id, None, out_chunk_size)
+                                send_simple_result(&mut write_half, tx_id, None, out_chunk_size)
                                     .await?;
                             }
-                            stream.flush().await?;
+                            write_half.flush().await?;
                         }
                         "createStream" => {
-                            send_simple_result(&mut stream, tx_id, Some(1.0), out_chunk_size)
+                            send_simple_result(&mut write_half, tx_id, Some(1.0), out_chunk_size)
                                 .await?;
-                            stream.flush().await?;
+                            write_half.flush().await?;
                         }
                         "publish" => {
                             let raw_key = values
@@ -979,26 +981,26 @@ async fn handle_rtmp_client(
                                 }
                                 pipeline = Some(pipe);
                                 published_chat = Some(cid);
-                                send_stream_begin(&mut stream, 1, out_chunk_size).await?;
+                                send_stream_begin(&mut write_half, 1, out_chunk_size).await?;
                                 send_on_status(
-                                    &mut stream,
+                                    &mut write_half,
                                     "status",
                                     "NetStream.Publish.Start",
                                     "Start publishing",
                                     out_chunk_size,
                                 )
                                 .await?;
-                                stream.flush().await?;
+                                write_half.flush().await?;
                             } else {
                                 send_on_status(
-                                    &mut stream,
+                                    &mut write_half,
                                     "error",
                                     "NetStream.Publish.BadName",
                                     "Invalid room or stream key",
                                     out_chunk_size,
                                 )
                                 .await?;
-                                stream.flush().await?;
+                                write_half.flush().await?;
                                 break;
                             }
                         }
@@ -1147,8 +1149,8 @@ async fn handle_rtmp_client(
     result
 }
 
-async fn write_rtmp_message(
-    stream: &mut TcpStream,
+async fn write_rtmp_message<W: AsyncWriteExt + Unpin>(
+    stream: &mut W,
     csid: u8,
     msg_type_id: u8,
     msg_stream_id: u32,
@@ -1178,12 +1180,16 @@ async fn write_rtmp_message(
     stream.write_all(&buf).await
 }
 
-async fn send_ack(stream: &mut TcpStream, bytes: u32, chunk_size: usize) -> std::io::Result<()> {
+async fn send_ack<W: AsyncWriteExt + Unpin>(
+    stream: &mut W,
+    bytes: u32,
+    chunk_size: usize,
+) -> std::io::Result<()> {
     write_rtmp_message(stream, 2, 3, 0, &bytes.to_be_bytes(), chunk_size).await
 }
 
-async fn send_stream_begin(
-    stream: &mut TcpStream,
+async fn send_stream_begin<W: AsyncWriteExt + Unpin>(
+    stream: &mut W,
     stream_id: u32,
     chunk_size: usize,
 ) -> std::io::Result<()> {
@@ -1193,16 +1199,16 @@ async fn send_stream_begin(
     write_rtmp_message(stream, 2, 4, 0, &p, chunk_size).await
 }
 
-async fn send_window_ack(
-    stream: &mut TcpStream,
+async fn send_window_ack<W: AsyncWriteExt + Unpin>(
+    stream: &mut W,
     size: u32,
     chunk_size: usize,
 ) -> std::io::Result<()> {
     write_rtmp_message(stream, 2, 5, 0, &size.to_be_bytes(), chunk_size).await
 }
 
-async fn send_peer_bandwidth(
-    stream: &mut TcpStream,
+async fn send_peer_bandwidth<W: AsyncWriteExt + Unpin>(
+    stream: &mut W,
     size: u32,
     chunk_size: usize,
 ) -> std::io::Result<()> {
@@ -1212,16 +1218,16 @@ async fn send_peer_bandwidth(
     write_rtmp_message(stream, 2, 6, 0, &p, chunk_size).await
 }
 
-async fn send_set_chunk_size(
-    stream: &mut TcpStream,
+async fn send_set_chunk_size<W: AsyncWriteExt + Unpin>(
+    stream: &mut W,
     size: u32,
     chunk_size: usize,
 ) -> std::io::Result<()> {
     write_rtmp_message(stream, 2, 1, 0, &size.to_be_bytes(), chunk_size).await
 }
 
-async fn send_connect_result(
-    stream: &mut TcpStream,
+async fn send_connect_result<W: AsyncWriteExt + Unpin>(
+    stream: &mut W,
     tx_id: f64,
     chunk_size: usize,
 ) -> std::io::Result<()> {
@@ -1253,8 +1259,8 @@ async fn send_connect_result(
     write_rtmp_message(stream, 3, 20, 0, &body, chunk_size).await
 }
 
-async fn send_simple_result(
-    stream: &mut TcpStream,
+async fn send_simple_result<W: AsyncWriteExt + Unpin>(
+    stream: &mut W,
     tx_id: f64,
     value: Option<f64>,
     chunk_size: usize,
@@ -1271,7 +1277,10 @@ async fn send_simple_result(
     write_rtmp_message(stream, 3, 20, 0, &body, chunk_size).await
 }
 
-async fn send_on_fc_publish(stream: &mut TcpStream, chunk_size: usize) -> std::io::Result<()> {
+async fn send_on_fc_publish<W: AsyncWriteExt + Unpin>(
+    stream: &mut W,
+    chunk_size: usize,
+) -> std::io::Result<()> {
     let mut body = Vec::new();
     encode_string(&mut body, "onFCPublish");
     encode_number(&mut body, 0.0);
@@ -1289,8 +1298,8 @@ async fn send_on_fc_publish(stream: &mut TcpStream, chunk_size: usize) -> std::i
     write_rtmp_message(stream, 3, 20, 0, &body, chunk_size).await
 }
 
-async fn send_on_status(
-    stream: &mut TcpStream,
+async fn send_on_status<W: AsyncWriteExt + Unpin>(
+    stream: &mut W,
     level: &str,
     code: &str,
     description: &str,

@@ -6,7 +6,9 @@ import 'package:path_provider/path_provider.dart';
 
 import '../../l10n/strings.dart';
 import '../../ui/button.dart';
+import '../../ui/controls/switch_mark.dart';
 import '../../ui/theme/theme.dart';
+import 'live_record_merge_options.dart';
 
 /// 录音／录屏配置结果，由两步式 Telegram 风格对话框采集后返回。
 class LiveRecordConfig {
@@ -15,13 +17,30 @@ class LiveRecordConfig {
     required this.landscape,
     required this.title,
     required this.savePath,
+    this.autoMerge = false,
+    this.mergeFormat = 'mp4',
+    this.mergeSingleTrack = true,
+    this.mergeResolution = '1080p',
   });
 
   final bool recordVideo;
   final bool landscape;
   final String title;
   final String savePath;
+  final bool autoMerge;
+  final String mergeFormat;
+  final bool mergeSingleTrack;
+  final String mergeResolution;
 }
+
+typedef _Step1RecordOptions = ({
+  bool recordVideo,
+  bool landscape,
+  bool autoMerge,
+  String mergeFormat,
+  bool mergeSingleTrack,
+  String mergeResolution,
+});
 
 /// 顶栏标题右侧的录制状态小红点（对照 Telegram 参考图 6）。
 class LiveRecordingDot extends StatefulWidget {
@@ -72,7 +91,7 @@ Future<LiveRecordConfig?> showLiveRecordDialog({
   required String defaultTitle,
   Future<String?> Function(String suggestedName, bool recordVideo)? pickSavePath,
 }) async {
-  final step1 = await showGeneralDialog<({bool recordVideo, bool landscape})>(
+  final step1 = await showGeneralDialog<_Step1RecordOptions>(
     context: context,
     barrierDismissible: true,
     barrierLabel: strings('liveStartRecording'),
@@ -100,7 +119,7 @@ Future<LiveRecordConfig?> showLiveRecordDialog({
   );
   if (title == null || !context.mounted) return null;
 
-  final ext = step1.recordVideo ? 'mp4' : 'wav';
+  final ext = step1.autoMerge ? step1.mergeFormat : (step1.recordVideo ? 'mp4' : 'wav');
   final safeBase = _sanitizeFileName(
     title.trim().isNotEmpty ? title.trim() : defaultTitle,
   );
@@ -114,7 +133,7 @@ Future<LiveRecordConfig?> showLiveRecordDialog({
   if (pickSavePath != null) {
     targetPath = await pickSavePath(suggested, step1.recordVideo);
   } else {
-    targetPath = await _askSaveLocation(suggested, step1.recordVideo);
+    targetPath = await _askSaveLocation(suggested);
   }
   if (targetPath == null || targetPath.trim().isEmpty) return null;
 
@@ -123,29 +142,30 @@ Future<LiveRecordConfig?> showLiveRecordDialog({
     landscape: step1.landscape,
     title: title.trim(),
     savePath: targetPath.trim(),
+    autoMerge: step1.autoMerge,
+    mergeFormat: step1.mergeFormat,
+    mergeSingleTrack: step1.mergeSingleTrack,
+    mergeResolution: step1.mergeResolution,
   );
 }
 
-Future<String?> _askSaveLocation(String suggested, bool recordVideo) async {
+Future<String?> _askSaveLocation(String suggested) async {
   final isMobile = Platform.isAndroid || Platform.isIOS;
   if (!isMobile) {
-    final location = await getSaveLocation(
-      suggestedName: suggested,
-      acceptedTypeGroups: [
-        XTypeGroup(
-          label: recordVideo ? 'MP4 Video' : 'WAV Audio',
-          extensions: [recordVideo ? 'mp4' : 'wav'],
-        ),
-      ],
+    final chosenDir = await getDirectoryPath(
+      confirmButtonText: '选择录制保存目录',
     );
-    return location?.path;
+    if (chosenDir != null && chosenDir.trim().isNotEmpty) {
+      return chosenDir.trim();
+    }
+    return null;
   }
   final dir = await getApplicationDocumentsDirectory();
   final recDir = Directory('${dir.path}${Platform.pathSeparator}Recordings');
   if (!await recDir.exists()) {
     await recDir.create(recursive: true);
   }
-  return '${recDir.path}${Platform.pathSeparator}$suggested';
+  return recDir.path;
 }
 
 String _sanitizeFileName(String raw) {
@@ -168,6 +188,10 @@ class _RecordOptionsDialog extends StatefulWidget {
 class _RecordOptionsDialogState extends State<_RecordOptionsDialog> {
   bool _recordVideo = false;
   bool _landscape = true;
+  bool _autoMerge = false;
+  String _mergeFormat = 'mp4';
+  bool _mergeSingleTrack = true;
+  String _mergeResolution = '1080p';
 
   @override
   Widget build(BuildContext context) {
@@ -185,7 +209,7 @@ class _RecordOptionsDialogState extends State<_RecordOptionsDialog> {
       child: Padding(
         padding: const EdgeInsets.all(20),
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 348),
+          constraints: const BoxConstraints(maxWidth: 384, maxHeight: 680),
           child: ClipRRect(
             borderRadius: BorderRadius.circular(12),
             child: DecoratedBox(
@@ -199,9 +223,10 @@ class _RecordOptionsDialogState extends State<_RecordOptionsDialog> {
                   ),
                 ],
               ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Padding(
                     padding: const EdgeInsets.fromLTRB(22, 20, 22, 18),
@@ -293,6 +318,64 @@ class _RecordOptionsDialogState extends State<_RecordOptionsDialog> {
                     ),
                   ),
                   Padding(
+                    padding: const EdgeInsets.fromLTRB(22, 16, 22, 4),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        GestureDetector(
+                          key: const ValueKey('live_record_auto_merge_switch'),
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () =>
+                              setState(() => _autoMerge = !_autoMerge),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.center,
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      s('liveRecordAutoMerge'),
+                                      style: Tg.text(
+                                        14,
+                                        color: palette.primaryText,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 3),
+                                    Text(
+                                      s('liveRecordAutoMergeHint'),
+                                      style: Tg.text(
+                                        12,
+                                        color: palette.secondaryText,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              TgSwitchMark(checked: _autoMerge),
+                            ],
+                          ),
+                        ),
+                        if (_autoMerge) ...[
+                          const SizedBox(height: 14),
+                          RecordingMergeOptionsPanel(
+                            strings: s,
+                            format: _mergeFormat,
+                            singleTrack: _mergeSingleTrack,
+                            resolution: _mergeResolution,
+                            onFormatChanged: (v) =>
+                                setState(() => _mergeFormat = v),
+                            onSingleTrackChanged: (v) =>
+                                setState(() => _mergeSingleTrack = v),
+                            onResolutionChanged: (v) =>
+                                setState(() => _mergeResolution = v),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  Padding(
                     padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.end,
@@ -326,7 +409,14 @@ class _RecordOptionsDialogState extends State<_RecordOptionsDialog> {
                           ),
                           onPressed: () => Navigator.pop(
                             context,
-                            (recordVideo: _recordVideo, landscape: _landscape),
+                            (
+                              recordVideo: _recordVideo,
+                              landscape: _landscape,
+                              autoMerge: _autoMerge,
+                              mergeFormat: _mergeFormat,
+                              mergeSingleTrack: _mergeSingleTrack,
+                              mergeResolution: _mergeResolution,
+                            ),
                           ),
                           child: Text(
                             s('liveRecordContinue'),
@@ -341,6 +431,7 @@ class _RecordOptionsDialogState extends State<_RecordOptionsDialog> {
                     ),
                   ),
                 ],
+              ),
               ),
             ),
           ),

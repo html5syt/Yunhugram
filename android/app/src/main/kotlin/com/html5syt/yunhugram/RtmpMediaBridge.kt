@@ -68,9 +68,12 @@ internal object RtmpMediaBridge {
     @Volatile private var audioOnly = false
     @Volatile private var targetSampleRate = AUDIO_RATE
 
-    private var socket: Socket? = null
-    private var netThread: Thread? = null
+    private var audioSocket: Socket? = null
+    private var videoSocket: Socket? = null
+    private var audioNetThread: Thread? = null
+    private var videoNetThread: Thread? = null
     private var decoder: MediaCodec? = null
+    private var decoderMime = ""
     private var decoderW = 0
     private var decoderH = 0
     private var registeredVideoTrack: Any? = null
@@ -129,29 +132,37 @@ internal object RtmpMediaBridge {
         }
         attachAudioProcessor()
 
-        netThread = thread(start = true, name = "YunhugramRtmpBridge") {
+        audioNetThread = thread(start = true, name = "YunhugramRtmpAudio") {
             try {
                 Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
             } catch (_: Exception) {}
-            runTcpLoop(port, chatId)
+            runAudioTcpLoop(port, chatId)
+        }
+        if (!onlyAudio) {
+            videoNetThread = thread(start = true, name = "YunhugramRtmpVideo") {
+                try {
+                    Process.setThreadPriority(Process.THREAD_PRIORITY_DISPLAY)
+                } catch (_: Exception) {}
+                runVideoTcpLoop(port, chatId)
+            }
         }
         return true
     }
 
     fun stop() {
         running = false
-        try {
-            socket?.close()
-        } catch (_: Exception) {}
-        socket = null
+        try { audioSocket?.close() } catch (_: Exception) {}
+        audioSocket = null
+        try { videoSocket?.close() } catch (_: Exception) {}
+        videoSocket = null
 
-        val t = netThread
-        netThread = null
-        if (t != null && t != Thread.currentThread()) {
-            try {
-                t.join(300)
-            } catch (_: InterruptedException) {}
+        for (t in listOf(audioNetThread, videoNetThread)) {
+            if (t != null && t != Thread.currentThread()) {
+                try { t.join(300) } catch (_: InterruptedException) {}
+            }
         }
+        audioNetThread = null
+        videoNetThread = null
 
         releaseDecoder()
         detachVideoProcessor()
@@ -170,21 +181,51 @@ internal object RtmpMediaBridge {
         }
     }
 
-    private fun runTcpLoop(port: Int, chatId: String) {
+    private fun runAudioTcpLoop(port: Int, chatId: String) {
         try {
             val s = Socket()
-            socket = s
+            audioSocket = s
             s.tcpNoDelay = true
-            s.receiveBufferSize = 2 * 1024 * 1024
+            s.receiveBufferSize = 1024 * 1024
             s.connect(InetSocketAddress("127.0.0.1", port), 3000)
             s.getOutputStream().apply {
-                write("$chatId\n".toByteArray(Charsets.UTF_8))
+                write("$chatId audio\n".toByteArray(Charsets.UTF_8))
+                flush()
+            }
+            val input = BufferedInputStream(s.getInputStream(), 32768)
+            val hdr = ByteArray(14)
+            var body = ByteArray(0)
+            while (running) {
+                readExact(input, hdr, 14)
+                if (hdr[0].toInt() != 0x59) break
+                val kind = hdr[1].toInt() and 0xff
+                val b = readU32LE(hdr, 6)
+                val len = readU32LE(hdr, 10)
+                if (len <= 0 || len > 8 * 1024 * 1024) break
+                if (body.size < len) body = ByteArray(len)
+                readExact(input, body, len)
+                if (kind == 2) {
+                    val channels = if (b == 1) 1 else 2
+                    pushAudioPcm(body, len, channels)
+                }
+            }
+        } catch (_: Exception) {}
+    }
+
+    private fun runVideoTcpLoop(port: Int, chatId: String) {
+        try {
+            val s = Socket()
+            videoSocket = s
+            s.tcpNoDelay = true
+            s.receiveBufferSize = 4 * 1024 * 1024
+            s.connect(InetSocketAddress("127.0.0.1", port), 3000)
+            s.getOutputStream().apply {
+                write("$chatId video\n".toByteArray(Charsets.UTF_8))
                 flush()
             }
             val input = BufferedInputStream(s.getInputStream(), 65536)
             val hdr = ByteArray(14)
             var body = ByteArray(0)
-
             while (running) {
                 readExact(input, hdr, 14)
                 if (hdr[0].toInt() != 0x59) break
@@ -195,21 +236,12 @@ internal object RtmpMediaBridge {
                 if (len <= 0 || len > 32 * 1024 * 1024) break
                 if (body.size < len) body = ByteArray(len)
                 readExact(input, body, len)
-
-                when (kind) {
-                    2 -> {
-                        // 48kHz PCM 伴音（单声道或双声道小端 16 位）
-                        val channels = if (b == 1) 1 else 2
-                        pushAudioPcm(body, len, channels)
-                    }
-                    3 -> {
-                        if (!audioOnly) {
-                            val hintW = a
-                            val keyframe = (b and Int.MIN_VALUE) != 0
-                            val hintH = b and 0x7fffffff
-                            decodeH264Frame(body, len, hintW, hintH, keyframe)
-                        }
-                    }
+                if ((kind == 3 || kind == 4) && !audioOnly) {
+                    val hintW = a
+                    val keyframe = (b and Int.MIN_VALUE) != 0
+                    val hintH = b and 0x7fffffff
+                    val mime = if (kind == 4) "video/hevc" else "video/avc"
+                    decodeVideoFrame(mime, body, len, hintW, hintH, keyframe)
                 }
             }
         } catch (_: Exception) {
@@ -234,15 +266,15 @@ internal object RtmpMediaBridge {
             ((buf[off + 3].toInt() and 0xff) shl 24)
     }
 
-    private fun ensureDecoder(width: Int, height: Int): MediaCodec? {
+    private fun ensureDecoder(mime: String, width: Int, height: Int): MediaCodec? {
         val w = if (width >= 16) width else 1280
         val h = if (height >= 16) height else 720
         val cur = decoder
-        if (cur != null && decoderW == w && decoderH == h) return cur
+        if (cur != null && decoderMime == mime && decoderW == w && decoderH == h) return cur
         releaseDecoder()
         return try {
-            val codec = MediaCodec.createDecoderByType("video/avc")
-            val format = MediaFormat.createVideoFormat("video/avc", w, h)
+            val codec = MediaCodec.createDecoderByType(mime)
+            val format = MediaFormat.createVideoFormat(mime, w, h)
             format.setInteger(
                 MediaFormat.KEY_COLOR_FORMAT,
                 MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible,
@@ -253,6 +285,7 @@ internal object RtmpMediaBridge {
             codec.configure(format, null, null, 0)
             codec.start()
             decoder = codec
+            decoderMime = mime
             decoderW = w
             decoderH = h
             codec
@@ -264,6 +297,7 @@ internal object RtmpMediaBridge {
     private fun releaseDecoder() {
         val codec = decoder
         decoder = null
+        decoderMime = ""
         decoderW = 0
         decoderH = 0
         if (codec != null) {
@@ -274,14 +308,15 @@ internal object RtmpMediaBridge {
 
     private var ptsUs = 0L
 
-    private fun decodeH264Frame(
+    private fun decodeVideoFrame(
+        mime: String,
         data: ByteArray,
         len: Int,
         hintW: Int,
         hintH: Int,
         keyframe: Boolean,
     ) {
-        val codec = ensureDecoder(hintW, hintH) ?: return
+        val codec = ensureDecoder(mime, hintW, hintH) ?: return
         try {
             val inIdx = codec.dequeueInputBuffer(8000)
             if (inIdx >= 0) {
@@ -292,7 +327,7 @@ internal object RtmpMediaBridge {
                     buf.put(data, 0, toPut)
                     val flags = if (keyframe) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0
                     codec.queueInputBuffer(inIdx, 0, toPut, ptsUs, flags)
-                    ptsUs += 33333L
+                    ptsUs += 16667L
                 }
             }
             val info = MediaCodec.BufferInfo()

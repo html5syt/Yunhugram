@@ -116,6 +116,8 @@ class LiveCallSettings {
     this.speaker = '',
     this.microphoneId = '',
     this.microphone = '',
+    this.cameraId = '',
+    this.camera = '',
     this.speakerphoneOn = true,
     this.noiseSuppression = true,
     this.pushToTalk = false,
@@ -124,7 +126,7 @@ class LiveCallSettings {
     this.releaseDelayMs = 20,
   });
 
-  final String speakerId, speaker, microphoneId, microphone, shortcutLabel;
+  final String speakerId, speaker, microphoneId, microphone, cameraId, camera, shortcutLabel;
   final bool speakerphoneOn, noiseSuppression, pushToTalk;
   final LogicalKeyboardKey shortcutKey;
   final int releaseDelayMs;
@@ -134,6 +136,8 @@ class LiveCallSettings {
     String? speaker,
     String? microphoneId,
     String? microphone,
+    String? cameraId,
+    String? camera,
     bool? speakerphoneOn,
     bool? noiseSuppression,
     bool? pushToTalk,
@@ -145,6 +149,8 @@ class LiveCallSettings {
     speaker: speaker ?? this.speaker,
     microphoneId: microphoneId ?? this.microphoneId,
     microphone: microphone ?? this.microphone,
+    cameraId: cameraId ?? this.cameraId,
+    camera: camera ?? this.camera,
     speakerphoneOn: speakerphoneOn ?? this.speakerphoneOn,
     noiseSuppression: noiseSuppression ?? this.noiseSuppression,
     pushToTalk: pushToTalk ?? this.pushToTalk,

@@ -1,0 +1,177 @@
+use super::*;
+use base64::{Engine, engine::general_purpose::STANDARD as B64};
+use serde_json::json;
+use std::fs;
+
+fn make_solid_jpeg(w: u32, h: u32, rgba: [u8; 4]) -> Vec<u8> {
+    let mut buf = vec![0u8; (w * h * 4) as usize];
+    for px in buf.as_chunks_mut::<4>().0 {
+        px.copy_from_slice(&rgba);
+    }
+    stage_renderer::encode_rgba_to_jpeg(&buf, w, h, 85).expect("encode jpeg")
+}
+
+fn make_sine_pcm_bytes(samples_per_ch: usize) -> Vec<u8> {
+    let mut bytes = Vec::with_capacity(samples_per_ch * 4);
+    for i in 0..samples_per_ch {
+        let v = ((i as f32 * 0.08).sin() * 8000.0) as i16;
+        bytes.extend_from_slice(&v.to_le_bytes());
+        bytes.extend_from_slice(&v.to_le_bytes());
+    }
+    bytes
+}
+
+#[test]
+fn multi_track_record_and_merge_all_formats_preserve_raw_files() {
+    let root = std::env::temp_dir().join(format!("yh_rec_test_{}", uuid::Uuid::new_v4().simple()));
+    fs::create_dir_all(&root).unwrap();
+
+    let mgr = CallRecordingManager::new();
+    let started = mgr
+        .start_session(root.to_str().unwrap(), "测试语音房间", true, true)
+        .expect("start_session");
+    let manifest_path = started["manifestPath"].as_str().unwrap().to_owned();
+    let session_dir = PathBuf::from(started["sessionDir"].as_str().unwrap());
+
+    mgr.sync_room(&json!({
+        "title": "测试语音房间",
+        "participants": [
+            { "userId": "u1", "name": "张三" },
+            { "userId": "u2", "name": "李四" }
+        ]
+    }))
+    .unwrap();
+
+    let avatar_jpg = make_solid_jpeg(64, 64, [46, 134, 222, 255]);
+    mgr.save_avatar(&json!({
+        "userId": "u1",
+        "name": "张三",
+        "jpegBase64": B64.encode(&avatar_jpg),
+    }))
+    .unwrap();
+
+    let frame_a = make_solid_jpeg(160, 90, [220, 60, 60, 255]);
+    let frame_b = make_solid_jpeg(160, 90, [60, 180, 90, 255]);
+    let pcm = make_sine_pcm_bytes(4800);
+
+    mgr.push_track_video(&json!({
+        "trackId": "v_u1",
+        "userId": "u1",
+        "userName": "张三",
+        "source": "camera",
+        "width": 160,
+        "height": 90,
+        "jpegBase64": B64.encode(&frame_a),
+    }))
+    .unwrap();
+    mgr.push_track_audio(&json!({
+        "trackId": "a_u1",
+        "userId": "u1",
+        "userName": "张三",
+        "source": "microphone",
+        "sampleRate": 48000,
+        "channels": 2,
+        "pcmBase64": B64.encode(&pcm),
+    }))
+    .unwrap();
+
+    mgr.record_event(&json!({
+        "kind": "speaking",
+        "userId": "u1",
+        "userName": "张三",
+        "valueBool": true,
+    }))
+    .unwrap();
+
+    std::thread::sleep(std::time::Duration::from_millis(120));
+
+    mgr.push_track_video(&json!({
+        "trackId": "v_u2",
+        "userId": "u2",
+        "userName": "李四",
+        "source": "screen",
+        "width": 160,
+        "height": 90,
+        "jpegBase64": B64.encode(&frame_b),
+    }))
+    .unwrap();
+    mgr.close_track("v_u1", "video").unwrap();
+
+    std::thread::sleep(std::time::Duration::from_millis(120));
+
+    let stopped = mgr.stop_session().expect("stop_session");
+    assert_eq!(stopped["videoTrackCount"].as_u64(), Some(2));
+    assert_eq!(stopped["audioTrackCount"].as_u64(), Some(1));
+
+    let inspected = mgr.inspect_manifest(&manifest_path).expect("inspect");
+    assert_eq!(inspected["videoTrackCount"].as_u64(), Some(2));
+    assert_eq!(inspected["audioTrackCount"].as_u64(), Some(1));
+
+    let out_single_mp4 = root.join("merged_single.mp4");
+    let res1 = mgr
+        .merge_recording(&json!({
+            "manifestPath": manifest_path,
+            "outputPath": out_single_mp4.to_string_lossy(),
+            "format": "mp4",
+            "singleTrack": true,
+            "resolution": "720p",
+            "fps": 12
+        }))
+        .expect("single mp4");
+    assert_eq!(res1["singleTrack"], json!(true));
+    assert_eq!(res1["width"], json!(1280));
+    assert_eq!(res1["height"], json!(720));
+    assert!(fs::metadata(&out_single_mp4).unwrap().len() > 2048);
+
+    let out_multi_mkv = root.join("merged_multi.mkv");
+    let res2 = mgr
+        .merge_recording(&json!({
+            "manifestPath": manifest_path,
+            "outputPath": out_multi_mkv.to_string_lossy(),
+            "format": "mkv",
+            "singleTrack": false,
+            "fps": 12
+        }))
+        .expect("multi mkv");
+    assert_eq!(res2["videoTrackCount"], json!(2));
+    assert_eq!(res2["audioTrackCount"], json!(1));
+    assert!(fs::metadata(&out_multi_mkv).unwrap().len() > 2048);
+
+    let out_multi_ts = root.join("merged_multi.ts");
+    let res3 = mgr
+        .merge_recording(&json!({
+            "manifestPath": manifest_path,
+            "outputPath": out_multi_ts.to_string_lossy(),
+            "format": "ts",
+            "singleTrack": false,
+            "fps": 12
+        }))
+        .expect("multi ts");
+    assert_eq!(res3["videoTrackCount"], json!(2));
+    let ts_bytes = fs::read(&out_multi_ts).unwrap();
+    assert!(!ts_bytes.is_empty());
+    assert_eq!(ts_bytes.len() % 188, 0);
+    assert_eq!(ts_bytes[0], 0x47);
+
+    let out_multi_mp4 = root.join("merged_multi.mp4");
+    mgr.merge_recording(&json!({
+        "manifestPath": manifest_path,
+        "outputPath": out_multi_mp4.to_string_lossy(),
+        "format": "mp4",
+        "singleTrack": false,
+        "fps": 12
+    }))
+    .expect("multi mp4");
+    assert!(fs::metadata(&out_multi_mp4).unwrap().len() > 2048);
+
+    assert!(Path::new(&manifest_path).exists());
+    assert!(session_dir.join("tracks").exists());
+    let track_files: Vec<_> = fs::read_dir(session_dir.join("tracks"))
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .collect();
+    assert_eq!(track_files.len(), 3);
+    assert!(session_dir.join("avatars/u1.jpg").exists());
+
+    let _ = fs::remove_dir_all(&root);
+}

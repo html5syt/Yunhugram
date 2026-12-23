@@ -9,6 +9,7 @@ import '../../ui/button.dart';
 import '../../ui/controls/menu.dart';
 import '../../ui/motion.dart';
 import '../../ui/theme/theme.dart';
+import '../messages/voice/desktop_audio.dart';
 import 'live_controller.dart';
 import 'live_models.dart';
 
@@ -50,18 +51,94 @@ class _LiveSettingsDialog extends StatefulWidget {
   State<_LiveSettingsDialog> createState() => _LiveSettingsDialogState();
 }
 
+/// 对麦克风原始电平应用人耳对数/幂次灵敏度映射，避免低音量讲话几乎无变化。
+double shapeLiveMicLevel(double raw) {
+  final clamped = raw.clamp(0.0, 1.0);
+  if (clamped <= 0.003) return 0.0;
+  return math.pow(((clamped - 0.003) * 3.1).clamp(0.0, 1.0), 0.52).toDouble();
+}
+
 class _LiveSettingsDialogState extends State<_LiveSettingsDialog> {
   final _keyFocus = FocusNode();
   bool _capturingShortcut = false;
+  Timer? _micProbeTimer;
+  bool _desktopMicProbeActive = false;
+  double _displayMicLevel = 0.0;
 
   @override
   void initState() {
     super.initState();
-    unawaited(widget.controller.refreshAudioDevices());
+    unawaited(_initDevicesAndProbe());
+  }
+
+  Future<void> _initDevicesAndProbe() async {
+    await widget.controller.refreshAudioDevices();
+    if (!mounted) return;
+    await _startMicLevelProbe();
+  }
+
+  Future<void> _startMicLevelProbe() async {
+    _micProbeTimer?.cancel();
+    _micProbeTimer = null;
+    if (_desktopMicProbeActive) {
+      _desktopMicProbeActive = false;
+      await DesktopAudioCapture.cancelCapture();
+    }
+    if (!mounted) return;
+
+    if (DesktopAudioCapture.supported) {
+      var targetId = '';
+      final selectedLabel = widget.controller.settings.microphone.trim().toLowerCase();
+      if (selectedLabel.isNotEmpty) {
+        final winInputs = await DesktopAudioCapture.listInputs();
+        for (final item in winInputs) {
+          final lower = item.name.toLowerCase();
+          if (lower == selectedLabel ||
+              lower.contains(selectedLabel) ||
+              selectedLabel.contains(lower)) {
+            targetId = item.id;
+            break;
+          }
+        }
+      }
+      if (!mounted) return;
+      _desktopMicProbeActive = await DesktopAudioCapture.startCapture(
+        deviceId: targetId,
+        path: '',
+      );
+    }
+    if (!mounted) return;
+    _micProbeTimer = Timer.periodic(const Duration(milliseconds: 45), (_) {
+      unawaited(_pollMicLevel());
+    });
+  }
+
+  Future<void> _pollMicLevel() async {
+    if (!mounted) return;
+    var raw = 0.0;
+    if (_desktopMicProbeActive) {
+      raw = await DesktopAudioCapture.getLevel();
+    }
+    if (!mounted) return;
+    final ctrlLevel = widget.controller.audioLevel;
+    final shapedNative = shapeLiveMicLevel(raw);
+    final target = math.max(shapedNative, ctrlLevel);
+    final smoothed = target >= _displayMicLevel
+        ? _displayMicLevel + (target - _displayMicLevel) * 0.72
+        : _displayMicLevel + (target - _displayMicLevel) * 0.28;
+    final next = smoothed < 0.006 ? 0.0 : smoothed.clamp(0.0, 1.0);
+    if ((next - _displayMicLevel).abs() > 0.006 || (next == 0 && _displayMicLevel != 0)) {
+      setState(() => _displayMicLevel = next);
+    }
   }
 
   @override
   void dispose() {
+    _micProbeTimer?.cancel();
+    if (_desktopMicProbeActive) {
+      _desktopMicProbeActive = false;
+      unawaited(DesktopAudioCapture.cancelCapture());
+    }
     _keyFocus.dispose();
     super.dispose();
   }
@@ -102,11 +179,34 @@ class _LiveSettingsDialogState extends State<_LiveSettingsDialog> {
     if (!mounted || picked == null) return;
     if (picked == '__default__') {
       await widget.controller.selectMicrophone(null);
+      await _startMicLevelProbe();
       return;
     }
     for (final d in devices) {
       if (d.id == picked) {
         await widget.controller.selectMicrophone(d);
+        await _startMicLevelProbe();
+        return;
+      }
+    }
+  }
+
+  Future<void> _pickCamera(BuildContext anchor) async {
+    final s = widget.strings;
+    final devices = widget.controller.videoInputs;
+    final items = <TgMenuItem>[
+      TgMenuItem('__default__', s('liveDeviceDefault'), 'msg_videocall'),
+      for (final d in devices) TgMenuItem(d.id, d.label, 'msg_videocall'),
+    ];
+    final picked = await showTgMenu(anchor, items, label: s('liveCameraDevice'));
+    if (!mounted || picked == null) return;
+    if (picked == '__default__') {
+      await widget.controller.selectCamera(null);
+      return;
+    }
+    for (final d in devices) {
+      if (d.id == picked) {
+        await widget.controller.selectCamera(d);
         return;
       }
     }
@@ -151,6 +251,9 @@ class _LiveSettingsDialogState extends State<_LiveSettingsDialog> {
             final mic = st.microphone.isEmpty
                 ? s('liveDeviceDefault')
                 : st.microphone;
+            final cam = st.camera.isEmpty
+                ? s('liveDeviceDefault')
+                : st.camera;
 
             return ConstrainedBox(
               constraints: BoxConstraints(maxWidth: width),
@@ -190,8 +293,21 @@ class _LiveSettingsDialogState extends State<_LiveSettingsDialog> {
                             onTap: () => unawaited(_pickMicrophone(rowCtx)),
                           ),
                         ),
+                        const SizedBox(height: 14),
+                        _AudioLevelBars(
+                          level: math.max(_displayMicLevel, widget.controller.audioLevel),
+                          accent: accent,
+                          inactive: trackOff,
+                        ),
                         const SizedBox(height: 16),
-                        _AudioLevelBars(level: widget.controller.audioLevel, accent: accent, inactive: trackOff),
+                        Builder(
+                          builder: (rowCtx) => _ValueRow(
+                            key: const ValueKey('live_settings_camera'),
+                            label: s('liveCameraDevice'),
+                            value: cam,
+                            onTap: () => unawaited(_pickCamera(rowCtx)),
+                          ),
+                        ),
                         const SizedBox(height: 18),
                         _ToggleRow(
                           key: const ValueKey('live_settings_noise'),
@@ -432,11 +548,20 @@ class _AudioBarsPainter extends CustomPainter {
     const count = 24;
     final gap = 3.0;
     final barW = (size.width - gap * (count - 1)) / count;
-    final activeCount = (level.clamp(0.0, 1.0) * count).round();
+    final exact = level.clamp(0.0, 1.0) * count;
+    final fullCount = exact.floor();
+    final frac = exact - fullCount;
     for (var i = 0; i < count; i++) {
-      final active = i < activeCount;
+      final Color barColor;
+      if (i < fullCount) {
+        barColor = accent;
+      } else if (i == fullCount && frac > 0.08) {
+        barColor = Color.lerp(inactive, accent, frac) ?? accent;
+      } else {
+        barColor = inactive;
+      }
       final paint = Paint()
-        ..color = active ? accent : inactive
+        ..color = barColor
         ..isAntiAlias = true;
       final rect = RRect.fromRectAndRadius(
         Rect.fromLTWH(i * (barW + gap), 4, barW, size.height - 8),
@@ -447,7 +572,7 @@ class _AudioBarsPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_AudioBarsPainter old) => (old.level - level).abs() > 0.01;
+  bool shouldRepaint(_AudioBarsPainter old) => (old.level - level).abs() > 0.004;
 }
 
 class _DelaySlider extends StatelessWidget {

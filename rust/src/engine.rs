@@ -2,7 +2,7 @@
 use crate::{
     auth, backup,
     cache::Cache,
-    call_recorder::CallRecorderManager,
+    call_recording::CallRecordingManager,
     network::{CoreError, Network, Result},
     protocol::User,
     rtmp_server::RtmpServerManager,
@@ -33,7 +33,7 @@ pub struct Engine {
     pub retry: RetryControl,
     pub timeouts: socket::Timeouts,
     pub rtmp: RtmpServerManager,
-    pub recorder: CallRecorderManager,
+    pub recorder: CallRecordingManager,
     pub anti_recall: Arc<AtomicBool>,
     pub generation: u64,
 }
@@ -64,7 +64,7 @@ impl Engine {
             retry,
             timeouts: socket::Timeouts::default(),
             rtmp,
-            recorder: CallRecorderManager::new(),
+            recorder: CallRecordingManager::new(),
             anti_recall: Arc::new(AtomicBool::new(false)),
             generation: 0,
         })
