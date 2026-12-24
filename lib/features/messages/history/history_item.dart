@@ -550,10 +550,113 @@ extension _MessageHistoryItem on MessageHistoryState {
                                   : KeyedSubtree(key: row.key, child: voiceRow),
                             );
                           }
+                          final hideRecalledBody =
+                              message.recalled &&
+                              !TgPreferences.readOf(context).antiRecall;
+                          final isInlineRich =
+                              !hideRecalledBody &&
+                              message.media == null &&
+                              (message.a2ui != null || message.html != null);
+                          final Widget bubbleWidget = isInlineRich
+                              ? InlineRichMessageBubble(
+                                  message: message,
+                                  model: model,
+                                  strings: strings,
+                                  group: group,
+                                  desktop: desktop,
+                                  desktopTime: calendar?.time(message.sentAt),
+                                  senderRole: roleBadge?.text ?? '',
+                                  senderRoleKind:
+                                      roleBadge?.kind ?? GroupRoleKind.none,
+                                  senderRoleColor: roleBadge?.customColor,
+                                  joinAbove: rows.joinsNeighbor(
+                                    row,
+                                    1,
+                                    group: group,
+                                    desktop: desktop,
+                                  ),
+                                  selectionMode: widget.selectedIds.isNotEmpty,
+                                  selected: widget.selectedIds.contains(
+                                    message.id,
+                                  ),
+                                  onToggleSelect:
+                                      message.recalled ||
+                                          widget.onToggleSelect == null
+                                      ? null
+                                      : () {
+                                          if (_marqueeSuppressTap) return;
+                                          widget.onToggleSelect!(message);
+                                        },
+                                  onContextMenu:
+                                      message.recalled ||
+                                          widget.onReply == null ||
+                                          widget.onEdit == null
+                                      ? null
+                                      : (pos) {
+                                          if (!desktop &&
+                                              widget.selectedIds.isNotEmpty &&
+                                              widget.onSelectRange != null) {
+                                            _setRangeLineTarget(message.id);
+                                            return;
+                                          }
+                                          showMessageContextMenu(
+                                            context: context,
+                                            globalPosition: pos,
+                                            strings: strings,
+                                            model: model,
+                                            message: message,
+                                            onReply: widget.onReply!,
+                                            onEdit: widget.onEdit!,
+                                            onSelect: widget.onToggleSelect,
+                                            canRecall:
+                                                group &&
+                                                widget.selfId.isNotEmpty &&
+                                                model.groupRoles?.title(
+                                                      widget.selfId,
+                                                      false,
+                                                    ) !=
+                                                    null,
+                                          );
+                                        },
+                                  onTapEdited:
+                                      message.edited && !message.recalled
+                                      ? () {
+                                          _hoverTooltip.hide();
+                                          showEditHistorySheet(
+                                            context: context,
+                                            strings: strings,
+                                            model: model,
+                                            message: message,
+                                          );
+                                        }
+                                      : null,
+                                  onRole: roleBadge == null
+                                      ? null
+                                      : () {
+                                          _hoverTooltip.hide();
+                                          showGroupTags(
+                                            context,
+                                            strings,
+                                            message.sender,
+                                            messageTags,
+                                            tagItems: chatMessageTagItems(
+                                              message,
+                                            ),
+                                            roleLabel:
+                                                roleBadge.kind ==
+                                                        GroupRoleKind.owner ||
+                                                    roleBadge.kind ==
+                                                        GroupRoleKind.admin
+                                                ? roleBadge.text
+                                                : null,
+                                          );
+                                        },
+                                )
+                              : bubble();
                           final rowInner = withRangeLine(
                             KeyedSubtree(
                               key: _keyForMessage(message.id),
-                              child: withPortraitAvatar(bubble()),
+                              child: withPortraitAvatar(bubbleWidget),
                             ),
                           );
                           final built = _topCollapseGaps.containsKey(message.id)

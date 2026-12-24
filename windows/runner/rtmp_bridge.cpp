@@ -1,17 +1,15 @@
+#include "rtmp_bridge.h"
+
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <windows.h>
-#include <audioclient.h>
-#include <mmdeviceapi.h>
-#include <shobjidl.h>
-
-#include "rtmp_bridge.h"
-#include "rtmp_video_decoder.h"
 
 #include <algorithm>
 #include <atomic>
-#include <condition_variable>
-#include <cstdio>
+#include <chrono>
 #include <cstring>
 #include <deque>
 #include <mutex>
@@ -19,131 +17,73 @@
 #include <thread>
 #include <vector>
 
+#include <flutter_webrtc.h>
+#include <flutter_webrtc/flutter_web_r_t_c_plugin.h>
+
+#include "rtmp_video_decoder.h"
+
 namespace {
 
-constexpr UINT kMsgNewFrame = WM_APP + 1;
-constexpr UINT kMsgStreamClosed = WM_APP + 2;
+// 通过派生视图访问同一进程内 flutter_webrtc 插件的受保护工厂与本地轨道表（无新增成员，布局完全一致）。
+class WebRtcBridgeAccessor : public flutter_webrtc_plugin::FlutterWebRTCBase {
+ public:
+  static WebRtcBridgeAccessor* From(flutter_webrtc_plugin::FlutterWebRTC* raw) {
+    if (!raw) return nullptr;
+    // 调用虚函数 audio_processing() 确保底层 PeerConnectionFactory 已完成初始化。
+    raw->audio_processing();
+    return static_cast<WebRtcBridgeAccessor*>(
+        static_cast<flutter_webrtc_plugin::FlutterWebRTCBase*>(raw));
+  }
 
-struct AudioChunk {
-  uint32_t sample_rate = 48000;
-  uint32_t channels = 2;
-  std::vector<int16_t> samples;
+  libwebrtc::scoped_refptr<libwebrtc::RTCPeerConnectionFactory> factory() {
+    return factory_;
+  }
+
+  void RegisterStreamAndTracks(
+      const std::string& stream_id,
+      libwebrtc::scoped_refptr<libwebrtc::RTCMediaStream> stream,
+      const std::string& video_track_id,
+      libwebrtc::scoped_refptr<libwebrtc::RTCVideoTrack> video_track,
+      libwebrtc::scoped_refptr<libwebrtc::RTCVideoSource> video_source,
+      const std::string& audio_track_id,
+      libwebrtc::scoped_refptr<libwebrtc::RTCAudioTrack> audio_track) {
+    std::lock_guard<std::mutex> lk(mutex_);
+    local_streams_[stream_id] = stream;
+    if (!video_track_id.empty() && video_track.get()) {
+      local_tracks_[video_track_id] = video_track;
+      if (video_source.get()) {
+        video_sources_[video_track_id] = {video_source, {}};
+      }
+    }
+    if (!audio_track_id.empty() && audio_track.get()) {
+      local_tracks_[audio_track_id] = audio_track;
+    }
+  }
+
+  void UnregisterStreamAndTracks(const std::string& stream_id,
+                                 const std::string& video_track_id,
+                                 const std::string& audio_track_id) {
+    std::lock_guard<std::mutex> lk(mutex_);
+    if (!video_track_id.empty()) {
+      video_sources_.erase(video_track_id);
+      local_tracks_.erase(video_track_id);
+    }
+    if (!audio_track_id.empty()) {
+      local_tracks_.erase(audio_track_id);
+    }
+    if (!stream_id.empty()) {
+      local_streams_.erase(stream_id);
+    }
+  }
 };
 
 struct EncodedVideoUnit {
-  uint8_t codec_kind = 3;  // 3 = H.264, 4 = HEVC(H.265)
+  uint8_t codec_kind = 3;
   uint32_t hint_w = 0;
   uint32_t hint_h = 0;
   bool keyframe = false;
   std::vector<uint8_t> annex_b;
 };
-
-struct BridgeCanvasState {
-  HWND hwnd = nullptr;
-  std::mutex frame_mutex;
-  uint32_t width = 0;
-  uint32_t height = 0;
-  std::vector<uint8_t> bgra;
-
-  std::mutex audio_mutex;
-  std::condition_variable audio_cv;
-  std::deque<AudioChunk> audio_queue;
-
-  std::mutex video_mutex;
-  std::condition_variable video_cv;
-  std::deque<EncodedVideoUnit> video_queue;
-
-  std::atomic<bool> running{true};
-  std::atomic<bool> paint_pending{false};
-  bool audio_only = false;
-  bool silent_local = true;
-
-  HDC mem_dc = nullptr;
-  HBITMAP dib_bmp = nullptr;
-  HGDIOBJ old_bmp = nullptr;
-  void* dib_bits = nullptr;
-  uint32_t dib_w = 0;
-  uint32_t dib_h = 0;
-};
-
-void ReleaseDibResources(BridgeCanvasState* st) {
-  if (!st) return;
-  if (st->mem_dc) {
-    if (st->old_bmp) {
-      SelectObject(st->mem_dc, st->old_bmp);
-      st->old_bmp = nullptr;
-    }
-    DeleteDC(st->mem_dc);
-    st->mem_dc = nullptr;
-  }
-  if (st->dib_bmp) {
-    DeleteObject(st->dib_bmp);
-    st->dib_bmp = nullptr;
-  }
-  st->dib_bits = nullptr;
-  st->dib_w = 0;
-  st->dib_h = 0;
-}
-
-bool EnsureDibSurface(BridgeCanvasState* st, HDC ref_dc, uint32_t w, uint32_t h) {
-  if (!st || w == 0 || h == 0) return false;
-  if (st->mem_dc && st->dib_bmp && st->dib_bits && st->dib_w == w && st->dib_h == h) {
-    return true;
-  }
-  ReleaseDibResources(st);
-  st->mem_dc = CreateCompatibleDC(ref_dc);
-  if (!st->mem_dc) return false;
-  BITMAPINFO bmi{};
-  bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-  bmi.bmiHeader.biWidth = static_cast<LONG>(w);
-  bmi.bmiHeader.biHeight = -static_cast<LONG>(h);
-  bmi.bmiHeader.biPlanes = 1;
-  bmi.bmiHeader.biBitCount = 32;
-  bmi.bmiHeader.biCompression = BI_RGB;
-  st->dib_bmp = CreateDIBSection(st->mem_dc, &bmi, DIB_RGB_COLORS, &st->dib_bits, nullptr, 0);
-  if (!st->dib_bmp || !st->dib_bits) {
-    ReleaseDibResources(st);
-    return false;
-  }
-  st->old_bmp = SelectObject(st->mem_dc, st->dib_bmp);
-  st->dib_w = w;
-  st->dib_h = h;
-  return true;
-}
-
-bool PaintLatestFrameToDc(BridgeCanvasState* st, HDC hdc, HWND hwnd) {
-  if (!hdc || !hwnd) return false;
-  RECT rc{};
-  GetClientRect(hwnd, &rc);
-  const int cw = std::max<int>(1, rc.right - rc.left);
-  const int ch = std::max<int>(1, rc.bottom - rc.top);
-  bool painted = false;
-  if (st) {
-    std::lock_guard<std::mutex> lock(st->frame_mutex);
-    if (st->width > 0 && st->height > 0 &&
-        st->bgra.size() >= static_cast<size_t>(st->width) * st->height * 4 &&
-        EnsureDibSurface(st, hdc, st->width, st->height)) {
-      std::memcpy(st->dib_bits, st->bgra.data(),
-                  static_cast<size_t>(st->width) * st->height * 4);
-      if (cw == static_cast<int>(st->width) &&
-          ch == static_cast<int>(st->height)) {
-        BitBlt(hdc, 0, 0, cw, ch, st->mem_dc, 0, 0, SRCCOPY);
-      } else {
-        SetStretchBltMode(hdc, COLORONCOLOR);
-        StretchBlt(hdc, 0, 0, cw, ch, st->mem_dc, 0, 0,
-                   static_cast<int>(st->width),
-                   static_cast<int>(st->height), SRCCOPY);
-      }
-      painted = true;
-    }
-  }
-  if (!painted) {
-    HBRUSH brush = CreateSolidBrush(RGB(14, 19, 25));
-    FillRect(hdc, &rc, brush);
-    DeleteObject(brush);
-  }
-  return painted;
-}
 
 bool RecvExact(SOCKET sock, void* buf, size_t len) {
   auto* p = static_cast<char*>(buf);
@@ -187,621 +127,326 @@ SOCKET ConnectLoopbackChannel(uint16_t port, const std::string& hello_line,
   return sock;
 }
 
-void HideFromTaskbar(HWND hwnd) {
-  ITaskbarList* taskbar = nullptr;
-  if (SUCCEEDED(CoCreateInstance(CLSID_TaskbarList, nullptr, CLSCTX_INPROC_SERVER,
-                                 IID_PPV_ARGS(&taskbar))) &&
-      taskbar) {
-    if (SUCCEEDED(taskbar->HrInit())) {
-      taskbar->DeleteTab(hwnd);
-    }
-    taskbar->Release();
-  }
-}
-
-LRESULT CALLBACK BridgeWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
-  auto* st =
-      reinterpret_cast<BridgeCanvasState*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
-  switch (msg) {
-    case kMsgNewFrame: {
-      if (st) {
-        st->paint_pending.store(false, std::memory_order_release);
-        if (st->audio_only) return 0;
-        uint32_t w = 0;
-        uint32_t h = 0;
-        {
-          std::lock_guard<std::mutex> lock(st->frame_mutex);
-          w = st->width;
-          h = st->height;
-        }
-        if (w >= 16 && h >= 16) {
-          const int tw = static_cast<int>(w);
-          const int th = static_cast<int>(h);
-          RECT rc{};
-          GetClientRect(hwnd, &rc);
-          if ((rc.right - rc.left) != tw || (rc.bottom - rc.top) != th) {
-            SetWindowPos(hwnd, HWND_BOTTOM, 0, 0, tw, th,
-                         SWP_NOMOVE | SWP_NOACTIVATE);
-          }
-        }
-        // 直接向窗口 DC 刷新 DWM 重定向表面，确保离屏窗口在 Windows 跳过 WM_PAINT 时仍有最新画面。
-        HDC hdc = GetDC(hwnd);
-        if (hdc) {
-          PaintLatestFrameToDc(st, hdc, hwnd);
-          ReleaseDC(hwnd, hdc);
-        }
-        InvalidateRect(hwnd, nullptr, FALSE);
-      }
-      return 0;
-    }
-    case kMsgStreamClosed:
-      DestroyWindow(hwnd);
-      return 0;
-    case WM_PRINTCLIENT: {
-      HDC hdc = reinterpret_cast<HDC>(wp);
-      if (hdc) PaintLatestFrameToDc(st, hdc, hwnd);
-      return 0;
-    }
-    case WM_PAINT: {
-      PAINTSTRUCT ps{};
-      HDC hdc = BeginPaint(hwnd, &ps);
-      PaintLatestFrameToDc(st, hdc, hwnd);
-      EndPaint(hwnd, &ps);
-      return 0;
-    }
-    case WM_ERASEBKGND:
-      return 1;
-    case WM_DESTROY:
-      ReleaseDibResources(st);
-      PostQuitMessage(0);
-      return 0;
-    default:
-      return DefWindowProcW(hwnd, msg, wp, lp);
-  }
-}
-
-void RunWasapiRenderThread(BridgeCanvasState* st) {
-  SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
-  CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-
-  IMMDeviceEnumerator* enumerator = nullptr;
-  IMMDevice* device = nullptr;
-  IAudioClient* audio_client = nullptr;
-  IAudioRenderClient* render_client = nullptr;
-  uint32_t active_sr = 0;
-  uint32_t active_ch = 0;
-  UINT32 buffer_frames = 0;
-  bool force_default_endpoint = false;
-  bool using_non_default = false;
-
-  auto release_audio = [&]() {
-    if (audio_client) audio_client->Stop();
-    if (render_client) {
-      render_client->Release();
-      render_client = nullptr;
-    }
-    if (audio_client) {
-      audio_client->Release();
-      audio_client = nullptr;
-    }
-    if (device) {
-      device->Release();
-      device = nullptr;
-    }
-    active_sr = 0;
-    active_ch = 0;
-    buffer_frames = 0;
-  };
-
-  CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL,
-                   IID_PPV_ARGS(&enumerator));
-
-  while (st->running.load(std::memory_order_acquire)) {
-    AudioChunk chunk;
-    {
-      std::unique_lock<std::mutex> lock(st->audio_mutex);
-      st->audio_cv.wait(lock, [&]() {
-        return !st->running.load(std::memory_order_acquire) ||
-               !st->audio_queue.empty();
-      });
-      if (!st->running.load(std::memory_order_acquire)) break;
-      chunk = std::move(st->audio_queue.front());
-      st->audio_queue.pop_front();
-    }
-
-    if (chunk.samples.empty() || chunk.channels == 0 || !enumerator) continue;
-
-    if (!audio_client || active_sr != chunk.sample_rate ||
-        active_ch != chunk.channels) {
-      release_audio();
-
-      WAVEFORMATEX wfx{};
-      wfx.wFormatTag = WAVE_FORMAT_PCM;
-      wfx.nChannels = static_cast<WORD>(chunk.channels);
-      wfx.nSamplesPerSec = chunk.sample_rate;
-      wfx.wBitsPerSample = 16;
-      wfx.nBlockAlign = wfx.nChannels * 2;
-      wfx.nAvgBytesPerSec = wfx.nSamplesPerSec * wfx.nBlockAlign;
-
-      auto try_init_on_device = [&](IMMDevice* candidate) -> bool {
-        if (!candidate) return false;
-        IAudioClient* ac = nullptr;
-        if (FAILED(candidate->Activate(__uuidof(IAudioClient), CLSCTX_ALL,
-                                       nullptr,
-                                       reinterpret_cast<void**>(&ac))) ||
-            !ac) {
-          return false;
-        }
-        const DWORD flags = AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM |
-                            AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
-        if (FAILED(ac->Initialize(AUDCLNT_SHAREMODE_SHARED, flags, 1200000, 0,
-                                  &wfx, nullptr))) {
-          ac->Release();
-          return false;
-        }
-        UINT32 bf = 0;
-        IAudioRenderClient* rc = nullptr;
-        if (FAILED(ac->GetBufferSize(&bf)) ||
-            FAILED(ac->GetService(IID_PPV_ARGS(&rc))) || !rc ||
-            FAILED(ac->Start())) {
-          if (rc) rc->Release();
-          ac->Release();
-          return false;
-        }
-        candidate->AddRef();
-        device = candidate;
-        audio_client = ac;
-        render_client = rc;
-        buffer_frames = bf;
-        active_sr = chunk.sample_rate;
-        active_ch = chunk.channels;
-        return true;
-      };
-
-      bool initialized = false;
-      using_non_default = false;
-      if (st->silent_local && !force_default_endpoint) {
-        std::wstring default_id;
-        IMMDevice* def_dev = nullptr;
-        if (SUCCEEDED(enumerator->GetDefaultAudioEndpoint(eRender, eConsole,
-                                                          &def_dev)) &&
-            def_dev) {
-          LPWSTR id_str = nullptr;
-          if (SUCCEEDED(def_dev->GetId(&id_str)) && id_str) {
-            default_id = id_str;
-            CoTaskMemFree(id_str);
-          }
-          def_dev->Release();
-        }
-        IMMDeviceCollection* col = nullptr;
-        if (SUCCEEDED(enumerator->EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE,
-                                                     &col)) &&
-            col) {
-          UINT count = 0;
-          col->GetCount(&count);
-          for (UINT i = 0; i < count && !initialized; ++i) {
-            IMMDevice* cand = nullptr;
-            if (SUCCEEDED(col->Item(i, &cand)) && cand) {
-              bool is_default = false;
-              LPWSTR cid = nullptr;
-              if (SUCCEEDED(cand->GetId(&cid)) && cid) {
-                is_default = (!default_id.empty() && default_id == cid);
-                CoTaskMemFree(cid);
-              }
-              if (!is_default) {
-                initialized = try_init_on_device(cand);
-                if (initialized) using_non_default = true;
-              }
-              cand->Release();
-            }
-          }
-          col->Release();
-        }
-      }
-
-      if (!initialized) {
-        IMMDevice* def_dev = nullptr;
-        if (SUCCEEDED(enumerator->GetDefaultAudioEndpoint(eRender, eConsole,
-                                                          &def_dev)) &&
-            def_dev) {
-          initialized = try_init_on_device(def_dev);
-          def_dev->Release();
-        }
-      }
-
-      if (!initialized) {
-        Sleep(20);
-        continue;
-      }
-    }
-
-    const size_t total_frames = chunk.samples.size() / active_ch;
-    size_t offset = 0;
-    int stall_ticks = 0;
-    while (offset < total_frames && st->running.load(std::memory_order_acquire)) {
-      UINT32 padding = 0;
-      if (FAILED(audio_client->GetCurrentPadding(&padding))) {
-        if (using_non_default) force_default_endpoint = true;
-        release_audio();
-        break;
-      }
-      if (padding >= buffer_frames) {
-        if (++stall_ticks >= 80 && using_non_default) {
-          force_default_endpoint = true;
-          release_audio();
-          break;
-        }
-        Sleep(3);
-        continue;
-      }
-      stall_ticks = 0;
-      const UINT32 avail = buffer_frames - padding;
-      const UINT32 to_write =
-          static_cast<UINT32>(std::min<size_t>(avail, total_frames - offset));
-      BYTE* dst = nullptr;
-      if (FAILED(render_client->GetBuffer(to_write, &dst)) || !dst) {
-        if (using_non_default) force_default_endpoint = true;
-        release_audio();
-        break;
-      }
-      std::memcpy(dst, chunk.samples.data() + offset * active_ch,
-                  static_cast<size_t>(to_write) * active_ch * sizeof(int16_t));
-      render_client->ReleaseBuffer(to_write, 0);
-      offset += to_write;
-    }
-  }
-
-  release_audio();
-  if (enumerator) enumerator->Release();
-  CoUninitialize();
-}
-
-void RunAudioTcpThread(BridgeCanvasState* st, uint16_t port,
-                       std::string chat_id) {
-  SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
-  SOCKET sock =
-      ConnectLoopbackChannel(port, chat_id + " audio\n", 1 * 1024 * 1024);
-  if (sock == INVALID_SOCKET) {
-    if (st->audio_only && st->hwnd) {
-      PostMessageW(st->hwnd, kMsgStreamClosed, 0, 0);
-    }
-    return;
-  }
-
-  uint8_t hdr[14];
-  std::vector<uint8_t> body;
-  while (st->running.load(std::memory_order_acquire)) {
-    if (!RecvExact(sock, hdr, sizeof(hdr))) break;
-    if (hdr[0] != 0x59) break;
-    const uint8_t kind = hdr[1];
-    const uint32_t a = ReadU32LE(hdr + 2);
-    const uint32_t b = ReadU32LE(hdr + 6);
-    const uint32_t len = ReadU32LE(hdr + 10);
-    if (len == 0 || len > 16 * 1024 * 1024) break;
-    body.resize(len);
-    if (!RecvExact(sock, body.data(), len)) break;
-
-    if (kind == 2) {
-      AudioChunk chunk;
-      chunk.sample_rate = a;
-      chunk.channels = b;
-      chunk.samples.resize(len / 2);
-      std::memcpy(chunk.samples.data(), body.data(), (len / 2) * 2);
-      {
-        std::lock_guard<std::mutex> lock(st->audio_mutex);
-        if (st->audio_queue.size() > 48) {
-          st->audio_queue.pop_front();
-        }
-        st->audio_queue.push_back(std::move(chunk));
-      }
-      st->audio_cv.notify_one();
-    }
-  }
-
-  closesocket(sock);
-  if (st->audio_only) {
-    st->running.store(false, std::memory_order_release);
-    st->audio_cv.notify_all();
-    if (st->hwnd) PostMessageW(st->hwnd, kMsgStreamClosed, 0, 0);
-  }
-}
-
-void RunVideoDecodeThread(BridgeCanvasState* st) {
-  rtmp_detail::MfVideoDecoder decoder;
-  std::vector<uint8_t> decoded_bgra;
-
-  while (st->running.load(std::memory_order_acquire)) {
-    EncodedVideoUnit unit;
-    {
-      std::unique_lock<std::mutex> lock(st->video_mutex);
-      st->video_cv.wait(lock, [&]() {
-        return !st->running.load(std::memory_order_acquire) ||
-               !st->video_queue.empty();
-      });
-      if (!st->running.load(std::memory_order_acquire)) break;
-      unit = std::move(st->video_queue.front());
-      st->video_queue.pop_front();
-    }
-
-    uint32_t dw = 0, dh = 0;
-    if (decoder.Decode(unit.codec_kind, unit.annex_b.data(),
-                       unit.annex_b.size(), unit.hint_w, unit.hint_h,
-                       unit.keyframe, &dw, &dh, &decoded_bgra) &&
-        dw > 0 && dh > 0) {
-      {
-        std::lock_guard<std::mutex> lock(st->frame_mutex);
-        st->width = dw;
-        st->height = dh;
-        st->bgra.swap(decoded_bgra);
-      }
-      if (!st->paint_pending.exchange(true, std::memory_order_acq_rel)) {
-        PostMessageW(st->hwnd, kMsgNewFrame, 0, 0);
-      }
-    }
-  }
-}
-
-void RunVideoTcpThread(BridgeCanvasState* st, uint16_t port,
-                       std::string chat_id) {
-  SOCKET sock =
-      ConnectLoopbackChannel(port, chat_id + " video\n", 8 * 1024 * 1024);
-  if (sock == INVALID_SOCKET) {
-    if (st->hwnd) PostMessageW(st->hwnd, kMsgStreamClosed, 0, 0);
-    return;
-  }
-
-  uint8_t hdr[14];
-  std::vector<uint8_t> body;
-  while (st->running.load(std::memory_order_acquire)) {
-    if (!RecvExact(sock, hdr, sizeof(hdr))) break;
-    if (hdr[0] != 0x59) break;
-    const uint8_t kind = hdr[1];
-    const uint32_t a = ReadU32LE(hdr + 2);
-    const uint32_t b = ReadU32LE(hdr + 6);
-    const uint32_t len = ReadU32LE(hdr + 10);
-    if (len == 0 || len > 256 * 1024 * 1024) break;
-    body.resize(len);
-    if (!RecvExact(sock, body.data(), len)) break;
-
-    if (kind == 1) {
-      if (a > 0 && b > 0 && len >= static_cast<size_t>(a) * b * 4) {
-        {
-          std::lock_guard<std::mutex> lock(st->frame_mutex);
-          st->width = a;
-          st->height = b;
-          st->bgra.swap(body);
-        }
-        if (!st->paint_pending.exchange(true, std::memory_order_acq_rel)) {
-          PostMessageW(st->hwnd, kMsgNewFrame, 0, 0);
-        }
-      }
-    } else if (kind == 3 || kind == 4) {
-      EncodedVideoUnit unit;
-      unit.codec_kind = kind;
-      unit.hint_w = a;
-      unit.keyframe = (b & 0x80000000u) != 0;
-      unit.hint_h = b & 0x7fffffffu;
-      unit.annex_b.swap(body);
-      {
-        std::lock_guard<std::mutex> lock(st->video_mutex);
-        if (unit.keyframe && st->video_queue.size() > 16) {
-          st->video_queue.clear();
-        }
-        st->video_queue.push_back(std::move(unit));
-      }
-      st->video_cv.notify_one();
-    }
-  }
-
-  closesocket(sock);
-  st->running.store(false, std::memory_order_release);
-  st->audio_cv.notify_all();
-  st->video_cv.notify_all();
-  if (st->hwnd) PostMessageW(st->hwnd, kMsgStreamClosed, 0, 0);
-}
-
 }  // namespace
 
-int RunRtmpBridgeHelper(uint16_t port, const std::string& chat_id,
-                        bool audio_only, bool silent_local) {
-  if (HMODULE u32 = GetModuleHandleW(L"user32.dll")) {
-    using SetDpiFn = BOOL(WINAPI*)(DPI_AWARENESS_CONTEXT);
-    if (auto fn = reinterpret_cast<SetDpiFn>(
-            GetProcAddress(u32, "SetProcessDpiAwarenessContext"))) {
-      fn(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+struct RtmpBridgeManager::Impl {
+  std::atomic<bool> running{true};
+  bool wsa_started = false;
+
+  std::string stream_id;
+  std::string video_track_id;
+  std::string audio_track_id;
+
+  libwebrtc::scoped_refptr<libwebrtc::RTCVideoSource> video_source;
+  libwebrtc::scoped_refptr<libwebrtc::RTCAudioSource> audio_source;
+
+  std::atomic<SOCKET> audio_sock{INVALID_SOCKET};
+  std::atomic<SOCKET> video_sock{INVALID_SOCKET};
+
+  std::mutex video_mutex;
+  std::condition_variable video_cv;
+  std::deque<EncodedVideoUnit> video_queue;
+
+  std::thread audio_thread;
+  std::thread video_net_thread;
+  std::thread video_decode_thread;
+
+  void RunAudioLoop(uint16_t port, std::string chat_id) {
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
+    SOCKET sock =
+        ConnectLoopbackChannel(port, chat_id + " audio\n", 1024 * 1024);
+    if (sock == INVALID_SOCKET) return;
+    audio_sock = sock;
+
+    constexpr size_t kFrameSamples = 480 * 2;  // 10ms @ 48kHz stereo
+    std::vector<int16_t> accum;
+    accum.reserve(kFrameSamples * 8);
+
+    uint8_t hdr[14];
+    std::vector<uint8_t> body;
+    while (running.load(std::memory_order_acquire)) {
+      if (!RecvExact(sock, hdr, sizeof(hdr))) break;
+      if (hdr[0] != 0x59) break;
+      const uint8_t kind = hdr[1];
+      const uint32_t sample_rate = ReadU32LE(hdr + 2);
+      const uint32_t channels = ReadU32LE(hdr + 6);
+      const uint32_t len = ReadU32LE(hdr + 10);
+      if (len == 0 || len > 16 * 1024 * 1024) break;
+      body.resize(len);
+      if (!RecvExact(sock, body.data(), len)) break;
+
+      if (kind != 2 || !audio_source.get()) continue;
+      const size_t n_samples = len / 2;
+      const auto* pcm = reinterpret_cast<const int16_t*>(body.data());
+      if (channels == 1) {
+        for (size_t i = 0; i < n_samples; ++i) {
+          accum.push_back(pcm[i]);
+          accum.push_back(pcm[i]);
+        }
+      } else if (channels == 2 || channels == 0) {
+        accum.insert(accum.end(), pcm, pcm + n_samples);
+      } else {
+        const size_t frames = n_samples / channels;
+        for (size_t i = 0; i < frames; ++i) {
+          accum.push_back(pcm[i * channels]);
+          accum.push_back(pcm[i * channels + 1]);
+        }
+      }
+
+      const int sr = (sample_rate >= 8000 && sample_rate <= 96000)
+                         ? static_cast<int>(sample_rate)
+                         : 48000;
+      const size_t frames_per_10ms = static_cast<size_t>(sr / 100);
+      const size_t samples_per_10ms = frames_per_10ms * 2;
+      size_t consumed = 0;
+      while (accum.size() - consumed >= samples_per_10ms &&
+             running.load(std::memory_order_acquire)) {
+        audio_source->CaptureFrame(accum.data() + consumed, 16, sr, 2,
+                                   frames_per_10ms);
+        consumed += samples_per_10ms;
+      }
+      if (consumed > 0) {
+        accum.erase(accum.begin(),
+                    accum.begin() + static_cast<ptrdiff_t>(consumed));
+      }
+      // 防止极端阻塞时堆积超过 200ms 延迟
+      if (accum.size() > samples_per_10ms * 20) {
+        accum.erase(accum.begin(),
+                    accum.end() - static_cast<ptrdiff_t>(samples_per_10ms * 4));
+      }
+    }
+
+    const SOCKET s = audio_sock.exchange(INVALID_SOCKET);
+    if (s != INVALID_SOCKET) {
+      closesocket(s);
     }
   }
-  WSADATA wsa{};
-  if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) return 1;
 
-  HINSTANCE hinst = GetModuleHandleW(nullptr);
-  constexpr wchar_t kClassName[] = L"YunhugramRtmpCanvas";
+  void RunVideoNetLoop(uint16_t port, std::string chat_id) {
+    SOCKET sock =
+        ConnectLoopbackChannel(port, chat_id + " video\n", 8 * 1024 * 1024);
+    if (sock == INVALID_SOCKET) return;
+    video_sock = sock;
 
-  WNDCLASSEXW wc{};
-  wc.cbSize = sizeof(wc);
-  wc.lpfnWndProc = BridgeWndProc;
-  wc.hInstance = hinst;
-  wc.lpszClassName = kClassName;
-  RegisterClassExW(&wc);
+    uint8_t hdr[14];
+    std::vector<uint8_t> body;
+    while (running.load(std::memory_order_acquire)) {
+      if (!RecvExact(sock, hdr, sizeof(hdr))) break;
+      if (hdr[0] != 0x59) break;
+      const uint8_t kind = hdr[1];
+      const uint32_t a = ReadU32LE(hdr + 2);
+      const uint32_t b = ReadU32LE(hdr + 6);
+      const uint32_t len = ReadU32LE(hdr + 10);
+      if (len == 0 || len > 64 * 1024 * 1024) break;
+      body.resize(len);
+      if (!RecvExact(sock, body.data(), len)) break;
 
-  // 将无边框采集窗置于屏幕内底层（不抢焦点、不在任务栏显示），
-  // 避免 Windows 11 DWM 停止合成完全处于虚拟桌面外的窗口导致远程只有声音没有视频。
-  const int screen_x = GetSystemMetrics(SM_XVIRTUALSCREEN);
-  const int screen_y = GetSystemMetrics(SM_YVIRTUALSCREEN);
-  const int init_w = audio_only ? 64 : 1280;
-  const int init_h = audio_only ? 64 : 720;
-  HWND hwnd = CreateWindowExW(
-      WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT, kClassName,
-      L"Yunhugram RTMP Stream", WS_POPUP | WS_VISIBLE, screen_x, screen_y,
-      init_w, init_h, nullptr, nullptr, hinst, nullptr);
-  if (hwnd) {
-    SetWindowPos(hwnd, HWND_BOTTOM, 0, 0, 0, 0,
-                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-  }
-  if (!hwnd) {
-    WSACleanup();
-    return 1;
-  }
+      if (kind == 3 || kind == 4) {
+        EncodedVideoUnit unit;
+        unit.codec_kind = kind;
+        unit.hint_w = a;
+        unit.keyframe = (b & 0x80000000u) != 0;
+        unit.hint_h = b & 0x7fffffffu;
+        unit.annex_b.swap(body);
+        {
+          std::lock_guard<std::mutex> lk(video_mutex);
+          if (unit.keyframe && video_queue.size() > 24) {
+            video_queue.clear();
+          }
+          video_queue.push_back(std::move(unit));
+        }
+        video_cv.notify_one();
+      }
+    }
 
-  HideFromTaskbar(hwnd);
-
-  BridgeCanvasState state;
-  state.hwnd = hwnd;
-  state.audio_only = audio_only;
-  state.silent_local = silent_local;
-  SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(&state));
-  ShowWindow(hwnd, SW_SHOWNOACTIVATE);
-  UpdateWindow(hwnd);
-
-  const unsigned long long hwnd_val =
-      static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(hwnd));
-  char line[64];
-  const int n = std::snprintf(line, sizeof(line), "HWND=%llu\n", hwnd_val);
-  HANDLE h_out = GetStdHandle(STD_OUTPUT_HANDLE);
-  if (h_out && h_out != INVALID_HANDLE_VALUE && n > 0) {
-    DWORD written = 0;
-    WriteFile(h_out, line, static_cast<DWORD>(n), &written, nullptr);
+    const SOCKET s = video_sock.exchange(INVALID_SOCKET);
+    if (s != INVALID_SOCKET) {
+      closesocket(s);
+    }
+    video_cv.notify_all();
   }
 
-  std::thread audio_render_thread(RunWasapiRenderThread, &state);
-  std::thread audio_net_thread(RunAudioTcpThread, &state, port, chat_id);
-  std::thread video_decode_thread;
-  std::thread video_net_thread;
-  if (!audio_only) {
-    video_decode_thread = std::thread(RunVideoDecodeThread, &state);
-    video_net_thread = std::thread(RunVideoTcpThread, &state, port, chat_id);
-  }
+  void RunVideoDecodeLoop() {
+    rtmp_detail::MfVideoDecoder decoder;
+    rtmp_detail::I420Frame frame;
 
-  MSG msg;
-  while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
-    TranslateMessage(&msg);
-    DispatchMessageW(&msg);
-  }
+    while (running.load(std::memory_order_acquire)) {
+      EncodedVideoUnit unit;
+      {
+        std::unique_lock<std::mutex> lk(video_mutex);
+        video_cv.wait(lk, [&]() {
+          return !running.load(std::memory_order_acquire) ||
+                 !video_queue.empty();
+        });
+        if (!running.load(std::memory_order_acquire)) break;
+        unit = std::move(video_queue.front());
+        video_queue.pop_front();
+      }
 
-  state.running.store(false, std::memory_order_release);
-  state.audio_cv.notify_all();
-  state.video_cv.notify_all();
-  if (video_net_thread.joinable()) video_net_thread.join();
-  if (video_decode_thread.joinable()) video_decode_thread.join();
-  if (audio_net_thread.joinable()) audio_net_thread.join();
-  if (audio_render_thread.joinable()) audio_render_thread.join();
-  WSACleanup();
-  return 0;
-}
+      if (!video_source.get()) continue;
+      if (decoder.Decode(unit.codec_kind, unit.annex_b.data(),
+                         unit.annex_b.size(), unit.hint_w, unit.hint_h,
+                         unit.keyframe, &frame) &&
+          frame.width >= 2 && frame.height >= 2) {
+        const int w = static_cast<int>(frame.width);
+        const int h = static_cast<int>(frame.height);
+        auto rtc_frame = libwebrtc::RTCVideoFrame::Create(
+            w, h, frame.y.data(), w, frame.u.data(), w / 2, frame.v.data(),
+            w / 2);
+        if (rtc_frame.get()) {
+          video_source->OnCapturedFrame(rtc_frame);
+        }
+      }
+    }
+  }
+};
 
 RtmpBridgeManager::~RtmpBridgeManager() { Stop(); }
 
-std::string RtmpBridgeManager::Start(uint16_t port,
-                                     const std::string& chat_id,
-                                     bool audio_only,
-                                     bool silent_local) {
+RtmpDirectStreamInfo RtmpBridgeManager::Start(uint16_t port,
+                                              const std::string& chat_id,
+                                              bool want_video, bool want_audio,
+                                              bool /*silent_local*/) {
   Stop();
-  if (port == 0) return {};
-
-  std::lock_guard<std::mutex> lock(mutex_);
-  wchar_t exe_path[MAX_PATH] = {0};
-  const DWORD len = GetModuleFileNameW(nullptr, exe_path, MAX_PATH);
-  if (len == 0 || len >= MAX_PATH) return {};
-
-  SECURITY_ATTRIBUTES sa{};
-  sa.nLength = sizeof(sa);
-  sa.bInheritHandle = TRUE;
-  HANDLE read_pipe = nullptr;
-  HANDLE write_pipe = nullptr;
-  if (!CreatePipe(&read_pipe, &write_pipe, &sa, 0)) {
-    return {};
-  }
-  SetHandleInformation(read_pipe, HANDLE_FLAG_INHERIT, 0);
-
-  std::wstring wide_chat(chat_id.begin(), chat_id.end());
-  std::wstring cmd = std::wstring(L"\"") + exe_path + L"\" --rtmp-bridge=" +
-                     std::to_wstring(port) + L" --chat=" + wide_chat +
-                     (audio_only ? L" --audio-only" : L"") +
-                     (silent_local ? L" --silent-local" : L" --audible-local");
-  std::vector<wchar_t> cmd_buf(cmd.begin(), cmd.end());
-  cmd_buf.push_back(L'\0');
-
-  STARTUPINFOW si{};
-  si.cb = sizeof(si);
-  si.dwFlags = STARTF_USESTDHANDLES;
-  si.hStdOutput = write_pipe;
-  si.hStdError = write_pipe;
-  si.hStdInput = nullptr;
-
-  PROCESS_INFORMATION pi{};
-  const BOOL ok = CreateProcessW(exe_path, cmd_buf.data(), nullptr, nullptr,
-                                 TRUE, CREATE_NO_WINDOW, nullptr, nullptr, &si,
-                                 &pi);
-  CloseHandle(write_pipe);
-  if (!ok) {
-    CloseHandle(read_pipe);
-    return {};
-  }
-  CloseHandle(pi.hThread);
-
-  HANDLE job = CreateJobObjectW(nullptr, nullptr);
-  if (job) {
-    JOBOBJECT_EXTENDED_LIMIT_INFORMATION jeli{};
-    jeli.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-    SetInformationJobObject(job, JobObjectExtendedLimitInformation, &jeli,
-                            sizeof(jeli));
-    AssignProcessToJobObject(job, pi.hProcess);
+  RtmpDirectStreamInfo info;
+  if (port == 0 || chat_id.empty() || (!want_video && !want_audio)) {
+    return info;
   }
 
-  std::string acc;
-  const ULONGLONG deadline = GetTickCount64() + 3000;
-  while (GetTickCount64() < deadline) {
-    DWORD avail = 0;
-    if (PeekNamedPipe(read_pipe, nullptr, 0, nullptr, &avail, nullptr) &&
-        avail > 0) {
-      char buf[128];
-      DWORD got = 0;
-      if (ReadFile(read_pipe, buf,
-                   static_cast<DWORD>(std::min<DWORD>(avail, sizeof(buf))),
-                   &got, nullptr) &&
-          got > 0) {
-        acc.append(buf, got);
-        const size_t pos = acc.find("HWND=");
-        if (pos != std::string::npos) {
-          const size_t nl = acc.find('\n', pos);
-          if (nl != std::string::npos) {
-            std::string hwnd = acc.substr(pos + 5, nl - (pos + 5));
-            while (!hwnd.empty() &&
-                   (hwnd.back() == '\r' || hwnd.back() == ' ')) {
-              hwnd.pop_back();
-            }
-            CloseHandle(read_pipe);
-            job_ = job;
-            process_ = pi.hProcess;
-            active_hwnd_ = hwnd;
-            return hwnd;
-          }
-        }
+  auto* shared = FlutterWebRTCPluginSharedInstance();
+  auto* accessor = WebRtcBridgeAccessor::From(shared);
+  if (!accessor) return info;
+  auto factory = accessor->factory();
+  if (!factory.get()) return info;
+
+  auto* impl = new Impl();
+  WSADATA wsa{};
+  if (WSAStartup(MAKEWORD(2, 2), &wsa) == 0) {
+    impl->wsa_started = true;
+  }
+
+  const std::string suffix =
+      std::to_string(GetTickCount64()) + "_" + std::to_string(port);
+  impl->stream_id = "rtmp_stream_" + suffix;
+  auto stream = factory->CreateStream(impl->stream_id.c_str());
+  if (!stream.get()) {
+    delete impl;
+    return info;
+  }
+
+  libwebrtc::scoped_refptr<libwebrtc::RTCVideoTrack> v_track;
+  libwebrtc::scoped_refptr<libwebrtc::RTCAudioTrack> a_track;
+
+  if (want_video) {
+    impl->video_track_id = "rtmp_video_" + suffix;
+    impl->video_source =
+        factory->CreateCustomVideoSource("rtmp_video", nullptr);
+    if (impl->video_source.get()) {
+      v_track = factory->CreateVideoTrack(impl->video_source,
+                                          impl->video_track_id.c_str());
+      if (v_track.get()) {
+        stream->AddTrack(v_track);
+      } else {
+        impl->video_track_id.clear();
+        impl->video_source = nullptr;
       }
     } else {
-      if (WaitForSingleObject(pi.hProcess, 25) == WAIT_OBJECT_0) {
-        break;
-      }
+      impl->video_track_id.clear();
     }
   }
 
-  CloseHandle(read_pipe);
-  TerminateProcess(pi.hProcess, 0);
-  CloseHandle(pi.hProcess);
-  if (job) CloseHandle(job);
-  return {};
+  if (want_audio) {
+    impl->audio_track_id = "rtmp_audio_" + suffix;
+    libwebrtc::RTCAudioOptions opts;
+    opts.echo_cancellation = false;
+    opts.auto_gain_control = false;
+    opts.noise_suppression = false;
+    opts.highpass_filter = false;
+    impl->audio_source = factory->CreateAudioSource(
+        "rtmp_audio", libwebrtc::RTCAudioSource::SourceType::kCustom, opts);
+    if (impl->audio_source.get()) {
+      a_track = factory->CreateAudioTrack(impl->audio_source,
+                                          impl->audio_track_id.c_str());
+      if (a_track.get()) {
+        stream->AddTrack(a_track);
+      } else {
+        impl->audio_track_id.clear();
+        impl->audio_source = nullptr;
+      }
+    } else {
+      impl->audio_track_id.clear();
+    }
+  }
+
+  if (impl->video_track_id.empty() && impl->audio_track_id.empty()) {
+    if (impl->wsa_started) WSACleanup();
+    delete impl;
+    return info;
+  }
+
+  accessor->RegisterStreamAndTracks(impl->stream_id, stream,
+                                    impl->video_track_id, v_track,
+                                    impl->video_source, impl->audio_track_id,
+                                    a_track);
+
+  if (!impl->audio_track_id.empty()) {
+    impl->audio_thread =
+        std::thread(&Impl::RunAudioLoop, impl, port, chat_id);
+  }
+  if (!impl->video_track_id.empty()) {
+    impl->video_decode_thread = std::thread(&Impl::RunVideoDecodeLoop, impl);
+    impl->video_net_thread =
+        std::thread(&Impl::RunVideoNetLoop, impl, port, chat_id);
+  }
+
+  {
+    std::lock_guard<std::mutex> lk(mutex_);
+    impl_ = impl;
+  }
+
+  info.ok = true;
+  info.stream_id = impl->stream_id;
+  info.video_track_id = impl->video_track_id;
+  info.audio_track_id = impl->audio_track_id;
+  return info;
 }
 
 void RtmpBridgeManager::Stop() {
-  std::lock_guard<std::mutex> lock(mutex_);
-  if (process_) {
-    TerminateProcess(process_, 0);
-    CloseHandle(process_);
-    process_ = nullptr;
+  Impl* impl = nullptr;
+  {
+    std::lock_guard<std::mutex> lk(mutex_);
+    impl = impl_;
+    impl_ = nullptr;
   }
-  if (job_) {
-    CloseHandle(job_);
-    job_ = nullptr;
+  if (!impl) return;
+
+  impl->running.store(false, std::memory_order_release);
+  if (const SOCKET s = impl->audio_sock.exchange(INVALID_SOCKET);
+      s != INVALID_SOCKET) {
+    shutdown(s, SD_BOTH);
+    closesocket(s);
   }
-  active_hwnd_.clear();
+  if (const SOCKET s = impl->video_sock.exchange(INVALID_SOCKET);
+      s != INVALID_SOCKET) {
+    shutdown(s, SD_BOTH);
+    closesocket(s);
+  }
+  impl->video_cv.notify_all();
+
+  if (impl->audio_thread.joinable()) impl->audio_thread.join();
+  if (impl->video_net_thread.joinable()) impl->video_net_thread.join();
+  if (impl->video_decode_thread.joinable()) impl->video_decode_thread.join();
+
+  if (auto* accessor =
+          WebRtcBridgeAccessor::From(FlutterWebRTCPluginSharedInstance())) {
+    accessor->UnregisterStreamAndTracks(impl->stream_id, impl->video_track_id,
+                                        impl->audio_track_id);
+  }
+
+  impl->video_source = nullptr;
+  impl->audio_source = nullptr;
+  if (impl->wsa_started) {
+    WSACleanup();
+  }
+  delete impl;
 }

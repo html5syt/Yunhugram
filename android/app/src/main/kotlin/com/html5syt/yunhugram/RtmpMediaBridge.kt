@@ -8,10 +8,10 @@ import android.os.Build
 import android.os.Process
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
-import java.lang.reflect.Constructor
-import java.lang.reflect.Method
 import java.io.BufferedInputStream
 import java.io.EOFException
+import java.lang.reflect.Constructor
+import java.lang.reflect.Method
 import java.lang.reflect.Proxy
 import java.net.InetSocketAddress
 import java.net.Socket
@@ -21,17 +21,14 @@ import kotlin.concurrent.thread
 import kotlin.math.roundToInt
 
 /**
- * Android 端内置 RTMP 硬件解码与 WebRTC 直通注入桥接器（不依赖任何外部命令行工具）：
- * - 通过本机回环 TCP 连接 Rust RtmpBridgeHub；
- * - Type 3（Annex-B H.264）经 MediaCodec 硬件解码为 YUV420 并通过 ExternalVideoFrameProcessing
- *   直接替换活跃的 LocalVideoTrack 视频帧；
- * - Type 2（48kHz PCM）经抗混叠重采样直接混入 WebRTC 上行音频通道，本地完全静音无回声。
+ * Android 端内置 RTMP 硬件解码与 WebRTC 原生自定义轨道直通桥接器：
+ * - 不再劫持摄像头轨道，直接通过 PeerConnectionFactory 创建自定义 VideoSource / AudioSource 与 MediaStream；
+ * - Type 3/4（Annex-B H.264 / HEVC）经 MediaCodec 硬件解码为 I420 后直接推入 VideoSource.capturerObserver；
+ * - Type 2（48kHz PCM）经抗混叠重采样注入 WebRTC 上行音频处理管线，本地静音无回声。
  */
 internal object RtmpMediaBridge {
     private const val CHANNEL = "yunhugram/live_native"
     private const val PLUGIN_CLASS = "com.cloudwebrtc.webrtc.FlutterWebRTCPlugin"
-    private const val VIDEO_PROC_IFACE =
-        "com.cloudwebrtc.webrtc.video.LocalVideoTrack\$ExternalVideoFrameProcessing"
     private const val AUDIO_PROC_IFACE =
         "com.cloudwebrtc.webrtc.audio.AudioProcessingAdapter\$ExternalAudioFrameProcessing"
     private const val AUDIO_RATE = 48000
@@ -47,9 +44,6 @@ internal object RtmpMediaBridge {
     private var primed = false
     private var lastSample = 0f
 
-    private val videoLock = Any()
-    private var latestI420: Any? = null
-
     private var i420Allocate: Method? = null
     private var i420GetDataY: Method? = null
     private var i420GetDataU: Method? = null
@@ -57,15 +51,13 @@ internal object RtmpMediaBridge {
     private var i420GetStrideY: Method? = null
     private var i420GetStrideU: Method? = null
     private var i420GetStrideV: Method? = null
-    private var i420Retain: Method? = null
-    private var i420Release: Method? = null
     private var videoFrameCtor: Constructor<*>? = null
-    private var videoFrameGetTs: Method? = null
+    private var videoFrameRelease: Method? = null
     private var webrtcReflectReady = false
 
     @Volatile private var running = false
     @Volatile private var suppressMic = false
-    @Volatile private var audioOnly = false
+    @Volatile private var wantVideo = true
     @Volatile private var targetSampleRate = AUDIO_RATE
 
     private var audioSocket: Socket? = null
@@ -76,8 +68,14 @@ internal object RtmpMediaBridge {
     private var decoderMime = ""
     private var decoderW = 0
     private var decoderH = 0
-    private var registeredVideoTrack: Any? = null
-    private var registeredVideoProc: Any? = null
+
+    private var activeStreamId = ""
+    private var activeVideoTrackId = ""
+    private var activeAudioTrackId = ""
+    private var activeVideoSource: Any? = null
+    private var activeAudioSource: Any? = null
+    private var capturerObserver: Any? = null
+    private var onFrameCapturedMethod: Method? = null
     private var registeredAudioProc: Any? = null
 
     fun register(engine: FlutterEngine) {
@@ -87,11 +85,11 @@ internal object RtmpMediaBridge {
                     "startRtmpBridge" -> {
                         val port = call.argument<Int>("port") ?: 0
                         val chatId = call.argument<String>("chatId") ?: ""
-                        val onlyAudio = call.argument<Boolean>("audioOnly") ?: false
-                        val trackId = call.argument<String>("videoTrackId") ?: ""
+                        val audioOnlyArg = call.argument<Boolean>("audioOnly") ?: false
+                        val wv = call.argument<Boolean>("wantVideo") ?: !audioOnlyArg
+                        val wa = call.argument<Boolean>("wantAudio") ?: true
                         val muteMic = call.argument<Boolean>("suppressMic") ?: false
-                        val ok = start(port, chatId, onlyAudio, trackId, muteMic)
-                        result.success(if (ok) "android-rtmp-bridge" else "")
+                        result.success(start(port, chatId, wv, wa, muteMic))
                     }
                     "setRtmpSuppressMic" -> {
                         suppressMic = call.argument<Boolean>("suppress") ?: false
@@ -109,13 +107,15 @@ internal object RtmpMediaBridge {
     fun start(
         port: Int,
         chatId: String,
-        onlyAudio: Boolean,
-        videoTrackId: String,
+        enableVideo: Boolean,
+        enableAudio: Boolean,
         initialSuppressMic: Boolean,
-    ): Boolean {
-        if (port <= 0 || chatId.isEmpty()) return false
+    ): Map<String, String> {
+        if (port <= 0 || chatId.isEmpty() || (!enableVideo && !enableAudio)) {
+            return emptyMap()
+        }
         stop()
-        audioOnly = onlyAudio
+        wantVideo = enableVideo
         suppressMic = initialSuppressMic
         running = true
 
@@ -127,18 +127,22 @@ internal object RtmpMediaBridge {
             lastSample = 0f
         }
 
-        if (!onlyAudio && videoTrackId.isNotEmpty()) {
-            attachVideoProcessor(videoTrackId)
+        val info = createDirectWebRtcStream(port, enableVideo, enableAudio)
+        if (info.isEmpty()) {
+            running = false
+            return emptyMap()
         }
-        attachAudioProcessor()
 
-        audioNetThread = thread(start = true, name = "YunhugramRtmpAudio") {
-            try {
-                Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
-            } catch (_: Exception) {}
-            runAudioTcpLoop(port, chatId)
+        if (enableAudio) {
+            attachAudioProcessor()
+            audioNetThread = thread(start = true, name = "YunhugramRtmpAudio") {
+                try {
+                    Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
+                } catch (_: Exception) {}
+                runAudioTcpLoop(port, chatId)
+            }
         }
-        if (!onlyAudio) {
+        if (enableVideo && capturerObserver != null) {
             videoNetThread = thread(start = true, name = "YunhugramRtmpVideo") {
                 try {
                     Process.setThreadPriority(Process.THREAD_PRIORITY_DISPLAY)
@@ -146,7 +150,7 @@ internal object RtmpMediaBridge {
                 runVideoTcpLoop(port, chatId)
             }
         }
-        return true
+        return info
     }
 
     fun stop() {
@@ -165,19 +169,180 @@ internal object RtmpMediaBridge {
         videoNetThread = null
 
         releaseDecoder()
-        detachVideoProcessor()
         detachAudioProcessor()
+        releaseDirectWebRtcStream()
 
-        synchronized(videoLock) {
-            releaseI420(latestI420)
-            latestI420 = null
-        }
         synchronized(audioLock) {
             readPos = 0
             writePos = 0
             ringCount = 0
             primed = false
             lastSample = 0f
+        }
+    }
+
+    private fun createDirectWebRtcStream(
+        port: Int,
+        enableVideo: Boolean,
+        enableAudio: Boolean,
+    ): Map<String, String> {
+        return try {
+            val plugin = getSharedPlugin() ?: return emptyMap()
+            val handler = findFieldValue(plugin, "methodCallHandler") ?: return emptyMap()
+            val factory = plugin.javaClass.getMethod("getPeerConnectionFactory").invoke(plugin)
+                ?: return emptyMap()
+            val suffix = "${System.currentTimeMillis()}_$port"
+            val streamId = "rtmp_stream_$suffix"
+            val stream = factory.javaClass
+                .getMethod("createLocalMediaStream", String::class.java)
+                .invoke(factory, streamId) ?: return emptyMap()
+
+            var vTrackId = ""
+            var aTrackId = ""
+
+            if (enableVideo) {
+                val videoSource = factory.javaClass
+                    .getMethod("createVideoSource", Boolean::class.javaPrimitiveType)
+                    .invoke(factory, false)
+                if (videoSource != null) {
+                    val observer = videoSource.javaClass.getMethod("getCapturerObserver").invoke(videoSource)
+                    if (observer != null) {
+                        val startedMethod = observer.javaClass.getMethod(
+                            "onCapturerStarted",
+                            Boolean::class.javaPrimitiveType,
+                        )
+                        startedMethod.invoke(observer, true)
+                        val frameCls = Class.forName("org.webrtc.VideoFrame")
+                        onFrameCapturedMethod = observer.javaClass.getMethod("onFrameCaptured", frameCls)
+                        capturerObserver = observer
+                        activeVideoSource = videoSource
+
+                        vTrackId = "rtmp_video_$suffix"
+                        val videoSourceCls = Class.forName("org.webrtc.VideoSource")
+                        val videoTrack = factory.javaClass
+                            .getMethod("createVideoTrack", String::class.java, videoSourceCls)
+                            .invoke(factory, vTrackId, videoSource)
+                        if (videoTrack != null) {
+                            videoTrack.javaClass
+                                .getMethod("setEnabled", Boolean::class.javaPrimitiveType)
+                                .invoke(videoTrack, true)
+                            val videoTrackCls = Class.forName("org.webrtc.VideoTrack")
+                            stream.javaClass.getMethod("addTrack", videoTrackCls).invoke(stream, videoTrack)
+
+                            val localVideoTrackCls = Class.forName("com.cloudwebrtc.webrtc.video.LocalVideoTrack")
+                            val localVideoTrack = localVideoTrackCls
+                                .getConstructor(videoTrackCls)
+                                .newInstance(videoTrack)
+                            val localTrackCls = Class.forName("com.cloudwebrtc.webrtc.LocalTrack")
+                            handler.javaClass
+                                .getMethod("putLocalTrack", String::class.java, localTrackCls)
+                                .invoke(handler, vTrackId, localVideoTrack)
+                        } else {
+                            vTrackId = ""
+                        }
+                    }
+                }
+            }
+
+            if (enableAudio) {
+                val mcCls = Class.forName("org.webrtc.MediaConstraints")
+                val mc = mcCls.getDeclaredConstructor().newInstance()
+                val audioSource = factory.javaClass
+                    .getMethod("createAudioSource", mcCls)
+                    .invoke(factory, mc)
+                if (audioSource != null) {
+                    activeAudioSource = audioSource
+                    aTrackId = "rtmp_audio_$suffix"
+                    val audioSourceCls = Class.forName("org.webrtc.AudioSource")
+                    val audioTrack = factory.javaClass
+                        .getMethod("createAudioTrack", String::class.java, audioSourceCls)
+                        .invoke(factory, aTrackId, audioSource)
+                    if (audioTrack != null) {
+                        audioTrack.javaClass
+                            .getMethod("setEnabled", Boolean::class.javaPrimitiveType)
+                            .invoke(audioTrack, true)
+                        val audioTrackCls = Class.forName("org.webrtc.AudioTrack")
+                        stream.javaClass.getMethod("addTrack", audioTrackCls).invoke(stream, audioTrack)
+
+                        val localAudioTrackCls = Class.forName("com.cloudwebrtc.webrtc.audio.LocalAudioTrack")
+                        val localAudioTrack = localAudioTrackCls
+                            .getConstructor(audioTrackCls)
+                            .newInstance(audioTrack)
+                        val localTrackCls = Class.forName("com.cloudwebrtc.webrtc.LocalTrack")
+                        handler.javaClass
+                            .getMethod("putLocalTrack", String::class.java, localTrackCls)
+                            .invoke(handler, aTrackId, localAudioTrack)
+                    } else {
+                        aTrackId = ""
+                    }
+                }
+            }
+
+            if (vTrackId.isEmpty() && aTrackId.isEmpty()) {
+                return emptyMap()
+            }
+
+            val mediaStreamCls = Class.forName("org.webrtc.MediaStream")
+            handler.javaClass
+                .getMethod("putLocalStream", String::class.java, mediaStreamCls)
+                .invoke(handler, streamId, stream)
+
+            activeStreamId = streamId
+            activeVideoTrackId = vTrackId
+            activeAudioTrackId = aTrackId
+            mapOf(
+                "streamId" to streamId,
+                "videoTrackId" to vTrackId,
+                "audioTrackId" to aTrackId,
+            )
+        } catch (_: Throwable) {
+            releaseDirectWebRtcStream()
+            emptyMap()
+        }
+    }
+
+    private fun releaseDirectWebRtcStream() {
+        val observer = capturerObserver
+        capturerObserver = null
+        onFrameCapturedMethod = null
+        if (observer != null) {
+            try {
+                observer.javaClass.getMethod("onCapturerStopped").invoke(observer)
+            } catch (_: Throwable) {}
+        }
+
+        val streamId = activeStreamId
+        val vId = activeVideoTrackId
+        val aId = activeAudioTrackId
+        activeStreamId = ""
+        activeVideoTrackId = ""
+        activeAudioTrackId = ""
+
+        try {
+            val plugin = getSharedPlugin()
+            val handler = if (plugin != null) findFieldValue(plugin, "methodCallHandler") else null
+            if (handler != null) {
+                val streams = findFieldValue(handler, "localStreams") as? MutableMap<*, *>
+                if (streamId.isNotEmpty()) streams?.remove(streamId)
+                val tracks = findFieldValue(handler, "localTracks") as? MutableMap<*, *>
+                if (tracks != null) {
+                    synchronized(tracks) {
+                        if (vId.isNotEmpty()) tracks.remove(vId)
+                        if (aId.isNotEmpty()) tracks.remove(aId)
+                    }
+                }
+            }
+        } catch (_: Throwable) {}
+
+        val vs = activeVideoSource
+        activeVideoSource = null
+        if (vs != null) {
+            try { vs.javaClass.getMethod("dispose").invoke(vs) } catch (_: Throwable) {}
+        }
+        val aSrc = activeAudioSource
+        activeAudioSource = null
+        if (aSrc != null) {
+            try { aSrc.javaClass.getMethod("dispose").invoke(aSrc) } catch (_: Throwable) {}
         }
     }
 
@@ -189,7 +354,8 @@ internal object RtmpMediaBridge {
             s.receiveBufferSize = 1024 * 1024
             s.connect(InetSocketAddress("127.0.0.1", port), 3000)
             s.getOutputStream().apply {
-                write("$chatId audio\n".toByteArray(Charsets.UTF_8))
+                write("$chatId audio
+".toByteArray(Charsets.UTF_8))
                 flush()
             }
             val input = BufferedInputStream(s.getInputStream(), 32768)
@@ -220,7 +386,8 @@ internal object RtmpMediaBridge {
             s.receiveBufferSize = 4 * 1024 * 1024
             s.connect(InetSocketAddress("127.0.0.1", port), 3000)
             s.getOutputStream().apply {
-                write("$chatId video\n".toByteArray(Charsets.UTF_8))
+                write("$chatId video
+".toByteArray(Charsets.UTF_8))
                 flush()
             }
             val input = BufferedInputStream(s.getInputStream(), 65536)
@@ -236,7 +403,7 @@ internal object RtmpMediaBridge {
                 if (len <= 0 || len > 32 * 1024 * 1024) break
                 if (body.size < len) body = ByteArray(len)
                 readExact(input, body, len)
-                if ((kind == 3 || kind == 4) && !audioOnly) {
+                if ((kind == 3 || kind == 4) && wantVideo) {
                     val hintW = a
                     val keyframe = (b and Int.MIN_VALUE) != 0
                     val hintH = b and 0x7fffffff
@@ -295,18 +462,16 @@ internal object RtmpMediaBridge {
     }
 
     private fun releaseDecoder() {
-        val codec = decoder
+        val c = decoder
         decoder = null
         decoderMime = ""
         decoderW = 0
         decoderH = 0
-        if (codec != null) {
-            try { codec.stop() } catch (_: Throwable) {}
-            try { codec.release() } catch (_: Throwable) {}
+        if (c != null) {
+            try { c.stop() } catch (_: Throwable) {}
+            try { c.release() } catch (_: Throwable) {}
         }
     }
-
-    private var ptsUs = 0L
 
     private fun decodeVideoFrame(
         mime: String,
@@ -318,44 +483,57 @@ internal object RtmpMediaBridge {
     ) {
         val codec = ensureDecoder(mime, hintW, hintH) ?: return
         try {
-            val inIdx = codec.dequeueInputBuffer(8000)
+            val inIdx = codec.dequeueInputBuffer(10_000)
             if (inIdx >= 0) {
                 val buf = codec.getInputBuffer(inIdx)
                 if (buf != null) {
                     buf.clear()
-                    val toPut = minOf(len, buf.remaining())
-                    buf.put(data, 0, toPut)
+                    val copyLen = minOf(len, buf.remaining())
+                    buf.put(data, 0, copyLen)
                     val flags = if (keyframe) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0
-                    codec.queueInputBuffer(inIdx, 0, toPut, ptsUs, flags)
-                    ptsUs += 16667L
+                    codec.queueInputBuffer(inIdx, 0, copyLen, System.nanoTime() / 1000L, flags)
                 }
             }
             val info = MediaCodec.BufferInfo()
-            for (i in 0 until 4) {
-                val outIdx = codec.dequeueOutputBuffer(info, 2000)
+            while (running) {
+                val outIdx = codec.dequeueOutputBuffer(info, 0)
                 if (outIdx >= 0) {
                     try {
                         val image = codec.getOutputImage(outIdx)
                         if (image != null) {
-                            val i420 = imageToJavaI420(image)
-                            image.close()
-                            if (i420 != null) {
-                                synchronized(videoLock) {
-                                    releaseI420(latestI420)
-                                    latestI420 = i420
+                            try {
+                                val i420 = imageToJavaI420(image)
+                                if (i420 != null) {
+                                    pushVideoFrame(i420)
                                 }
+                            } finally {
+                                image.close()
                             }
                         }
                     } finally {
                         codec.releaseOutputBuffer(outIdx, false)
                     }
-                } else if (outIdx == MediaCodec.INFO_TRY_AGAIN_LATER) {
+                } else {
                     break
                 }
             }
         } catch (_: Throwable) {
             releaseDecoder()
         }
+    }
+
+    private fun pushVideoFrame(i420: Any) {
+        val observer = capturerObserver ?: return
+        val method = onFrameCapturedMethod ?: return
+        val ctor = videoFrameCtor ?: return
+        try {
+            val frame = ctor.newInstance(i420, 0, System.nanoTime())
+            try {
+                method.invoke(observer, frame)
+            } finally {
+                videoFrameRelease?.invoke(frame)
+            }
+        } catch (_: Throwable) {}
     }
 
     private fun ensureWebRtcReflect(): Boolean {
@@ -365,37 +543,36 @@ internal object RtmpMediaBridge {
             val i420Cls = Class.forName("org.webrtc.JavaI420Buffer")
             val frameCls = Class.forName("org.webrtc.VideoFrame")
             val bufCls = Class.forName("org.webrtc.VideoFrame\$Buffer")
-            i420Allocate = i420Cls.getMethod("allocate", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)
+            i420Allocate = i420Cls.getMethod(
+                "allocate",
+                Int::class.javaPrimitiveType,
+                Int::class.javaPrimitiveType,
+            )
             i420GetDataY = i420Cls.getMethod("getDataY")
             i420GetDataU = i420Cls.getMethod("getDataU")
             i420GetDataV = i420Cls.getMethod("getDataV")
             i420GetStrideY = i420Cls.getMethod("getStrideY")
             i420GetStrideU = i420Cls.getMethod("getStrideU")
             i420GetStrideV = i420Cls.getMethod("getStrideV")
-            i420Retain = i420Cls.getMethod("retain")
-            i420Release = i420Cls.getMethod("release")
-            videoFrameCtor = frameCls.getConstructor(bufCls, Int::class.javaPrimitiveType, Long::class.javaPrimitiveType)
-            videoFrameGetTs = frameCls.getMethod("getTimestampNs")
+            videoFrameCtor = frameCls.getConstructor(
+                bufCls,
+                Int::class.javaPrimitiveType,
+                Long::class.javaPrimitiveType,
+            )
+            videoFrameRelease = frameCls.getMethod("release")
             true
         } catch (_: Throwable) {
             false
         }
     }
 
-    private fun releaseI420(buf: Any?) {
-        if (buf == null) return
-        try {
-            i420Release?.invoke(buf)
-        } catch (_: Throwable) {}
-    }
-
     private fun imageToJavaI420(image: Image): Any? {
         if (!ensureWebRtcReflect()) return null
         val planes = image.planes
         if (planes.size < 3) return null
-        val w = image.width
-        val h = image.height
-        if (w <= 0 || h <= 0) return null
+        val w = image.width and 1.inv()
+        val h = image.height and 1.inv()
+        if (w < 2 || h < 2) return null
         val out = i420Allocate?.invoke(null, w, h) ?: return null
         val dataY = i420GetDataY?.invoke(out) as? ByteBuffer ?: return null
         val dataU = i420GetDataU?.invoke(out) as? ByteBuffer ?: return null
@@ -404,8 +581,8 @@ internal object RtmpMediaBridge {
         val strideU = (i420GetStrideU?.invoke(out) as? Number)?.toInt() ?: return null
         val strideV = (i420GetStrideV?.invoke(out) as? Number)?.toInt() ?: return null
         copyPlane(planes[0], w, h, dataY, strideY)
-        val cw = (w + 1) / 2
-        val ch = (h + 1) / 2
+        val cw = w / 2
+        val ch = h / 2
         copyPlane(planes[1], cw, ch, dataU, strideU)
         copyPlane(planes[2], cw, ch, dataV, strideV)
         return out
@@ -446,85 +623,29 @@ internal object RtmpMediaBridge {
         }
     }
 
-    private fun attachVideoProcessor(trackId: String) {
-        try {
-            val track = findLocalVideoTrack(trackId) ?: return
-            val iface = Class.forName(VIDEO_PROC_IFACE)
-            val proxy = Proxy.newProxyInstance(iface.classLoader, arrayOf(iface)) { _, method, args ->
-                if (method.name == "onFrame") {
-                    val orig = args?.getOrNull(0)
-                    val buf = synchronized(videoLock) {
-                        latestI420?.also {
-                            try { i420Retain?.invoke(it) } catch (_: Throwable) {}
-                        }
-                    }
-                    if (buf != null && orig != null && ensureWebRtcReflect()) {
-                        val ts = (videoFrameGetTs?.invoke(orig) as? Number)?.toLong() ?: 0L
-                        videoFrameCtor?.newInstance(buf, 0, ts) ?: orig
-                    } else {
-                        orig
-                    }
-                } else {
-                    null
-                }
-            }
-            val add = track.javaClass.getMethod("addProcessor", iface)
-            add.invoke(track, proxy)
-            registeredVideoTrack = track
-            registeredVideoProc = proxy
-        } catch (_: Throwable) {}
-    }
-
-    private fun detachVideoProcessor() {
-        val track = registeredVideoTrack
-        val proc = registeredVideoProc
-        registeredVideoTrack = null
-        registeredVideoProc = null
-        if (track != null && proc != null) {
-            try {
-                val iface = Class.forName(VIDEO_PROC_IFACE)
-                track.javaClass.getMethod("removeProcessor", iface).invoke(track, proc)
-            } catch (_: Throwable) {}
-        }
-    }
-
-    private fun findLocalVideoTrack(trackId: String): Any? {
-        val plugin = getSharedPlugin() ?: return null
-        val handler = findFieldValue(plugin, "methodCallHandler") ?: return null
-        val localTracks = findFieldValue(handler, "localTracks") as? Map<*, *> ?: return null
-        val direct = localTracks[trackId]
-        if (direct != null && direct.javaClass.simpleName == "LocalVideoTrack") return direct
-        for (v in localTracks.values) {
-            if (v != null && v.javaClass.simpleName == "LocalVideoTrack") return v
-        }
-        return null
-    }
-
-    private fun pushAudioPcm(raw: ByteArray, len: Int, channels: Int) {
-        val samples = len / 2
-        val frames = if (channels == 2) samples / 2 else samples
+    private fun pushAudioPcm(bytes: ByteArray, len: Int, channels: Int) {
+        val frames = len / (2 * channels)
         if (frames <= 0) return
+        val bb = ByteBuffer.wrap(bytes, 0, len).order(ByteOrder.LITTLE_ENDIAN)
         synchronized(audioLock) {
             for (i in 0 until frames) {
-                val mono = if (channels == 2) {
-                    val off = i * 4
-                    val l = (raw[off].toInt() and 0xff) or (raw[off + 1].toInt() shl 8)
-                    val r = (raw[off + 2].toInt() and 0xff) or (raw[off + 3].toInt() shl 8)
-                    ((l + r) / 2).toShort()
+                val sample = if (channels == 1) {
+                    bb.short
                 } else {
-                    val off = i * 2
-                    ((raw[off].toInt() and 0xff) or (raw[off + 1].toInt() shl 8)).toShort()
+                    val l = bb.short.toInt()
+                    val r = bb.short.toInt()
+                    ((l + r) shr 1).toShort()
                 }
-                audioRing[writePos] = mono
-                writePos = (writePos + 1) % RING_CAPACITY
-                if (ringCount < RING_CAPACITY) {
-                    ringCount++
-                } else {
+                if (ringCount == RING_CAPACITY) {
                     readPos = (readPos + 1) % RING_CAPACITY
+                    ringCount--
                 }
+                audioRing[writePos] = sample
+                writePos = (writePos + 1) % RING_CAPACITY
+                ringCount++
             }
             if (ringCount > MAX_BUFFERED_SAMPLES) {
-                val drop = ringCount - PREBUFFER_SAMPLES * 2
+                val drop = ringCount - PREBUFFER_SAMPLES
                 readPos = (readPos + drop) % RING_CAPACITY
                 ringCount -= drop
             }
@@ -535,56 +656,35 @@ internal object RtmpMediaBridge {
     }
 
     private fun handleAudioProcess(numBands: Int, numFrames: Int, buffer: ByteBuffer) {
-        if (!running || numFrames <= 0) return
-        val capacity = buffer.capacity()
-        if (capacity < numFrames * 2) return
-        val bands = numBands.coerceAtLeast(1)
-        val isFloat = capacity >= numFrames * 4
-        val elemBytes = if (isFloat) 4 else 2
-        val totalElems = capacity / elemBytes
-        val baseCount = minOf(numFrames, totalElems)
-        val frameRate = when (numFrames) {
-            80 -> 8000
-            160 -> 16000
-            320 -> 32000
-            480 -> 48000
-            else -> if (numFrames >= 80) numFrames * 100 else targetSampleRate
-        }
-        val rtmpMono = readResampledMono(baseCount, frameRate)
+        if (!running || numBands <= 0 || numFrames <= 0) return
+        val totalSamples = numBands * numFrames
+        val byteLen = totalSamples * 2
+        if (buffer.capacity() < byteLen) return
+        val rtmpPcm = popResampledAudio(numFrames, targetSampleRate)
+        val view = buffer.duplicate().order(ByteOrder.LITTLE_ENDIAN)
         val muteMic = suppressMic
-
-        buffer.order(ByteOrder.nativeOrder())
-        if (isFloat) {
-            for (i in 0 until baseCount) {
-                val byteOffset = i * 4
-                val mic = if (muteMic) 0f else buffer.getFloat(byteOffset)
-                val mixed = (mic + rtmpMono[i].toFloat()).coerceIn(-32768f, 32767f)
-                buffer.putFloat(byteOffset, mixed)
-            }
-            if (muteMic && bands > 1) {
-                val extraEnd = minOf(bands * numFrames, totalElems)
-                for (i in baseCount until extraEnd) buffer.putFloat(i * 4, 0f)
-            }
-        } else {
-            for (i in 0 until baseCount) {
-                val byteOffset = i * 2
-                val mic = if (muteMic) 0 else buffer.getShort(byteOffset).toInt()
-                val mixed = (mic + rtmpMono[i].toInt())
-                    .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
-                buffer.putShort(byteOffset, mixed.toShort())
-            }
-            if (muteMic && bands > 1) {
-                val extraEnd = minOf(bands * numFrames, totalElems)
-                for (i in baseCount until extraEnd) buffer.putShort(i * 2, 0)
+        for (i in 0 until numFrames) {
+            val offset = i * 2
+            val mic = if (muteMic) 0 else view.getShort(offset).toInt()
+            val mixed = (mic + rtmpPcm[i].toInt())
+                .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+                .toShort()
+            view.putShort(offset, mixed)
+        }
+        if (muteMic && numBands > 1) {
+            for (b in 1 until numBands) {
+                val base = b * numFrames * 2
+                for (i in 0 until numFrames) {
+                    view.putShort(base + i * 2, 0)
+                }
             }
         }
     }
 
-    private fun readResampledMono(outFrames: Int, targetRate: Int): ShortArray {
+    private fun popResampledAudio(outFrames: Int, outRate: Int): ShortArray {
         val out = ShortArray(outFrames)
-        if (outFrames <= 0) return out
-        val safeRate = if (targetRate in 8000..96000) targetRate else AUDIO_RATE
-        val srcFrames = ((outFrames.toLong() * AUDIO_RATE) / safeRate).toInt().coerceAtLeast(1)
+        val safeRate = if (outRate >= 8000) outRate else AUDIO_RATE
+        val srcFrames = maxOf(1, ((outFrames.toLong() * AUDIO_RATE) / safeRate).toInt())
         val src = ShortArray(srcFrames)
         var available = 0
         synchronized(audioLock) {
@@ -623,7 +723,9 @@ internal object RtmpMediaBridge {
                 var sum = 0
                 val base = i * factor
                 for (k in 0 until factor) sum += src[base + k].toInt()
-                out[i] = (sum / factor).coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+                out[i] = (sum / factor)
+                    .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+                    .toShort()
             }
             lastSample = out[outFrames - 1].toFloat()
             return out

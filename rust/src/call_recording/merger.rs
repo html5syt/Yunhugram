@@ -1,10 +1,5 @@
-//! 通话分轨录制的事后合并与重渲染引擎。
-//! 支持：
-//! 1. 单轨重渲染模式：读取统一时间码的操作记录文件与头像，按指定分辨率（720p/1080p/1440p）
-//!    重绘整个视频通话窗口画面并混音，输出为 MP4 / MKV / MPEG-TS；
-//! 2. 多轨保留模式：保留全部独立音视频轨，其中 MPEG-TS 按时间轴动态增删 PMT 活跃轨道，
-//!    MKV / MP4 对无画面时段填充对应用户占位帧、对无声时段填充静音以严格对齐时间码；
-//! 3. 绝不删除任何原始录制文件与操作记录文件。
+//! 通话分轨录制的事后合并与重渲染引擎（流式低内存、支持数小时超长录制、暂停与恢复、安全取消）。
+//! 绝不删除或改动任何原始录制文件与操作记录文件。
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
@@ -14,14 +9,14 @@ use std::{
 
 use super::{
     manifest::{MergeRequest, RecordedTrackMeta, RecordingManifest, load_manifest},
+    merge_job::MergeControl,
     mux_mkv::{MkvBlock, MkvTrackDef, MkvWriter},
     mux_mp4::MultiTrackMp4Writer,
     mux_ts::{
         DynamicMpegTsWriter, TS_STREAM_H264, TS_STREAM_LPCM, TS_STREAM_MJPEG, TsElementaryStream,
     },
     raw_tracks::{
-        CODEC_H264, RawVideoTrackReader, align_single_audio_track, mix_audio_tracks_aligned,
-        read_wav_as_48k_stereo,
+        CODEC_H264, RawVideoTrackReader, StreamingWavTrackReader, mix_streaming_audio_window,
     },
     stage_renderer::{
         DecodedImage, RoomTimelineState, decode_jpeg_to_rgba, encode_rgba_to_jpeg,
@@ -31,6 +26,7 @@ use super::{
 
 const AUDIO_SR: u32 = 48_000;
 const AUDIO_CH: u16 = 2;
+pub const ERR_CANCELLED: &str = "__MERGE_CANCELLED__";
 
 /// 读取并返回 `session.yhrec.json` 的概览信息，供界面展示。
 pub fn inspect_manifest(manifest_path: &str) -> Result<Value, String> {
@@ -71,8 +67,15 @@ pub fn inspect_manifest(manifest_path: &str) -> Result<Value, String> {
     }))
 }
 
-/// 按合并参数执行离线合成或分轨封装，全过程不改动、不删除任何原始录制文件。
 pub fn merge_recording(req: &MergeRequest) -> Result<Value, String> {
+    merge_recording_with_control(req, None)
+}
+
+/// 按合并参数执行离线流式合成或分轨封装，全过程支持暂停/继续/取消，绝不删除原始录制文件。
+pub fn merge_recording_with_control(
+    req: &MergeRequest,
+    control: Option<&MergeControl>,
+) -> Result<Value, String> {
     let manifest_path = Path::new(req.manifest_path.trim());
     let manifest = load_manifest(manifest_path)?;
     let base_dir = manifest_path
@@ -82,9 +85,17 @@ pub fn merge_recording(req: &MergeRequest) -> Result<Value, String> {
     let fmt = req.normalized_format();
     let fps = req.fps.clamp(12, 30);
     let duration_ms = resolve_duration_ms(&manifest);
+    let total_frames = ((duration_ms.saturating_mul(fps as u64)) / 1000).max(1);
     let output_path = resolve_output_path(req, base_dir, &manifest, fmt)?;
     if let Some(parent) = output_path.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("无法创建输出目录：{e}"))?;
+    }
+    if let Some(ctrl) = control {
+        ctrl.set_output_and_totals(
+            output_path.to_string_lossy().to_string(),
+            duration_ms,
+            total_frames,
+        );
     }
 
     let avatars = load_avatars_map(base_dir, &manifest);
@@ -101,7 +112,7 @@ pub fn merge_recording(req: &MergeRequest) -> Result<Value, String> {
         .cloned()
         .collect();
 
-    if req.single_track {
+    let res = if req.single_track {
         let (w, h) = req.target_dimensions(manifest.landscape);
         merge_single_track(
             base_dir,
@@ -115,21 +126,26 @@ pub fn merge_recording(req: &MergeRequest) -> Result<Value, String> {
             h,
             fps,
             duration_ms,
-        )?;
-        Ok(json!({
-            "outputPath": output_path.to_string_lossy(),
-            "format": fmt,
-            "singleTrack": true,
-            "width": w,
-            "height": h,
-            "fps": fps,
-            "durationMs": duration_ms,
-            "videoTrackCount": 1,
-            "audioTrackCount": if audio_metas.is_empty() { 0 } else { 1 },
-            "rawPreserved": true,
-        }))
+            total_frames,
+            control,
+        )
+        .map(|has_audio| {
+            json!({
+                "outputPath": output_path.to_string_lossy(),
+                "format": fmt,
+                "singleTrack": true,
+                "width": w,
+                "height": h,
+                "fps": fps,
+                "durationMs": duration_ms,
+                "totalFrames": total_frames,
+                "videoTrackCount": 1,
+                "audioTrackCount": if has_audio { 1 } else { 0 },
+                "rawPreserved": true,
+            })
+        })
     } else {
-        let (v_count, a_count) = merge_multi_track(
+        merge_multi_track(
             base_dir,
             &manifest,
             &video_metas,
@@ -139,20 +155,48 @@ pub fn merge_recording(req: &MergeRequest) -> Result<Value, String> {
             fmt,
             fps,
             duration_ms,
-        )?;
-        Ok(json!({
-            "outputPath": output_path.to_string_lossy(),
-            "format": fmt,
-            "singleTrack": false,
-            "width": 0,
-            "height": 0,
-            "fps": fps,
-            "durationMs": duration_ms,
-            "videoTrackCount": v_count,
-            "audioTrackCount": a_count,
-            "rawPreserved": true,
-        }))
+            total_frames,
+            control,
+        )
+        .map(|(v_count, a_count)| {
+            json!({
+                "outputPath": output_path.to_string_lossy(),
+                "format": fmt,
+                "singleTrack": false,
+                "width": 0,
+                "height": 0,
+                "fps": fps,
+                "durationMs": duration_ms,
+                "totalFrames": total_frames,
+                "videoTrackCount": v_count,
+                "audioTrackCount": a_count,
+                "rawPreserved": true,
+            })
+        })
+    };
+
+    if res.is_err() {
+        // 仅清理未完成的导出目标文件，绝不触碰任何原始录制文件与操作记录。
+        let _ = fs::remove_file(&output_path);
     }
+    res
+}
+
+fn check_ctrl(
+    control: Option<&MergeControl>,
+    frame: u64,
+    total_frames: u64,
+    current_ms: u64,
+    total_ms: u64,
+) -> Result<(), String> {
+    if let Some(ctrl) = control
+        && ctrl
+            .checkpoint(frame, total_frames, current_ms, total_ms)
+            .is_err()
+    {
+        return Err(ERR_CANCELLED.to_owned());
+    }
+    Ok(())
 }
 
 fn resolve_duration_ms(manifest: &RecordingManifest) -> u64 {
@@ -189,33 +233,20 @@ fn resolve_output_path(
     Ok(parent.join(format!("{stem}_{mode_tag}.{fmt}")))
 }
 
-fn load_audio_segments(
+fn open_streaming_audios(
     base_dir: &Path,
     audio_metas: &[RecordedTrackMeta],
-) -> Vec<(RecordedTrackMeta, Vec<i16>)> {
+) -> Vec<(RecordedTrackMeta, StreamingWavTrackReader)> {
     let mut out = Vec::new();
     for meta in audio_metas {
         let p = base_dir.join(&meta.file);
-        if let Ok(pcm) = read_wav_as_48k_stereo(&p)
-            && !pcm.is_empty()
+        if let Ok(r) = StreamingWavTrackReader::open(&p, meta.start_ms)
+            && r.total_src_frames > 0
         {
-            out.push((meta.clone(), pcm));
+            out.push((meta.clone(), r));
         }
     }
     out
-}
-
-fn pcm_slice_for_window(pcm: &[i16], start_ms: u64, end_ms: u64) -> &[i16] {
-    let ch = AUDIO_CH as usize;
-    let s_frame = ((start_ms * AUDIO_SR as u64) / 1000) as usize;
-    let e_frame = ((end_ms * AUDIO_SR as u64) / 1000) as usize;
-    let s_idx = (s_frame * ch).min(pcm.len());
-    let e_idx = (e_frame * ch).min(pcm.len());
-    if e_idx <= s_idx {
-        &[]
-    } else {
-        &pcm[s_idx..e_idx]
-    }
 }
 
 fn pcm_to_le_bytes(pcm: &[i16]) -> Vec<u8> {
@@ -239,7 +270,9 @@ fn merge_single_track(
     height: u32,
     fps: u32,
     duration_ms: u64,
-) -> Result<(), String> {
+    total_frames: u64,
+    control: Option<&MergeControl>,
+) -> Result<bool, String> {
     let mut readers: HashMap<String, RawVideoTrackReader> = HashMap::new();
     for meta in video_metas {
         let p = base_dir.join(&meta.file);
@@ -248,19 +281,12 @@ fn merge_single_track(
         }
     }
 
-    let audio_loaded = load_audio_segments(base_dir, audio_metas);
-    let mixed_audio: Vec<i16> = if audio_loaded.is_empty() {
-        Vec::new()
-    } else {
-        let segs: Vec<(u64, Vec<i16>)> = audio_loaded
-            .iter()
-            .map(|(m, pcm)| (m.start_ms, pcm.clone()))
+    let mut audio_readers: Vec<StreamingWavTrackReader> =
+        open_streaming_audios(base_dir, audio_metas)
+            .into_iter()
+            .map(|(_, r)| r)
             .collect();
-        mix_audio_tracks_aligned(duration_ms, &segs)
-    };
-    let has_audio = !mixed_audio.is_empty();
-
-    let total_frames = ((duration_ms * fps as u64) / 1000).max(1);
+    let has_audio = !audio_readers.is_empty();
     let mut decode_cache: HashMap<String, (u64, DecodedImage)> = HashMap::new();
 
     match fmt {
@@ -287,8 +313,9 @@ fn merge_single_track(
             }
             let mut writer = MkvWriter::create(output_path, duration_ms, &defs)?;
             for idx in 0..total_frames {
-                let t_ms = idx * 1000 / fps as u64;
-                let next_ms = (idx + 1) * 1000 / fps as u64;
+                let t_ms = idx.saturating_mul(1000) / fps as u64;
+                let next_ms = (idx + 1).saturating_mul(1000) / fps as u64;
+                check_ctrl(control, idx, total_frames, t_ms, duration_ms)?;
                 let jpeg = render_single_stage_jpeg(
                     manifest,
                     &mut readers,
@@ -305,18 +332,19 @@ fn merge_single_track(
                     data: jpeg,
                 })?;
                 if has_audio {
-                    let slice = pcm_slice_for_window(&mixed_audio, t_ms, next_ms);
+                    let slice = mix_streaming_audio_window(&mut audio_readers, t_ms, next_ms);
                     if !slice.is_empty() {
                         writer.push_block(&MkvBlock {
                             track_number: 2,
                             pts_ms: t_ms,
                             keyframe: true,
-                            data: pcm_to_le_bytes(slice),
+                            data: pcm_to_le_bytes(&slice),
                         })?;
                     }
                 }
             }
-            writer.finalize()
+            writer.finalize()?;
+            Ok(has_audio)
         }
         "ts" => {
             let mut writer = DynamicMpegTsWriter::create(output_path)?;
@@ -336,8 +364,9 @@ fn merge_single_track(
             }
             writer.set_active_streams(streams)?;
             for idx in 0..total_frames {
-                let t_ms = idx * 1000 / fps as u64;
-                let next_ms = (idx + 1) * 1000 / fps as u64;
+                let t_ms = idx.saturating_mul(1000) / fps as u64;
+                let next_ms = (idx + 1).saturating_mul(1000) / fps as u64;
+                check_ctrl(control, idx, total_frames, t_ms, duration_ms)?;
                 let jpeg = render_single_stage_jpeg(
                     manifest,
                     &mut readers,
@@ -349,13 +378,14 @@ fn merge_single_track(
                 )?;
                 writer.push_pes(0x0101, 0xe0, t_ms, &jpeg)?;
                 if has_audio {
-                    let slice = pcm_slice_for_window(&mixed_audio, t_ms, next_ms);
+                    let slice = mix_streaming_audio_window(&mut audio_readers, t_ms, next_ms);
                     if !slice.is_empty() {
-                        writer.push_pes(0x0201, 0xbd, t_ms, &pcm_to_le_bytes(slice))?;
+                        writer.push_pes(0x0201, 0xbd, t_ms, &pcm_to_le_bytes(&slice))?;
                     }
                 }
             }
-            writer.finalize()
+            writer.finalize()?;
+            Ok(has_audio)
         }
         _ => {
             let mut writer = MultiTrackMp4Writer::create(output_path)?;
@@ -366,8 +396,9 @@ fn merge_single_track(
                 None
             };
             for idx in 0..total_frames {
-                let t_ms = idx * 1000 / fps as u64;
-                let next_ms = (idx + 1) * 1000 / fps as u64;
+                let t_ms = idx.saturating_mul(1000) / fps as u64;
+                let next_ms = (idx + 1).saturating_mul(1000) / fps as u64;
+                check_ctrl(control, idx, total_frames, t_ms, duration_ms)?;
                 let jpeg = render_single_stage_jpeg(
                     manifest,
                     &mut readers,
@@ -379,13 +410,14 @@ fn merge_single_track(
                 )?;
                 writer.push_video_jpeg(v_idx, &jpeg)?;
                 if let Some(ai) = a_idx {
-                    let slice = pcm_slice_for_window(&mixed_audio, t_ms, next_ms);
+                    let slice = mix_streaming_audio_window(&mut audio_readers, t_ms, next_ms);
                     if !slice.is_empty() {
-                        writer.push_audio_pcm(ai, slice)?;
+                        writer.push_audio_pcm(ai, &slice)?;
                     }
                 }
             }
-            writer.finalize()
+            writer.finalize()?;
+            Ok(has_audio)
         }
     }
 }
@@ -440,6 +472,8 @@ fn merge_multi_track(
     fmt: &str,
     fps: u32,
     duration_ms: u64,
+    total_frames: u64,
+    control: Option<&MergeControl>,
 ) -> Result<(usize, usize), String> {
     let mut video_tracks: Vec<(RecordedTrackMeta, RawVideoTrackReader)> = Vec::new();
     for meta in video_metas {
@@ -450,30 +484,20 @@ fn merge_multi_track(
             video_tracks.push((meta.clone(), r));
         }
     }
-    let audio_tracks = load_audio_segments(base_dir, audio_metas);
+    let mut audio_tracks = open_streaming_audios(base_dir, audio_metas);
     if video_tracks.is_empty() && audio_tracks.is_empty() {
         return Err("未找到任何可用的音视频原始轨道文件".to_owned());
     }
 
-    let total_frames = ((duration_ms * fps as u64) / 1000).max(1);
     let v_count = video_tracks.len();
     let a_count = audio_tracks.len();
 
     if fmt == "ts" {
         let mut writer = DynamicMpegTsWriter::create(output_path)?;
-        let aligned_audios: Vec<(RecordedTrackMeta, Vec<i16>)> = audio_tracks
-            .iter()
-            .map(|(m, pcm)| {
-                (
-                    m.clone(),
-                    align_single_audio_track(duration_ms, m.start_ms, pcm),
-                )
-            })
-            .collect();
-
         for idx in 0..total_frames {
-            let t_ms = idx * 1000 / fps as u64;
-            let next_ms = (idx + 1) * 1000 / fps as u64;
+            let t_ms = idx.saturating_mul(1000) / fps as u64;
+            let next_ms = (idx + 1).saturating_mul(1000) / fps as u64;
+            check_ctrl(control, idx, total_frames, t_ms, duration_ms)?;
 
             let mut active_streams = Vec::new();
             let mut active_video_indices = Vec::new();
@@ -496,7 +520,7 @@ fn merge_multi_track(
                     active_video_indices.push(i);
                 }
             }
-            for (j, (meta, _)) in aligned_audios.iter().enumerate() {
+            for (j, (meta, _)) in audio_tracks.iter().enumerate() {
                 let end_ms = meta.end_ms.max(meta.start_ms + 1);
                 if t_ms >= meta.start_ms && t_ms <= end_ms {
                     active_streams.push(TsElementaryStream {
@@ -518,10 +542,10 @@ fn merge_multi_track(
                 }
             }
             for j in active_audio_indices {
-                let (_, aligned) = &aligned_audios[j];
-                let slice = pcm_slice_for_window(aligned, t_ms, next_ms);
+                let (_, reader) = &mut audio_tracks[j];
+                let slice = reader.read_48k_stereo_window(t_ms, next_ms);
                 if !slice.is_empty() {
-                    writer.push_pes(0x0201 + j as u16, 0xbd, t_ms, &pcm_to_le_bytes(slice))?;
+                    writer.push_pes(0x0201 + j as u16, 0xbd, t_ms, &pcm_to_le_bytes(&slice))?;
                 }
             }
         }
@@ -529,7 +553,6 @@ fn merge_multi_track(
         return Ok((v_count, a_count));
     }
 
-    // MKV 与 MP4 多轨模式：每个轨道完整覆盖总时长，无画面部分用占位图填充，无声部分填静音
     let mut placeholders: Vec<Vec<u8>> = Vec::with_capacity(video_tracks.len());
     let mut track_dims: Vec<(u32, u32)> = Vec::with_capacity(video_tracks.len());
     for (meta, reader) in &video_tracks {
@@ -547,16 +570,6 @@ fn merge_multi_track(
         track_dims.push((w, h));
     }
 
-    let aligned_audios: Vec<(RecordedTrackMeta, Vec<i16>)> = audio_tracks
-        .iter()
-        .map(|(m, pcm)| {
-            (
-                m.clone(),
-                align_single_audio_track(duration_ms, m.start_ms, pcm),
-            )
-        })
-        .collect();
-
     if fmt == "mkv" {
         let mut defs = Vec::new();
         for (i, (meta, _)) in video_tracks.iter().enumerate() {
@@ -571,7 +584,7 @@ fn merge_multi_track(
                 channels: 0,
             });
         }
-        for (j, (meta, _)) in aligned_audios.iter().enumerate() {
+        for (j, (meta, _)) in audio_tracks.iter().enumerate() {
             defs.push(MkvTrackDef {
                 number: (video_tracks.len() + j + 1) as u64,
                 name: format_track_label(manifest, meta),
@@ -584,8 +597,9 @@ fn merge_multi_track(
         }
         let mut writer = MkvWriter::create(output_path, duration_ms, &defs)?;
         for idx in 0..total_frames {
-            let t_ms = idx * 1000 / fps as u64;
-            let next_ms = (idx + 1) * 1000 / fps as u64;
+            let t_ms = idx.saturating_mul(1000) / fps as u64;
+            let next_ms = (idx + 1).saturating_mul(1000) / fps as u64;
+            check_ctrl(control, idx, total_frames, t_ms, duration_ms)?;
             for (i, (meta, reader)) in video_tracks.iter_mut().enumerate() {
                 let end_ms = meta.end_ms.max(meta.start_ms + 1);
                 let data = if t_ms >= meta.start_ms && t_ms <= end_ms {
@@ -604,14 +618,14 @@ fn merge_multi_track(
                     data,
                 })?;
             }
-            for (j, (_, aligned)) in aligned_audios.iter().enumerate() {
-                let slice = pcm_slice_for_window(aligned, t_ms, next_ms);
+            for (j, (_, reader)) in audio_tracks.iter_mut().enumerate() {
+                let slice = reader.read_48k_stereo_window(t_ms, next_ms);
                 if !slice.is_empty() {
                     writer.push_block(&MkvBlock {
                         track_number: (video_tracks.len() + j + 1) as u64,
                         pts_ms: t_ms,
                         keyframe: true,
-                        data: pcm_to_le_bytes(slice),
+                        data: pcm_to_le_bytes(&slice),
                     })?;
                 }
             }
@@ -627,8 +641,8 @@ fn merge_multi_track(
         let (w, h) = track_dims[i];
         v_indices.push(writer.add_video_track(format_track_label(manifest, meta), w, h, fps));
     }
-    let mut a_indices = Vec::with_capacity(aligned_audios.len());
-    for (meta, _) in &aligned_audios {
+    let mut a_indices = Vec::with_capacity(audio_tracks.len());
+    for (meta, _) in &audio_tracks {
         a_indices.push(writer.add_audio_track(
             format_track_label(manifest, meta),
             AUDIO_SR,
@@ -636,8 +650,9 @@ fn merge_multi_track(
         ));
     }
     for idx in 0..total_frames {
-        let t_ms = idx * 1000 / fps as u64;
-        let next_ms = (idx + 1) * 1000 / fps as u64;
+        let t_ms = idx.saturating_mul(1000) / fps as u64;
+        let next_ms = (idx + 1).saturating_mul(1000) / fps as u64;
+        check_ctrl(control, idx, total_frames, t_ms, duration_ms)?;
         for (i, (meta, reader)) in video_tracks.iter_mut().enumerate() {
             let end_ms = meta.end_ms.max(meta.start_ms + 1);
             let frame_bytes = if t_ms >= meta.start_ms && t_ms <= end_ms {
@@ -651,10 +666,10 @@ fn merge_multi_track(
             };
             writer.push_video_jpeg(v_indices[i], &frame_bytes)?;
         }
-        for (j, (_, aligned)) in aligned_audios.iter().enumerate() {
-            let slice = pcm_slice_for_window(aligned, t_ms, next_ms);
+        for (j, (_, reader)) in audio_tracks.iter_mut().enumerate() {
+            let slice = reader.read_48k_stereo_window(t_ms, next_ms);
             if !slice.is_empty() {
-                writer.push_audio_pcm(a_indices[j], slice)?;
+                writer.push_audio_pcm(a_indices[j], &slice)?;
             }
         }
     }

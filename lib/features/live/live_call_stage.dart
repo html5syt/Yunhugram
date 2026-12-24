@@ -6,11 +6,13 @@ import 'package:livekit_client/livekit_client.dart' as lk;
 import '../../l10n/strings.dart';
 import '../../ui/avatar.dart';
 import '../../ui/button.dart';
-import '../../ui/controls/media_zoom.dart';
+import 'dart:math' as math;
 import '../../ui/theme/theme.dart';
 import 'live_controller.dart';
 import 'live_icons.dart';
 import 'live_models.dart';
+
+export 'live_fullscreen_view.dart';
 
 /// 渲染视频通话主画面区：支持单路/多路视频网格、点击固定或切换焦点画面、RTMP 真实外部画面渲染及优先级互斥提示条。
 class LiveVideoStageView extends StatelessWidget {
@@ -554,6 +556,7 @@ class LiveParticipantListCard extends StatelessWidget {
     this.pinnedVideoParticipantId,
     this.onTapParticipant,
     this.mobile = false,
+    this.embedded = false,
     super.key,
   });
 
@@ -567,6 +570,7 @@ class LiveParticipantListCard extends StatelessWidget {
   final String? pinnedVideoParticipantId;
   final ValueChanged<LiveParticipant>? onTapParticipant;
   final bool mobile;
+  final bool embedded;
 
   @override
   Widget build(BuildContext context) => ClipRRect(
@@ -575,6 +579,7 @@ class LiveParticipantListCard extends StatelessWidget {
       color: cardColor,
       child: ListView.separated(
         shrinkWrap: true,
+        physics: embedded ? const NeverScrollableScrollPhysics() : null,
         padding: const EdgeInsets.symmetric(vertical: 6),
         itemCount: participants.length + 1,
         separatorBuilder: (_, _) => const Padding(
@@ -839,131 +844,187 @@ class _InvitePersonPainter extends CustomPainter {
 }
 
 /// 特定用户画面的全屏展示视图：支持像图片一样自由缩放与拖拽，左下角始终保留用户标识与信号质量，右下角提供退出全屏按钮。
-class LiveFullscreenVideoView extends StatelessWidget {
-  const LiveFullscreenVideoView({
-    required this.participant,
-    required this.controller,
-    required this.strings,
-    required this.accent,
-    required this.onExitFullscreen,
-    super.key,
-  });
+/// 对照 Telegram Android `GroupCallActivity` / `GroupCallGridCell` 构建移动端视频区 Sliver：
+/// - 存在 2 路及以上视频且未固定焦点时，以可滚动宫格视图（竖屏 2 列、横屏 3 列，单格近似方形）展示；
+/// - 点击某一路视频固定为焦点时，顶部展示大图、下方展示其余视频缩略横条；
+/// - 单路视频或等待 RTMP 流时展示自适应比例主画面，彻底消除固定 220px 挤压问题。
+List<Widget> buildMobileLiveStageSlivers({
+  required BuildContext context,
+  required LiveCallController controller,
+  required Strings strings,
+  required Color darkSurface,
+  required Color accent,
+  required ValueChanged<LiveParticipant> onFullscreenParticipant,
+}) {
+  final videos = controller.videoParticipants;
+  final pinnedId = controller.pinnedVideoParticipantId;
+  final rtmpWaiting = controller.rtmpStreamReadyMuted;
+  final noticeKey = controller.priorityNotice;
 
-  final LiveParticipant participant;
-  final LiveCallController controller;
-  final Strings strings;
-  final Color accent;
-  final VoidCallback onExitFullscreen;
-
-  @override
-  Widget build(BuildContext context) {
-    final isLocalRtmp = participant.isSelf && controller.rtmpHasVideoInput;
-    final Widget surface;
-    if (isLocalRtmp && participant.videoTrack == null) {
-      final room = controller.currentRtmpRoom;
-      surface = _RtmpVideoSurface(
-        bytes: controller.rtmpPreviewBytes,
-        room: room,
-        title: strings('liveRtmpCameraActive'),
-        subtitle: room != null
-            ? '${room.width}x${room.height}  ${room.videoFrames} 帧'
-            : '',
-        accent: accent,
-      );
-    } else if (participant.videoTrack != null) {
-      surface = lk.VideoTrackRenderer(
-        participant.videoTrack!,
-        fit: lk.VideoViewFit.contain,
-      );
-    } else {
-      surface = const SizedBox.shrink();
+  LiveParticipant? pinned;
+  if (pinnedId != null && pinnedId.isNotEmpty) {
+    for (final p in videos) {
+      if (p.id == pinnedId) {
+        pinned = p;
+        break;
+      }
     }
+  }
 
-    return ColoredBox(
-      color: const Color(0xff000000),
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          TgMediaZoom(
-            child: SizedBox.expand(child: surface),
-          ),
-          // 左下角保留用户标识 + 信号质量（与小窗左下角圆圈样式一致）
-          Positioned(
-            left: 18,
-            bottom: 18,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: const Color(0xb3000000),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 11,
-                  vertical: 6,
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    LiveVectorIcon(
-                      participant.screenOn
-                          ? LiveVectorIconKind.screenShare
-                          : LiveVectorIconKind.videoCamera,
-                      size: 14,
-                      color: const Color(0xffffffff),
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      participant.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Tg.text(
-                        13.5,
-                        color: const Color(0xffffffff),
-                        weight: FontWeight.w600,
-                      ),
-                    ),
-                    if (participant.signalQuality != LiveSignalQuality.unknown) ...[
-                      const SizedBox(width: 7),
-                      LiveSignalQualityIcon(
-                        quality: participant.signalQuality,
-                        size: 14,
-                      ),
-                    ],
-                  ],
-                ),
-              ),
+  final size = MediaQuery.sizeOf(context);
+  final landscape = size.width >= size.height;
+  final slivers = <Widget>[];
+
+  if (noticeKey != null) {
+    slivers.add(
+      SliverPadding(
+        padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
+        sliver: SliverToBoxAdapter(
+          child: Center(
+            child: _StatusBannerPill(
+              text: strings(noticeKey),
+              color: const Color(0xcc111722),
             ),
           ),
-          // 右下角退出全屏按钮
-          Positioned(
-            right: 18,
-            bottom: 18,
-            child: SizedBox.square(
-              dimension: 40,
-              child: TgButton(
-                key: const ValueKey('live_exit_fullscreen'),
-                label: strings('liveExitFullscreen'),
-                radius: 20,
-                padding: EdgeInsets.zero,
-                onPressed: onExitFullscreen,
-                child: const DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: Color(0xb3000000),
-                    shape: BoxShape.circle,
-                  ),
-                  child: Center(
-                    child: LiveVectorIcon(
-                      LiveVectorIconKind.exitFullscreen,
-                      size: 20,
-                      color: Color(0xffffffff),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }
+
+  if (videos.length >= 2 && pinned == null) {
+    final cols = landscape ? 3 : 2;
+    slivers.add(
+      SliverPadding(
+        padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+        sliver: SliverGrid(
+          key: const ValueKey('live_mobile_video_grid'),
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: cols,
+            mainAxisSpacing: 8,
+            crossAxisSpacing: 8,
+            childAspectRatio: landscape ? 1.12 : 0.96,
+          ),
+          delegate: SliverChildBuilderDelegate(
+            (_, idx) {
+              final item = videos[idx];
+              return ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: ColoredBox(
+                  color: darkSurface,
+                  child: _VideoParticipantTile(
+                    participant: item,
+                    controller: controller,
+                    strings: strings,
+                    accent: accent,
+                    pinned: false,
+                    showPinBadge: false,
+                    mini: false,
+                    onTap: () => controller.togglePinVideo(item.id),
+                    onFullscreen: () => onFullscreenParticipant(item),
+                  ),
+                ),
+              );
+            },
+            childCount: videos.length,
+          ),
+        ),
+      ),
+    );
+    return slivers;
+  }
+
+  if (videos.length >= 2 && pinned != null) {
+    final others = videos.where((p) => p.id != pinned!.id).toList();
+    final stageH = math.min(size.height * 0.42, math.max(220.0, size.width * 0.68));
+    slivers.add(
+      SliverPadding(
+        padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+        sliver: SliverToBoxAdapter(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(14),
+                child: ColoredBox(
+                  color: darkSurface,
+                  child: SizedBox(
+                    height: stageH,
+                    width: double.infinity,
+                    child: _VideoParticipantTile(
+                      participant: pinned,
+                      controller: controller,
+                      strings: strings,
+                      accent: accent,
+                      pinned: true,
+                      showPinBadge: true,
+                      onTap: () => controller.togglePinVideo(pinned!.id),
+                      onFullscreen: () => onFullscreenParticipant(pinned!),
+                    ),
+                  ),
+                ),
+              ),
+              if (others.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                SizedBox(
+                  height: 98,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    itemCount: others.length,
+                    separatorBuilder: (_, _) => const SizedBox(width: 8),
+                    itemBuilder: (_, idx) {
+                      final item = others[idx];
+                      return SizedBox(
+                        width: 112,
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(10),
+                          child: ColoredBox(
+                            color: darkSurface,
+                            child: _VideoParticipantTile(
+                              participant: item,
+                              controller: controller,
+                              strings: strings,
+                              accent: accent,
+                              pinned: false,
+                              showPinBadge: false,
+                              mini: true,
+                              onTap: () => controller.togglePinVideo(item.id),
+                              onFullscreen: () => onFullscreenParticipant(item),
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+    return slivers;
+  }
+
+  if (videos.length == 1 || rtmpWaiting) {
+    final stageH = math.min(280.0, math.max(200.0, size.width * 0.60));
+    slivers.add(
+      SliverPadding(
+        padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+        sliver: SliverToBoxAdapter(
+          child: SizedBox(
+            height: stageH,
+            child: LiveVideoStageView(
+              controller: controller,
+              strings: strings,
+              darkSurface: darkSurface,
+              accent: accent,
+              compact: true,
+              onFullscreenParticipant: onFullscreenParticipant,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+  return slivers;
 }

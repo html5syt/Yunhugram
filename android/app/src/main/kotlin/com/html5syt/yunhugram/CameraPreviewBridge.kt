@@ -4,6 +4,10 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.provider.MediaStore
+import androidx.core.content.FileProvider
 import android.content.pm.PackageManager
 import android.graphics.ImageFormat
 import android.graphics.SurfaceTexture
@@ -30,6 +34,8 @@ import kotlin.math.abs
 class CameraPreviewBridge(private val activity: Activity) {
     companion object {
         private const val REQ_CAMERA = 9108
+        private const val REQ_SYS_PHOTO = 9109
+        private const val REQ_SYS_VIDEO = 9110
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -50,6 +56,9 @@ class CameraPreviewBridge(private val activity: Activity) {
     private var pendingPermResult: MethodChannel.Result? = null
     private var pendingPermDeviceIndex: Int = 0
     private var pendingCaptureResult: MethodChannel.Result? = null
+    private var pendingSystemCameraResult: MethodChannel.Result? = null
+    private var pendingSystemCameraFile: File? = null
+    private var pendingSystemCameraVideo: Boolean = false
 
     fun register(engine: FlutterEngine) {
         textureRegistry = engine.renderer
@@ -61,6 +70,10 @@ class CameraPreviewBridge(private val activity: Activity) {
                         startWithPermission(deviceIndex, result)
                     }
                     "capturePhoto" -> capturePhoto(result)
+                    "openSystemCamera" -> {
+                        val mode = call.argument<String>("mode") ?: "photo"
+                        openSystemCamera(mode == "video", result)
+                    }
                     "stop" -> {
                         stop()
                         result.success(null)
@@ -367,6 +380,80 @@ class CameraPreviewBridge(private val activity: Activity) {
             val ratio = longSide.toDouble() / shortSide.coerceAtLeast(1).toDouble()
             abs(longSide - targetLong) + abs(ratio - 4.0 / 3.0) * 200.0
         } ?: Size(640, 480)
+    }
+
+    private fun openSystemCamera(isVideo: Boolean, result: MethodChannel.Result) {
+        stop()
+        pendingSystemCameraResult?.let { prev ->
+            pendingSystemCameraResult = null
+            prev.success(null)
+        }
+        try {
+            val dir = File(activity.cacheDir, "camera_captures")
+            if (!dir.exists()) dir.mkdirs()
+            val ext = if (isVideo) "mp4" else "jpg"
+            val outFile = File(dir, "sys_${System.currentTimeMillis()}.$ext")
+            val uri = FileProvider.getUriForFile(
+                activity,
+                "${activity.packageName}.fileprovider",
+                outFile,
+            )
+            val action = if (isVideo) {
+                MediaStore.ACTION_VIDEO_CAPTURE
+            } else {
+                MediaStore.ACTION_IMAGE_CAPTURE
+            }
+            val intent = Intent(action).apply {
+                putExtra(MediaStore.EXTRA_OUTPUT, uri)
+                addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            pendingSystemCameraResult = result
+            pendingSystemCameraFile = outFile
+            pendingSystemCameraVideo = isVideo
+            activity.startActivityForResult(intent, if (isVideo) REQ_SYS_VIDEO else REQ_SYS_PHOTO)
+        } catch (_: Throwable) {
+            pendingSystemCameraResult = null
+            pendingSystemCameraFile = null
+            result.success(null)
+        }
+    }
+
+    fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?): Boolean {
+        if (requestCode != REQ_SYS_PHOTO && requestCode != REQ_SYS_VIDEO) return false
+        val pending = pendingSystemCameraResult
+        val target = pendingSystemCameraFile
+        val isVideo = pendingSystemCameraVideo || requestCode == REQ_SYS_VIDEO
+        pendingSystemCameraResult = null
+        pendingSystemCameraFile = null
+        pendingSystemCameraVideo = false
+        if (pending == null) return true
+        if (resultCode != Activity.RESULT_OK) {
+            try { target?.delete() } catch (_: Throwable) {}
+            pending.success(null)
+            return true
+        }
+        var finalPath: String? = null
+        if (target != null && target.exists() && target.length() > 0L) {
+            finalPath = target.absolutePath
+        } else {
+            val uri: Uri? = data?.data
+            if (uri != null && target != null) {
+                try {
+                    activity.contentResolver.openInputStream(uri)?.use { inp ->
+                        FileOutputStream(target).use { out -> inp.copyTo(out) }
+                    }
+                    if (target.exists() && target.length() > 0L) {
+                        finalPath = target.absolutePath
+                    }
+                } catch (_: Throwable) {}
+            }
+        }
+        if (finalPath != null) {
+            pending.success(mapOf("path" to finalPath, "isVideo" to isVideo))
+        } else {
+            pending.success(null)
+        }
+        return true
     }
 
     fun stop() {

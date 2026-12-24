@@ -89,6 +89,28 @@ impl Network {
             .map(|b| b.to_vec())
             .map_err(|_| CoreError::new("network", "响应读取失败，请重试"))
     }
+    /// 使用核心 HTTP 客户端下载远端字节（自动复用系统代理与 TLS 配置，用于录制头像缓存等）。
+    pub async fn download_bytes(&self, url: &str) -> Result<Vec<u8>> {
+        let resp = self
+            .client
+            .get(url)
+            .header("User-Agent", "Mozilla/5.0 Yunhugram")
+            .send()
+            .await
+            .map_err(|e| CoreError::new("network", format!("下载资源失败：{e}")))?;
+        if !resp.status().is_success() {
+            return Err(CoreError::new(
+                "network",
+                format!("下载资源失败：HTTP {}", resp.status().as_u16()),
+            ));
+        }
+        let bytes = resp
+            .bytes()
+            .await
+            .map_err(|e| CoreError::new("network", format!("读取资源内容失败：{e}")))?;
+        Ok(bytes.to_vec())
+    }
+
     pub async fn json(&self, path: &str, token: &str, body: Value) -> Result<Value> {
         self.json_with_method(path, token, Method::POST, body).await
     }

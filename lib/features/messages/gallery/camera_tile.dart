@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/widgets.dart';
 
 import '../../../l10n/strings.dart';
+import '../../../ui/controls/menu.dart';
 import '../../../ui/progress.dart';
 import '../../../ui/theme/theme.dart';
 import '../../profile/windows_camera.dart';
@@ -18,11 +19,13 @@ class AttachCameraTile extends StatefulWidget {
     required this.strings,
     required this.onPhotoCaptured,
     required this.onFallbackPick,
+    this.onMediaCaptured,
     super.key,
   });
 
   final Strings strings;
   final ValueChanged<String> onPhotoCaptured;
+  final void Function(String path, {required bool isVideo})? onMediaCaptured;
   final VoidCallback onFallbackPick;
 
   @override
@@ -116,6 +119,58 @@ class _AttachCameraTileState extends State<AttachCameraTile> {
     super.dispose();
   }
 
+  Future<void> _handleLongPress() async {
+    if (_capturing) return;
+    if (!MobileCameraService.isSupported) {
+      widget.onFallbackPick();
+      return;
+    }
+    String? mode;
+    if (Platform.isIOS) {
+      mode = 'both';
+    } else {
+      mode = await showTgMenu(
+        context,
+        [
+          TgMenuItem(
+            'photo',
+            widget.strings('cameraSystemTakePhoto'),
+            'msg_camera',
+          ),
+          TgMenuItem(
+            'video',
+            widget.strings('cameraSystemRecordVideo'),
+            'msg_video',
+          ),
+        ],
+        label: widget.strings('attachTakePhoto'),
+      );
+    }
+    if (!mounted || mode == null) return;
+    setState(() {
+      _capturing = true;
+      _preview = null;
+    });
+    await _stopNative();
+    try {
+      final res = await MobileCameraService.openSystemCamera(mode: mode);
+      if (!mounted) return;
+      if (res != null && res.path.isNotEmpty) {
+        if (widget.onMediaCaptured != null) {
+          widget.onMediaCaptured!(res.path, isVideo: res.isVideo);
+        } else if (!res.isVideo) {
+          widget.onPhotoCaptured(res.path);
+        }
+        return;
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _capturing = false);
+        unawaited(_startPreview());
+      }
+    }
+  }
+
   Future<void> _handleTap() async {
     if (_capturing) return;
     if (_preview == null && _supportsLivePreview) {
@@ -150,6 +205,7 @@ class _AttachCameraTileState extends State<AttachCameraTile> {
       label: widget.strings('attachTakePhoto'),
       child: GestureDetector(
         onTap: _handleTap,
+        onLongPress: _handleLongPress,
         child: ClipRRect(
           borderRadius: const BorderRadius.only(topLeft: Radius.circular(14)),
           child: Stack(

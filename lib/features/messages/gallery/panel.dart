@@ -15,6 +15,7 @@ import 'chrome.dart';
 import 'files_tab.dart';
 import 'local_media_source.dart';
 import 'preview.dart';
+import 'swipe_select.dart';
 import 'tile.dart';
 
 typedef GalleryResult = ({
@@ -90,6 +91,15 @@ class _AttachSheetState extends State<_AttachSheet> {
   AttachSheetTab _tab = AttachSheetTab.gallery;
   double _heightFactor = 0.68;
   String? _error;
+
+  // 滑动批量多选状态（触屏长按滑动 & 桌面鼠标拖曳）
+  final _slotKeys = <int, GlobalKey>{};
+  bool _swipeDragging = false;
+  bool _swipeSuppressTap = false;
+  int _swipeAnchor = -1;
+  bool _swipeSelectMode = true;
+  Map<String, AssetEntity> _swipeBaseAssets = const {};
+  Map<String, LocalMediaEntry> _swipeBaseLocal = const {};
 
   int get _selectedCount =>
       _usePhotoManager ? _chosenAssets.length : _chosenLocal.length;
@@ -396,12 +406,24 @@ class _AttachSheetState extends State<_AttachSheet> {
         caption: _caption.text.trim(),
       ));
 
-  void _sendCapturedPhoto(String path) => Navigator.pop<GalleryResult>(context, (
-    items: [(kind: ChatAttachmentKind.image, path: path, duration: null)],
-    browseFiles: false,
-    browseKind: null,
-    caption: _caption.text.trim(),
-  ));
+  void _sendCapturedPhoto(String path) =>
+      _sendCapturedMedia(path, isVideo: false);
+
+  void _sendCapturedMedia(String path, {required bool isVideo}) =>
+      Navigator.pop<GalleryResult>(context, (
+        items: [
+          (
+            kind: isVideo
+                ? ChatAttachmentKind.video
+                : ChatAttachmentKind.image,
+            path: path,
+            duration: null,
+          ),
+        ],
+        browseFiles: false,
+        browseKind: null,
+        caption: _caption.text.trim(),
+      ));
 
   void _onDragHandleUpdate(DragUpdateDetails details, double screenHeight) {
     if (screenHeight <= 0) return;
@@ -450,6 +472,97 @@ class _AttachSheetState extends State<_AttachSheet> {
     setState(() => _albumPickerOpen = !_albumPickerOpen);
   }
 
+  GlobalKey _keyForSlot(int index) =>
+      _slotKeys.putIfAbsent(index, () => GlobalKey());
+
+  int? _hitTestSlotIndex(Offset globalPos) {
+    for (final entry in _slotKeys.entries) {
+      final ro = entry.value.currentContext?.findRenderObject();
+      if (ro is! RenderBox || !ro.attached || !ro.hasSize) continue;
+      final topLeft = ro.localToGlobal(Offset.zero);
+      final rect = topLeft & ro.size;
+      if (rect.contains(globalPos)) return entry.key;
+    }
+    return null;
+  }
+
+  void _startSwipeAssets(List<AssetEntity> list, int anchor) {
+    if (anchor < 0 || anchor >= list.length || _exporting) return;
+    final target = list[anchor];
+    final selectMode = !_chosenAssets.containsKey(target.id);
+    _swipeAnchor = anchor;
+    _swipeSelectMode = selectMode;
+    _swipeBaseAssets = Map<String, AssetEntity>.of(_chosenAssets);
+    setState(() {
+      _swipeDragging = true;
+      _error = null;
+      _applySwipeAssets(list, anchor);
+    });
+  }
+
+  void _updateSwipeAssets(List<AssetEntity> list, int current) {
+    if (!_swipeDragging || current < 0 || current >= list.length) return;
+    setState(() => _applySwipeAssets(list, current));
+  }
+
+  void _applySwipeAssets(List<AssetEntity> list, int current) {
+    final next = computeGalleryRangeSelection<AssetEntity>(
+      items: list,
+      idOf: (a) => a.id,
+      baseSelection: _swipeBaseAssets,
+      anchorIndex: _swipeAnchor,
+      currentIndex: current,
+      selectMode: _swipeSelectMode,
+      limit: _selectionLimit,
+    );
+    _chosenAssets
+      ..clear()
+      ..addAll(next);
+  }
+
+  void _startSwipeLocal(List<LocalMediaEntry> items, int anchor) {
+    if (anchor < 0 || anchor >= items.length || _exporting) return;
+    final target = items[anchor];
+    final selectMode = !_chosenLocal.containsKey(target.path);
+    _swipeAnchor = anchor;
+    _swipeSelectMode = selectMode;
+    _swipeBaseLocal = Map<String, LocalMediaEntry>.of(_chosenLocal);
+    setState(() {
+      _swipeDragging = true;
+      _error = null;
+      _applySwipeLocal(items, anchor);
+    });
+  }
+
+  void _updateSwipeLocal(List<LocalMediaEntry> items, int current) {
+    if (!_swipeDragging || current < 0 || current >= items.length) return;
+    setState(() => _applySwipeLocal(items, current));
+  }
+
+  void _applySwipeLocal(List<LocalMediaEntry> items, int current) {
+    final next = computeGalleryRangeSelection<LocalMediaEntry>(
+      items: items,
+      idOf: (e) => e.path,
+      baseSelection: _swipeBaseLocal,
+      anchorIndex: _swipeAnchor,
+      currentIndex: current,
+      selectMode: _swipeSelectMode,
+      limit: _selectionLimit,
+    );
+    _chosenLocal
+      ..clear()
+      ..addAll(next);
+  }
+
+  void _endSwipeSelection() {
+    if (!_swipeDragging) return;
+    _swipeSuppressTap = true;
+    setState(() => _swipeDragging = false);
+    Future<void>.delayed(const Duration(milliseconds: 120), () {
+      _swipeSuppressTap = false;
+    });
+  }
+
   Widget _buildMediaContent(BuildContext context, {required bool videosOnly}) {
     final palette = TgTheme.of(context);
     final s = widget.s;
@@ -477,6 +590,8 @@ class _AttachSheetState extends State<_AttachSheet> {
       return _buildTelegramThreeColumnGrid(
         showCameraTile: !videosOnly,
         itemCount: list.length,
+        onStartRange: (idx) => _startSwipeAssets(list, idx),
+        onUpdateRange: (idx) => _updateSwipeAssets(list, idx),
         itemBuilder: (index, {double topRightRadius = 0}) {
           final asset = list[index];
           final fullIndex = _assets.indexOf(asset);
@@ -494,8 +609,12 @@ class _AttachSheetState extends State<_AttachSheet> {
                     : 'attachmentPhoto',
               ),
               selectionLabel: s('select'),
-              onPreview: () => _previewAsset(fullIndex),
-              onSelect: () => _toggleAsset(asset),
+              onPreview: () {
+                if (!_swipeSuppressTap) _previewAsset(fullIndex);
+              },
+              onSelect: () {
+                if (!_swipeSuppressTap) _toggleAsset(asset);
+              },
             ),
           );
         },
@@ -526,11 +645,15 @@ class _AttachSheetState extends State<_AttachSheet> {
     return _buildTelegramThreeColumnGrid(
       showCameraTile: !videosOnly,
       itemCount: items.length,
+      onStartRange: (idx) => _startSwipeLocal(items, idx),
+      onUpdateRange: (idx) => _updateSwipeLocal(items, idx),
       itemBuilder: (index, {double topRightRadius = 0}) => LocalMediaTile(
         entry: items[index],
         order: orders[items[index].path] ?? 0,
         topRightRadius: topRightRadius,
-        onToggle: () => _toggleLocal(items[index]),
+        onToggle: () {
+          if (!_swipeSuppressTap) _toggleLocal(items[index]);
+        },
       ),
       header: videosOnly ? _buildVideoSystemButton(palette, s) : null,
     );
@@ -585,6 +708,8 @@ class _AttachSheetState extends State<_AttachSheet> {
     required bool showCameraTile,
     required int itemCount,
     required Widget Function(int index, {double topRightRadius}) itemBuilder,
+    required void Function(int anchorIndex) onStartRange,
+    required void Function(int currentIndex) onUpdateRange,
     Widget? header,
   }) {
     const gap = 2.0;
@@ -597,11 +722,23 @@ class _AttachSheetState extends State<_AttachSheet> {
         final restCount = itemCount - restStart;
 
         Widget buildSlot(int idx, {double topRight = 0}) => idx < itemCount
-            ? itemBuilder(idx, topRightRadius: topRight)
+            ? KeyedSubtree(
+                key: _keyForSlot(idx),
+                child: itemBuilder(idx, topRightRadius: topRight),
+              )
             : const SizedBox.shrink();
 
-        return CustomScrollView(
-          controller: _scroll,
+        return GallerySwipeSelectRegion(
+          scrollController: _scroll,
+          hitTestIndex: _hitTestSlotIndex,
+          onStartRange: onStartRange,
+          onUpdateRange: onUpdateRange,
+          onEndRange: _endSwipeSelection,
+          child: CustomScrollView(
+            controller: _scroll,
+            physics: _swipeDragging
+                ? const NeverScrollableScrollPhysics()
+                : null,
           slivers: [
             if (header != null) SliverToBoxAdapter(child: header),
             if (showCameraTile)
@@ -618,6 +755,7 @@ class _AttachSheetState extends State<_AttachSheet> {
                           child: AttachCameraTile(
                             strings: widget.s,
                             onPhotoCaptured: _sendCapturedPhoto,
+                            onMediaCaptured: _sendCapturedMedia,
                             onFallbackPick: () =>
                                 _finishBrowse(ChatAttachmentKind.image),
                           ),
@@ -667,12 +805,16 @@ class _AttachSheetState extends State<_AttachSheet> {
                   crossAxisSpacing: gap,
                 ),
                 delegate: SliverChildBuilderDelegate(
-                  (_, i) => itemBuilder(restStart + i),
+                  (_, i) => KeyedSubtree(
+                    key: _keyForSlot(restStart + i),
+                    child: itemBuilder(restStart + i),
+                  ),
                   childCount: restCount,
                 ),
               ),
             const SliverToBoxAdapter(child: SizedBox(height: 92)),
           ],
+        ),
         );
       },
     );

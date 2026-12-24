@@ -3,6 +3,7 @@
 //! 同时以统一单调毫秒时间码记录全部房间状态变化与用户头像到 `session.yhrec.json`，
 //! 供通话结束后或应用设置-高级设置中事后合并与重渲染使用。
 pub mod manifest;
+pub mod merge_job;
 pub mod merger;
 pub mod mux_mkv;
 pub mod mux_mp4;
@@ -13,13 +14,14 @@ pub mod stage_renderer;
 #[cfg(test)]
 mod tests;
 
+use crate::socket::Updates;
 use base64::{Engine, engine::general_purpose::STANDARD as B64};
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
     fs,
     path::{Path, PathBuf},
-    sync::Mutex,
+    sync::{Arc, Mutex},
     time::{Instant, SystemTime, UNIX_EPOCH},
 };
 
@@ -28,6 +30,8 @@ use self::{
         MANIFEST_VERSION, MergeRequest, RecordedParticipant, RecordedTrackMeta, RecordingManifest,
         TimelineEvent, save_manifest,
     },
+    merge_job::MergeControl,
+    merger::ERR_CANCELLED,
     raw_tracks::{CODEC_H264, CODEC_JPEG, RawVideoTrackWriter, RawWavTrackWriter},
     stage_renderer::encode_rgba_to_jpeg,
 };
@@ -235,12 +239,25 @@ impl ActiveSession {
 
 pub struct CallRecordingManager {
     session: Mutex<Option<ActiveSession>>,
+    active_merge: Mutex<Option<Arc<MergeControl>>>,
+    updates: Option<Updates>,
 }
 
 impl CallRecordingManager {
+    #[cfg(test)]
     pub fn new() -> Self {
         Self {
             session: Mutex::new(None),
+            active_merge: Mutex::new(None),
+            updates: None,
+        }
+    }
+
+    pub fn with_updates(updates: Updates) -> Self {
+        Self {
+            session: Mutex::new(None),
+            active_merge: Mutex::new(None),
+            updates: Some(updates),
         }
     }
 
@@ -709,6 +726,65 @@ impl CallRecordingManager {
         }))
     }
 
+    /// 保存已下载的头像原始字节到 `avatars/`：若为 JPEG 直接写入 `.jpg`，
+    /// 若为 PNG/WebP 等格式则同步保存原件并告知上层转码为 `.jpg` 供单轨重渲染使用。
+    pub fn save_avatar_bytes(
+        &self,
+        user_id: &str,
+        name: &str,
+        avatar_url: &str,
+        bytes: &[u8],
+    ) -> Result<Value, String> {
+        let mut guard = self
+            .session
+            .lock()
+            .map_err(|_| "录制状态锁异常".to_owned())?;
+        let Some(sess) = guard.as_mut() else {
+            return Ok(json!({ "ok": false }));
+        };
+        if user_id.trim().is_empty() || bytes.len() < 16 {
+            return Ok(json!({ "ok": false }));
+        }
+        let is_jpeg = bytes[0] == 0xff && bytes[1] == 0xd8;
+        let is_png =
+            bytes.len() >= 8 && bytes[0..8] == [0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
+        let ext = if is_jpeg {
+            "jpg"
+        } else if is_png {
+            "png"
+        } else {
+            "img"
+        };
+        let rel = format!("avatars/{}.{ext}", sanitize_token(user_id.trim()));
+        let full = sess.session_dir.join(&rel);
+        fs::write(&full, bytes).map_err(|e| format!("保存头像文件失败：{e}"))?;
+        sess.upsert_participant(
+            user_id.trim(),
+            name.trim(),
+            avatar_url.trim(),
+            Some(rel.clone()),
+        );
+        sess.persist_manifest()?;
+        Ok(json!({
+            "ok": true,
+            "avatarFile": rel,
+            "isJpeg": is_jpeg,
+        }))
+    }
+
+    pub fn has_cached_jpeg_avatar(&self, user_id: &str) -> bool {
+        let Ok(guard) = self.session.lock() else {
+            return false;
+        };
+        let Some(sess) = guard.as_ref() else {
+            return false;
+        };
+        sess.manifest
+            .participants
+            .iter()
+            .any(|p| p.user_id == user_id && p.avatar_file.ends_with(".jpg"))
+    }
+
     pub fn inspect_manifest(&self, manifest_path: &str) -> Result<Value, String> {
         merger::inspect_manifest(manifest_path)
     }
@@ -717,6 +793,102 @@ impl CallRecordingManager {
         let req: MergeRequest =
             serde_json::from_value(args.clone()).map_err(|e| format!("合并参数格式错误：{e}"))?;
         merger::merge_recording(&req)
+    }
+
+    /// 启动后台异步流式合并任务，立即返回任务编号与初始进度，避免阻塞主循环或超时。
+    pub fn start_merge_job(&self, args: &Value) -> Result<Value, String> {
+        let req: MergeRequest =
+            serde_json::from_value(args.clone()).map_err(|e| format!("合并参数格式错误：{e}"))?;
+        let mut active = self
+            .active_merge
+            .lock()
+            .map_err(|_| "合并状态锁异常".to_owned())?;
+        if let Some(prev) = active.as_ref()
+            && !prev.is_terminal()
+        {
+            return Err("当前已有正在进行的合并任务，请先等待完成或取消".to_owned());
+        }
+        let job_id = format!("merge_{}", &uuid::Uuid::new_v4().simple().to_string()[..10]);
+        let ctrl = MergeControl::new(
+            job_id,
+            req.manifest_path.trim().to_owned(),
+            req.normalized_format().to_owned(),
+            req.single_track,
+            self.updates.clone(),
+        );
+        let initial = ctrl.snapshot().to_json();
+        *active = Some(ctrl.clone());
+        drop(active);
+
+        ctrl.emit_now();
+        let worker_ctrl = ctrl.clone();
+        std::thread::Builder::new()
+            .name("yh-rec-merge".to_owned())
+            .spawn(
+                move || match merger::merge_recording_with_control(&req, Some(&worker_ctrl)) {
+                    Ok(val) => {
+                        let out = val["outputPath"].as_str().unwrap_or("").to_owned();
+                        let dur = val["durationMs"].as_u64().unwrap_or(0);
+                        let frames = val["totalFrames"].as_u64().unwrap_or(1);
+                        worker_ctrl.mark_completed(out, dur, frames);
+                    }
+                    Err(err) if err == ERR_CANCELLED => {
+                        worker_ctrl.mark_cancelled();
+                    }
+                    Err(err) => {
+                        worker_ctrl.mark_failed(err);
+                    }
+                },
+            )
+            .map_err(|e| format!("无法启动后台合并线程：{e}"))?;
+
+        Ok(initial)
+    }
+
+    pub fn merge_job_status(&self) -> Value {
+        let Ok(active) = self.active_merge.lock() else {
+            return json!({ "active": false, "state": "idle" });
+        };
+        match active.as_ref() {
+            Some(ctrl) => ctrl.snapshot().to_json(),
+            None => json!({ "active": false, "state": "idle" }),
+        }
+    }
+
+    pub fn pause_merge_job(&self) -> Result<Value, String> {
+        let active = self
+            .active_merge
+            .lock()
+            .map_err(|_| "合并状态锁异常".to_owned())?;
+        if let Some(ctrl) = active.as_ref() {
+            ctrl.pause();
+            return Ok(ctrl.snapshot().to_json());
+        }
+        Ok(json!({ "active": false, "state": "idle" }))
+    }
+
+    pub fn resume_merge_job(&self) -> Result<Value, String> {
+        let active = self
+            .active_merge
+            .lock()
+            .map_err(|_| "合并状态锁异常".to_owned())?;
+        if let Some(ctrl) = active.as_ref() {
+            ctrl.resume();
+            return Ok(ctrl.snapshot().to_json());
+        }
+        Ok(json!({ "active": false, "state": "idle" }))
+    }
+
+    pub fn cancel_merge_job(&self) -> Result<Value, String> {
+        let active = self
+            .active_merge
+            .lock()
+            .map_err(|_| "合并状态锁异常".to_owned())?;
+        if let Some(ctrl) = active.as_ref() {
+            ctrl.cancel();
+            return Ok(ctrl.snapshot().to_json());
+        }
+        Ok(json!({ "active": false, "state": "idle" }))
     }
 }
 

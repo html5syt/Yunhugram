@@ -42,8 +42,14 @@ impl Engine {
                 | "callRecordPushVideo"
                 | "callRecordCloseTrack"
                 | "callRecordStop"
+                | "callRecordFetchAvatar"
                 | "callRecordInspect"
                 | "callRecordMerge"
+                | "callRecordMergeStart"
+                | "callRecordMergeStatus"
+                | "callRecordMergePause"
+                | "callRecordMergeResume"
+                | "callRecordMergeCancel"
                 | "getMediaCapabilities"
         )
     }
@@ -310,6 +316,24 @@ impl Engine {
                 .recorder
                 .stop_session()
                 .map_err(|msg| CoreError::new("recording", msg)),
+            "callRecordFetchAvatar" => {
+                let uid = required(args, "userId")?;
+                let url = required(args, "avatarUrl")?;
+                let name = args["name"].as_str().unwrap_or("");
+                if self.recorder.has_cached_jpeg_avatar(uid) {
+                    return Ok(json!({ "ok": true, "alreadyCached": true, "isJpeg": true }));
+                }
+                let bytes = self.net.download_bytes(url).await?;
+                let mut saved = self
+                    .recorder
+                    .save_avatar_bytes(uid, name, url, &bytes)
+                    .map_err(|msg| CoreError::new("recording", msg))?;
+                if saved["isJpeg"] != true {
+                    use base64::{Engine, engine::general_purpose::STANDARD as B64};
+                    saved["rawBase64"] = json!(B64.encode(&bytes));
+                }
+                Ok(saved)
+            }
             "callRecordInspect" => {
                 let path = required(args, "manifestPath")?;
                 self.recorder
@@ -319,6 +343,23 @@ impl Engine {
             "callRecordMerge" => self
                 .recorder
                 .merge_recording(args)
+                .map_err(|msg| CoreError::new("recording", msg)),
+            "callRecordMergeStart" => self
+                .recorder
+                .start_merge_job(args)
+                .map_err(|msg| CoreError::new("recording", msg)),
+            "callRecordMergeStatus" => Ok(self.recorder.merge_job_status()),
+            "callRecordMergePause" => self
+                .recorder
+                .pause_merge_job()
+                .map_err(|msg| CoreError::new("recording", msg)),
+            "callRecordMergeResume" => self
+                .recorder
+                .resume_merge_job()
+                .map_err(|msg| CoreError::new("recording", msg)),
+            "callRecordMergeCancel" => self
+                .recorder
+                .cancel_merge_job()
                 .map_err(|msg| CoreError::new("recording", msg)),
             _ => Err(CoreError::new("request", "未知的通话命令")),
         }

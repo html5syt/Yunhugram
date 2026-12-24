@@ -57,4 +57,23 @@ class MobileCameraService {
       await _mobileCameraChannel.invokeMethod<void>('stop');
     } catch (_) {}
   }
+
+  /// 释放预览占用后调用系统原生相机（支持拍照与录像，返回保存到本地的临时文件路径与是否为视频）。
+  static Future<({String path, bool isVideo})?> openSystemCamera({
+    String mode = 'photo',
+  }) async {
+    if (!isSupported) return null;
+    try {
+      final raw = await _mobileCameraChannel.invokeMapMethod<String, dynamic>(
+        'openSystemCamera',
+        {'mode': mode},
+      );
+      if (raw == null) return null;
+      final path = '${raw['path'] ?? ''}'.trim();
+      if (path.isEmpty) return null;
+      return (path: path, isVideo: raw['isVideo'] == true);
+    } catch (_) {
+      return null;
+    }
+  }
 }

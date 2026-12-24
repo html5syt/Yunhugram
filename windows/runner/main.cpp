@@ -8,7 +8,6 @@
 #include <vector>
 
 #include "flutter_window.h"
-#include "rtmp_bridge.h"
 #include "utils.h"
 
 namespace {
@@ -91,35 +90,6 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   std::vector<std::string> command_line_arguments =
       GetCommandLineArguments();
 
-  uint16_t rtmp_bridge_port = 0;
-  std::string rtmp_bridge_chat;
-  bool rtmp_bridge_audio_only = false;
-  bool rtmp_bridge_silent_local = true;
-  for (const auto& arg : command_line_arguments) {
-    if (arg.rfind("--rtmp-bridge=", 0) == 0) {
-      try {
-        const auto val = std::stoul(arg.substr(14));
-        if (val > 0 && val <= 65535) {
-          rtmp_bridge_port = static_cast<uint16_t>(val);
-        }
-      } catch (...) {}
-    } else if (arg.rfind("--chat=", 0) == 0) {
-      rtmp_bridge_chat = arg.substr(7);
-    } else if (arg == "--audio-only") {
-      rtmp_bridge_audio_only = true;
-    } else if (arg == "--silent-local") {
-      rtmp_bridge_silent_local = true;
-    } else if (arg == "--audible-local") {
-      rtmp_bridge_silent_local = false;
-    }
-  }
-  if (rtmp_bridge_port > 0) {
-    const int code = RunRtmpBridgeHelper(rtmp_bridge_port, rtmp_bridge_chat,
-                                         rtmp_bridge_audio_only,
-                                         rtmp_bridge_silent_local);
-    ::OleUninitialize();
-    return code;
-  }
 
   const bool detached_chat = std::any_of(
       command_line_arguments.begin(), command_line_arguments.end(),

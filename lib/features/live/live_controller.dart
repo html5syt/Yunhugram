@@ -5,7 +5,6 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
 import 'package:livekit_client/livekit_client.dart' as lk;
 
 import '../../core/client.dart';
@@ -197,7 +196,7 @@ class LiveCallController extends ChangeNotifier {
   /// 所有当前开启了视频画面（摄像头、屏幕共享或本地 RTMP 推流）的参与者。
   List<LiveParticipant> get videoParticipants => [
     for (final p in _participants)
-      if (p.videoTrack != null || (p.isSelf && rtmpHasVideoInput)) p,
+      if (p.videoTrack != null || p.cameraOn || p.screenOn || (p.isSelf && rtmpHasVideoInput)) p,
   ];
 
   /// 固定或取消固定某个视频参与者画面（对齐 Telegram 多人视频切换逻辑）。
@@ -1331,9 +1330,9 @@ class LiveCallController extends ChangeNotifier {
     return result;
   }
 
-  /// 将本地 RTMP 解码流发布到 LiveKit 房间：
-  /// - 含视频流时自动清除旧的静默摄像头轨道并以原画分辨率 + 保持清晰度策略发布新视频轨道；
-  /// - 仅音频流时以纯音频模式启动桥接进程，不创建也不上报视频流以节省资源；
+  /// 将本地 RTMP 解码流经全平台原生直通轨道发布到 LiveKit 房间（覆盖 Windows / Linux / Android / iOS / macOS）：
+  /// - 含视频流时直接通过自定义 RTCVideoSource 推送原画解码帧，绝不依赖窗口采集或劫持摄像头；
+  /// - 仅音频流时不创建也不上报视频轨道以节省资源；
   /// - 仅视频流时不发布 RTMP 伴音轨道，保留用户本地麦克风开关与音频流。
   Future<void> _startRtmpLiveKitPublish({
     required bool wantVideo,
@@ -1341,7 +1340,6 @@ class LiveCallController extends ChangeNotifier {
   }) async {
     if (_disposed ||
         !enableLiveKit ||
-        (!Platform.isWindows && !Platform.isAndroid && !Platform.isIOS && !Platform.isMacOS) ||
         _rtmpStarting ||
         _rtmpPublishing ||
         (!wantVideo && !wantAudio)) {
@@ -1359,128 +1357,84 @@ class LiveCallController extends ChangeNotifier {
         // 顺序移除旧的摄像头轨道（包含之前关闭摄像头残留的静音发布），避免远端只读到旧的静音轨道而看不到画面。
         await _disableCameraInternal(removePublication: true);
       }
-      if (!Platform.isWindows) {
-        await _startMobileOrAppleRtmpPublish(
-          bridgePort: bridgePort,
-          wantVideo: wantVideo,
-          wantAudio: wantAudio,
-        );
-        return;
-      }
-      final hwnd = await LiveMediaBridge.startRtmpBridge(
+
+      final tracks = await LiveMediaBridge.startRtmpDirectStream(
         port: bridgePort,
         chatId: chatId,
-        audioOnly: !wantVideo,
+        wantVideo: wantVideo,
+        wantAudio: wantAudio,
         silentLocal: _rtmpStatus.localAudioMute,
+        suppressMic: _muted,
       );
-      if (_disposed ||
+      if (tracks == null ||
+          _disposed ||
           (!rtmpHasVideoInput && !rtmpHasAudioInput) ||
-          hwnd.isEmpty) {
-        await LiveMediaBridge.stopRtmpBridge();
-        return;
-      }
-      // 轮询等待离屏 Win32 窗口出现在系统窗口采集列表中，避免窗口刚创建即查询失败。
-      for (var attempt = 0; attempt < 8; attempt++) {
-        await Future<void>.delayed(
-          Duration(milliseconds: attempt == 0 ? 120 : 100),
-        );
-        if (_disposed || (!rtmpHasVideoInput && !rtmpHasAudioInput)) {
-          await LiveMediaBridge.stopRtmpBridge();
-          return;
-        }
+          _room?.localParticipant == null) {
         try {
-          final sources = await rtc.desktopCapturer.getSources(
-            types: const [rtc.SourceType.Window],
-            thumbnailSize: rtc.ThumbnailSize(160, 90),
-          );
-          if (sources.any((s) => s.id == hwnd)) break;
+          await tracks?.video?.stop();
         } catch (_) {}
-      }
-
-      final liveLocal = _room?.localParticipant;
-      if (_disposed || liveLocal == null) {
+        try {
+          await tracks?.audio?.stop();
+        } catch (_) {}
         await LiveMediaBridge.stopRtmpBridge();
-        return;
-      }
-
-      if (!wantVideo) {
-        final audioTrack = await LiveMediaBridge.createRtmpAudioOnlyTrack(
-          sourceId: hwnd,
-        );
-        if (_disposed ||
-            audioTrack == null ||
-            !rtmpHasAudioInput ||
-            _room?.localParticipant == null) {
-          await audioTrack?.stop();
-          await LiveMediaBridge.stopRtmpBridge();
-          return;
-        }
-        _rtmpAudioTrack = audioTrack;
-        _rtmpAudioPub = await _room!.localParticipant!.publishAudioTrack(
-          audioTrack,
-        );
-        _rtmpPublishing = true;
-        _rtmpPublishedVideo = false;
-        _rtmpPublishedAudio = true;
-        _syncParticipantsFromRoom();
-        if (!_disposed) notifyListeners();
         return;
       }
 
       final roomInfo = currentRtmpRoom;
-      final srcW = (roomInfo?.width ?? 0) >= 16 ? roomInfo!.width : null;
-      final srcH = (roomInfo?.height ?? 0) >= 16 ? roomInfo!.height : null;
       final configuredKbps = _rtmpStatus.bitrateKbps.clamp(500, 20000);
       final targetFps = (roomInfo != null && roomInfo.fps >= 15)
           ? roomInfo.fps.round().clamp(15, 60)
           : 30;
+      final isHevcSrc =
+          (roomInfo?.codec ?? '').toUpperCase().contains('HEVC') ||
+          (roomInfo?.codec ?? '').toUpperCase().contains('265');
 
-      final tracks = await LiveMediaBridge.createScreenAsCameraTrack(
-        sourceId: hwnd,
-        captureSystemAudio: wantAudio,
-        skipAudioTargetResolve: true,
-        width: srcW,
-        height: srcH,
-        bitrateKbps: configuredKbps,
-        maxFrameRate: targetFps,
-      );
-      if (_disposed || !rtmpHasVideoInput || _room?.localParticipant == null) {
-        await tracks.video.stop();
-        await tracks.audio?.stop();
-        await LiveMediaBridge.stopRtmpBridge();
-        return;
-      }
-      tracks.video.mediaStreamTrack.enabled = true;
       _rtmpVideoTrack = tracks.video;
       _rtmpAudioTrack = tracks.audio;
-      final isHevcSrc = (roomInfo?.codec ?? '').toUpperCase().contains('HEVC') ||
-          (roomInfo?.codec ?? '').toUpperCase().contains('265');
-      final publishOptions = lk.VideoPublishOptions(
-        videoCodec: isHevcSrc ? 'h265' : 'h264',
-        simulcast: false,
-        degradationPreference: lk.DegradationPreference.maintainResolution,
-        backupVideoCodec: const lk.BackupVideoCodec(enabled: true, codec: 'h264'),
-        videoEncoding: lk.VideoEncoding(
-          maxBitrate: configuredKbps * 1000,
-          maxFramerate: targetFps,
-        ),
-      );
-      _rtmpVideoPub = await _room!.localParticipant!.publishVideoTrack(
-        tracks.video,
-        publishOptions: publishOptions,
-      );
-      if (_rtmpVideoPub?.muted == true) {
-        await _rtmpVideoPub!.unmute();
+
+      if (tracks.video != null) {
+        tracks.video!.mediaStreamTrack.enabled = true;
+        final publishOptions = lk.VideoPublishOptions(
+          videoCodec: isHevcSrc ? 'h265' : 'h264',
+          simulcast: false,
+          degradationPreference: lk.DegradationPreference.maintainResolution,
+          backupVideoCodec: const lk.BackupVideoCodec(
+            enabled: true,
+            codec: 'h264',
+          ),
+          videoEncoding: lk.VideoEncoding(
+            maxBitrate: configuredKbps * 1000,
+            maxFramerate: targetFps,
+          ),
+        );
+        _rtmpVideoPub = await _room!.localParticipant!.publishVideoTrack(
+          tracks.video!,
+          publishOptions: publishOptions,
+        );
+        if (_rtmpVideoPub?.muted == true) {
+          await _rtmpVideoPub!.unmute();
+        }
       }
+
       if (tracks.audio != null) {
+        tracks.audio!.mediaStreamTrack.enabled = true;
         _rtmpAudioPub = await _room!.localParticipant!.publishAudioTrack(
           tracks.audio!,
         );
+        if (_rtmpAudioPub?.muted == true) {
+          await _rtmpAudioPub!.unmute();
+        }
       }
+
+      if (_rtmpVideoPub == null && _rtmpAudioPub == null) {
+        await _stopRtmpLiveKitPublish();
+        return;
+      }
+
       _rtmpPublishing = true;
-      _rtmpPublishedVideo = true;
-      _rtmpPublishedAudio = tracks.audio != null;
-      // 原生视频轨道已就绪，停止 JPEG 预览轮询以减少 CPU 与延迟。
+      _rtmpPublishedVideo = _rtmpVideoPub != null;
+      _rtmpPublishedAudio = _rtmpAudioPub != null;
+      // 原生直通视频轨道已就绪，停止 JPEG 预览轮询以减少 CPU 与延迟。
       _stopRtmpFramePolling();
       _syncParticipantsFromRoom();
       if (!_disposed) notifyListeners();
@@ -1489,81 +1443,6 @@ class LiveCallController extends ChangeNotifier {
     } finally {
       _rtmpStarting = false;
     }
-  }
-
-
-  /// Android / iOS / macOS 端 RTMP 原生硬件解码与 WebRTC 直通注入发布。
-  Future<void> _startMobileOrAppleRtmpPublish({
-    required int bridgePort,
-    required bool wantVideo,
-    required bool wantAudio,
-  }) async {
-    final local = _room?.localParticipant;
-    if (_disposed || local == null) return;
-    final roomInfo = currentRtmpRoom;
-    final configuredKbps = _rtmpStatus.bitrateKbps.clamp(500, 20000);
-    final targetFps = (roomInfo != null && roomInfo.fps >= 15)
-        ? roomInfo.fps.round().clamp(15, 60)
-        : 30;
-    String videoTrackId = '';
-    if (wantVideo) {
-      final track = await lk.LocalVideoTrack.createCameraTrack(
-        const lk.CameraCaptureOptions(
-          cameraPosition: lk.CameraPosition.front,
-        ),
-      );
-      if (_disposed || !rtmpHasVideoInput || _room?.localParticipant == null) {
-        await track.stop();
-        return;
-      }
-      _rtmpVideoTrack = track;
-      videoTrackId = track.mediaStreamTrack.id ?? '';
-      final isHevcSrc = (roomInfo?.codec ?? '').toUpperCase().contains('HEVC') ||
-          (roomInfo?.codec ?? '').toUpperCase().contains('265');
-      final publishOptions = lk.VideoPublishOptions(
-        videoCodec: isHevcSrc ? 'h265' : 'h264',
-        simulcast: false,
-        degradationPreference: lk.DegradationPreference.maintainResolution,
-        backupVideoCodec: const lk.BackupVideoCodec(enabled: true, codec: 'h264'),
-        videoEncoding: lk.VideoEncoding(
-          maxBitrate: configuredKbps * 1000,
-          maxFramerate: targetFps,
-        ),
-      );
-      _rtmpVideoPub = await _room!.localParticipant!.publishVideoTrack(
-        track,
-        publishOptions: publishOptions,
-      );
-      if (_rtmpVideoPub?.muted == true) {
-        await _rtmpVideoPub!.unmute();
-      }
-    }
-    if (wantAudio) {
-      try {
-        await _room!.localParticipant!.setMicrophoneEnabled(
-          true,
-          audioCaptureOptions: LiveMediaBridge.buildAudioOptions(_settings),
-        );
-      } catch (_) {}
-    }
-    final token = await LiveMediaBridge.startRtmpBridge(
-      port: bridgePort,
-      chatId: chatId,
-      audioOnly: !wantVideo,
-      silentLocal: _rtmpStatus.localAudioMute,
-      videoTrackId: videoTrackId,
-      suppressMic: _muted,
-    );
-    if (token.isEmpty || _disposed) {
-      await _stopRtmpLiveKitPublish();
-      return;
-    }
-    _rtmpPublishing = true;
-    _rtmpPublishedVideo = wantVideo;
-    _rtmpPublishedAudio = wantAudio;
-    _stopRtmpFramePolling();
-    _syncParticipantsFromRoom();
-    if (!_disposed) notifyListeners();
   }
 
   Future<void> _stopRtmpLiveKitPublish() async {
@@ -1828,5 +1707,11 @@ class LiveCallController extends ChangeNotifier {
     _deviceChangeSub?.cancel();
     unawaited(_cleanupResources());
     super.dispose();
+  }
+
+  @visibleForTesting
+  void setParticipantsForTest(List<LiveParticipant> items) {
+    _participants = List<LiveParticipant>.unmodifiable(items);
+    if (!_disposed) notifyListeners();
   }
 }

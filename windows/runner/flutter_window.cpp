@@ -421,7 +421,8 @@ void FlutterWindow::RegisterLiveNativeChannel() {
         if (method == "startRtmpBridge") {
           int port = 0;
           std::string chat_id;
-          bool audio_only = false;
+          bool want_video = true;
+          bool want_audio = true;
           bool silent_local = true;
           if (const auto* map =
                   std::get_if<flutter::EncodableMap>(call.arguments())) {
@@ -434,10 +435,23 @@ void FlutterWindow::RegisterLiveNativeChannel() {
               }
             }
             chat_id = ReadStringArg(*map, "chatId", "");
-            const auto ao = map->find(flutter::EncodableValue("audioOnly"));
-            if (ao != map->end()) {
-              if (const auto* bv = std::get_if<bool>(&ao->second)) {
-                audio_only = *bv;
+            const auto wv = map->find(flutter::EncodableValue("wantVideo"));
+            if (wv != map->end()) {
+              if (const auto* bv = std::get_if<bool>(&wv->second)) {
+                want_video = *bv;
+              }
+            } else {
+              const auto ao = map->find(flutter::EncodableValue("audioOnly"));
+              if (ao != map->end()) {
+                if (const auto* bv = std::get_if<bool>(&ao->second)) {
+                  want_video = !(*bv);
+                }
+              }
+            }
+            const auto wa = map->find(flutter::EncodableValue("wantAudio"));
+            if (wa != map->end()) {
+              if (const auto* bv = std::get_if<bool>(&wa->second)) {
+                want_audio = *bv;
               }
             }
             const auto sl = map->find(flutter::EncodableValue("silentLocal"));
@@ -447,13 +461,21 @@ void FlutterWindow::RegisterLiveNativeChannel() {
               }
             }
           }
-          if (port <= 0 || port > 65535) {
-            result->Success(flutter::EncodableValue(""));
-            return;
+          flutter::EncodableMap res;
+          if (port > 0 && port <= 65535) {
+            const RtmpDirectStreamInfo info = rtmp_bridge_.Start(
+                static_cast<uint16_t>(port), chat_id, want_video, want_audio,
+                silent_local);
+            if (info.ok) {
+              res[flutter::EncodableValue("streamId")] =
+                  flutter::EncodableValue(info.stream_id);
+              res[flutter::EncodableValue("videoTrackId")] =
+                  flutter::EncodableValue(info.video_track_id);
+              res[flutter::EncodableValue("audioTrackId")] =
+                  flutter::EncodableValue(info.audio_track_id);
+            }
           }
-          const std::string hwnd = rtmp_bridge_.Start(
-              static_cast<uint16_t>(port), chat_id, audio_only, silent_local);
-          result->Success(flutter::EncodableValue(hwnd));
+          result->Success(flutter::EncodableValue(std::move(res)));
           return;
         }
         if (method == "stopRtmpBridge") {

@@ -5,7 +5,6 @@
 use crate::rtmp_bridge::RtmpBridgeSender;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::time::{Duration, Instant};
 use symphonia::core::{
     audio::SampleBuffer,
     codecs::{CODEC_TYPE_AAC, CODEC_TYPE_MP3, CodecParameters, Decoder, DecoderOptions},
@@ -106,7 +105,6 @@ impl RtmpPreviewHandle {
 /// 纯 Rust RTMP 音视频解包与音频解码管线。
 pub struct NativeRtmpPipeline {
     chat_id: String,
-    perf: RtmpPerfConfig,
     bridge_tx: Option<RtmpBridgeSender>,
     meta_w: u32,
     meta_h: u32,
@@ -114,7 +112,6 @@ pub struct NativeRtmpPipeline {
     sps_pps_annex_b: Vec<u8>,
     hevc_nal_length_size: usize,
     hevc_vps_sps_pps_annex_b: Vec<u8>,
-    last_video_sent: Option<Instant>,
     audio_decoder: Option<Box<dyn Decoder>>,
     audio_codec_id: u8,
     audio_sample_rate: u32,
@@ -133,7 +130,6 @@ impl NativeRtmpPipeline {
         perf.sanitize();
         Self {
             chat_id,
-            perf,
             bridge_tx,
             meta_w: 0,
             meta_h: 0,
@@ -141,7 +137,6 @@ impl NativeRtmpPipeline {
             sps_pps_annex_b: Vec::new(),
             hevc_nal_length_size: 4,
             hevc_vps_sps_pps_annex_b: Vec::new(),
-            last_video_sent: None,
             audio_decoder: None,
             audio_codec_id: 0,
             audio_sample_rate: TARGET_AUDIO_RATE,
@@ -224,33 +219,23 @@ impl NativeRtmpPipeline {
             return self.current_dims();
         }
 
-        let keyframe = frame_type == 1;
-
-        // 按 max_fps 限制发送频率，仅跳过多余非关键帧以保持参考帧完整。
-        if !keyframe && self.perf.max_fps > 0 {
-            let min_gap = Duration::from_secs_f64(1.0 / (self.perf.max_fps as f64));
-            if let Some(prev) = self.last_video_sent
-                && prev.elapsed() < min_gap
-            {
-                return self.current_dims();
-            }
-        }
-
         let (param_sets, nal_len_size) = if is_hevc {
             (&self.hevc_vps_sps_pps_annex_b, self.hevc_nal_length_size)
         } else {
             (&self.sps_pps_annex_b, self.nal_length_size)
         };
-        let mut annex_b = Vec::with_capacity(param_sets.len() + body.len() + 32);
-        if keyframe && !param_sets.is_empty() {
-            annex_b.extend_from_slice(param_sets);
-        }
-        let nalu_count = append_avcc_to_annex_b(body, nal_len_size, &mut annex_b);
-        if nalu_count == 0 || annex_b.is_empty() {
+        let mut raw_nalus = Vec::with_capacity(body.len() + 32);
+        let nalu_count = append_avcc_to_annex_b(body, nal_len_size, &mut raw_nalus);
+        if nalu_count == 0 || raw_nalus.is_empty() {
             return self.current_dims();
         }
-
-        self.last_video_sent = Some(Instant::now());
+        // 严禁在解码前丢弃任何 H.264/HEVC 帧间参考帧，避免破坏 OBS 硬件编码（AMD/NVENC/QSV）参考链导致无画面。
+        let keyframe = frame_type == 1 || annex_b_contains_idr(&raw_nalus, is_hevc);
+        let mut annex_b = Vec::with_capacity(param_sets.len() + raw_nalus.len());
+        if keyframe && !param_sets.is_empty() && !annex_b_contains_sps(&raw_nalus, is_hevc) {
+            annex_b.extend_from_slice(param_sets);
+        }
+        annex_b.extend_from_slice(&raw_nalus);
         if let Some(tx) = &self.bridge_tx {
             let w = self.meta_w;
             let h = self.meta_h;
@@ -914,6 +899,72 @@ fn parse_hevc_sps_dimensions(sps_nalu: &[u8]) -> Option<(u32, u32)> {
     } else {
         None
     }
+}
+
+fn annex_b_contains_idr(data: &[u8], is_hevc: bool) -> bool {
+    let mut i = 0usize;
+    while i + 4 < data.len() {
+        let start_len = if data[i] == 0 && data[i + 1] == 0 && data[i + 2] == 1 {
+            3
+        } else if i + 5 <= data.len()
+            && data[i] == 0
+            && data[i + 1] == 0
+            && data[i + 2] == 0
+            && data[i + 3] == 1
+        {
+            4
+        } else {
+            i += 1;
+            continue;
+        };
+        let hdr = data[i + start_len];
+        if is_hevc {
+            let nal_type = (hdr >> 1) & 0x3f;
+            if (19..=21).contains(&nal_type) {
+                return true;
+            }
+        } else {
+            let nal_type = hdr & 0x1f;
+            if nal_type == 5 {
+                return true;
+            }
+        }
+        i += start_len + 1;
+    }
+    false
+}
+
+fn annex_b_contains_sps(data: &[u8], is_hevc: bool) -> bool {
+    let mut i = 0usize;
+    while i + 4 < data.len() {
+        let start_len = if data[i] == 0 && data[i + 1] == 0 && data[i + 2] == 1 {
+            3
+        } else if i + 5 <= data.len()
+            && data[i] == 0
+            && data[i + 1] == 0
+            && data[i + 2] == 0
+            && data[i + 3] == 1
+        {
+            4
+        } else {
+            i += 1;
+            continue;
+        };
+        let hdr = data[i + start_len];
+        if is_hevc {
+            let nal_type = (hdr >> 1) & 0x3f;
+            if nal_type == 33 {
+                return true;
+            }
+        } else {
+            let nal_type = hdr & 0x1f;
+            if nal_type == 7 {
+                return true;
+            }
+        }
+        i += start_len + 1;
+    }
+    false
 }
 
 #[cfg(test)]

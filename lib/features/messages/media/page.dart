@@ -160,7 +160,7 @@ class _MediaPageState extends State<ChatMediaViewerPage> {
   Future<String>? _text;
   SavedChatMedia? _saved;
   final _status = ValueNotifier<(String, double?)?>(null);
-  bool _saving = false, _controls = true;
+  bool _saving = false, _controls = true, _zoomed = false;
   int _attempt = 0;
 
   bool _mayAnimate(ChatMedia media) {
@@ -314,6 +314,11 @@ class _MediaPageState extends State<ChatMediaViewerPage> {
   Widget _photoZoom(ChatMedia media, int keyId) => ChatPhotoZoom(
     key: ValueKey((keyId, _attempt)),
     image: _imageFor(media),
+    onZoomChanged: (zoomed) {
+      if (_zoomed != zoomed && mounted) {
+        setState(() => _zoomed = zoomed);
+      }
+    },
     onToggleControls: () => setState(() => _controls = !_controls),
     semanticLabel: widget.s('attachmentPhoto'),
     loading: const Center(child: TgProgress(color: _white)),
@@ -346,8 +351,12 @@ class _MediaPageState extends State<ChatMediaViewerPage> {
               children: [
                 PageView.builder(
                   controller: _pager,
+                  physics: _zoomed ? const NeverScrollableScrollPhysics() : null,
                   itemCount: items.length,
-                  onPageChanged: (i) => setState(() => _index = i),
+                  onPageChanged: (i) => setState(() {
+                    _index = i;
+                    _zoomed = false;
+                  }),
                   itemBuilder: (_, i) => _photoZoom(items[i].media, i),
                 ),
                 if (desktop && _controls && _index > 0)

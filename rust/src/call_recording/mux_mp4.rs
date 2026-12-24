@@ -168,22 +168,30 @@ fn build_multi_moov(
     video_tracks: &[Mp4VideoTrackSpec],
     audio_tracks: &[Mp4AudioTrackSpec],
 ) -> Vec<u8> {
-    let mut max_dur_ms = 100u32;
+    let mut max_dur_ms = 100u64;
     for v in video_tracks {
-        let ms = ((v.offsets.len() as u64) * 1000 / (v.fps.max(1) as u64)) as u32;
+        let ms = (v.offsets.len() as u64).saturating_mul(1000) / (v.fps.max(1) as u64);
         max_dur_ms = max_dur_ms.max(ms);
     }
     for a in audio_tracks {
-        let ms = ((a.total_samples * 1000) / (a.sample_rate.max(8000) as u64)) as u32;
+        let ms = a.total_samples.saturating_mul(1000) / (a.sample_rate.max(8000) as u64);
         max_dur_ms = max_dur_ms.max(ms);
     }
     let next_track_id = (video_tracks.len() + audio_tracks.len() + 1) as u32;
+    let use_v1 = max_dur_ms > u32::MAX as u64;
 
-    let mut mvhd = Vec::with_capacity(96);
-    mvhd.extend_from_slice(&0u32.to_be_bytes());
-    mvhd.extend_from_slice(&0u32.to_be_bytes());
-    mvhd.extend_from_slice(&1000u32.to_be_bytes());
-    mvhd.extend_from_slice(&max_dur_ms.to_be_bytes());
+    let mut mvhd = Vec::with_capacity(108);
+    if use_v1 {
+        mvhd.extend_from_slice(&0u64.to_be_bytes());
+        mvhd.extend_from_slice(&0u64.to_be_bytes());
+        mvhd.extend_from_slice(&1000u32.to_be_bytes());
+        mvhd.extend_from_slice(&max_dur_ms.to_be_bytes());
+    } else {
+        mvhd.extend_from_slice(&0u32.to_be_bytes());
+        mvhd.extend_from_slice(&0u32.to_be_bytes());
+        mvhd.extend_from_slice(&1000u32.to_be_bytes());
+        mvhd.extend_from_slice(&(max_dur_ms as u32).to_be_bytes());
+    }
     mvhd.extend_from_slice(&0x0001_0000u32.to_be_bytes());
     mvhd.extend_from_slice(&0x0100u16.to_be_bytes());
     mvhd.extend_from_slice(&[0u8; 10]);
@@ -193,7 +201,7 @@ fn build_multi_moov(
     mvhd.extend_from_slice(&[0u8; 24]);
     mvhd.extend_from_slice(&next_track_id.to_be_bytes());
 
-    let mut body = mp4_full_box(b"mvhd", 0, 0, &mvhd);
+    let mut body = mp4_full_box(b"mvhd", if use_v1 { 1 } else { 0 }, 0, &mvhd);
     let mut track_id = 1u32;
     for v in video_tracks {
         if !v.offsets.is_empty() {
@@ -210,13 +218,22 @@ fn build_multi_moov(
     mp4_box(b"moov", &body)
 }
 
-fn build_tkhd(track_id: u32, duration_ms: u32, width: u32, height: u32, is_audio: bool) -> Vec<u8> {
-    let mut p = Vec::with_capacity(80);
-    p.extend_from_slice(&0u32.to_be_bytes());
-    p.extend_from_slice(&0u32.to_be_bytes());
-    p.extend_from_slice(&track_id.to_be_bytes());
-    p.extend_from_slice(&0u32.to_be_bytes());
-    p.extend_from_slice(&duration_ms.to_be_bytes());
+fn build_tkhd(track_id: u32, duration_ms: u64, width: u32, height: u32, is_audio: bool) -> Vec<u8> {
+    let use_v1 = duration_ms > u32::MAX as u64;
+    let mut p = Vec::with_capacity(92);
+    if use_v1 {
+        p.extend_from_slice(&0u64.to_be_bytes());
+        p.extend_from_slice(&0u64.to_be_bytes());
+        p.extend_from_slice(&track_id.to_be_bytes());
+        p.extend_from_slice(&0u32.to_be_bytes());
+        p.extend_from_slice(&duration_ms.to_be_bytes());
+    } else {
+        p.extend_from_slice(&0u32.to_be_bytes());
+        p.extend_from_slice(&0u32.to_be_bytes());
+        p.extend_from_slice(&track_id.to_be_bytes());
+        p.extend_from_slice(&0u32.to_be_bytes());
+        p.extend_from_slice(&(duration_ms as u32).to_be_bytes());
+    }
     p.extend_from_slice(&[0u8; 8]);
     p.extend_from_slice(&0u16.to_be_bytes());
     p.extend_from_slice(&0u16.to_be_bytes());
@@ -227,18 +244,26 @@ fn build_tkhd(track_id: u32, duration_ms: u32, width: u32, height: u32, is_audio
     }
     p.extend_from_slice(&(width << 16).to_be_bytes());
     p.extend_from_slice(&(height << 16).to_be_bytes());
-    mp4_full_box(b"tkhd", 0, 0x000003, &p)
+    mp4_full_box(b"tkhd", if use_v1 { 1 } else { 0 }, 0x000003, &p)
 }
 
-fn build_mdhd(timescale: u32, duration: u32) -> Vec<u8> {
-    let mut p = Vec::with_capacity(20);
-    p.extend_from_slice(&0u32.to_be_bytes());
-    p.extend_from_slice(&0u32.to_be_bytes());
-    p.extend_from_slice(&timescale.to_be_bytes());
-    p.extend_from_slice(&duration.to_be_bytes());
+fn build_mdhd(timescale: u32, duration: u64) -> Vec<u8> {
+    let use_v1 = duration > u32::MAX as u64;
+    let mut p = Vec::with_capacity(32);
+    if use_v1 {
+        p.extend_from_slice(&0u64.to_be_bytes());
+        p.extend_from_slice(&0u64.to_be_bytes());
+        p.extend_from_slice(&timescale.to_be_bytes());
+        p.extend_from_slice(&duration.to_be_bytes());
+    } else {
+        p.extend_from_slice(&0u32.to_be_bytes());
+        p.extend_from_slice(&0u32.to_be_bytes());
+        p.extend_from_slice(&timescale.to_be_bytes());
+        p.extend_from_slice(&(duration as u32).to_be_bytes());
+    }
     p.extend_from_slice(&0x55c4u16.to_be_bytes());
     p.extend_from_slice(&0u16.to_be_bytes());
-    mp4_full_box(b"mdhd", 0, 0, &p)
+    mp4_full_box(b"mdhd", if use_v1 { 1 } else { 0 }, 0, &p)
 }
 
 fn build_hdlr(handler: &[u8; 4], name: &str) -> Vec<u8> {
@@ -261,7 +286,7 @@ fn build_dinf() -> Vec<u8> {
 
 fn build_video_trak(track_id: u32, v: &Mp4VideoTrackSpec) -> Vec<u8> {
     let frame_count = v.offsets.len() as u32;
-    let dur_ms = ((frame_count as u64) * 1000 / (v.fps.max(1) as u64)) as u32;
+    let dur_ms = (frame_count as u64).saturating_mul(1000) / (v.fps.max(1) as u64);
     let mut jpeg_entry = Vec::with_capacity(78);
     jpeg_entry.extend_from_slice(&[0u8; 6]);
     jpeg_entry.extend_from_slice(&1u16.to_be_bytes());
@@ -320,7 +345,7 @@ fn build_video_trak(track_id: u32, v: &Mp4VideoTrackSpec) -> Vec<u8> {
     minf.extend_from_slice(&mp4_box(b"stbl", &stbl));
 
     let mut mdia = Vec::new();
-    mdia.extend_from_slice(&build_mdhd(v.fps.max(1), frame_count));
+    mdia.extend_from_slice(&build_mdhd(v.fps.max(1), frame_count as u64));
     mdia.extend_from_slice(&build_hdlr(b"vide", &v.name));
     mdia.extend_from_slice(&mp4_box(b"minf", &minf));
 
@@ -333,7 +358,7 @@ fn build_video_trak(track_id: u32, v: &Mp4VideoTrackSpec) -> Vec<u8> {
 fn build_audio_trak(track_id: u32, a: &Mp4AudioTrackSpec) -> Vec<u8> {
     let sr = a.sample_rate.max(8000);
     let ch = a.channels.clamp(1, 2);
-    let dur_ms = ((a.total_samples * 1000) / sr as u64) as u32;
+    let dur_ms = a.total_samples.saturating_mul(1000) / sr as u64;
     let mut sowt = Vec::with_capacity(28);
     sowt.extend_from_slice(&[0u8; 6]);
     sowt.extend_from_slice(&1u16.to_be_bytes());
@@ -391,7 +416,7 @@ fn build_audio_trak(track_id: u32, a: &Mp4AudioTrackSpec) -> Vec<u8> {
     minf.extend_from_slice(&mp4_box(b"stbl", &stbl));
 
     let mut mdia = Vec::new();
-    mdia.extend_from_slice(&build_mdhd(sr, a.total_samples as u32));
+    mdia.extend_from_slice(&build_mdhd(sr, a.total_samples));
     mdia.extend_from_slice(&build_hdlr(b"soun", &a.name));
     mdia.extend_from_slice(&mp4_box(b"minf", &minf));
 

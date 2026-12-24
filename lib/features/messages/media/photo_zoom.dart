@@ -46,6 +46,7 @@ class _ChatPhotoZoomState extends State<ChatPhotoZoom>
   _Pose _from = _rest, _to = _rest, _start = _rest;
   Offset _focal = Offset.zero, _tap = Offset.zero;
   var _pinching = false;
+  var _lastPointerCount = 0;
 
   Size? get _photoSize {
     final box = _photo.currentContext?.findRenderObject();
@@ -53,9 +54,10 @@ class _ChatPhotoZoomState extends State<ChatPhotoZoom>
   }
 
   void _set(_Pose next) {
-    final changed = (_pose.value.scale > 1) != (next.scale > 1);
+    final wasZoomed = _pose.value.scale > 1.001;
+    final isZoomed = next.scale > 1.001;
     _pose.value = next;
-    if (changed) widget.onZoomChanged?.call(next.scale > 1);
+    if (wasZoomed != isZoomed) widget.onZoomChanged?.call(isZoomed);
   }
 
   _Pose _bounded(_Pose pose, Size viewport, Size photo) {
@@ -108,25 +110,39 @@ class _ChatPhotoZoomState extends State<ChatPhotoZoom>
   void _update(ScaleUpdateDetails event, Size viewport) {
     final photo = _photoSize;
     if (photo == null) return;
-    if (event.pointerCount > 1 || event.scale != 1 || _pinching) {
+    final currentFocal = event.localFocalPoint - viewport.center(Offset.zero);
+    if (event.pointerCount > 1) {
+      if (_lastPointerCount <= 1) {
+        _start = _pose.value;
+        _focal = currentFocal;
+      }
       _pinching = true;
-      _set(_at((_start.scale * event.scale).clamp(.25, 12), _focal, _start));
-    } else if (_start.scale > 1) {
-      _set(
-        _bounded(
-          (
-            scale: _start.scale,
-            offset:
-                _start.offset +
-                event.localFocalPoint -
-                viewport.center(Offset.zero) -
-                _focal,
-          ),
-          viewport,
-          photo,
-        ),
+      final nextScale = (_start.scale * event.scale).clamp(0.25, 12.0);
+      final raw = (
+        scale: nextScale,
+        offset:
+            currentFocal +
+            (_start.offset - _focal) * (nextScale / _start.scale),
       );
+      _set(nextScale > 1.0 ? _bounded(raw, viewport, photo) : raw);
+    } else {
+      // 双指缩放松开一指时，立即以当前姿态重设锚点并无缝衔接单指拖动。
+      if (_lastPointerCount > 1 || _pinching) {
+        _pinching = false;
+        _start = _pose.value;
+        _focal = currentFocal;
+      }
+      if (_start.scale > 1.001) {
+        _set(
+          _bounded(
+            (scale: _start.scale, offset: _start.offset + currentFocal - _focal),
+            viewport,
+            photo,
+          ),
+        );
+      }
     }
+    _lastPointerCount = event.pointerCount;
   }
 
   void _end(Size viewport) {
@@ -164,10 +180,15 @@ class _ChatPhotoZoomState extends State<ChatPhotoZoom>
           _animation.stop();
           _start = _pose.value;
           _focal = event.localFocalPoint - viewport.center(Offset.zero);
-          _pinching = false;
+          _pinching = event.pointerCount > 1;
+          _lastPointerCount = event.pointerCount;
         },
         onScaleUpdate: (event) => _update(event, viewport),
-        onScaleEnd: (_) => _end(viewport),
+        onScaleEnd: (_) {
+          _pinching = false;
+          _lastPointerCount = 0;
+          _end(viewport);
+        },
         child: ClipRect(
           child: Center(
             child: ValueListenableBuilder(

@@ -15,6 +15,8 @@ import '../../ui/painting/desktop_text.dart';
 import '../messages/page.dart';
 import '../messages/wallpaper/desktop_wallpaper.dart';
 import '../live/live_active_bars.dart';
+import '../settings/recording_merge_dialog.dart';
+import '../settings/recording_merge_floating.dart';
 import '../live/incoming_call_overlay.dart';
 import '../live/live_call_page.dart';
 import '../live/live_session_manager.dart';
@@ -760,6 +762,19 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                     ),
                   );
                 }
+              },
+            ),
+            RecordingMergePipOverlay(
+              strings: s,
+              onExpand: () {
+                if (!mounted) return;
+                unawaited(
+                  showRecordingMergeDialog(
+                    context: context,
+                    client: _client,
+                    strings: s,
+                  ),
+                );
               },
             ),
           ],

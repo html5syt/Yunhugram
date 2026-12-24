@@ -16,6 +16,7 @@ import '../../../ui/theme/theme.dart';
 import '../../live/call_message_bubble.dart';
 import '../../live/live_models.dart';
 import '../bubbles/bubble.dart';
+import '../bubbles/inline_rich_bubble.dart';
 import '../bubbles/bubble_tooltip.dart';
 import '../edit_history_sheet.dart';
 import '../attachment_kind.dart';
@@ -155,6 +156,7 @@ class MessageHistoryState extends State<MessageHistory>
 
   bool _warmedOlder = false;
   bool _restoredInitialPosition = false;
+  bool _restoringScroll = false;
   bool _notifiedReachedBottom = false;
   int _unreadAutoLoadPages = 0;
   String? _unreadBannerMsgId;
@@ -543,8 +545,9 @@ class MessageHistoryState extends State<MessageHistory>
     final saved = _savedReadPosition;
 
     if (unread > 0) {
-      final targetIndex = unread - 1;
-      if (targetIndex >= messages.length &&
+      // messages 按从新到旧排序：0..unread-1 为未读消息，index == unread 为上次读到的最后一条消息。
+      final lastReadIndex = unread;
+      if (lastReadIndex >= messages.length &&
           widget.model.hasMore &&
           _unreadAutoLoadPages < 5) {
         if (!widget.model.loading) {
@@ -553,17 +556,21 @@ class MessageHistoryState extends State<MessageHistory>
         }
         return;
       }
-      final clampedIndex = targetIndex.clamp(0, messages.length - 1);
       _restoredInitialPosition = true;
-      final bannerId = messages[clampedIndex].id;
+      final firstUnreadIndex = (unread - 1).clamp(0, messages.length - 1);
+      final bannerId = messages[firstUnreadIndex].id;
       if (_unreadBannerMsgId != bannerId && mounted) {
         setState(() => _unreadBannerMsgId = bannerId);
       }
       _pendingUnread.value = unread;
-      if (clampedIndex > 0) {
-        _jumpToMessageIndexImmediate(clampedIndex);
-      } else {
-        _notifyReachedBottomOnce();
+      if (lastReadIndex < messages.length) {
+        // 将上次读到的最后一条消息固定在视口最底部（reverse: true 下 alignment 0.0 为底边），
+        // 确保未读消息条数不多时未读角标也不会提前消失。
+        _showPageDown.value = true;
+        _jumpToMessageIndexImmediate(lastReadIndex, alignment: 0.0);
+      } else if (messages.length > 1) {
+        _showPageDown.value = true;
+        _jumpToMessageIndexImmediate(messages.length - 1, alignment: 1.0);
       }
       return;
     }
@@ -607,29 +614,65 @@ class MessageHistoryState extends State<MessageHistory>
     _notifyReachedBottomOnce();
   }
 
-  void _jumpToMessageIndexImmediate(int index) {
+  void _jumpToMessageIndexImmediate(int index, {double alignment = 0.0}) {
     if (!_scroll.hasClients) return;
     final messages = widget.model.messages;
     if (index < 0 || index >= messages.length) return;
     final targetId = messages[index].id;
-    final ratio = (index / math.max(1, messages.length - 1)).clamp(0.0, 1.0);
-    final approx = _scroll.position.maxScrollExtent * ratio;
-    _scroll.jumpTo(approx);
-    if (approx > 160) _showPageDown.value = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      final ctx = _itemKeys[targetId]?.currentContext;
-      if (ctx != null) {
-        Scrollable.ensureVisible(
-          ctx,
-          alignment: 0.25,
-          duration: Duration.zero,
-        );
-      }
-      if (_scroll.hasClients && _scroll.position.pixels > 160) {
-        _showPageDown.value = true;
-      }
-    });
+    final maxExtent = _scroll.position.maxScrollExtent;
+    final approx = index <= 12
+        ? math.min(maxExtent, index * 72.0)
+        : (maxExtent * (index / math.max(1, messages.length - 1))).clamp(
+            0.0,
+            maxExtent,
+          );
+    _restoringScroll = true;
+    if (approx > 0) {
+      _scroll.jumpTo(approx);
+    }
+    if (approx > 160 || (_pendingUnread.value > 0 && approx > 4)) {
+      _showPageDown.value = true;
+    }
+
+    void alignTarget(int remainingTries) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_scroll.hasClients) {
+          _restoringScroll = false;
+          return;
+        }
+        final ctx = _itemKeys[targetId]?.currentContext;
+        if (ctx != null) {
+          Scrollable.ensureVisible(
+            ctx,
+            alignment: alignment,
+            duration: Duration.zero,
+          );
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            _restoringScroll = false;
+            if (!mounted || !_scroll.hasClients) return;
+            final px = _scroll.position.pixels;
+            _showPageDown.value =
+                px > 160 || (_pendingUnread.value > 0 && px > 4);
+          });
+          return;
+        }
+        if (remainingTries > 0) {
+          final curMax = _scroll.position.maxScrollExtent;
+          final nextRatio = (index / math.max(1, messages.length - 1)).clamp(
+            0.0,
+            1.0,
+          );
+          _scroll.jumpTo(curMax * nextRatio);
+          alignTarget(remainingTries - 1);
+          return;
+        }
+        _restoringScroll = false;
+        final px = _scroll.position.pixels;
+        _showPageDown.value = px > 160 || (_pendingUnread.value > 0 && px > 4);
+      });
+    }
+
+    alignTarget(2);
   }
 
   void _recordCurrentReadPosition() {
@@ -793,6 +836,7 @@ class MessageHistoryState extends State<MessageHistory>
       _clearCollapseGaps();
       _warmedOlder = false;
       _restoredInitialPosition = false;
+      _restoringScroll = false;
       _notifiedReachedBottom = false;
       _unreadAutoLoadPages = 0;
       _unreadBannerMsgId = null;
@@ -831,7 +875,7 @@ class MessageHistoryState extends State<MessageHistory>
       final ro = ctx.findRenderObject();
       if (ro is! RenderBox || !ro.attached || !ro.hasSize) continue;
       final topLeft = ro.localToGlobal(Offset.zero, ancestor: stackBox);
-      final readLine = topLeft.dy + math.min(ro.size.height * 0.45, 28.0);
+      final readLine = topLeft.dy + math.min(ro.size.height * 0.65, 36.0);
       if (readLine <= viewportBottom) {
         if (i < current) {
           _pendingUnread.value = i;
@@ -846,17 +890,19 @@ class MessageHistoryState extends State<MessageHistory>
     final scrollDelta = event is ScrollUpdateNotification
         ? event.scrollDelta ?? 0.0
         : 0.0;
-    if (event.metrics.pixels <= 48 && _restoredInitialPosition) {
-      if (_pendingUnread.value != 0) _pendingUnread.value = 0;
-      _notifyReachedBottomOnce();
-    } else if (_pendingUnread.value > 0 &&
-        _restoredInitialPosition &&
-        (scrollDelta < 0 || event is ScrollEndNotification)) {
-      _updateUnreadWhileScrollingDown();
+    if (!_restoringScroll) {
+      if (event.metrics.pixels <= 4 && _restoredInitialPosition) {
+        if (_pendingUnread.value != 0) _pendingUnread.value = 0;
+        _notifyReachedBottomOnce();
+      } else if (_pendingUnread.value > 0 &&
+          _restoredInitialPosition &&
+          (scrollDelta < 0 || event is ScrollEndNotification)) {
+        _updateUnreadWhileScrollingDown();
+      }
     }
     final away =
         event.metrics.pixels > 160 ||
-        (event.metrics.pixels > 48 && _pendingUnread.value > 0);
+        (event.metrics.pixels > 4 && _pendingUnread.value > 0);
     if (_showPageDown.value != away) {
       _showPageDown.value = away;
     }

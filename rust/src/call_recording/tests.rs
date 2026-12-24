@@ -175,3 +175,91 @@ fn multi_track_record_and_merge_all_formats_preserve_raw_files() {
 
     let _ = fs::remove_dir_all(&root);
 }
+
+#[test]
+fn async_merge_job_supports_pause_resume_and_progress_events() {
+    let root = std::env::temp_dir().join(format!("yh_rec_async_{}", uuid::Uuid::new_v4().simple()));
+    fs::create_dir_all(&root).unwrap();
+
+    let updates = std::sync::Arc::new(std::sync::Mutex::new(std::collections::VecDeque::new()));
+    let mgr = CallRecordingManager::with_updates(updates.clone());
+    let started = mgr
+        .start_session(root.to_str().unwrap(), "异步合并测试", true, true)
+        .expect("start_session");
+    let manifest_path = started["manifestPath"].as_str().unwrap().to_owned();
+    let session_dir = PathBuf::from(started["sessionDir"].as_str().unwrap());
+
+    let avatar_jpg = make_solid_jpeg(48, 48, [80, 140, 220, 255]);
+    let saved_avatar = mgr
+        .save_avatar_bytes("u1", "王五", "https://example.com/a.jpg", &avatar_jpg)
+        .expect("save_avatar_bytes");
+    assert_eq!(saved_avatar["ok"], json!(true));
+    assert_eq!(saved_avatar["isJpeg"], json!(true));
+    assert!(session_dir.join("avatars/u1.jpg").exists());
+
+    let frame = make_solid_jpeg(160, 90, [100, 180, 240, 255]);
+    let pcm = make_sine_pcm_bytes(9600);
+    mgr.push_track_video(&json!({
+        "trackId": "v1",
+        "userId": "u1",
+        "userName": "王五",
+        "source": "camera",
+        "width": 160,
+        "height": 90,
+        "jpegBase64": B64.encode(&frame),
+    }))
+    .unwrap();
+    mgr.push_track_audio(&json!({
+        "trackId": "a1",
+        "userId": "u1",
+        "userName": "王五",
+        "source": "room_mix",
+        "sampleRate": 48000,
+        "channels": 2,
+        "pcmBase64": B64.encode(&pcm),
+    }))
+    .unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(80));
+    mgr.stop_session().unwrap();
+
+    let out_mp4 = root.join("async_out.mp4");
+    let init = mgr
+        .start_merge_job(&json!({
+            "manifestPath": manifest_path,
+            "outputPath": out_mp4.to_string_lossy(),
+            "format": "mp4",
+            "singleTrack": true,
+            "resolution": "720p",
+            "fps": 12
+        }))
+        .expect("start_merge_job");
+    assert_eq!(init["state"], json!("running"));
+
+    let _ = mgr.pause_merge_job();
+    let _ = mgr.resume_merge_job();
+
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+    loop {
+        let st = mgr.merge_job_status();
+        if st["state"] == json!("completed") {
+            assert_eq!(st["progress"], json!(1.0));
+            break;
+        }
+        assert!(
+            st["state"] != json!("failed"),
+            "merge failed unexpectedly: {st}"
+        );
+        assert!(
+            std::time::Instant::now() < deadline,
+            "merge timed out: {st}"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(30));
+    }
+
+    assert!(fs::metadata(&out_mp4).unwrap().len() > 2048);
+    assert!(Path::new(&manifest_path).exists());
+    assert!(session_dir.join("avatars/u1.jpg").exists());
+    assert!(!updates.lock().unwrap().is_empty());
+
+    let _ = fs::remove_dir_all(&root);
+}

@@ -57,6 +57,17 @@ add_subdirectory("runner")
 # them to the application.
 include(flutter/generated_plugins.cmake)
 
+# 直接使用 flutter_webrtc 的 libwebrtc 自定义轨道接口推送 RTMP 音视频流
+if(flutter_webrtc_bundled_libraries)
+  list(GET flutter_webrtc_bundled_libraries 0 _YHG_LIBWEBRTC_DLL)
+  get_filename_component(_YHG_LIBWEBRTC_DIR "${_YHG_LIBWEBRTC_DLL}" DIRECTORY)
+  set(_YHG_LIBWEBRTC_IMPLIB "${_YHG_LIBWEBRTC_DIR}/libwebrtc.dll.lib")
+  if(EXISTS "${_YHG_LIBWEBRTC_IMPLIB}")
+    target_compile_definitions(${BINARY_NAME} PRIVATE LIB_WEBRTC_API_DLL)
+    target_link_libraries(${BINARY_NAME} PRIVATE "${_YHG_LIBWEBRTC_IMPLIB}")
+  endif()
+endif()
+
 
 # === Installation ===
 # Support files are copied into place next to the executable, so that it can

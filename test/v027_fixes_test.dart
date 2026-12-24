@@ -33,8 +33,11 @@ class _MergeFakeClient implements CoreClient {
         'participantCount': 3,
       };
     }
-    if (type == 'callRecordMerge') {
+    if (type == 'callRecordMerge' || type == 'callRecordMergeStart') {
       return {
+        'jobId': 'job_1',
+        'state': 'completed',
+        'progress': 1.0,
         'outputPath': 'D:/recordings/out.mkv',
         'format': args['format'],
         'singleTrack': args['singleTrack'],
@@ -220,7 +223,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('merge_start_btn')));
     await tester.pumpAndSettle();
 
-    final mergeCall = fake.calls.lastWhere((c) => c.$1 == 'callRecordMerge');
+    final mergeCall = fake.calls.lastWhere((c) => c.$1 == 'callRecordMergeStart');
     expect(mergeCall.$2['format'], 'ts');
     expect(mergeCall.$2['singleTrack'], isFalse);
   });

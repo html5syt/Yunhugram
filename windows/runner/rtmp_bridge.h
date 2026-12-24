@@ -1,32 +1,39 @@
 #ifndef RUNNER_RTMP_BRIDGE_H_
 #define RUNNER_RTMP_BRIDGE_H_
 
-#include <windows.h>
-
+#include <atomic>
+#include <condition_variable>
 #include <cstdint>
+#include <deque>
 #include <mutex>
 #include <string>
+#include <thread>
+#include <vector>
 
-// 子进程入口：--rtmp-bridge=<port> --chat=<chatId> 时运行，
-// 不启动 Flutter 引擎，仅连接本机 Rust 回环端口并将解码后的 RTMP 画面与伴音
-// 渲染到离屏 Win32 窗口供 LiveKit / WebRTC 实时采集发送给远端设备。
-int RunRtmpBridgeHelper(uint16_t port, const std::string& chat_id, bool audio_only = false, bool silent_local = true);
+struct RtmpDirectStreamInfo {
+  bool ok = false;
+  std::string stream_id;
+  std::string video_track_id;
+  std::string audio_track_id;
+};
 
-// 主进程侧辅助进程生命周期管理器：通过 Windows Job Object 保证主进程退出时自动回收。
+// Windows 原生 RTMP 直通 WebRTC 桥接器：
+// 完全摆脱窗口采集与扬声器回环，直接向 libwebrtc 自定义 RTCVideoSource / RTCAudioSource 注入
+// 解码后的 I420 视频帧与 48kHz PCM 音频帧。
 class RtmpBridgeManager {
  public:
   RtmpBridgeManager() = default;
   ~RtmpBridgeManager();
 
-  // 启动辅助画布进程并等待其输出十进制 HWND 字符串；失败时返回空字符串。
-  std::string Start(uint16_t port, const std::string& chat_id, bool audio_only = false, bool silent_local = true);
+  RtmpDirectStreamInfo Start(uint16_t port, const std::string& chat_id,
+                             bool want_video, bool want_audio,
+                             bool silent_local = true);
   void Stop();
 
  private:
+  struct Impl;
   std::mutex mutex_;
-  HANDLE job_ = nullptr;
-  HANDLE process_ = nullptr;
-  std::string active_hwnd_;
+  Impl* impl_ = nullptr;
 };
 
 #endif  // RUNNER_RTMP_BRIDGE_H_

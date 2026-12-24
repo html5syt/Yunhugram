@@ -74,6 +74,24 @@ set_target_properties(${BINARY_NAME}
 # them to the application.
 include(flutter/generated_plugins.cmake)
 
+# 直接使用 flutter_webrtc 的 libwebrtc 自定义轨道接口推送 RTMP 音视频流
+target_compile_features(${BINARY_NAME} PRIVATE cxx_std_17)
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(${BINARY_NAME} PRIVATE -include cstdint)
+endif()
+target_link_libraries(${BINARY_NAME} PRIVATE ${CMAKE_DL_LIBS})
+if(flutter_webrtc_bundled_libraries)
+  list(GET flutter_webrtc_bundled_libraries 0 _YHG_LINUX_LIBWEBRTC)
+  if(EXISTS "${_YHG_LINUX_LIBWEBRTC}")
+    target_link_libraries(${BINARY_NAME} PRIVATE "${_YHG_LINUX_LIBWEBRTC}")
+  endif()
+endif()
+pkg_check_modules(YHG_AVCODEC IMPORTED_TARGET libavcodec libavutil)
+if(TARGET PkgConfig::YHG_AVCODEC)
+  target_compile_definitions(${BINARY_NAME} PRIVATE YHG_HAVE_LIBAVCODEC)
+  target_link_libraries(${BINARY_NAME} PRIVATE PkgConfig::YHG_AVCODEC)
+endif()
+
 
 # === Installation ===
 # By default, "installing" just makes a relocatable bundle in the build

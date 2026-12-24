@@ -6,7 +6,6 @@ import 'package:flutter/widgets.dart';
 
 import '../../app/controller.dart';
 import '../../core/client.dart';
-import '../../core/system_ui.dart';
 import '../../l10n/strings.dart';
 import '../../ui/button.dart';
 import '../../ui/controls/menu.dart';
@@ -236,28 +235,30 @@ class _LiveCallPageState extends State<LiveCallPage> {
   }
 
   Future<void> _enterFullscreen(LiveParticipant participant) async {
-    if (!mounted) return;
-    setState(() => _fullscreenParticipantId = participant.id);
-    if (Platform.isWindows) {
-      await setDesktopWindowFullscreen(true);
-    } else if (Platform.isAndroid || Platform.isIOS) {
-      await TgSystemUi.enterFullscreenMedia(
+    if (!mounted || _fullscreenParticipantId != null) return;
+    final s = widget.strings;
+    final accent = TgTheme.of(context).accentText;
+    _fullscreenParticipantId = participant.id;
+    try {
+      await openLiveFullscreenRoute(
+        context: context,
+        participant: participant,
+        controller: _ctrl,
+        strings: s,
+        accent: accent,
         aspectRatio: _participantVideoAspect(participant),
       );
+    } finally {
+      _fullscreenParticipantId = null;
     }
   }
 
   Future<void> _exitFullscreen() async {
     if (_fullscreenParticipantId == null) return;
+    _fullscreenParticipantId = null;
     if (mounted) {
-      setState(() => _fullscreenParticipantId = null);
-    } else {
-      _fullscreenParticipantId = null;
-    }
-    if (Platform.isWindows) {
-      await setDesktopWindowFullscreen(false);
-    } else if (Platform.isAndroid || Platform.isIOS) {
-      await TgSystemUi.exitFullscreenMedia();
+      final nav = Navigator.of(context, rootNavigator: true);
+      if (nav.canPop()) nav.pop();
     }
   }
 
@@ -748,27 +749,6 @@ class _LiveCallPageState extends State<LiveCallPage> {
               Platform.isWindows || Platform.isLinux || Platform.isMacOS;
           final isMobile = !widget.detachedWindow &&
               (widget.mobileSheet || !isDesktopPlatform);
-          if (_fullscreenParticipantId != null) {
-            LiveParticipant? target;
-            for (final vp in _ctrl.videoParticipants) {
-              if (vp.id == _fullscreenParticipantId) {
-                target = vp;
-                break;
-              }
-            }
-            if (target != null) {
-              return LiveFullscreenVideoView(
-                participant: target,
-                controller: _ctrl,
-                strings: s,
-                accent: accent,
-                onExitFullscreen: () => unawaited(_exitFullscreen()),
-              );
-            }
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (mounted) unawaited(_exitFullscreen());
-            });
-          }
           final title = _ctrl.title.isNotEmpty
               ? _ctrl.title
               : s('liveVideoChat');
@@ -1229,43 +1209,38 @@ class _LiveCallPageState extends State<LiveCallPage> {
             ),
               Expanded(
                 child: RepaintBoundary(
-                  child: Column(
-                    children: [
+                  child: CustomScrollView(
+                    physics: const BouncingScrollPhysics(
+                      parent: AlwaysScrollableScrollPhysics(),
+                    ),
+                    slivers: [
                       if (hasStage)
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
-                          child: SizedBox(
-                            height: 220,
-                            child: LiveVideoStageView(
-                              controller: _ctrl,
-                              strings: s,
-                              darkSurface: stageColor,
-                              accent: accent,
-                              compact: true,
-                              onFullscreenParticipant: (vp) =>
-                                  unawaited(_enterFullscreen(vp)),
-                            ),
-                          ),
+                        ...buildMobileLiveStageSlivers(
+                          context: context,
+                          controller: _ctrl,
+                          strings: s,
+                          darkSurface: stageColor,
+                          accent: accent,
+                          onFullscreenParticipant: (vp) =>
+                              unawaited(_enterFullscreen(vp)),
                         ),
-                      Expanded(
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 14),
-                          child: Align(
-                            alignment: Alignment.topCenter,
-                            child: LiveParticipantListCard(
-                              participants: _ctrl.participants,
-                              strings: s,
-                              cardColor: cardColor,
-                              accent: accent,
-                              connectionState: _ctrl.state,
-                              kickedDuplicate: _ctrl.kickedDuplicate,
-                              mobile: true,
-                              pinnedVideoParticipantId:
-                                  _ctrl.pinnedVideoParticipantId,
-                              onTapParticipant: (member) =>
-                                  _ctrl.togglePinVideo(member.id),
-                              onInvite: () => unawaited(_inviteUsers()),
-                            ),
+                      SliverPadding(
+                        padding: const EdgeInsets.fromLTRB(14, 0, 14, 16),
+                        sliver: SliverToBoxAdapter(
+                          child: LiveParticipantListCard(
+                            participants: _ctrl.participants,
+                            strings: s,
+                            cardColor: cardColor,
+                            accent: accent,
+                            connectionState: _ctrl.state,
+                            kickedDuplicate: _ctrl.kickedDuplicate,
+                            mobile: true,
+                            embedded: true,
+                            pinnedVideoParticipantId:
+                                _ctrl.pinnedVideoParticipantId,
+                            onTapParticipant: (member) =>
+                                _ctrl.togglePinVideo(member.id),
+                            onInvite: () => unawaited(_inviteUsers()),
                           ),
                         ),
                       ),

@@ -7,6 +7,7 @@ import 'dart:ui' as ui;
 import 'package:livekit_client/livekit_client.dart' as lk;
 
 import '../../core/client.dart';
+import '../settings/recording_merge_manager.dart';
 import 'live_media.dart';
 import 'live_models.dart';
 import 'live_record_dialog.dart';
@@ -72,6 +73,7 @@ class LiveCallRecorder {
   final Map<String, ({String userId, String userName, String source, lk.VideoTrack track})>
       _activeVideoTracks = {};
   final Set<String> _cachedAvatarIds = {};
+  final Set<String> _avatarInFlight = {};
 
   bool get recording => _recording;
   bool get recordingVideo => _recordingVideo;
@@ -105,6 +107,7 @@ class LiveCallRecorder {
       _snapshots.clear();
       _activeVideoTracks.clear();
       _cachedAvatarIds.clear();
+      _avatarInFlight.clear();
 
       await client.request('callRecordSyncRoom', {
         'title': title,
@@ -168,7 +171,9 @@ class LiveCallRecorder {
 
     for (final p in participants) {
       currentIds.add(p.id);
-      if (p.avatar.isNotEmpty && _cachedAvatarIds.add(p.id)) {
+      if (p.avatar.isNotEmpty &&
+          !_cachedAvatarIds.contains(p.id) &&
+          _avatarInFlight.add(p.id)) {
         unawaited(_cacheAvatar(p.id, p.name, p.avatar));
       }
       final track = p.videoTrack;
@@ -332,41 +337,46 @@ class LiveCallRecorder {
   }
 
   Future<void> _cacheAvatar(String userId, String name, String url) async {
-    if (!_recording || url.trim().isEmpty) return;
+    final trimmed = url.trim();
+    if (!_recording || trimmed.isEmpty) {
+      _avatarInFlight.remove(userId);
+      return;
+    }
     try {
-      Uint8List? bytes;
-      if (url.startsWith('http://') || url.startsWith('https://')) {
-        final httpClient = HttpClient()..connectionTimeout = const Duration(seconds: 6);
-        try {
-          final req = await httpClient.getUrl(Uri.parse(url));
-          final resp = await req.close();
-          if (resp.statusCode == 200) {
-            final bb = BytesBuilder(copy: false);
-            await for (final chunk in resp) {
-              bb.add(chunk);
-            }
-            bytes = bb.takeBytes();
-          }
-        } finally {
-          httpClient.close(force: true);
-        }
-      } else {
-        final f = File(url);
-        if (await f.exists()) {
-          bytes = await f.readAsBytes();
-        }
-      }
-      if (bytes == null || bytes.length < 16 || !_recording) return;
-      if (bytes[0] == 0xff && bytes[1] == 0xd8) {
-        await client.request('callRecordSaveAvatar', {
+      Uint8List? rawBytes;
+      if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+        // 优先走 Rust 核心 HTTP 客户端下载（自动复用代理与 TLS），确保头像及时保存到 avatars/。
+        final res = await client.request('callRecordFetchAvatar', {
           'userId': userId,
           'name': name,
-          'avatarUrl': url,
-          'jpegBase64': base64Encode(bytes),
+          'avatarUrl': trimmed,
         });
+        if (res['ok'] == true && res['isJpeg'] == true) {
+          _cachedAvatarIds.add(userId);
+          return;
+        }
+        final rawB64 = (res['rawBase64'] as String?) ?? '';
+        if (rawB64.isNotEmpty) {
+          rawBytes = base64Decode(rawB64);
+        }
+      } else {
+        final f = File(trimmed);
+        if (await f.exists()) {
+          rawBytes = await f.readAsBytes();
+        }
+      }
+      if (rawBytes == null || rawBytes.length < 16 || !_recording) return;
+      if (rawBytes[0] == 0xff && rawBytes[1] == 0xd8) {
+        final saved = await client.request('callRecordSaveAvatar', {
+          'userId': userId,
+          'name': name,
+          'avatarUrl': trimmed,
+          'jpegBase64': base64Encode(rawBytes),
+        });
+        if (saved['ok'] == true) _cachedAvatarIds.add(userId);
       } else {
         final codec = await ui.instantiateImageCodec(
-          bytes,
+          rawBytes,
           targetWidth: 160,
           targetHeight: 160,
         );
@@ -378,17 +388,21 @@ class LiveCallRecorder {
         img.dispose();
         codec.dispose();
         if (rgba != null && _recording) {
-          await client.request('callRecordSaveAvatar', {
+          final saved = await client.request('callRecordSaveAvatar', {
             'userId': userId,
             'name': name,
-            'avatarUrl': url,
+            'avatarUrl': trimmed,
             'width': w,
             'height': h,
             'rgbaBase64': base64Encode(rgba.buffer.asUint8List()),
           });
+          if (saved['ok'] == true) _cachedAvatarIds.add(userId);
         }
       }
-    } catch (_) {}
+    } catch (_) {
+    } finally {
+      _avatarInFlight.remove(userId);
+    }
   }
 
   Future<void> _emitEvent(
@@ -480,26 +494,19 @@ class LiveCallRecorder {
     String sessionDir,
     LiveRecordConfig cfg,
   ) async {
-    try {
-      final res = await client.request('callRecordMerge', {
-        'manifestPath': manifestPath,
-        'format': cfg.mergeFormat,
-        'singleTrack': cfg.mergeSingleTrack,
-        'resolution': cfg.mergeResolution,
-        'fps': 24,
-      });
-      final outPath = (res['outputPath'] as String?)?.trim();
-      return LiveRecordStopResult(
-        manifestPath: manifestPath,
-        sessionDir: sessionDir,
-        mergedPath: outPath,
-      );
-    } catch (e) {
-      return LiveRecordStopResult(
-        manifestPath: manifestPath,
-        sessionDir: sessionDir,
-        mergeError: '$e',
-      );
-    }
+    final ok = await RecordingMergeManager.instance.startMerge(
+      client: client,
+      manifestPath: manifestPath,
+      format: cfg.mergeFormat,
+      singleTrack: cfg.mergeSingleTrack,
+      resolution: cfg.mergeResolution,
+      fps: 24,
+      startMinimized: true,
+    );
+    return LiveRecordStopResult(
+      manifestPath: manifestPath,
+      sessionDir: sessionDir,
+      mergeError: ok ? null : RecordingMergeManager.instance.error,
+    );
   }
 }

@@ -2,6 +2,9 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
+// ignore: implementation_imports
+import 'package:flutter_webrtc/src/native/media_stream_impl.dart'
+    as rtc_native;
 import 'package:livekit_client/livekit_client.dart' as lk;
 
 import 'live_models.dart';
@@ -127,37 +130,99 @@ class LiveMediaBridge {
     return null;
   }
 
-  /// 启动全平台原生 RTMP 硬件解码与伴音直通桥接（Windows 返回窗口句柄，移动端返回桥接标识）。
-  static Future<String> startRtmpBridge({
+  /// 启动全平台（Windows / Linux / Android / iOS / macOS）原生 RTMP 直通 WebRTC 轨道桥接：
+  /// 由各平台原生侧解码后直接注入自定义 RTCVideoSource / RTCAudioSource，无需窗口采集或摄像头占位。
+  static Future<({lk.LocalVideoTrack? video, lk.LocalAudioTrack? audio})?>
+  startRtmpDirectStream({
     required int port,
     required String chatId,
-    bool audioOnly = false,
+    required bool wantVideo,
+    required bool wantAudio,
     bool silentLocal = true,
-    String videoTrackId = '',
     bool suppressMic = false,
   }) async {
-    if (port <= 0) return '';
+    if (port <= 0 || chatId.isEmpty || (!wantVideo && !wantAudio)) return null;
     try {
-      final res = await _liveNativeChannel.invokeMethod<String>(
+      final raw = await _liveNativeChannel.invokeMethod<dynamic>(
         'startRtmpBridge',
         {
           'port': port,
           'chatId': chatId,
-          'audioOnly': audioOnly,
+          'wantVideo': wantVideo,
+          'wantAudio': wantAudio,
+          'audioOnly': !wantVideo,
           'silentLocal': silentLocal,
-          'videoTrackId': videoTrackId,
           'suppressMic': suppressMic,
         },
       );
-      return (res ?? '').trim();
+      if (raw is! Map) return null;
+      final streamId = '${raw['streamId'] ?? ''}'.trim();
+      final videoTrackId = '${raw['videoTrackId'] ?? ''}'.trim();
+      final audioTrackId = '${raw['audioTrackId'] ?? ''}'.trim();
+      if (streamId.isEmpty || (videoTrackId.isEmpty && audioTrackId.isEmpty)) {
+        return null;
+      }
+      final stream = rtc_native.MediaStreamNative.fromMap({
+        'streamId': streamId,
+        'ownerTag': 'local',
+        'audioTracks': [
+          if (audioTrackId.isNotEmpty)
+            {
+              'id': audioTrackId,
+              'label': audioTrackId,
+              'kind': 'audio',
+              'enabled': true,
+              'settings': <String, dynamic>{},
+            },
+        ],
+        'videoTracks': [
+          if (videoTrackId.isNotEmpty)
+            {
+              'id': videoTrackId,
+              'label': videoTrackId,
+              'kind': 'video',
+              'enabled': true,
+              'settings': <String, dynamic>{},
+            },
+        ],
+      });
+      lk.LocalVideoTrack? video;
+      if (stream.getVideoTracks().isNotEmpty) {
+        final vt = stream.getVideoTracks().first;
+        vt.enabled = true;
+        // ignore: invalid_use_of_internal_member
+        video = lk.LocalVideoTrack(
+          lk.TrackSource.camera,
+          stream,
+          vt,
+          const lk.CameraCaptureOptions(),
+        );
+      }
+      lk.LocalAudioTrack? audio;
+      if (stream.getAudioTracks().isNotEmpty) {
+        final at = stream.getAudioTracks().first;
+        at.enabled = true;
+        // ignore: invalid_use_of_internal_member
+        audio = lk.LocalAudioTrack(
+          lk.TrackSource.screenShareAudio,
+          stream,
+          at,
+          const lk.AudioCaptureOptions(
+            noiseSuppression: false,
+            echoCancellation: false,
+            autoGainControl: false,
+          ),
+        );
+      }
+      return (video: video, audio: audio);
     } catch (_) {
-      return '';
+      return null;
     }
   }
 
-  /// 更新移动端 RTMP 伴音混流时的麦克风静音状态。
+  /// 更新 Android / iOS / macOS 端 RTMP 伴音混流时的本地麦克风静音状态。
   static Future<void> setRtmpSuppressMic(bool suppress) async {
-    if (!Platform.isAndroid && !Platform.isIOS) return;
+    if (!Platform.isAndroid && !Platform.isIOS && !Platform.isMacOS) return;
     try {
       await _liveNativeChannel.invokeMethod<void>('setRtmpSuppressMic', {
         'suppress': suppress,
@@ -165,7 +230,7 @@ class LiveMediaBridge {
     } catch (_) {}
   }
 
-  /// 停止全平台 RTMP 硬件解码与伴音桥接。
+  /// 停止全平台 RTMP 原生解码与 WebRTC 直通轨道桥接。
   static Future<void> stopRtmpBridge() async {
     try {
       await _liveNativeChannel.invokeMethod<void>('stopRtmpBridge');
@@ -526,41 +591,6 @@ class LiveMediaBridge {
       }
       rethrow;
     }
-  }
-
-  /// 纯音频 RTMP 推流专用：仅采集桥接进程伴音轨道，立刻停止并丢弃临时画面轨道，绝不上报视频流。
-  static Future<lk.LocalAudioTrack?> createRtmpAudioOnlyTrack({
-    required String sourceId,
-  }) async {
-    if (!Platform.isWindows || sourceId.isEmpty || sourceId == '0') return null;
-    final options = lk.ScreenShareCaptureOptions(
-      sourceId: sourceId,
-      captureScreenAudio: true,
-      maxFrameRate: 5,
-    );
-    // ignore: invalid_use_of_internal_member
-    final stream = await lk.LocalTrack.createStream(options);
-    for (final vt in stream.getVideoTracks()) {
-      try {
-        await vt.stop();
-      } catch (_) {}
-    }
-    final audioTracks = stream.getAudioTracks();
-    if (audioTracks.isEmpty) {
-      await stream.dispose();
-      return null;
-    }
-    // ignore: invalid_use_of_internal_member
-    return lk.LocalAudioTrack(
-      lk.TrackSource.screenShareAudio,
-      stream,
-      audioTracks.first,
-      const lk.AudioCaptureOptions(
-        noiseSuppression: false,
-        echoCancellation: false,
-        autoGainControl: false,
-      ),
-    );
   }
 
   /// 停止 Android 屏幕共享前台服务与系统伴音内录。

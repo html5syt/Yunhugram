@@ -22,11 +22,13 @@ class ChatHtmlRichView extends StatefulWidget {
     required this.strings,
     this.author = '',
     this.subtitle = '',
+    this.inline = false,
     super.key,
   });
 
   final String source, author, subtitle;
   final Strings strings;
+  final bool inline;
 
   @override
   State<ChatHtmlRichView> createState() => _ChatHtmlRichViewState();
@@ -83,6 +85,28 @@ class _ChatHtmlRichViewState extends State<ChatHtmlRichView> {
     super.dispose();
   }
 
+  static const _maxCacheEntries = 48;
+  static final _parseCache =
+      <String, (dom.Document, Map<String, Map<String, String>>)>{};
+
+  (dom.Document, Map<String, Map<String, String>>) _resolveParsed(
+    String clipped,
+  ) {
+    final hit = _parseCache.remove(clipped);
+    if (hit != null) {
+      _parseCache[clipped] = hit;
+      return hit;
+    }
+    final doc = html_parser.parse(clipped);
+    final rules = _parseStyleSheets(doc);
+    final entry = (doc, rules);
+    _parseCache[clipped] = entry;
+    while (_parseCache.length > _maxCacheEntries) {
+      _parseCache.remove(_parseCache.keys.first);
+    }
+    return entry;
+  }
+
   @override
   Widget build(BuildContext context) {
     _clearRecognizers();
@@ -91,8 +115,7 @@ class _ChatHtmlRichViewState extends State<ChatHtmlRichView> {
     final clipped = widget.source.length > limit
         ? widget.source.substring(0, limit)
         : widget.source;
-    final doc = html_parser.parse(clipped);
-    final rules = _parseStyleSheets(doc);
+    final (doc, rules) = _resolveParsed(clipped);
     final body = doc.body;
     final children = body == null
         ? const <Widget>[]
@@ -101,9 +124,27 @@ class _ChatHtmlRichViewState extends State<ChatHtmlRichView> {
             body.nodes,
             rules,
             palette,
-            _CssStyle(color: palette.primaryText, fontSize: 15),
+            _CssStyle(
+              color: palette.primaryText,
+              fontSize: widget.inline ? 14.5 : 15,
+            ),
             0,
           );
+    if (widget.inline) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (children.isEmpty)
+            Text(
+              strings('chatBoardRichUnsupported'),
+              style: Tg.text(14.5, color: palette.secondaryText),
+            )
+          else
+            ...children,
+        ],
+      );
+    }
     final hasHeader = author.isNotEmpty || subtitle.isNotEmpty;
     return ColoredBox(
       color: palette.surface,
@@ -111,44 +152,44 @@ class _ChatHtmlRichViewState extends State<ChatHtmlRichView> {
         strings: strings,
         child: ListView(
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
-        children: [
-          if (hasHeader)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (author.isNotEmpty)
-                    Text(
-                      author,
-                      style: Tg.text(
-                        15,
-                        color: palette.accentText,
-                        weight: FontWeight.w600,
+          children: [
+            if (hasHeader)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (author.isNotEmpty)
+                      Text(
+                        author,
+                        style: Tg.text(
+                          15,
+                          color: palette.accentText,
+                          weight: FontWeight.w600,
+                        ),
                       ),
-                    ),
-                  if (subtitle.isNotEmpty) ...[
-                    const SizedBox(height: 2),
-                    Text(
-                      subtitle,
-                      style: Tg.text(13, color: palette.secondaryText),
+                    if (subtitle.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        subtitle,
+                        style: Tg.text(13, color: palette.secondaryText),
+                      ),
+                    ],
+                    const SizedBox(height: 10),
+                    ColoredBox(
+                      color: palette.divider,
+                      child: const SizedBox(height: 0.5, width: double.infinity),
                     ),
                   ],
-                  const SizedBox(height: 10),
-                  ColoredBox(
-                    color: palette.divider,
-                    child: const SizedBox(height: 0.5, width: double.infinity),
-                  ),
-                ],
+                ),
               ),
-            ),
-          if (children.isEmpty)
-            Text(
-              strings('chatBoardRichUnsupported'),
-              style: Tg.text(15, color: palette.secondaryText),
-            )
-          else
-            ...children,
+            if (children.isEmpty)
+              Text(
+                strings('chatBoardRichUnsupported'),
+                style: Tg.text(15, color: palette.secondaryText),
+              )
+            else
+              ...children,
           ],
         ),
       ),

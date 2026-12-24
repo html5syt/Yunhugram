@@ -126,28 +126,6 @@ pub fn build_wav_header(data_bytes: u32, sample_rate: u32, channels: u16) -> [u8
     h
 }
 
-/// 读取 WAV 文件并统一归一化到 48kHz 双声道 PCM。
-pub fn read_wav_as_48k_stereo(path: &Path) -> Result<Vec<i16>, String> {
-    let mut f = File::open(path).map_err(|e| format!("无法打开音轨文件：{e}"))?;
-    let mut hdr = [0u8; 44];
-    if f.read_exact(&mut hdr).is_err() || &hdr[0..4] != b"RIFF" || &hdr[8..12] != b"WAVE" {
-        return Ok(Vec::new());
-    }
-    let ch = u16::from_le_bytes([hdr[22], hdr[23]]).max(1);
-    let sr = u32::from_le_bytes([hdr[24], hdr[25], hdr[26], hdr[27]]).max(8000);
-    let mut raw = Vec::new();
-    f.read_to_end(&mut raw)
-        .map_err(|e| format!("读取音轨数据失败：{e}"))?;
-    let samples: Vec<i16> = raw
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|&c| i16::from_le_bytes(c))
-        .collect();
-    Ok(normalize_to_48k_stereo(&samples, sr, ch))
-}
-
-/// 写入单个原始视频轨（带统一毫秒时间码）。
 pub struct RawVideoTrackWriter {
     writer: BufWriter<File>,
     pub last_ms: u64,
@@ -305,60 +283,162 @@ impl RawVideoTrackReader {
     }
 }
 
-pub fn normalize_to_48k_stereo(pcm: &[i16], src_rate: u32, src_channels: u16) -> Vec<i16> {
-    let ch = (src_channels as usize).max(1);
-    let src_frames = pcm.len() / ch;
-    if src_frames == 0 {
-        return Vec::new();
-    }
-    if src_rate == 48_000 && ch == 2 {
-        return pcm[..src_frames * 2].to_vec();
-    }
-    let dst_frames = ((src_frames as u64 * 48_000) / (src_rate.max(8000) as u64)).max(1) as usize;
-    let mut out = Vec::with_capacity(dst_frames * 2);
-    for i in 0..dst_frames {
-        let pos = (i as f64) * (src_frames as f64) / (dst_frames as f64);
-        let idx = (pos as usize).min(src_frames - 1);
-        let next = (idx + 1).min(src_frames - 1);
-        let frac = pos - (idx as f64);
-        let l0 = pcm[idx * ch] as f64;
-        let l1 = pcm[next * ch] as f64;
-        let r0 = pcm[idx * ch + if ch > 1 { 1 } else { 0 }] as f64;
-        let r1 = pcm[next * ch + if ch > 1 { 1 } else { 0 }] as f64;
-        out.push((l0 + (l1 - l0) * frac).round().clamp(-32768.0, 32767.0) as i16);
-        out.push((r0 + (r1 - r0) * frac).round().clamp(-32768.0, 32767.0) as i16);
-    }
-    out
+/// 流式按时间窗读取 WAV 音轨，避免数小时超长录制将整段音频全量载入内存。
+pub struct StreamingWavTrackReader {
+    file: File,
+    pub sample_rate: u32,
+    pub channels: u16,
+    pub start_ms: u64,
+    pub total_src_frames: u64,
 }
 
-/// 将若干条带 `start_ms` 偏移的 48kHz 双声道音轨按统一时间码混音到同一时间轴。
-pub fn mix_audio_tracks_aligned(total_duration_ms: u64, segments: &[(u64, Vec<i16>)]) -> Vec<i16> {
-    let total_frames = ((total_duration_ms.max(100) * 48_000) / 1000) as usize;
-    let mut acc = vec![0i32; total_frames * 2];
-    for (start_ms, pcm) in segments {
-        let start_frame = ((*start_ms * 48_000) / 1000) as usize;
-        let start_idx = start_frame * 2;
-        if start_idx >= acc.len() {
-            continue;
+impl StreamingWavTrackReader {
+    pub fn open(path: &Path, start_ms: u64) -> Result<Self, String> {
+        let mut f = File::open(path).map_err(|e| format!("无法打开音轨文件：{e}"))?;
+        let file_len = f
+            .metadata()
+            .map_err(|e| format!("无法读取音轨大小：{e}"))?
+            .len();
+        if file_len < 44 {
+            return Err("音轨文件头不完整".to_owned());
         }
-        let max_len = (acc.len() - start_idx).min(pcm.len());
-        for i in 0..max_len {
-            acc[start_idx + i] = acc[start_idx + i].saturating_add(pcm[i] as i32);
+        let mut hdr = [0u8; 44];
+        f.read_exact(&mut hdr)
+            .map_err(|e| format!("读取音轨头失败：{e}"))?;
+        if &hdr[0..4] != b"RIFF" || &hdr[8..12] != b"WAVE" {
+            return Err("音轨文件格式无效".to_owned());
+        }
+        let channels = u16::from_le_bytes([hdr[22], hdr[23]]).max(1);
+        let sample_rate = u32::from_le_bytes([hdr[24], hdr[25], hdr[26], hdr[27]]).max(8000);
+        let data_bytes = file_len.saturating_sub(44);
+        let frame_bytes = (channels as u64) * 2;
+        let total_src_frames = data_bytes / frame_bytes.max(2);
+        Ok(Self {
+            file: f,
+            sample_rate,
+            channels,
+            start_ms,
+            total_src_frames,
+        })
+    }
+
+    /// 按全局统一时间码窗口 `[win_start_ms, win_end_ms)` 读取并转换为 48kHz 双声道 PCM，
+    /// 超出该音轨有效区间自动填 0 静音，保持零错位且恒定低内存。
+    pub fn read_48k_stereo_window(&mut self, win_start_ms: u64, win_end_ms: u64) -> Vec<i16> {
+        if win_end_ms <= win_start_ms {
+            return Vec::new();
+        }
+        let out_start_frame = (win_start_ms.saturating_mul(48_000)) / 1000;
+        let out_end_frame = (win_end_ms.saturating_mul(48_000)) / 1000;
+        let out_frames = out_end_frame.saturating_sub(out_start_frame) as usize;
+        if out_frames == 0 {
+            return Vec::new();
+        }
+        let mut out = vec![0i16; out_frames * 2];
+        if self.total_src_frames == 0 || win_end_ms <= self.start_ms {
+            return out;
+        }
+        let track_start_out_frame = (self.start_ms.saturating_mul(48_000)) / 1000;
+        let active_start_out = out_start_frame.max(track_start_out_frame);
+        if active_start_out >= out_end_frame {
+            return out;
+        }
+        let rel_out_start = active_start_out - track_start_out_frame;
+        let rel_out_end = out_end_frame - track_start_out_frame;
+
+        let sr = self.sample_rate as u64;
+        let src_start = (rel_out_start.saturating_mul(sr)) / 48_000;
+        if src_start >= self.total_src_frames {
+            return out;
+        }
+        let src_end =
+            ((rel_out_end.saturating_mul(sr)).div_ceil(48_000) + 1).min(self.total_src_frames);
+        let src_count = src_end.saturating_sub(src_start) as usize;
+        if src_count == 0 {
+            return out;
+        }
+
+        let ch = self.channels as usize;
+        let byte_offset = 44u64 + src_start.saturating_mul((ch * 2) as u64);
+        if self.file.seek(SeekFrom::Start(byte_offset)).is_err() {
+            return out;
+        }
+        let mut raw = vec![0u8; src_count * ch * 2];
+        let mut got = 0usize;
+        while got < raw.len() {
+            match self.file.read(&mut raw[got..]) {
+                Ok(0) => break,
+                Ok(n) => got += n,
+                Err(_) => break,
+            }
+        }
+        raw.truncate(got - (got % (ch * 2)));
+        let pcm: Vec<i16> = raw
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|&c| i16::from_le_bytes(c))
+            .collect();
+        let avail_src_frames = pcm.len() / ch;
+        if avail_src_frames == 0 {
+            return out;
+        }
+
+        let ratio = (self.sample_rate as f64) / 48_000.0;
+        let dest_offset = (active_start_out - out_start_frame) as usize;
+        let valid_out = out_frames.saturating_sub(dest_offset);
+        for i in 0..valid_out {
+            let pos = (i as f64) * ratio;
+            let s_idx = pos as usize;
+            if s_idx >= avail_src_frames {
+                break;
+            }
+            let s_next = (s_idx + 1).min(avail_src_frames - 1);
+            let frac = pos - (s_idx as f64);
+            let l0 = pcm[s_idx * ch] as f64;
+            let l1 = pcm[s_next * ch] as f64;
+            let r0 = if ch >= 2 {
+                pcm[s_idx * ch + 1] as f64
+            } else {
+                l0
+            };
+            let r1 = if ch >= 2 {
+                pcm[s_next * ch + 1] as f64
+            } else {
+                l1
+            };
+            let di = (dest_offset + i) * 2;
+            out[di] = (l0 + (l1 - l0) * frac).round() as i16;
+            out[di + 1] = (r0 + (r1 - r0) * frac).round() as i16;
+        }
+        out
+    }
+}
+
+/// 流式混音多条音轨在统一时间窗 `[win_start_ms, win_end_ms)` 内的 48kHz 双声道 PCM。
+pub fn mix_streaming_audio_window(
+    readers: &mut [StreamingWavTrackReader],
+    win_start_ms: u64,
+    win_end_ms: u64,
+) -> Vec<i16> {
+    if readers.is_empty() || win_end_ms <= win_start_ms {
+        return Vec::new();
+    }
+    let out_start_frame = (win_start_ms.saturating_mul(48_000)) / 1000;
+    let out_end_frame = (win_end_ms.saturating_mul(48_000)) / 1000;
+    let out_frames = out_end_frame.saturating_sub(out_start_frame) as usize;
+    if out_frames == 0 {
+        return Vec::new();
+    }
+    let mut acc = vec![0i32; out_frames * 2];
+    for r in readers.iter_mut() {
+        let seg = r.read_48k_stereo_window(win_start_ms, win_end_ms);
+        let n = acc.len().min(seg.len());
+        for i in 0..n {
+            acc[i] = acc[i].saturating_add(seg[i] as i32);
         }
     }
     acc.into_iter()
         .map(|v| v.clamp(i16::MIN as i32, i16::MAX as i32) as i16)
         .collect()
-}
-
-/// 将单条带 `start_ms` 偏移的 48kHz 双声道音轨对齐填充为完整时长（无声段填 0），保证多轨时间码零错位。
-pub fn align_single_audio_track(total_duration_ms: u64, start_ms: u64, pcm: &[i16]) -> Vec<i16> {
-    let total_frames = ((total_duration_ms.max(100) * 48_000) / 1000) as usize;
-    let mut out = vec![0i16; total_frames * 2];
-    let start_idx = ((start_ms * 48_000) / 1000) as usize * 2;
-    if start_idx < out.len() {
-        let n = (out.len() - start_idx).min(pcm.len());
-        out[start_idx..start_idx + n].copy_from_slice(&pcm[..n]);
-    }
-    out
 }
