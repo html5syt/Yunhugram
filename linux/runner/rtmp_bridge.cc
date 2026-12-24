@@ -449,8 +449,7 @@ struct LinuxRtmpBridgeSession {
 
   void RunAudioLoop(uint16_t port, std::string chat_id) {
     const int fd =
-        ConnectLoopbackChannel(port, chat_id + " audio
-", 1024 * 1024);
+        ConnectLoopbackChannel(port, chat_id + " audio\n", 1024 * 1024);
     if (fd < 0) return;
     audio_fd.store(fd, std::memory_order_release);
 
@@ -516,8 +515,7 @@ struct LinuxRtmpBridgeSession {
 
   void RunVideoNetLoop(uint16_t port, std::string chat_id) {
     const int fd =
-        ConnectLoopbackChannel(port, chat_id + " video
-", 8 * 1024 * 1024);
+        ConnectLoopbackChannel(port, chat_id + " video\n", 8 * 1024 * 1024);
     if (fd < 0) return;
     video_fd.store(fd, std::memory_order_release);
 

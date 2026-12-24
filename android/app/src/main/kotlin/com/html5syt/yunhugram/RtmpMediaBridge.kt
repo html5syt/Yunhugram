@@ -354,8 +354,7 @@ internal object RtmpMediaBridge {
             s.receiveBufferSize = 1024 * 1024
             s.connect(InetSocketAddress("127.0.0.1", port), 3000)
             s.getOutputStream().apply {
-                write("$chatId audio
-".toByteArray(Charsets.UTF_8))
+                write("$chatId audio\n".toByteArray(Charsets.UTF_8))
                 flush()
             }
             val input = BufferedInputStream(s.getInputStream(), 32768)
@@ -386,8 +385,7 @@ internal object RtmpMediaBridge {
             s.receiveBufferSize = 4 * 1024 * 1024
             s.connect(InetSocketAddress("127.0.0.1", port), 3000)
             s.getOutputStream().apply {
-                write("$chatId video
-".toByteArray(Charsets.UTF_8))
+                write("$chatId video\n".toByteArray(Charsets.UTF_8))
                 flush()
             }
             val input = BufferedInputStream(s.getInputStream(), 65536)
