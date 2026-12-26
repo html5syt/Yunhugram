@@ -261,7 +261,7 @@ bool CallVideoRecorderManager::StartTrack(const std::string& track_key,
     return false;
   }
   auto* accessor =
-      WebRtcTrackLookup::From(FlutterWebRTCPluginSharedInstance());
+      WebRtcTrackLookup::From(flutter_webrtc_plugin_get_shared_instance());
   if (!accessor) return false;
 
   auto video_track = accessor->FindVideoTrack(media_track_id);
