@@ -22,6 +22,7 @@
         android:label="Yunhugram"
         android:allowBackup="false"
         android:allowAudioPlaybackCapture="true"
+        android:enableOnBackInvokedCallback="true"
         android:hardwareAccelerated="true"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">

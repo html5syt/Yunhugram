@@ -263,9 +263,9 @@ class _ThemePresetStrip extends StatelessWidget {
     (
       style: TgThemeStyle.night,
       label: 'themeNight',
-      bg: Color(0xff3c4248),
-      inBubble: Color(0xff212121),
-      outBubble: Color(0xff6b747d),
+      bg: Color(0xff000000),
+      inBubble: Color(0xff161616),
+      outBubble: Color(0xff5288c1),
       accent: Color(0xff64b5ef),
     ),
   ];

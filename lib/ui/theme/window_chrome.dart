@@ -87,7 +87,15 @@ desktopWindowTitleColors(TgPalette palette) {
       hover: const Color(0xffe0e0e0),
     );
   }
-  // 区分深色（Tinted #17212b）与夜间（Night #181819）。
+  // 区分深色（Tinted #17212b）与夜间（AMOLED Night #000000）。
+  if (palette.isAmoledNight) {
+    return (
+      background: const Color(0xff000000),
+      border: const Color(0xff161616),
+      ink: const Color(0xff8e8e93),
+      hover: const Color(0xff1c1c1e),
+    );
+  }
   final tinted = palette.surface.toARGB32() == 0xff17212b;
   if (tinted) {
     return (

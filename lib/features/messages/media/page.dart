@@ -424,9 +424,7 @@ class _MediaPageState extends State<ChatMediaViewerPage> {
     final path = _saved?.path;
     final sizeText = _currentMedia.bytes > 0
         ? chatMediaSize(_currentMedia.bytes)
-        : (_ext.isNotEmpty
-              ? '${_ext.toUpperCase()}  ${s('attachmentTapToOpen')}'
-              : label);
+        : '';
     final openLabel = _isAudioFile
         ? s('attachmentOpenExternal')
         : s('attachmentOpenWithApp');
@@ -515,12 +513,7 @@ class _MediaPageState extends State<ChatMediaViewerPage> {
       onBackdropTap: tgIsDesktopLayout(context)
           ? (widget.onRequestClose ?? () => Navigator.pop(context))
           : null,
-      onDownload:
-          (_saving && !_androidPhoto) ||
-              (tgIsDesktopLayout(context) &&
-                  !_photo &&
-                  !_plain &&
-                  _saved?.path == null)
+      onDownload: (_saving && !_androidPhoto) || (!_photo && !_plain)
           ? null
           : _save,
       footer: ValueListenableBuilder(

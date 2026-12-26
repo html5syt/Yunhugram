@@ -89,6 +89,36 @@ enum DesktopDialogPalette {
     mutedUnread: Color(0xff7aa3ca),
     badgeText: Color(0xff2a5378),
     mention: _white,
+  ),
+  amoled(
+    background: Color(0xff000000),
+    title: Color(0xfff5f5f5),
+    detail: Color(0xff828282),
+    date: Color(0xff787878),
+    unread: _nightAccent,
+    mutedUnread: Color(0xff454545),
+    badgeText: _white,
+    mention: _nightMention,
+  ),
+  amoledHover(
+    background: Color(0xff141414),
+    title: Color(0xfff5f5f5),
+    detail: Color(0xff9a9a9a),
+    date: Color(0xff888888),
+    unread: _nightAccent,
+    mutedUnread: Color(0xff525252),
+    badgeText: _white,
+    mention: _nightMention,
+  ),
+  amoledActive(
+    background: Color(0xff1e3a56),
+    title: _white,
+    detail: _white,
+    date: _white,
+    unread: _white,
+    mutedUnread: Color(0xff7aa3ca),
+    badgeText: Color(0xff1e3a56),
+    mention: _white,
   );
 
   const DesktopDialogPalette({
@@ -117,8 +147,13 @@ enum DesktopDialogPalette {
     Brightness brightness, {
     bool selected = false,
     bool hovered = false,
+    bool amoled = false,
   }) => switch (brightness) {
     Brightness.light => selected ? active : (hovered ? hover : normal),
-    Brightness.dark => selected ? nightActive : (hovered ? nightHover : night),
+    Brightness.dark => amoled
+        ? (selected
+              ? amoledActive
+              : (hovered ? amoledHover : DesktopDialogPalette.amoled))
+        : (selected ? nightActive : (hovered ? nightHover : night)),
   };
 }

@@ -18,7 +18,10 @@ import 'navigation.dart';
 /// 列表和底边渐隐共用底色；横屏桌面界面使用桌面版配色，竖屏移动界面使用移动版配色。
 Color chatsSurface(BuildContext context, TgPalette palette) =>
     tgIsDesktopLayout(context)
-    ? DesktopDialogPalette.resolve(palette.brightness).background
+    ? DesktopDialogPalette.resolve(
+        palette.brightness,
+        amoled: palette.isAmoledNight,
+      ).background
     : palette.surface;
 
 /// 按滚动位置创建所需的对话行。`PageStorageKey` 用于恢复滚动位置。

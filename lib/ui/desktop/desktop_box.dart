@@ -15,6 +15,7 @@ Future<T?> showTgDesktopBox<T>(
   WidgetBuilder builder, {
   double maxWidth = 440,
   double maxHeight = 640,
+  bool shrinkWrap = false,
   String label = 'Dialog',
 }) {
   final themes = InheritedTheme.capture(
@@ -31,6 +32,7 @@ Future<T?> showTgDesktopBox<T>(
       _TgDesktopBoxShell(
         maxWidth: maxWidth,
         maxHeight: maxHeight,
+        shrinkWrap: shrinkWrap,
         onClose: () => Navigator.of(dialogContext).maybePop(),
         child: builder(dialogContext),
       ),
@@ -64,11 +66,13 @@ class _TgDesktopBoxShell extends StatelessWidget {
   const _TgDesktopBoxShell({
     required this.maxWidth,
     required this.maxHeight,
+    required this.shrinkWrap,
     required this.onClose,
     required this.child,
   });
 
   final double maxWidth, maxHeight;
+  final bool shrinkWrap;
   final VoidCallback onClose;
   final Widget child;
 
@@ -79,6 +83,29 @@ class _TgDesktopBoxShell extends StatelessWidget {
     final w = math.min(maxWidth, math.max(300.0, size.width - 48));
     final h = math.min(maxHeight, math.max(320.0, size.height - 64));
     final dark = palette.brightness == Brightness.dark;
+    final box = DecoratedBox(
+      decoration: BoxDecoration(
+        color: palette.surface,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: dark
+              ? const Color(0x22ffffff)
+              : const Color(0x14000000),
+          width: 0.75,
+        ),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x4d000000),
+            blurRadius: 32,
+            offset: Offset(0, 12),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(10),
+        child: child,
+      ),
+    );
     return Center(
       child: CallbackShortcuts(
         bindings: {
@@ -86,33 +113,12 @@ class _TgDesktopBoxShell extends StatelessWidget {
         },
         child: Focus(
           autofocus: true,
-          child: SizedBox(
-            width: w,
-            height: h,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: palette.surface,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(
-                  color: dark
-                      ? const Color(0x22ffffff)
-                      : const Color(0x14000000),
-                  width: 0.75,
-                ),
-                boxShadow: const [
-                  BoxShadow(
-                    color: Color(0x4d000000),
-                    blurRadius: 32,
-                    offset: Offset(0, 12),
-                  ),
-                ],
-              ),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(10),
-                child: child,
-              ),
-            ),
-          ),
+          child: shrinkWrap
+              ? ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: w, maxHeight: h),
+                  child: box,
+                )
+              : SizedBox(width: w, height: h, child: box),
         ),
       ),
     );

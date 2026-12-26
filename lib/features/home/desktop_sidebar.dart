@@ -34,10 +34,16 @@ class DesktopSidebar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final dark = TgTheme.of(context).brightness == Brightness.dark;
-    // 色值直接取自 tdesktop night.tdesktop-theme 与默认浅色主题定义。
-    final bg = dark ? const Color(0xff0e1621) : const Color(0xff293a4c);
-    final activeBg = dark ? const Color(0xff25303e) : const Color(0xff1e2c3a);
+    final palette = TgTheme.of(context);
+    final dark = palette.brightness == Brightness.dark;
+    final amoled = palette.isAmoledNight;
+    // 色值直接取自 tdesktop night.tdesktop-theme、AMOLED 纯黑与默认浅色主题定义。
+    final bg = amoled
+        ? const Color(0xff000000)
+        : (dark ? const Color(0xff0e1621) : const Color(0xff293a4c));
+    final activeBg = amoled
+        ? const Color(0xff161616)
+        : (dark ? const Color(0xff25303e) : const Color(0xff1e2c3a));
     final activeColor = const Color(0xff5eb5f7);
     final activeTextColor = const Color(0xff64b9fa);
     final idleColor = const Color(0xff768c9e);

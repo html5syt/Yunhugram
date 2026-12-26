@@ -26,8 +26,9 @@ class DesktopChatWallpaper extends StatefulWidget {
 class _DesktopChatWallpaperState extends State<DesktopChatWallpaper>
     with SingleTickerProviderStateMixin {
   static const _dayFallback = Color(0xff87b489);
-  // 取内置夜间主题中 background.png 的唯一像素。
+  // 取内置深色主题中 background.png 的唯一像素；AMOLED 夜间主题使用纯黑。
   static const _night = Color(0xff0e1621);
+  static const _amoledNight = Color(0xff000000);
   static const _assetPrefix = 'assets/telegram/desktop_wallpaper_';
   late final AnimationController _fade;
   late final _gradients = _WallpaperTexture(_ready);
@@ -36,6 +37,7 @@ class _DesktopChatWallpaperState extends State<DesktopChatWallpaper>
   DesktopWallpaperPattern? _drawing;
   var _preparing = false;
   var _dark = false;
+  var _amoled = false;
   var _disableAnimations = false;
   var _step = 0;
 
@@ -55,7 +57,9 @@ class _DesktopChatWallpaperState extends State<DesktopChatWallpaper>
     super.didChangeDependencies();
     _disableAnimations = MediaQuery.disableAnimationsOf(context);
     if (_disableAnimations && _fade.isAnimating) _fade.value = 1;
-    final dark = TgTheme.of(context).brightness == Brightness.dark;
+    final palette = TgTheme.of(context);
+    final dark = palette.brightness == Brightness.dark;
+    _amoled = palette.isAmoledNight;
     if (dark != _dark) {
       _dark = dark;
       _step = 0;
@@ -122,6 +126,8 @@ class _DesktopChatWallpaperState extends State<DesktopChatWallpaper>
     super.dispose();
   }
 
+  Color get _darkBg => _amoled ? _amoledNight : _night;
+
   Widget _buildCustomWallpaper(String source) {
     final Widget img = source.startsWith('http://') || source.startsWith('https://')
         ? Image.network(
@@ -130,14 +136,14 @@ class _DesktopChatWallpaperState extends State<DesktopChatWallpaper>
             fit: BoxFit.cover,
             gaplessPlayback: true,
             errorBuilder: (_, _, _) =>
-                ColoredBox(color: _dark ? _night : _dayFallback),
+                ColoredBox(color: _dark ? _darkBg : _dayFallback),
           )
         : Image.file(
             File(source),
             fit: BoxFit.cover,
             gaplessPlayback: true,
             errorBuilder: (_, _, _) =>
-                ColoredBox(color: _dark ? _night : _dayFallback),
+                ColoredBox(color: _dark ? _darkBg : _dayFallback),
           );
     if (!_dark) return img;
     return Stack(
@@ -157,7 +163,7 @@ class _DesktopChatWallpaperState extends State<DesktopChatWallpaper>
           child: custom.isNotEmpty
               ? _buildCustomWallpaper(custom)
               : drawing == null
-              ? ColoredBox(color: _dark ? _night : _dayFallback)
+              ? ColoredBox(color: _dark ? _darkBg : _dayFallback)
               : CustomPaint(
                   painter: _DesktopWallpaperPainter(
                     drawing,

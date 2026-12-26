@@ -76,6 +76,16 @@ const TgDesktopComposerColors _nightDesktopComposer = (
   disabledSend: Color(0xff6c7883),
 );
 
+const TgDesktopComposerColors _amoledDesktopComposer = (
+  surface: Color(0xff000000),
+  ink: Color(0xfff5f5f5),
+  hint: Color(0xff787878),
+  focusedHint: Color(0xff5c5c5c),
+  selection: Color(0xff2e70a5),
+  send: Color(0xff5288c1),
+  disabledSend: Color(0xff666666),
+);
+
 const TgChatColors _dayChat = (
   header: (
     solid: Tg.background,
@@ -160,6 +170,56 @@ const TgChatColors _nightChat = (
       liquidTint: Color(0xff1e1e1f),
       rimTop: Color(0x28ffffff),
       rimBottom: Color(0x14ffffff),
+      shadow: Color(0x00000000),
+    ),
+    ink: Tg.background,
+    hint: Color(0x64ffffff),
+    cursor: Color(0xff54a1db),
+    selection: Color(0x5a62a9e3),
+    send: Tg.blue,
+  ),
+);
+
+/// AMOLED 纯黑夜间聊天配色：顶栏与输入区使用纯黑底色，气泡保持深灰对比度。
+const TgChatColors _amoledChat = (
+  header: (
+    solid: Color(0xff000000),
+    frostTint: Color(0xd8000000),
+    liquidTint: Color(0xff000000),
+    rimTop: Color(0x1affffff),
+    rimBottom: Color(0x10ffffff),
+    shadow: Color(0x00000000),
+  ),
+  incoming: (
+    fill: Color(0xff141414),
+    text: Color(0xfffafafa),
+    time: Color(0xff7d7f81),
+    gradient: null,
+  ),
+  outgoing: (
+    fill: Color(0xff258de5),
+    text: Tg.background,
+    time: Tg.background,
+    gradient: [
+      Color(0xff9f3eaa),
+      Color(0xff8146d7),
+      Color(0xff4272df),
+      Color(0xff258de5),
+    ],
+  ),
+  voiceTimeline: (
+    fill: Color(0xff4d9eee),
+    shade: Color(0xff1f89db),
+    wave: Color(0xffb1deff),
+    handle: Tg.background,
+  ),
+  composer: (
+    glass: (
+      solid: Color(0xff000000),
+      frostTint: Color(0xd8000000),
+      liquidTint: Color(0xff000000),
+      rimTop: Color(0x20ffffff),
+      rimBottom: Color(0x10ffffff),
       shadow: Color(0x00000000),
     ),
     ink: Tg.background,

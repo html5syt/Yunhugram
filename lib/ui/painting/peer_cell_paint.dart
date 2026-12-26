@@ -60,22 +60,26 @@ extension _PeerCellPaint on RenderPeerCell {
     canvas.save();
     canvas.translate(offset.dx, offset.dy);
     canvas.clipRect(Offset.zero & size);
+    final amoled = _palette.isAmoledNight;
     final palette = _desktopDialog
         ? DesktopDialogPalette.resolve(
             _palette.brightness,
             selected: data.selected,
             hovered: _highlighted,
+            amoled: amoled,
           )
         : null;
     final contact = _desktopPeer
-        ? DesktopContactColors.resolve(_palette.brightness)
+        ? DesktopContactColors.resolve(_palette.brightness, amoled: amoled)
         : null;
     final highlighted = data.selected || _highlighted;
     final isDialog = style == PeerCellStyle.dialog;
     final dialog = _palette.dialogRow;
     final dark = _palette.brightness == Brightness.dark;
     final pinnedFill = data.pinned && !data.selected && !_highlighted
-        ? (palette != null
+        ? (amoled
+              ? const Color(0xff0a0a0a)
+              : palette != null
               ? (dark ? const Color(0xff1d2a38) : const Color(0xfff4f6f9))
               : (dark ? const Color(0xff202a36) : const Color(0xfff7f8fa)))
         : null;

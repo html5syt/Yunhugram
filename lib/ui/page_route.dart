@@ -1,7 +1,9 @@
 import 'dart:math' as math;
+import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/gestures.dart' show DragStartBehavior;
+import 'package:flutter/services.dart' show PredictiveBackEvent, SwipeEdge;
 import 'package:flutter/widgets.dart';
 
 import 'motion.dart';
@@ -47,6 +49,7 @@ class _TgPageRoute<T> extends PageRoute<T> {
   final WidgetBuilder builder;
   final Duration enter, exit;
   final TgPageTransition? motion;
+  bool _predictiveCommitting = false;
 
   @override
   final bool maintainState = true;
@@ -61,7 +64,9 @@ class _TgPageRoute<T> extends PageRoute<T> {
   Duration get transitionDuration => enter;
 
   @override
-  Duration get reverseTransitionDuration => exit;
+  Duration get reverseTransitionDuration => _predictiveCommitting
+      ? (exit == Duration.zero ? Duration.zero : TgMotion.predictiveBackCommit)
+      : exit;
 
   AnimationController? get _anim => controller;
 
@@ -83,14 +88,19 @@ class _TgPageRoute<T> extends PageRoute<T> {
     if (custom != null) {
       return custom(context, animation, secondaryAnimation, child);
     }
-    final wrapped = tgIsDesktopLayout(context)
-        ? child
-        : _TgEdgeSwipeBack<T>(route: this, child: child);
-    return TgPageMotion(
+    if (tgIsDesktopLayout(context)) {
+      return TgPageMotion(
+        animation: animation,
+        secondaryAnimation: secondaryAnimation,
+        interactiveListenable: navigator?.userGestureInProgressNotifier,
+        child: child,
+      );
+    }
+    return _TgPredictiveBackScope<T>(
+      route: this,
       animation: animation,
       secondaryAnimation: secondaryAnimation,
-      interactiveListenable: navigator?.userGestureInProgressNotifier,
-      child: wrapped,
+      child: _TgEdgeSwipeBack<T>(route: this, child: child),
     );
   }
 }
@@ -239,6 +249,7 @@ class _TgEdgeSwipeBackState<T> extends State<_TgEdgeSwipeBack<T>> {
     final route = widget.route;
     return route.isCurrent &&
         !route.isFirst &&
+        !route.popGestureInProgress &&
         route.popDisposition != RoutePopDisposition.doNotPop &&
         route._anim != null;
   }
@@ -340,6 +351,241 @@ class _TgEdgeSwipeBackState<T> extends State<_TgEdgeSwipeBack<T>> {
               ),
             ),
           ],
+        );
+      },
+    );
+  }
+}
+
+enum _TgPredictivePhase { idle, dragging, committing, cancelling }
+
+/// Android 14+ 预见性返回手势宿主，严格复刻 Telegram `LaunchActivity` + `ActionBarLayout`：
+/// - 起手阈值 `LAZY_START = 0.015`，使用 `StandardDecelerate` 映射至 56 dp；
+/// - 跟手阶段：以对侧 82 dp 处为缩放枢轴，前景页从 `1.00 -> 0.90` 缩放并渐显屏幕圆角，底页带最大 `120/255 * 0.8` 压暗；
+/// - 提交返回：380ms `EASE_OUT_QUINT` 将缩放后的圆角卡片沿滑动方向滑出屏幕，缩放由 `0.90 -> 0.85`，底页压暗归零；
+/// - 取消返回：平滑回弹至 `1.00` 并恢复直角。
+class _TgPredictiveBackScope<T> extends StatefulWidget {
+  const _TgPredictiveBackScope({
+    required this.route,
+    required this.animation,
+    required this.secondaryAnimation,
+    required this.child,
+  });
+
+  final _TgPageRoute<T> route;
+  final Animation<double> animation;
+  final Animation<double> secondaryAnimation;
+  final Widget child;
+
+  @override
+  State<_TgPredictiveBackScope<T>> createState() =>
+      _TgPredictiveBackScopeState<T>();
+}
+
+class _TgPredictiveBackScopeState<T> extends State<_TgPredictiveBackScope<T>>
+    with WidgetsBindingObserver {
+  static const _lazyStart = 0.015;
+  static const _maxDragDx = 56.0;
+  static const _pivotInset = 82.0;
+  static const _cornerRadius = 28.0;
+
+  _TgPredictivePhase _phase = _TgPredictivePhase.idle;
+  bool _swipeLeft = true;
+  double? _touchY;
+  double _committedDragT = 0.0;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    widget.animation.addStatusListener(_onStatusChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant _TgPredictiveBackScope<T> oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.animation != widget.animation) {
+      oldWidget.animation.removeStatusListener(_onStatusChanged);
+      widget.animation.addStatusListener(_onStatusChanged);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.animation.removeStatusListener(_onStatusChanged);
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  void _onStatusChanged(AnimationStatus status) {
+    if (_phase == _TgPredictivePhase.cancelling &&
+        status == AnimationStatus.completed &&
+        mounted) {
+      setState(() => _phase = _TgPredictivePhase.idle);
+    } else if (_phase == _TgPredictivePhase.committing &&
+        status == AnimationStatus.dismissed) {
+      widget.route._predictiveCommitting = false;
+    }
+  }
+
+  bool get _enabled =>
+      mounted &&
+      widget.route.isCurrent &&
+      widget.route.popGestureEnabled &&
+      !tgIsDesktopLayout(context);
+
+  static double _dragFactor(double rawProgress) {
+    final fixed = ((rawProgress - _lazyStart) / (1.0 - _lazyStart)).clamp(
+      0.0,
+      1.0,
+    );
+    return TgMotion.standardDecelerate.transform(fixed);
+  }
+
+  @override
+  bool handleStartBackGesture(PredictiveBackEvent backEvent) {
+    if (backEvent.isButtonEvent || !_enabled) return false;
+    widget.route._predictiveCommitting = false;
+    _swipeLeft = backEvent.swipeEdge == SwipeEdge.left;
+    _touchY = backEvent.touchOffset?.dy;
+    _committedDragT = 0.0;
+    widget.route.handleStartBackGesture(progress: 1.0 - backEvent.progress);
+    setState(() => _phase = _TgPredictivePhase.dragging);
+    return true;
+  }
+
+  @override
+  void handleUpdateBackGestureProgress(PredictiveBackEvent backEvent) {
+    if (_phase != _TgPredictivePhase.dragging || !mounted) return;
+    _swipeLeft = backEvent.swipeEdge == SwipeEdge.left;
+    if (backEvent.touchOffset != null) {
+      _touchY = backEvent.touchOffset!.dy;
+    }
+    widget.route.handleUpdateBackGestureProgress(
+      progress: 1.0 - backEvent.progress,
+    );
+    setState(() {});
+  }
+
+  @override
+  void handleCommitBackGesture() {
+    if (_phase != _TgPredictivePhase.dragging || !mounted) return;
+    final rawProgress = (1.0 - widget.animation.value).clamp(0.0, 1.0);
+    _committedDragT = math.max(0.25, _dragFactor(rawProgress));
+    widget.route._predictiveCommitting = true;
+    setState(() => _phase = _TgPredictivePhase.committing);
+    widget.route.handleCommitBackGesture();
+  }
+
+  @override
+  void handleCancelBackGesture() {
+    if (_phase != _TgPredictivePhase.dragging || !mounted) return;
+    widget.route._predictiveCommitting = false;
+    setState(() => _phase = _TgPredictivePhase.cancelling);
+    widget.route.handleCancelBackGesture();
+    if (widget.animation.status == AnimationStatus.completed) {
+      setState(() => _phase = _TgPredictivePhase.idle);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_phase == _TgPredictivePhase.idle) {
+      return TgPageMotion(
+        animation: widget.animation,
+        secondaryAnimation: widget.secondaryAnimation,
+        interactiveListenable:
+            widget.route.navigator?.userGestureInProgressNotifier,
+        child: widget.child,
+      );
+    }
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth.isFinite && constraints.maxWidth > 0
+            ? constraints.maxWidth
+            : MediaQuery.sizeOf(context).width;
+        final height =
+            constraints.maxHeight.isFinite && constraints.maxHeight > 0
+            ? constraints.maxHeight
+            : MediaQuery.sizeOf(context).height;
+        return AnimatedBuilder(
+          animation: widget.animation,
+          child: widget.child,
+          builder: (context, child) {
+            final rawProgress = (1.0 - widget.animation.value).clamp(0.0, 1.0);
+            final double t56;
+            final double scale;
+            final double slideX;
+            final double scrimAlpha;
+
+            if (_phase == _TgPredictivePhase.committing) {
+              final commitT = TgMotion.easeOutQuint.transform(rawProgress);
+              t56 = _committedDragT;
+              scale = lerpDouble(1.0, lerpDouble(0.90, 0.85, commitT)!, t56)!;
+              final slideDir = _swipeLeft ? 1.0 : -1.0;
+              slideX = slideDir * (width + _maxDragDx) * commitT;
+              scrimAlpha = (120.0 / 255.0) * 0.8 * (1.0 - commitT);
+            } else {
+              t56 = _dragFactor(rawProgress);
+              final dx = _maxDragDx * t56;
+              scale = lerpDouble(1.0, 0.90, t56)!;
+              slideX = 0.0;
+              final widthOffset = (width - dx).clamp(0.0, width);
+              scrimAlpha =
+                  (120.0 / 255.0) * (widthOffset / width).clamp(0.0, 0.8);
+            }
+
+            final radius = _cornerRadius * t56;
+            final pivotX = _swipeLeft
+                ? math.max(0.0, width - _pivotInset)
+                : math.min(width, _pivotInset);
+            final pivotY = (_touchY ?? (height * 0.5)).clamp(0.0, height);
+            final alignX = width > 0 ? (pivotX / width) * 2.0 - 1.0 : 0.0;
+            final alignY = height > 0 ? (pivotY / height) * 2.0 - 1.0 : 0.0;
+
+            return Stack(
+              fit: StackFit.expand,
+              clipBehavior: Clip.none,
+              children: [
+                if (scrimAlpha > 0.002)
+                  IgnorePointer(
+                    child: ColoredBox(
+                      color: Color.fromRGBO(0, 0, 0, scrimAlpha),
+                    ),
+                  ),
+                Transform.translate(
+                  offset: Offset(slideX, 0),
+                  child: Transform.scale(
+                    scale: scale,
+                    alignment: Alignment(alignX, alignY),
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(radius),
+                        boxShadow: t56 > 0.01
+                            ? [
+                                BoxShadow(
+                                  color: Color.fromRGBO(
+                                    0,
+                                    0,
+                                    0,
+                                    0.24 * t56,
+                                  ),
+                                  blurRadius: 24 * t56,
+                                ),
+                              ]
+                            : null,
+                      ),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(radius),
+                        child: child,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            );
+          },
         );
       },
     );

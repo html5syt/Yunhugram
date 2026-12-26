@@ -134,11 +134,15 @@ class _ChatWallpaperState extends State<ChatWallpaper>
   @override
   Widget build(BuildContext context) {
     final custom = TgPreferences.of(context).chatWallpaperUrl;
-    final dark = TgTheme.of(context).brightness == Brightness.dark;
-    Widget background = CustomPaint(
-      painter: _WallpaperPainter(_gradient, _pattern),
-      isComplex: true,
-    );
+    final palette = TgTheme.of(context);
+    final dark = palette.brightness == Brightness.dark;
+    final amoled = palette.isAmoledNight;
+    Widget background = amoled
+        ? const ColoredBox(color: Color(0xff000000))
+        : CustomPaint(
+            painter: _WallpaperPainter(_gradient, _pattern),
+            isComplex: true,
+          );
     if (custom.isNotEmpty) {
       final img = custom.startsWith('http://') || custom.startsWith('https://')
           ? Image.network(

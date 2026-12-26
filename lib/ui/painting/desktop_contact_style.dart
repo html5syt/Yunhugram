@@ -29,6 +29,19 @@ enum DesktopContactColors {
     hoverIcon: Color(0xffdcdcdc),
     press: Color(0xff24303d),
     action: Color(0xff6ab3f3),
+  ),
+  amoled(
+    surface: Color(0xff000000),
+    hover: Color(0xff141414),
+    title: Color(0xfff5f5f5),
+    status: Color(0xff828282),
+    hoverStatus: Color(0xff969696),
+    section: Color(0xff838384),
+    heading: Color(0xffebebeb),
+    icon: Color(0xff828282),
+    hoverIcon: Color(0xffdcdcdc),
+    press: Color(0xff1c1c1e),
+    action: Color(0xff64b5ef),
   );
 
   const DesktopContactColors({
@@ -60,6 +73,8 @@ enum DesktopContactColors {
   Color row(bool highlighted) => highlighted ? hover : surface;
   Color detail(bool highlighted) => highlighted ? hoverStatus : status;
 
-  static DesktopContactColors resolve(Brightness brightness) =>
-      brightness == Brightness.dark ? night : day;
+  static DesktopContactColors resolve(
+    Brightness brightness, {
+    bool amoled = false,
+  }) => brightness == Brightness.dark ? (amoled ? DesktopContactColors.amoled : night) : day;
 }

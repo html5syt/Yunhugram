@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yunhugram/features/messages/attachment_kind.dart';
@@ -8,6 +9,7 @@ import 'package:yunhugram/features/messages/media/desktop_media_window.dart';
 import 'package:yunhugram/features/messages/video/viewer.dart';
 import 'package:yunhugram/l10n/strings.dart';
 import 'package:yunhugram/ui/controls/editable_text.dart';
+import 'package:yunhugram/ui/page_route.dart';
 import 'package:yunhugram/ui/theme/theme.dart';
 
 Widget _testApp(Widget home) => WidgetsApp(
@@ -140,5 +142,117 @@ void main() {
 
     expect(controller.selection.isCollapsed, isFalse);
     expect(controller.selection.textInside(controller.text).isNotEmpty, isTrue);
+  });
+
+  test('夜间主题使用 AMOLED 纯黑背景，深色主题保持蓝灰背景', () {
+    final night = tgAccentPalette(
+      Brightness.dark,
+      TgAccent.classic,
+      style: TgThemeStyle.night,
+    );
+    final tinted = tgAccentPalette(
+      Brightness.dark,
+      TgAccent.classic,
+      style: TgThemeStyle.tinted,
+    );
+    expect(night.isAmoledNight, isTrue);
+    expect(night.surface, const Color(0xff000000));
+    expect(night.groupedSurface, const Color(0xff000000));
+    expect(night.bar.surface, const Color(0xff000000));
+    expect(night.desktopHeader.surface, const Color(0xff000000));
+    expect(night.desktopComposer.surface, const Color(0xff000000));
+    expect(tinted.isAmoledNight, isFalse);
+    expect(tinted.surface, const Color(0xff17212b));
+  });
+
+  testWidgets('移动端 pushTgPage 支持 Android 预见性返回手势（取消与提交）', (tester) async {
+    tester.view.physicalSize = const Size(400, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    late BuildContext rootCtx;
+    await tester.pumpWidget(
+      _testApp(
+        Builder(
+          builder: (ctx) {
+            rootCtx = ctx;
+            return const Text('root-page');
+          },
+        ),
+      ),
+    );
+
+    unawaited(pushTgPage<void>(rootCtx, (_) => const Text('detail-page')));
+    await tester.pumpAndSettle();
+    expect(find.text('detail-page'), findsOneWidget);
+
+    // 模拟预见性返回起手 -> 拖拽 -> 取消回弹
+    final messenger = tester.binding.defaultBinaryMessenger;
+    const codec = StandardMethodCodec();
+    await messenger.handlePlatformMessage(
+      'flutter/backgesture',
+      codec.encodeMethodCall(
+        const MethodCall('startBackGesture', <String, Object?>{
+          'touchOffset': <double>[12.0, 400.0],
+          'progress': 0.0,
+          'swipeEdge': 0,
+        }),
+      ),
+      (_) {},
+    );
+    await tester.pump();
+    await messenger.handlePlatformMessage(
+      'flutter/backgesture',
+      codec.encodeMethodCall(
+        const MethodCall('updateBackGestureProgress', <String, Object?>{
+          'touchOffset': <double>[80.0, 400.0],
+          'progress': 0.5,
+          'swipeEdge': 0,
+        }),
+      ),
+      (_) {},
+    );
+    await tester.pump();
+    await messenger.handlePlatformMessage(
+      'flutter/backgesture',
+      codec.encodeMethodCall(const MethodCall('cancelBackGesture')),
+      (_) {},
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('detail-page'), findsOneWidget);
+
+    // 模拟预见性返回起手 -> 拖拽 -> 提交返回
+    await messenger.handlePlatformMessage(
+      'flutter/backgesture',
+      codec.encodeMethodCall(
+        const MethodCall('startBackGesture', <String, Object?>{
+          'touchOffset': <double>[12.0, 400.0],
+          'progress': 0.0,
+          'swipeEdge': 0,
+        }),
+      ),
+      (_) {},
+    );
+    await tester.pump();
+    await messenger.handlePlatformMessage(
+      'flutter/backgesture',
+      codec.encodeMethodCall(
+        const MethodCall('updateBackGestureProgress', <String, Object?>{
+          'touchOffset': <double>[140.0, 400.0],
+          'progress': 0.7,
+          'swipeEdge': 0,
+        }),
+      ),
+      (_) {},
+    );
+    await tester.pump();
+    await messenger.handlePlatformMessage(
+      'flutter/backgesture',
+      codec.encodeMethodCall(const MethodCall('commitBackGesture')),
+      (_) {},
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('detail-page'), findsNothing);
+    expect(find.text('root-page'), findsOneWidget);
   });
 }

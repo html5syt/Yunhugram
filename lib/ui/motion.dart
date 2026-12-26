@@ -23,6 +23,13 @@ abstract final class TgMotion {
   /// Telegram Desktop 正弦缓入缓出曲线 (`anim::sineInOut`)。
   static const desktopSineInOut = Cubic(0.37, 0.0, 0.63, 1.0);
 
+  /// Android 预见性返回进度减速曲线 (`CubicBezierInterpolator.StandardDecelerate`)。
+  static const standardDecelerate = Cubic(0.0, 0.0, 0.0, 1.0);
+
+  /// Android 预见性返回提交/取消收尾时长（对照 `ActionBarLayout.animateBackEndAnimation`）。
+  static const predictiveBackCommit = Duration(milliseconds: 380);
+  static const predictiveBackCancel = Duration(milliseconds: 320);
+
   /// 页面切换时长（移动端 250ms / 桌面端 180ms）。
   static const mobilePageEnter = Duration(milliseconds: 250);
   static const mobilePageExit = Duration(milliseconds: 210);

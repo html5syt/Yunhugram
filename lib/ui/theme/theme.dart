@@ -159,6 +159,12 @@ typedef TgPalette = ({
   TgNavigationColors navigation,
 });
 
+/// 区分 AMOLED 纯黑夜间主题（`TgThemeStyle.night`）与深色蓝灰主题（`TgThemeStyle.tinted`）。
+extension TgPaletteAmoled on TgPalette {
+  bool get isAmoledNight =>
+      brightness == Brightness.dark && surface == const Color(0xff000000);
+}
+
 /// 未指定主题时跟随系统。自绘组件在创建时取色，不在绘制时访问上下文。
 class TgTheme extends InheritedTheme {
   const TgTheme({required this.palette, required super.child, super.key});

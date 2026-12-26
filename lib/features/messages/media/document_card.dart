@@ -197,8 +197,13 @@ class DesktopMediaDocument extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = TgTheme.of(context);
     final dark = palette.brightness == Brightness.dark;
-    final surface = dark ? const Color(0xff17212b) : const Color(0xffffffff);
-    final border = dark ? const Color(0xff243241) : const Color(0xffe5e9ef);
+    final amoled = palette.isAmoledNight;
+    final surface = amoled
+        ? const Color(0xff000000)
+        : (dark ? const Color(0xff17212b) : const Color(0xffffffff));
+    final border = amoled
+        ? const Color(0xff222222)
+        : (dark ? const Color(0xff243241) : const Color(0xffe5e9ef));
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(20),
@@ -249,13 +254,15 @@ class DesktopMediaDocument extends StatelessWidget {
                                 weight: FontWeight.w600,
                               ),
                             ),
-                            const SizedBox(height: 5),
-                            Text(
-                              description,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: Tg.text(13, color: palette.secondaryText),
-                            ),
+                            if (description.isNotEmpty) ...[
+                              const SizedBox(height: 5),
+                              Text(
+                                description,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: Tg.text(13, color: palette.secondaryText),
+                              ),
+                            ],
                             if (busy) ...[
                               const SizedBox(height: 10),
                               _InlineProgressBar(
@@ -376,7 +383,9 @@ class MobileMediaDocument extends StatelessWidget {
           constraints: const BoxConstraints(maxWidth: 340),
           child: DecoratedBox(
             decoration: BoxDecoration(
-              color: const Color(0xff17212b),
+              color: palette.isAmoledNight
+                  ? const Color(0xff000000)
+                  : const Color(0xff17212b),
               borderRadius: BorderRadius.circular(18),
               border: Border.all(color: const Color(0x22ffffff)),
               boxShadow: const [
@@ -411,14 +420,16 @@ class MobileMediaDocument extends StatelessWidget {
                       weight: FontWeight.w600,
                     ),
                   ),
-                  const SizedBox(height: 6),
-                  Text(
-                    description,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.center,
-                    style: Tg.text(13, color: const Color(0xff9aa8b6)),
-                  ),
+                  if (description.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      description,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: Tg.text(13, color: const Color(0xff9aa8b6)),
+                    ),
+                  ],
                   const SizedBox(height: 20),
                   if (busy) ...[
                     Row(

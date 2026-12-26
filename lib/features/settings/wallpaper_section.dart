@@ -170,7 +170,9 @@ class _ChatWallpaperSettingsSectionState
                           unawaited(_applyUrl(''));
                         },
                         child: ColoredBox(
-                          color: palette.brightness == Brightness.dark
+                          color: palette.isAmoledNight
+                              ? const Color(0xff000000)
+                              : palette.brightness == Brightness.dark
                               ? const Color(0xff0e1621)
                               : const Color(0xff87b489),
                           child: Center(
@@ -223,7 +225,13 @@ class _ChatWallpaperSettingsSectionState
     }
 
     if (tgIsDesktopLayout(context)) {
-      await showTgDesktopBox<void>(context, buildBody, label: s('chatWallpaperSection'));
+      await showTgDesktopBox<void>(
+        context,
+        buildBody,
+        maxWidth: 400,
+        shrinkWrap: true,
+        label: s('chatWallpaperSection'),
+      );
     } else {
       await showTgPanel<void>(context, buildBody, label: s('chatWallpaperSection'));
     }
@@ -231,7 +239,9 @@ class _ChatWallpaperSettingsSectionState
 
   Widget _thumbnail(TgPalette palette, String source) {
     final fallback = ColoredBox(
-      color: palette.brightness == Brightness.dark
+      color: palette.isAmoledNight
+          ? const Color(0xff000000)
+          : palette.brightness == Brightness.dark
           ? const Color(0xff0e1621)
           : const Color(0xff87b489),
     );
