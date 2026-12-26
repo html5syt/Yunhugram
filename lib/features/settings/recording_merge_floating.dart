@@ -26,7 +26,8 @@ class RecordingMergePipOverlay extends StatefulWidget {
 }
 
 class _RecordingMergePipOverlayState extends State<RecordingMergePipOverlay> {
-  static const double _bubbleSize = 54;
+  static const double _bubbleSize = 56;
+  static const _idleDelay = Duration(milliseconds: 2600);
   bool _dockedRight = true;
   double _topFraction = 0.62;
   Offset? _dragPos;
@@ -36,7 +37,11 @@ class _RecordingMergePipOverlayState extends State<RecordingMergePipOverlay> {
 
   void _scheduleIdleTuck() {
     _idleTimer?.cancel();
-    _idleTimer = Timer(const Duration(seconds: 3), () {
+    if (_popupOpen || _dragPos != null) {
+      _idleTimer = null;
+      return;
+    }
+    _idleTimer = Timer(_idleDelay, () {
       if (!mounted || _popupOpen || _dragPos != null) return;
       setState(() => _idleTucked = true);
     });
@@ -44,6 +49,7 @@ class _RecordingMergePipOverlayState extends State<RecordingMergePipOverlay> {
 
   void _wake({bool scheduleAgain = true}) {
     _idleTimer?.cancel();
+    _idleTimer = null;
     _idleTucked = false;
     if (scheduleAgain) _scheduleIdleTuck();
   }
@@ -84,8 +90,8 @@ class _RecordingMergePipOverlayState extends State<RecordingMergePipOverlay> {
                 .toDouble();
             final tucked = _idleTucked && !_popupOpen && _dragPos == null;
             final snappedLeft = _dockedRight
-                ? (tucked ? maxW - _bubbleSize * 0.50 : maxW - _bubbleSize - 8)
-                : (tucked ? -_bubbleSize * 0.50 : 8.0);
+                ? (tucked ? maxW - _bubbleSize * 0.50 : maxW - _bubbleSize + 6)
+                : (tucked ? -_bubbleSize * 0.50 : -6.0);
             final pos = _dragPos ?? Offset(snappedLeft, clampedTop);
             final onRight = pos.dx + _bubbleSize / 2 >= maxW / 2;
 
@@ -101,7 +107,7 @@ class _RecordingMergePipOverlayState extends State<RecordingMergePipOverlay> {
                 .toDouble();
             final animDuration = _dragPos != null
                 ? Duration.zero
-                : const Duration(milliseconds: 240);
+                : const Duration(milliseconds: 260);
             final pct = (mgr.progress * 100).round().clamp(0, 100);
 
             return Stack(
@@ -141,9 +147,20 @@ class _RecordingMergePipOverlayState extends State<RecordingMergePipOverlay> {
                   left: pos.dx,
                   top: pos.dy,
                   child: AnimatedOpacity(
-                    duration: const Duration(milliseconds: 220),
+                    duration: const Duration(milliseconds: 240),
                     opacity: tucked ? 0.56 : 1.0,
-                    child: GestureDetector(
+                    child: AnimatedScale(
+                      duration: const Duration(milliseconds: 220),
+                      curve: Curves.easeOutCubic,
+                      scale: tucked ? 0.92 : 1.0,
+                      child: MouseRegion(
+                        cursor: SystemMouseCursors.click,
+                        onEnter: (_) {
+                          if (_idleTucked && _dragPos == null) {
+                            setState(() => _wake(scheduleAgain: true));
+                          }
+                        },
+                        child: GestureDetector(
                       key: const ValueKey('recording_merge_pip_bubble'),
                       onTap: () => setState(() {
                         if (_idleTucked) {
@@ -216,6 +233,8 @@ class _RecordingMergePipOverlayState extends State<RecordingMergePipOverlay> {
                             ),
                           ),
                         ),
+                      ),
+                    ),
                       ),
                     ),
                   ),

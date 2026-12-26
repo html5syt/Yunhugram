@@ -158,6 +158,34 @@ impl History {
         Ok(())
     }
 
+    fn count_recalled(&self) -> Result<u64> {
+        let entries = match fs::read_dir(&self.root) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(0),
+            Err(e) => return Err(storage(e)),
+        };
+        let mut total = 0u64;
+        for entry in entries {
+            let entry = entry.map_err(storage)?;
+            let path = entry.path();
+            if !is_archive(&path) {
+                continue;
+            }
+            let Ok(bytes) = fs::read(&path) else {
+                continue;
+            };
+            let Ok(chat) = serde_json::from_slice::<ChatHistory>(&bytes) else {
+                continue;
+            };
+            total += chat
+                .messages
+                .iter()
+                .filter(|m| m.recall_timestamp > 0)
+                .count() as u64;
+        }
+        Ok(total)
+    }
+
     fn purge_recalled(&self) -> Result<u64> {
         let entries = match fs::read_dir(&self.root) {
             Ok(entries) => entries,
@@ -486,6 +514,12 @@ impl Engine {
         })
         .await
         .unwrap_or_default()
+    }
+
+    pub async fn count_recalled_messages(&self) -> Result<Value> {
+        let history = self.history();
+        let count = spawn(move || history.count_recalled()).await?;
+        Ok(json!({"count": count}))
     }
 
     pub async fn purge_recalled_messages(&self) -> Result<Value> {

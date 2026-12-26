@@ -20,6 +20,10 @@
 #include <flutter_webrtc.h>
 #include <flutter_webrtc/flutter_web_r_t_c_plugin.h>
 
+#ifndef RTC_DESKTOP_DEVICE
+#error "RTC_DESKTOP_DEVICE must be defined to match libwebrtc RTCPeerConnectionFactory vtable ABI"
+#endif
+
 #include "rtmp_video_decoder.h"
 
 namespace {
@@ -85,13 +89,21 @@ struct EncodedVideoUnit {
   std::vector<uint8_t> annex_b;
 };
 
-bool RecvExact(SOCKET sock, void* buf, size_t len) {
+bool RecvExact(SOCKET sock, void* buf, size_t len,
+               const std::atomic<bool>& running) {
   auto* p = static_cast<char*>(buf);
   size_t got = 0;
   while (got < len) {
+    if (!running.load(std::memory_order_acquire)) return false;
     const int n = recv(sock, p + got, static_cast<int>(len - got), 0);
-    if (n <= 0) return false;
-    got += static_cast<size_t>(n);
+    if (n > 0) {
+      got += static_cast<size_t>(n);
+      continue;
+    }
+    if (n == SOCKET_ERROR && WSAGetLastError() == WSAETIMEDOUT) {
+      continue;
+    }
+    return false;
   }
   return true;
 }
@@ -114,10 +126,14 @@ SOCKET ConnectLoopbackChannel(uint16_t port, const std::string& hello_line,
   inet_pton(AF_INET, "127.0.0.1", &addr.sin_addr);
 
   const int nodelay = 1;
+  const DWORD rcv_timeout_ms = 500;
   setsockopt(sock, IPPROTO_TCP, TCP_NODELAY,
              reinterpret_cast<const char*>(&nodelay), sizeof(nodelay));
   setsockopt(sock, SOL_SOCKET, SO_RCVBUF,
              reinterpret_cast<const char*>(&rcvbuf_bytes), sizeof(rcvbuf_bytes));
+  setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO,
+             reinterpret_cast<const char*>(&rcv_timeout_ms),
+             sizeof(rcv_timeout_ms));
 
   if (connect(sock, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0) {
     closesocket(sock);
@@ -152,11 +168,15 @@ struct RtmpBridgeManager::Impl {
   std::thread video_decode_thread;
 
   void RunAudioLoop(uint16_t port, std::string chat_id) {
-    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
     SOCKET sock =
         ConnectLoopbackChannel(port, chat_id + " audio\n", 1024 * 1024);
     if (sock == INVALID_SOCKET) return;
-    audio_sock = sock;
+    if (!running.load(std::memory_order_acquire)) {
+      closesocket(sock);
+      return;
+    }
+    audio_sock.store(sock, std::memory_order_release);
 
     constexpr size_t kFrameSamples = 480 * 2;  // 10ms @ 48kHz stereo
     std::vector<int16_t> accum;
@@ -165,7 +185,7 @@ struct RtmpBridgeManager::Impl {
     uint8_t hdr[14];
     std::vector<uint8_t> body;
     while (running.load(std::memory_order_acquire)) {
-      if (!RecvExact(sock, hdr, sizeof(hdr))) break;
+      if (!RecvExact(sock, hdr, sizeof(hdr), running)) break;
       if (hdr[0] != 0x59) break;
       const uint8_t kind = hdr[1];
       const uint32_t sample_rate = ReadU32LE(hdr + 2);
@@ -173,7 +193,7 @@ struct RtmpBridgeManager::Impl {
       const uint32_t len = ReadU32LE(hdr + 10);
       if (len == 0 || len > 16 * 1024 * 1024) break;
       body.resize(len);
-      if (!RecvExact(sock, body.data(), len)) break;
+      if (!RecvExact(sock, body.data(), len, running)) break;
 
       if (kind != 2 || !audio_source.get()) continue;
       const size_t n_samples = len / 2;
@@ -226,12 +246,17 @@ struct RtmpBridgeManager::Impl {
     SOCKET sock =
         ConnectLoopbackChannel(port, chat_id + " video\n", 8 * 1024 * 1024);
     if (sock == INVALID_SOCKET) return;
-    video_sock = sock;
+    if (!running.load(std::memory_order_acquire)) {
+      closesocket(sock);
+      return;
+    }
+    video_sock.store(sock, std::memory_order_release);
 
     uint8_t hdr[14];
     std::vector<uint8_t> body;
+    bool need_keyframe = false;
     while (running.load(std::memory_order_acquire)) {
-      if (!RecvExact(sock, hdr, sizeof(hdr))) break;
+      if (!RecvExact(sock, hdr, sizeof(hdr), running)) break;
       if (hdr[0] != 0x59) break;
       const uint8_t kind = hdr[1];
       const uint32_t a = ReadU32LE(hdr + 2);
@@ -239,7 +264,7 @@ struct RtmpBridgeManager::Impl {
       const uint32_t len = ReadU32LE(hdr + 10);
       if (len == 0 || len > 64 * 1024 * 1024) break;
       body.resize(len);
-      if (!RecvExact(sock, body.data(), len)) break;
+      if (!RecvExact(sock, body.data(), len, running)) break;
 
       if (kind == 3 || kind == 4) {
         EncodedVideoUnit unit;
@@ -248,10 +273,21 @@ struct RtmpBridgeManager::Impl {
         unit.keyframe = (b & 0x80000000u) != 0;
         unit.hint_h = b & 0x7fffffffu;
         unit.annex_b.swap(body);
+        if (need_keyframe && !unit.keyframe) {
+          continue;
+        }
         {
           std::lock_guard<std::mutex> lk(video_mutex);
-          if (unit.keyframe && video_queue.size() > 24) {
+          if (unit.keyframe) {
+            need_keyframe = false;
+            if (video_queue.size() > 24) {
+              video_queue.clear();
+            }
+          } else if (video_queue.size() >= 90) {
+            // 防止无关键帧长时间积压导致内存持续增长
             video_queue.clear();
+            need_keyframe = true;
+            continue;
           }
           video_queue.push_back(std::move(unit));
         }

@@ -5,6 +5,7 @@
 pub mod manifest;
 pub mod merge_job;
 pub mod merger;
+pub mod mpeg1_intra;
 pub mod mux_mkv;
 pub mod mux_mp4;
 pub mod mux_ts;
@@ -796,7 +797,7 @@ impl CallRecordingManager {
     }
 
     /// 启动后台异步流式合并任务，立即返回任务编号与初始进度，避免阻塞主循环或超时。
-    pub fn start_merge_job(&self, args: &Value) -> Result<Value, String> {
+    pub fn start_merge_job(&self, args: &Value, generation: u64) -> Result<Value, String> {
         let req: MergeRequest =
             serde_json::from_value(args.clone()).map_err(|e| format!("合并参数格式错误：{e}"))?;
         let mut active = self
@@ -810,6 +811,7 @@ impl CallRecordingManager {
         }
         let job_id = format!("merge_{}", &uuid::Uuid::new_v4().simple().to_string()[..10]);
         let ctrl = MergeControl::new(
+            generation,
             job_id,
             req.manifest_path.trim().to_owned(),
             req.normalized_format().to_owned(),

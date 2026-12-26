@@ -973,8 +973,8 @@ class _LiveCallPageState extends State<LiveCallPage> {
                                     unawaited(_enterFullscreen(vp)),
                               ),
                               Positioned(
-                                left: 0,
-                                right: 0,
+                                left: 8,
+                                right: 8,
                                 bottom: 16,
                                 child: Center(
                                   child: LiveBottomControlsBar(

@@ -1,6 +1,6 @@
 [package]
 name = "yhlib"
-version = "0.2.8"
+version = "0.2.9"
 edition = "2024"
 license = "GPL-2.0-or-later"
 description = "YunhuLib: 云湖客户端核心库"

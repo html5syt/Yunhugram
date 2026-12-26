@@ -13,6 +13,8 @@ class RecordingMergeManager extends ChangeNotifier {
 
   CoreClient? _client;
   StreamSubscription<Map<String, dynamic>>? _sub;
+  Timer? _pollTimer;
+  bool _polling = false;
 
   String _jobId = '';
   String _manifestPath = '';
@@ -57,6 +59,33 @@ class RecordingMergeManager extends ChangeNotifier {
     _applySnapshot(event);
   }
 
+  void _ensurePolling() {
+    if (!isActive) {
+      _pollTimer?.cancel();
+      _pollTimer = null;
+      return;
+    }
+    _pollTimer ??= Timer.periodic(const Duration(milliseconds: 400), (_) {
+      unawaited(_pollOnce());
+    });
+  }
+
+  Future<void> _pollOnce() async {
+    if (_polling || !isActive) return;
+    final c = _client;
+    if (c == null) return;
+    _polling = true;
+    try {
+      final res = await c.request('callRecordMergeStatus', const {});
+      if (res['state'] is String && res['state'] != 'idle') {
+        _applySnapshot(res);
+      }
+    } catch (_) {
+    } finally {
+      _polling = false;
+    }
+  }
+
   void _applySnapshot(Map<String, dynamic> data) {
     final nextState = (data['state'] as String?) ?? _state;
     if (nextState == 'idle' && _state == 'idle') return;
@@ -70,6 +99,7 @@ class RecordingMergeManager extends ChangeNotifier {
     _currentMs = (data['currentMs'] as num?)?.toInt() ?? _currentMs;
     _totalMs = (data['totalMs'] as num?)?.toInt() ?? _totalMs;
     _error = (data['error'] as String?) ?? '';
+    _ensurePolling();
     notifyListeners();
   }
 
@@ -161,6 +191,9 @@ class RecordingMergeManager extends ChangeNotifier {
 
   @visibleForTesting
   void resetForTest() {
+    _pollTimer?.cancel();
+    _pollTimer = null;
+    _polling = false;
     _sub?.cancel();
     _sub = null;
     _client = null;

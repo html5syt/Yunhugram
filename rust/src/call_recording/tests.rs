@@ -137,6 +137,23 @@ fn multi_track_record_and_merge_all_formats_preserve_raw_files() {
     assert_eq!(res2["audioTrackCount"], json!(1));
     assert!(fs::metadata(&out_multi_mkv).unwrap().len() > 2048);
 
+    let out_single_ts = root.join("merged_single.ts");
+    let res_ts_single = mgr
+        .merge_recording(&json!({
+            "manifestPath": manifest_path,
+            "outputPath": out_single_ts.to_string_lossy(),
+            "format": "ts",
+            "singleTrack": true,
+            "resolution": "480p",
+            "fps": 12
+        }))
+        .expect("single ts");
+    assert_eq!(res_ts_single["singleTrack"], json!(true));
+    let single_ts_bytes = fs::read(&out_single_ts).unwrap();
+    assert!(!single_ts_bytes.is_empty());
+    assert_eq!(single_ts_bytes.len() % 188, 0);
+    assert_eq!(single_ts_bytes[0], 0x47);
+
     let out_multi_ts = root.join("merged_multi.ts");
     let res3 = mgr
         .merge_recording(&json!({
@@ -224,16 +241,20 @@ fn async_merge_job_supports_pause_resume_and_progress_events() {
 
     let out_mp4 = root.join("async_out.mp4");
     let init = mgr
-        .start_merge_job(&json!({
-            "manifestPath": manifest_path,
-            "outputPath": out_mp4.to_string_lossy(),
-            "format": "mp4",
-            "singleTrack": true,
-            "resolution": "720p",
-            "fps": 12
-        }))
+        .start_merge_job(
+            &json!({
+                "manifestPath": manifest_path,
+                "outputPath": out_mp4.to_string_lossy(),
+                "format": "mp4",
+                "singleTrack": true,
+                "resolution": "720p",
+                "fps": 12
+            }),
+            7,
+        )
         .expect("start_merge_job");
     assert_eq!(init["state"], json!("running"));
+    assert_eq!(init["generation"], json!(7));
 
     let _ = mgr.pause_merge_job();
     let _ = mgr.resume_merge_job();
@@ -259,7 +280,92 @@ fn async_merge_job_supports_pause_resume_and_progress_events() {
     assert!(fs::metadata(&out_mp4).unwrap().len() > 2048);
     assert!(Path::new(&manifest_path).exists());
     assert!(session_dir.join("avatars/u1.jpg").exists());
-    assert!(!updates.lock().unwrap().is_empty());
+    let drained: Vec<_> = updates.lock().unwrap().drain(..).collect();
+    assert!(!drained.is_empty());
+    assert!(drained.iter().all(|u| u["generation"] == json!(7)));
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn single_track_ts_landscape_and_portrait_decodes_cleanly() {
+    let root = std::env::temp_dir().join(format!("yh_rec_ts_val_{}", uuid::Uuid::new_v4().simple()));
+    fs::create_dir_all(&root).unwrap();
+
+    for landscape in [true, false] {
+        let sub = root.join(if landscape { "land" } else { "port" });
+        fs::create_dir_all(&sub).unwrap();
+        let mgr = CallRecordingManager::new();
+        let started = mgr
+            .start_session(sub.to_str().unwrap(), "TS校验测试", true, landscape)
+            .expect("start_session");
+        let manifest_path = started["manifestPath"].as_str().unwrap().to_owned();
+        mgr.sync_room(&json!({
+            "title": "TS校验测试",
+            "participants": [
+                { "userId": "u1", "name": "Alice" },
+                { "userId": "u2", "name": "Bob" }
+            ]
+        }))
+        .unwrap();
+        let frame = make_solid_jpeg(320, 180, [48, 128, 220, 255]);
+        let pcm = make_sine_pcm_bytes(9600);
+        mgr.push_track_video(&json!({
+            "trackId": "v1",
+            "userId": "u1",
+            "userName": "Alice",
+            "source": "camera",
+            "width": 320,
+            "height": 180,
+            "jpegBase64": B64.encode(&frame),
+        }))
+        .unwrap();
+        mgr.push_track_audio(&json!({
+            "trackId": "a1",
+            "userId": "u1",
+            "userName": "Alice",
+            "source": "microphone",
+            "sampleRate": 48000,
+            "channels": 2,
+            "pcmBase64": B64.encode(&pcm),
+        }))
+        .unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(120));
+        mgr.stop_session().unwrap();
+
+        let out_ts = sub.join("verify.ts");
+        let res = mgr
+            .merge_recording(&json!({
+                "manifestPath": manifest_path,
+                "outputPath": out_ts.to_string_lossy(),
+                "format": "ts",
+                "singleTrack": true,
+                "resolution": "480p",
+                "fps": 12
+            }))
+            .expect("merge ts");
+        if landscape {
+            assert!(res["width"].as_u64().unwrap() > res["height"].as_u64().unwrap());
+        } else {
+            assert!(res["height"].as_u64().unwrap() > res["width"].as_u64().unwrap());
+        }
+
+        let ffmpeg = Path::new(r"C:\ffmpeg\bin\ffmpeg.exe");
+        if ffmpeg.exists() {
+            let output = std::process::Command::new(ffmpeg)
+                .args(["-v", "error", "-i"])
+                .arg(&out_ts)
+                .args(["-f", "null", "-"])
+                .output()
+                .expect("run ffmpeg");
+            let err_text = String::from_utf8_lossy(&output.stderr);
+            assert!(
+                output.status.success() && err_text.trim().is_empty(),
+                "ffmpeg decode failed for landscape={landscape}: status={:?}, stderr={err_text}",
+                output.status
+            );
+        }
+    }
 
     let _ = fs::remove_dir_all(&root);
 }

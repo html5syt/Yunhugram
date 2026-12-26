@@ -21,19 +21,25 @@ Future<void> showRecordingMergeDialog({
   Future<String?> Function()? pickManifestPath,
 }) => showGeneralDialog<void>(
   context: context,
-  barrierDismissible: true,
+  barrierDismissible: false,
   barrierLabel: strings('mergeCallRecording'),
   barrierColor: const Color(0x88000000),
-  transitionDuration: const Duration(milliseconds: 160),
+  transitionDuration: const Duration(milliseconds: 180),
   pageBuilder: (_, _, _) => _RecordingMergeDialog(
     client: client,
     strings: strings,
     pickManifestPath: pickManifestPath,
   ),
-  transitionBuilder: (_, anim, _, child) => FadeTransition(
-    opacity: CurvedAnimation(parent: anim, curve: Curves.easeOut),
-    child: child,
-  ),
+  transitionBuilder: (_, anim, _, child) {
+    final curved = CurvedAnimation(parent: anim, curve: Curves.easeOutCubic);
+    return FadeTransition(
+      opacity: curved,
+      child: ScaleTransition(
+        scale: Tween<double>(begin: 0.94, end: 1.0).animate(curved),
+        child: child,
+      ),
+    );
+  },
 );
 
 class _RecordingMergeDialog extends StatefulWidget {
@@ -185,32 +191,48 @@ class _RecordingMergeDialogState extends State<_RecordingMergeDialog> {
         final jobHasProgress = _mgr.hasJob;
         final pct = (_mgr.progress * 100).round().clamp(0, 100);
 
-        return Center(
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 428, maxHeight: 660),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(12),
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: palette.panel.surface,
-                    boxShadow: [
-                      BoxShadow(
-                        color: palette.brightness == Brightness.dark
-                            ? const Color(0x88000000)
-                            : const Color(0x33000000),
-                        blurRadius: 28,
-                        offset: const Offset(0, 12),
+        void handleOutsideTap() {
+          if (_mgr.hasJob) {
+            _mgr.minimizeToFloating();
+          }
+          Navigator.of(context).pop();
+        }
+
+        return Stack(
+          children: [
+            Positioned.fill(
+              child: GestureDetector(
+                key: const ValueKey('merge_dialog_barrier'),
+                behavior: HitTestBehavior.translucent,
+                onTap: handleOutsideTap,
+              ),
+            ),
+            Center(
+              child: Padding(
+                padding: const EdgeInsets.all(20),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 428, maxHeight: 660),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(12),
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: palette.panel.surface,
+                        boxShadow: [
+                          BoxShadow(
+                            color: palette.brightness == Brightness.dark
+                                ? const Color(0x88000000)
+                                : const Color(0x33000000),
+                            blurRadius: 28,
+                            offset: const Offset(0, 12),
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.fromLTRB(22, 20, 22, 16),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.fromLTRB(22, 20, 22, 16),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
                         Text(
                           s('mergeCallRecording'),
                           style: Tg.text(
@@ -527,6 +549,8 @@ class _RecordingMergeDialogState extends State<_RecordingMergeDialog> {
               ),
             ),
           ),
+        ),
+          ],
         );
       },
     );

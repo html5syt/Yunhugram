@@ -11,6 +11,7 @@ import '../../ui/theme/theme.dart';
 import 'live_controller.dart';
 import 'live_icons.dart';
 import 'live_models.dart';
+import 'live_stream_stats.dart';
 
 export 'live_fullscreen_view.dart';
 
@@ -213,7 +214,7 @@ class LiveVideoStageView extends StatelessWidget {
   }
 }
 
-class _VideoParticipantTile extends StatelessWidget {
+class _VideoParticipantTile extends StatefulWidget {
   const _VideoParticipantTile({
     required this.participant,
     required this.controller,
@@ -237,7 +238,25 @@ class _VideoParticipantTile extends StatelessWidget {
   final VoidCallback? onFullscreen;
 
   @override
+  State<_VideoParticipantTile> createState() => _VideoParticipantTileState();
+}
+
+class _VideoParticipantTileState extends State<_VideoParticipantTile> {
+  bool _showStats = false;
+
+  @override
   Widget build(BuildContext context) {
+    final participant = widget.participant;
+    final controller = widget.controller;
+    final strings = widget.strings;
+    final accent = widget.accent;
+    final pinned = widget.pinned;
+    final showPinBadge = widget.showPinBadge;
+    final mini = widget.mini;
+    final onTap = widget.onTap;
+    final onFullscreen = widget.onFullscreen;
+    final locallyMuted = controller.isParticipantAudioMuted(participant.id);
+
     final isLocalRtmp = participant.isSelf && controller.rtmpHasVideoInput;
     final Widget surface;
     if (isLocalRtmp && participant.videoTrack == null) {
@@ -252,9 +271,15 @@ class _VideoParticipantTile extends StatelessWidget {
         accent: accent,
       );
     } else if (participant.videoTrack != null) {
+      final disableMirror =
+          participant.isSelf &&
+          (controller.rtmpHasVideoInput || participant.screenOn);
       surface = lk.VideoTrackRenderer(
         participant.videoTrack!,
         fit: lk.VideoViewFit.contain,
+        mirrorMode: disableMirror
+            ? lk.VideoViewMirrorMode.off
+            : lk.VideoViewMirrorMode.auto,
       );
     } else {
       surface = const SizedBox.shrink();
@@ -305,9 +330,23 @@ class _VideoParticipantTile extends StatelessWidget {
                     ),
                     if (participant.signalQuality != LiveSignalQuality.unknown) ...[
                       const SizedBox(width: 6),
-                      LiveSignalQualityIcon(
-                        quality: participant.signalQuality,
-                        size: mini ? 11 : 13,
+                      MouseRegion(
+                        cursor: SystemMouseCursors.click,
+                        child: GestureDetector(
+                          key: ValueKey('live_signal_btn_${participant.id}'),
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () => setState(() => _showStats = !_showStats),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 2,
+                              vertical: 2,
+                            ),
+                            child: LiveSignalQualityIcon(
+                              quality: participant.signalQuality,
+                              size: mini ? 11 : 13,
+                            ),
+                          ),
+                        ),
                       ),
                     ],
                   ],
@@ -315,7 +354,20 @@ class _VideoParticipantTile extends StatelessWidget {
               ),
             ),
           ),
-          // 右下角静音/发言状态图标（对齐 Telegram Desktop image-2.png）
+          // 右上角流详细信息叠加层（点击信号图标切换）
+          if (_showStats && !mini)
+            Positioned(
+              top: showPinBadge ? 42 : 10,
+              right: 10,
+              child: LiveStreamStatsOverlay(
+                controller: controller,
+                participant: participant,
+                strings: strings,
+                compact: true,
+                onClose: () => setState(() => _showStats = false),
+              ),
+            ),
+          // 右下角单人扬声器静音按钮 + 全屏按钮
           Positioned(
             right: mini ? 6 : 12,
             bottom: mini ? 6 : 12,
@@ -323,21 +375,37 @@ class _VideoParticipantTile extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               spacing: mini ? 4 : 8,
               children: [
-                DecoratedBox(
-                  decoration: const BoxDecoration(
-                    color: Color(0x88000000),
-                    shape: BoxShape.circle,
-                  ),
-                  child: Padding(
-                    padding: EdgeInsets.all(mini ? 4 : 6),
-                    child: LiveVectorIcon(
-                      participant.muted
-                          ? LiveVectorIconKind.micOff
-                          : LiveVectorIconKind.micOn,
-                      size: mini ? 12 : 15,
-                      color: participant.speaking
-                          ? const Color(0xff52d17c)
-                          : const Color(0xd9ffffff),
+                SizedBox.square(
+                  dimension: mini ? 22 : 30,
+                  child: TgButton(
+                    key: ValueKey('live_speaker_mute_${participant.id}'),
+                    label: strings(
+                      locallyMuted
+                          ? 'liveUnmuteParticipantAudio'
+                          : 'liveMuteParticipantAudio',
+                    ),
+                    radius: mini ? 11 : 15,
+                    padding: EdgeInsets.zero,
+                    onPressed: () =>
+                        controller.toggleParticipantAudioMute(participant.id),
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: locallyMuted
+                            ? const Color(0xcce05a5a)
+                            : const Color(0x99000000),
+                        shape: BoxShape.circle,
+                      ),
+                      child: Center(
+                        child: LiveVectorIcon(
+                          locallyMuted
+                              ? LiveVectorIconKind.speakerOff
+                              : LiveVectorIconKind.speakerOn,
+                          size: mini ? 12 : 15,
+                          color: (!locallyMuted && participant.speaking)
+                              ? const Color(0xff52d17c)
+                              : const Color(0xffffffff),
+                        ),
+                      ),
                     ),
                   ),
                 ),

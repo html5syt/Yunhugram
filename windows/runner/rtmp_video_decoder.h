@@ -53,8 +53,8 @@ class MfVideoDecoder {
       IMFActivate** activates = nullptr;
       UINT32 count = 0;
       const UINT32 flags =
-          MFT_ENUM_FLAG_HARDWARE | MFT_ENUM_FLAG_SYNCMFT |
-          MFT_ENUM_FLAG_ASYNCMFT | MFT_ENUM_FLAG_SORTANDFILTER;
+          MFT_ENUM_FLAG_SYNCMFT | MFT_ENUM_FLAG_LOCALMFT |
+          MFT_ENUM_FLAG_SORTANDFILTER;
       if (SUCCEEDED(MFTEnumEx(MFT_CATEGORY_VIDEO_DECODER, flags, &in_info,
                               nullptr, &activates, &count)) &&
           activates) {
@@ -62,14 +62,15 @@ class MfVideoDecoder {
           IMFTransform* cand = nullptr;
           if (SUCCEEDED(activates[i]->ActivateObject(IID_PPV_ARGS(&cand))) &&
               cand) {
+            UINT32 is_async = 0;
             IMFAttributes* attrs = nullptr;
             if (SUCCEEDED(cand->GetAttributes(&attrs)) && attrs) {
-              UINT32 is_async = 0;
-              if (SUCCEEDED(attrs->GetUINT32(MF_TRANSFORM_ASYNC, &is_async)) &&
-                  is_async) {
-                attrs->SetUINT32(MF_TRANSFORM_ASYNC_UNLOCK, TRUE);
-              }
+              attrs->GetUINT32(MF_TRANSFORM_ASYNC, &is_async);
               attrs->Release();
+            }
+            if (is_async != 0) {
+              cand->Release();
+              continue;
             }
             mft_ = cand;
             hr = S_OK;
@@ -329,17 +330,30 @@ class MfVideoDecoder {
 
     if (SUCCEEDED(buf->QueryInterface(IID_PPV_ARGS(&buf2d))) && buf2d) {
       if (SUCCEEDED(buf2d->Lock2D(&scanline0, &pitch)) && scanline0 &&
-          pitch > 0) {
+          pitch >= static_cast<LONG>(w)) {
         locked_2d = true;
         stride = static_cast<uint32_t>(pitch);
         DWORD total_2d = 0;
         buf2d->GetContiguousLength(&total_2d);
-        plane_h = (total_2d == 0 ||
-                   total_2d >= static_cast<DWORD>(stride) * alloc_h_ * 3 / 2)
-                      ? alloc_h_
-                      : h;
+        const size_t padded_need =
+            static_cast<size_t>(stride) * alloc_h_ +
+            static_cast<size_t>(stride) * (alloc_h_ / 2);
+        const size_t tight_need =
+            static_cast<size_t>(stride) * h +
+            static_cast<size_t>(stride) * ch;
+        if (total_2d == 0 || total_2d >= padded_need) {
+          plane_h = alloc_h_;
+        } else if (total_2d >= tight_need) {
+          plane_h = h;
+        } else {
+          buf2d->Unlock2D();
+          buf2d->Release();
+          buf->Release();
+          return false;
+        }
         base_ptr = scanline0;
       } else {
+        if (scanline0) buf2d->Unlock2D();
         buf2d->Release();
         buf2d = nullptr;
       }

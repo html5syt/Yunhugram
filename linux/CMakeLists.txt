@@ -76,6 +76,7 @@ include(flutter/generated_plugins.cmake)
 
 # 直接使用 flutter_webrtc 的 libwebrtc 自定义轨道接口推送 RTMP 音视频流
 target_compile_features(${BINARY_NAME} PRIVATE cxx_std_17)
+target_compile_definitions(${BINARY_NAME} PRIVATE RTC_DESKTOP_DEVICE)
 target_include_directories(${BINARY_NAME} PRIVATE
   "${CMAKE_CURRENT_SOURCE_DIR}/flutter/ephemeral/.plugin_symlinks/flutter_webrtc/linux/flutter/include"
 )

@@ -17,6 +17,7 @@ impl Engine {
             "getBotCommands" => self.list_bot_commands(args).await,
             "getMessages" | "getLocalMessages" | "getMessagesAround" | "searchChatMessages" | "sendMessage" | "sendChatAttachment" | "editMessage" | "recallMessage" | "recallMessagesBatch" | "deleteMessage" | "forwardMessage" | "getMessageEditHistory" | "submitA2ui" | "reportMessageButton" => self.message_command(kind, args).await,
             "exportMessageHistory" | "validateMessageHistory" | "importMessageHistory" => self.history_backup(kind, args).await,
+            "countRecalledMessages" => self.count_recalled_messages().await,
             "purgeRecalledMessages" => self.purge_recalled_messages().await,
             "getChatUser" | "getGroupInfo" | "getBotInfo" | "getGroupMembers" | "getChatBoard" | "setChatMuted" | "editGroupMember" => {
                 self.chat_command(kind, args).await

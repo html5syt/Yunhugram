@@ -23,6 +23,10 @@
 #include <flutter_webrtc.h>
 #include <flutter_webrtc/flutter_web_r_t_c_plugin.h>
 
+#ifndef RTC_DESKTOP_DEVICE
+#error "RTC_DESKTOP_DEVICE must be defined to match libwebrtc RTCPeerConnectionFactory vtable ABI"
+#endif
+
 #ifdef YHG_HAVE_LIBAVCODEC
 extern "C" {
 #include <libavcodec/avcodec.h>

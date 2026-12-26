@@ -15,6 +15,7 @@ import '../../ui/theme/window_chrome.dart';
 import 'live_controller.dart';
 import 'live_icons.dart';
 import 'live_models.dart';
+import 'live_stream_stats.dart';
 
 /// 以根路由弹出视频通话真全屏界面，彻底脱离移动端底部抽屉约束并遵循视频播放器控件与旋转逻辑。
 Future<void> openLiveFullscreenRoute({
@@ -93,6 +94,7 @@ class _LiveFullscreenVideoViewState extends State<LiveFullscreenVideoView> {
   final _focus = FocusNode();
   Timer? _hideTimer;
   bool _showControls = true;
+  bool _showStats = false;
   bool _exited = false;
 
   @override
@@ -181,9 +183,15 @@ class _LiveFullscreenVideoViewState extends State<LiveFullscreenVideoView> {
                 )
               : const SizedBox.shrink();
         } else if (current.videoTrack != null) {
+          final disableMirror =
+              current.isSelf &&
+              (widget.controller.rtmpHasVideoInput || current.screenOn);
           surface = lk.VideoTrackRenderer(
             current.videoTrack!,
             fit: lk.VideoViewFit.contain,
+            mirrorMode: disableMirror
+                ? lk.VideoViewMirrorMode.off
+                : lk.VideoViewMirrorMode.auto,
           );
         } else {
           surface = const SizedBox.shrink();
@@ -304,6 +312,21 @@ class _LiveFullscreenVideoViewState extends State<LiveFullscreenVideoView> {
                       ),
                     ),
                   ),
+                  // 右上角流详细信息叠加层（点击左下角信号图标切换）
+                  if (_showStats)
+                    Positioned(
+                      top: 64,
+                      right: 16,
+                      child: SafeArea(
+                        bottom: false,
+                        child: LiveStreamStatsOverlay(
+                          controller: widget.controller,
+                          participant: current,
+                          strings: widget.strings,
+                          onClose: () => setState(() => _showStats = false),
+                        ),
+                      ),
+                    ),
                   // 底部渐隐遮罩与控件层
                   Positioned(
                     left: 0,
@@ -324,6 +347,7 @@ class _LiveFullscreenVideoViewState extends State<LiveFullscreenVideoView> {
                         child: Padding(
                           padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
                           child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
                               // 左下角圆形头像 + 用户标识 + 信号质量（全屏常驻保留）
                               Flexible(
@@ -372,9 +396,29 @@ class _LiveFullscreenVideoViewState extends State<LiveFullscreenVideoView> {
                                         if (current.signalQuality !=
                                             LiveSignalQuality.unknown) ...[
                                           const SizedBox(width: 7),
-                                          LiveSignalQualityIcon(
-                                            quality: current.signalQuality,
-                                            size: 14,
+                                          MouseRegion(
+                                            cursor: SystemMouseCursors.click,
+                                            child: GestureDetector(
+                                              key: const ValueKey(
+                                                'live_fullscreen_signal_btn',
+                                              ),
+                                              behavior: HitTestBehavior.opaque,
+                                              onTap: () => setState(
+                                                () => _showStats = !_showStats,
+                                              ),
+                                              child: Padding(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                      horizontal: 2,
+                                                      vertical: 2,
+                                                    ),
+                                                child: LiveSignalQualityIcon(
+                                                  quality:
+                                                      current.signalQuality,
+                                                  size: 14,
+                                                ),
+                                              ),
+                                            ),
                                           ),
                                         ],
                                       ],
@@ -382,38 +426,93 @@ class _LiveFullscreenVideoViewState extends State<LiveFullscreenVideoView> {
                                   ),
                                 ),
                               ),
-                              const Spacer(),
+                              const SizedBox(width: 12),
                               IgnorePointer(
                                 ignoring: !_showControls,
                                 child: AnimatedOpacity(
                                   opacity: _showControls ? 1.0 : 0.0,
                                   duration: const Duration(milliseconds: 200),
-                                  child: SizedBox.square(
-                                    dimension: 40,
-                                    child: TgButton(
-                                      key: const ValueKey(
-                                        'live_exit_fullscreen',
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Builder(
+                                        builder: (_) {
+                                          final locallyMuted = widget.controller
+                                              .isParticipantAudioMuted(
+                                                current.id,
+                                              );
+                                          return SizedBox.square(
+                                            dimension: 40,
+                                            child: TgButton(
+                                              key: const ValueKey(
+                                                'live_fullscreen_speaker_mute',
+                                              ),
+                                              label: widget.strings(
+                                                locallyMuted
+                                                    ? 'liveUnmuteParticipantAudio'
+                                                    : 'liveMuteParticipantAudio',
+                                              ),
+                                              radius: 20,
+                                              padding: EdgeInsets.zero,
+                                              onPressed: () => widget.controller
+                                                  .toggleParticipantAudioMute(
+                                                    current.id,
+                                                  ),
+                                              child: DecoratedBox(
+                                                decoration: BoxDecoration(
+                                                  color: locallyMuted
+                                                      ? const Color(0xcce05a5a)
+                                                      : const Color(0xb3000000),
+                                                  shape: BoxShape.circle,
+                                                ),
+                                                child: Center(
+                                                  child: LiveVectorIcon(
+                                                    locallyMuted
+                                                        ? LiveVectorIconKind
+                                                              .speakerOff
+                                                        : LiveVectorIconKind
+                                                              .speakerOn,
+                                                    size: 19,
+                                                    color: const Color(
+                                                      0xffffffff,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          );
+                                        },
                                       ),
-                                      label: widget.strings(
-                                        'liveExitFullscreen',
-                                      ),
-                                      radius: 20,
-                                      padding: EdgeInsets.zero,
-                                      onPressed: _exitOnce,
-                                      child: const DecoratedBox(
-                                        decoration: BoxDecoration(
-                                          color: Color(0xb3000000),
-                                          shape: BoxShape.circle,
-                                        ),
-                                        child: Center(
-                                          child: LiveVectorIcon(
-                                            LiveVectorIconKind.exitFullscreen,
-                                            size: 20,
-                                            color: Color(0xffffffff),
+                                      const SizedBox(width: 10),
+                                      SizedBox.square(
+                                        dimension: 40,
+                                        child: TgButton(
+                                          key: const ValueKey(
+                                            'live_exit_fullscreen',
+                                          ),
+                                          label: widget.strings(
+                                            'liveExitFullscreen',
+                                          ),
+                                          radius: 20,
+                                          padding: EdgeInsets.zero,
+                                          onPressed: _exitOnce,
+                                          child: const DecoratedBox(
+                                            decoration: BoxDecoration(
+                                              color: Color(0xb3000000),
+                                              shape: BoxShape.circle,
+                                            ),
+                                            child: Center(
+                                              child: LiveVectorIcon(
+                                                LiveVectorIconKind
+                                                    .exitFullscreen,
+                                                size: 20,
+                                                color: Color(0xffffffff),
+                                              ),
+                                            ),
                                           ),
                                         ),
                                       ),
-                                    ),
+                                    ],
                                   ),
                                 ),
                               ),

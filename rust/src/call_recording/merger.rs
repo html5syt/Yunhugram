@@ -10,10 +10,12 @@ use std::{
 use super::{
     manifest::{MergeRequest, RecordedTrackMeta, RecordingManifest, load_manifest},
     merge_job::MergeControl,
+    mpeg1_intra::encode_rgba_to_mpeg1_iframe,
     mux_mkv::{MkvBlock, MkvTrackDef, MkvWriter},
     mux_mp4::MultiTrackMp4Writer,
     mux_ts::{
-        DynamicMpegTsWriter, TS_STREAM_H264, TS_STREAM_LPCM, TS_STREAM_MJPEG, TsElementaryStream,
+        DynamicMpegTsWriter, TS_STREAM_H264, TS_STREAM_HDMV_LPCM, TS_STREAM_MPEG1_VIDEO,
+        TsElementaryStream,
     },
     raw_tracks::{
         CODEC_H264, RawVideoTrackReader, StreamingWavTrackReader, mix_streaming_audio_window,
@@ -350,16 +352,16 @@ fn merge_single_track(
             let mut writer = DynamicMpegTsWriter::create(output_path)?;
             let mut streams = vec![TsElementaryStream {
                 pid: 0x0101,
-                stream_type: TS_STREAM_MJPEG,
+                stream_type: TS_STREAM_MPEG1_VIDEO,
                 stream_id: 0xe0,
-                descriptor_tag: *b"MJPG",
+                descriptor_tag: *b"MPG1",
             }];
             if has_audio {
                 streams.push(TsElementaryStream {
                     pid: 0x0201,
-                    stream_type: TS_STREAM_LPCM,
+                    stream_type: TS_STREAM_HDMV_LPCM,
                     stream_id: 0xbd,
-                    descriptor_tag: *b"LPCM",
+                    descriptor_tag: *b"HDMV",
                 });
             }
             writer.set_active_streams(streams)?;
@@ -367,7 +369,7 @@ fn merge_single_track(
                 let t_ms = idx.saturating_mul(1000) / fps as u64;
                 let next_ms = (idx + 1).saturating_mul(1000) / fps as u64;
                 check_ctrl(control, idx, total_frames, t_ms, duration_ms)?;
-                let jpeg = render_single_stage_jpeg(
+                let rgba = render_single_stage_rgba(
                     manifest,
                     &mut readers,
                     &mut decode_cache,
@@ -375,12 +377,13 @@ fn merge_single_track(
                     width,
                     height,
                     t_ms,
-                )?;
-                writer.push_pes(0x0101, 0xe0, t_ms, &jpeg)?;
+                );
+                let mpg1 = encode_rgba_to_mpeg1_iframe(&rgba, width, height, fps, 6);
+                writer.push_video_pes(0x0101, 0xe0, t_ms, &mpg1)?;
                 if has_audio {
                     let slice = mix_streaming_audio_window(&mut audio_readers, t_ms, next_ms);
                     if !slice.is_empty() {
-                        writer.push_pes(0x0201, 0xbd, t_ms, &pcm_to_le_bytes(&slice))?;
+                        writer.push_hdmv_lpcm(0x0201, t_ms, &slice)?;
                     }
                 }
             }
@@ -422,7 +425,7 @@ fn merge_single_track(
     }
 }
 
-fn render_single_stage_jpeg(
+fn render_single_stage_rgba(
     manifest: &RecordingManifest,
     readers: &mut HashMap<String, RawVideoTrackReader>,
     decode_cache: &mut HashMap<String, (u64, DecodedImage)>,
@@ -430,7 +433,7 @@ fn render_single_stage_jpeg(
     width: u32,
     height: u32,
     t_ms: u64,
-) -> Result<Vec<u8>, String> {
+) -> Vec<u8> {
     let state = RoomTimelineState::at(manifest, t_ms);
     let mut active_frames: HashMap<String, DecodedImage> = HashMap::new();
     for p in &state.participants {
@@ -457,7 +460,27 @@ fn render_single_stage_jpeg(
             }
         }
     }
-    let rgba = render_stage_frame(width, height, &state, &active_frames, avatars);
+    render_stage_frame(width, height, &state, &active_frames, avatars)
+}
+
+fn render_single_stage_jpeg(
+    manifest: &RecordingManifest,
+    readers: &mut HashMap<String, RawVideoTrackReader>,
+    decode_cache: &mut HashMap<String, (u64, DecodedImage)>,
+    avatars: &HashMap<String, DecodedImage>,
+    width: u32,
+    height: u32,
+    t_ms: u64,
+) -> Result<Vec<u8>, String> {
+    let rgba = render_single_stage_rgba(
+        manifest,
+        readers,
+        decode_cache,
+        avatars,
+        width,
+        height,
+        t_ms,
+    );
     encode_rgba_to_jpeg(&rgba, width, height, 85)
 }
 
@@ -494,6 +517,7 @@ fn merge_multi_track(
 
     if fmt == "ts" {
         let mut writer = DynamicMpegTsWriter::create(output_path)?;
+        let mut mpg1_cache: HashMap<usize, (u64, Vec<u8>)> = HashMap::new();
         for idx in 0..total_frames {
             let t_ms = idx.saturating_mul(1000) / fps as u64;
             let next_ms = (idx + 1).saturating_mul(1000) / fps as u64;
@@ -512,10 +536,10 @@ fn merge_multi_track(
                         stream_type: if is_h264 {
                             TS_STREAM_H264
                         } else {
-                            TS_STREAM_MJPEG
+                            TS_STREAM_MPEG1_VIDEO
                         },
                         stream_id: 0xe0 + (i as u8 & 0x0f),
-                        descriptor_tag: if is_h264 { *b"H264" } else { *b"MJPG" },
+                        descriptor_tag: if is_h264 { *b"H264" } else { *b"MPG1" },
                     });
                     active_video_indices.push(i);
                 }
@@ -525,9 +549,9 @@ fn merge_multi_track(
                 if t_ms >= meta.start_ms && t_ms <= end_ms {
                     active_streams.push(TsElementaryStream {
                         pid: 0x0201 + j as u16,
-                        stream_type: TS_STREAM_LPCM,
+                        stream_type: TS_STREAM_HDMV_LPCM,
                         stream_id: 0xbd,
-                        descriptor_tag: *b"LPCM",
+                        descriptor_tag: *b"HDMV",
                     });
                     active_audio_indices.push(j);
                 }
@@ -537,15 +561,46 @@ fn merge_multi_track(
             }
             for i in active_video_indices {
                 let (_, reader) = &mut video_tracks[i];
-                if let Some((_, raw)) = reader.read_frame_at(t_ms) {
-                    writer.push_pes(0x0101 + i as u16, 0xe0 + (i as u8 & 0x0f), t_ms, &raw)?;
+                if let Some((fmeta, raw)) = reader.read_frame_at(t_ms) {
+                    if fmeta.codec == CODEC_H264 {
+                        writer.push_video_pes(
+                            0x0101 + i as u16,
+                            0xe0 + (i as u8 & 0x0f),
+                            t_ms,
+                            &raw,
+                        )?;
+                    } else {
+                        let need_encode = mpg1_cache
+                            .get(&i)
+                            .is_none_or(|(pts, _)| *pts != fmeta.pts_ms);
+                        if need_encode
+                            && let Some(img) = decode_jpeg_to_rgba(&raw)
+                        {
+                            let encoded = encode_rgba_to_mpeg1_iframe(
+                                &img.rgba,
+                                img.width as u32,
+                                img.height as u32,
+                                fps,
+                                6,
+                            );
+                            mpg1_cache.insert(i, (fmeta.pts_ms, encoded));
+                        }
+                        if let Some((_, encoded)) = mpg1_cache.get(&i) {
+                            writer.push_video_pes(
+                                0x0101 + i as u16,
+                                0xe0 + (i as u8 & 0x0f),
+                                t_ms,
+                                encoded,
+                            )?;
+                        }
+                    }
                 }
             }
             for j in active_audio_indices {
                 let (_, reader) = &mut audio_tracks[j];
                 let slice = reader.read_48k_stereo_window(t_ms, next_ms);
                 if !slice.is_empty() {
-                    writer.push_pes(0x0201 + j as u16, 0xbd, t_ms, &pcm_to_le_bytes(&slice))?;
+                    writer.push_hdmv_lpcm(0x0201 + j as u16, t_ms, &slice)?;
                 }
             }
         }

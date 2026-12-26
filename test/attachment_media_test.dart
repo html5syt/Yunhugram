@@ -123,13 +123,14 @@ void main() {
       await tester.pumpAndSettle();
       if (defaultTargetPlatform == TargetPlatform.windows) {
         expect(find.bySemanticsLabel('关闭'), findsOneWidget);
+        expect(find.text('另存为'), findsOneWidget);
       } else {
-        expect(find.text('下载后打开文件'), findsOneWidget);
+        expect(find.text('保存到本地'), findsOneWidget);
       }
-      expect(find.bySemanticsLabel('下载'), findsOneWidget);
+      expect(find.text('使用外部程序打开'), findsOneWidget);
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
-      expect(find.bySemanticsLabel('下载'), findsNothing);
+      expect(find.text('使用外部程序打开'), findsNothing);
     },
     variant: const TargetPlatformVariant({
       TargetPlatform.android,

@@ -99,6 +99,7 @@ class LiveCallController extends ChangeNotifier {
   String? _exitNoticeKey;
   bool _kickedDuplicate = false;
   String? _pinnedVideoParticipantId;
+  final Set<String> _locallyMutedParticipantIds = {};
   Uint8List? _rtmpPreviewBytes;
   final Map<String, ({String name, String avatar})> _memberProfiles = {};
   final Set<String> _resolvingMemberIds = {};
@@ -198,6 +199,81 @@ class LiveCallController extends ChangeNotifier {
     for (final p in _participants)
       if (p.videoTrack != null || p.cameraOn || p.screenOn || (p.isSelf && rtmpHasVideoInput)) p,
   ];
+
+  /// 当前是否已在本地单独静音该参与者的声音。
+  bool isParticipantAudioMuted(String participantId) {
+    if (participantId == selfId || participantId == 'self') {
+      return _muted;
+    }
+    return _locallyMutedParticipantIds.contains(participantId);
+  }
+
+  /// 单独静音或取消静音指定参与者的声音（仅影响本机播放）。
+  Future<void> toggleParticipantAudioMute(String participantId) async {
+    if (_disposed) return;
+    if (participantId == selfId || participantId == 'self') {
+      await toggleMute();
+      return;
+    }
+    final nextMuted = !_locallyMutedParticipantIds.contains(participantId);
+    if (nextMuted) {
+      _locallyMutedParticipantIds.add(participantId);
+    } else {
+      _locallyMutedParticipantIds.remove(participantId);
+    }
+    await _applyLocalParticipantAudioMute(participantId, nextMuted);
+    if (!_disposed) notifyListeners();
+  }
+
+  Future<void> _applyLocalParticipantAudioMute(
+    String participantId,
+    bool muted,
+  ) async {
+    final room = _room;
+    if (room == null) return;
+    for (final remote in room.remoteParticipants.values) {
+      if (remote.identity != participantId) continue;
+      for (final pub in remote.audioTrackPublications) {
+        final track = pub.track;
+        if (track is lk.RemoteAudioTrack) {
+          try {
+            if (muted) {
+              await track.disable();
+            } else {
+              await track.enable();
+            }
+          } catch (_) {}
+        }
+      }
+    }
+  }
+
+  /// 查找指定参与者当前活跃的音频轨道，供流详细信息浮层读取实时统计。
+  lk.AudioTrack? audioTrackForParticipant(String participantId) {
+    final room = _room;
+    if (room == null) return null;
+    final local = room.localParticipant;
+    if (participantId == selfId ||
+        participantId == 'self' ||
+        (local != null && local.identity == participantId)) {
+      if (_rtmpAudioTrack != null) return _rtmpAudioTrack;
+      for (final pub in local?.audioTrackPublications ?? const []) {
+        if (!pub.muted && pub.track is lk.AudioTrack) {
+          return pub.track as lk.AudioTrack;
+        }
+      }
+      return null;
+    }
+    for (final remote in room.remoteParticipants.values) {
+      if (remote.identity != participantId) continue;
+      for (final pub in remote.audioTrackPublications) {
+        if (pub.track is lk.AudioTrack) {
+          return pub.track as lk.AudioTrack;
+        }
+      }
+    }
+    return null;
+  }
 
   /// 固定或取消固定某个视频参与者画面（对齐 Telegram 多人视频切换逻辑）。
   void togglePinVideo(String participantId) {
@@ -551,6 +627,14 @@ class LiveCallController extends ChangeNotifier {
       final hasCam = remote.videoTrackPublications.any(
         (p) => p.source == lk.TrackSource.camera && !p.muted,
       );
+      if (_locallyMutedParticipantIds.contains(remote.identity)) {
+        for (final pub in remote.audioTrackPublications) {
+          final track = pub.track;
+          if (track is lk.RemoteAudioTrack && track.mediaStreamTrack.enabled) {
+            unawaited(track.disable());
+          }
+        }
+      }
       list.add(
         LiveParticipant(
           id: remote.identity,

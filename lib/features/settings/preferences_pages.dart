@@ -98,7 +98,8 @@ class AdvancedSettingsPage extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     _QuickClearRecalledButton(
-                      label: s('clearRecalledMessages'),
+                      app: app,
+                      strings: s,
                       onTap: () async {
                         if (!await confirmTg(
                               context,
@@ -327,9 +328,14 @@ class _SettingsBellPainter extends CustomPainter {
 }
 
 class _QuickClearRecalledButton extends StatefulWidget {
-  const _QuickClearRecalledButton({required this.label, required this.onTap});
+  const _QuickClearRecalledButton({
+    required this.app,
+    required this.strings,
+    required this.onTap,
+  });
 
-  final String label;
+  final AppController app;
+  final Strings strings;
   final VoidCallback onTap;
 
   @override
@@ -339,10 +345,43 @@ class _QuickClearRecalledButton extends StatefulWidget {
 
 class _QuickClearRecalledButtonState extends State<_QuickClearRecalledButton> {
   bool _hovered = false;
+  int _count = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    AppController.recalledPurgeVersion.addListener(_refreshCount);
+    _refreshCount();
+  }
+
+  @override
+  void didUpdateWidget(covariant _QuickClearRecalledButton oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.app, widget.app)) {
+      _refreshCount();
+    }
+  }
+
+  @override
+  void dispose() {
+    AppController.recalledPurgeVersion.removeListener(_refreshCount);
+    super.dispose();
+  }
+
+  Future<void> _refreshCount() async {
+    final count = await widget.app.countRecalledMessages();
+    if (!mounted) return;
+    if (_count != count) {
+      setState(() => _count = count);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final palette = TgTheme.of(context);
+    final label = widget
+        .strings('clearRecalledMessagesCount')
+        .replaceFirst('{count}', '$_count');
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hovered = true),
@@ -359,7 +398,7 @@ class _QuickClearRecalledButtonState extends State<_QuickClearRecalledButton> {
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
             child: Text(
-              widget.label,
+              label,
               style: Tg.text(
                 12,
                 color: palette.errorText,

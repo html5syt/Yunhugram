@@ -346,7 +346,7 @@ impl Engine {
                 .map_err(|msg| CoreError::new("recording", msg)),
             "callRecordMergeStart" => self
                 .recorder
-                .start_merge_job(args)
+                .start_merge_job(args, self.generation)
                 .map_err(|msg| CoreError::new("recording", msg)),
             "callRecordMergeStatus" => Ok(self.recorder.merge_job_status()),
             "callRecordMergePause" => self

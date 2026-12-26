@@ -527,6 +527,17 @@ class AppController extends ChangeNotifier {
 
   static final ValueNotifier<int> recalledPurgeVersion = ValueNotifier<int>(0);
 
+  Future<int> countRecalledMessages() async {
+    final active = client;
+    if (active == null) return 0;
+    try {
+      final result = await active.request('countRecalledMessages', const {});
+      return (result['count'] as num?)?.toInt() ?? 0;
+    } catch (_) {
+      return 0;
+    }
+  }
+
   Future<int> purgeRecalledMessages() async {
     final active = client;
     if (active == null) return 0;

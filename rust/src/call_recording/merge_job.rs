@@ -11,6 +11,7 @@ use std::{
 
 #[derive(Clone, Debug)]
 pub struct MergeJobSnapshot {
+    pub generation: u64,
     pub job_id: String,
     pub manifest_path: String,
     pub output_path: String,
@@ -29,6 +30,7 @@ impl MergeJobSnapshot {
     pub fn to_json(&self) -> Value {
         json!({
             "@type": "recordingMergeProgress",
+            "generation": self.generation,
             "jobId": self.job_id,
             "manifestPath": self.manifest_path,
             "outputPath": self.output_path,
@@ -58,6 +60,7 @@ pub struct MergeControl {
 
 impl MergeControl {
     pub fn new(
+        generation: u64,
         job_id: String,
         manifest_path: String,
         format: String,
@@ -70,6 +73,7 @@ impl MergeControl {
             pause_mu: Mutex::new(()),
             pause_cv: Condvar::new(),
             snapshot: Mutex::new(MergeJobSnapshot {
+                generation,
                 job_id,
                 manifest_path,
                 output_path: String::new(),

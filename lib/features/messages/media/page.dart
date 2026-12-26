@@ -84,7 +84,7 @@ class ChatMediaViewerPage extends StatefulWidget {
 }
 
 class _MediaPageState extends State<ChatMediaViewerPage> {
-  static const _white = Color(0xffffffff), _dim = Color(0xffbbbbbb);
+  static const _white = Color(0xffffffff);
   static const _textLimit = 128 * 1024;
   late int _index = _clampIndex(widget.initialIndex);
   PageController? _pager;
@@ -126,18 +126,6 @@ class _MediaPageState extends State<ChatMediaViewerPage> {
     'yml',
   }.contains(_ext);
   ChatMediaTransfer? _download, _reader;
-  static const _systemDocumentTypes = {
-    'pdf',
-    'doc',
-    'docx',
-    'xls',
-    'xlsx',
-    'ppt',
-    'pptx',
-    'odt',
-    'ods',
-    'odp',
-  };
   static const _audioFileTypes = {
     'mp3',
     'flac',
@@ -155,7 +143,8 @@ class _MediaPageState extends State<ChatMediaViewerPage> {
     'midi',
   };
   bool get _isAudioFile =>
-      _currentMedia.kind == ChatAttachmentKind.file &&
+      (_currentMedia.kind == ChatAttachmentKind.file ||
+          _currentMedia.kind == ChatAttachmentKind.audio) &&
       _audioFileTypes.contains(_ext);
   Future<String>? _text;
   SavedChatMedia? _saved;
@@ -251,13 +240,20 @@ class _MediaPageState extends State<ChatMediaViewerPage> {
     }
   }
 
-  Future<void> _openSaved({String? path, String? uri}) async {
+  Future<void> _openSaved({
+    String? path,
+    String? uri,
+    bool revealOnly = false,
+  }) async {
     try {
       final opened = path != null
-          ? (_isAudioFile
-                ? await openChatMediaExternally(path)
-                : await revealChatMedia(path))
-          : await viewSavedChatMedia(uri!, mime: _isAudioFile ? 'audio/*' : null);
+          ? (revealOnly
+                ? await revealChatMedia(path)
+                : await openChatMediaExternally(path))
+          : await viewSavedChatMedia(
+              uri!,
+              mime: _isAudioFile ? 'audio/*' : chatMediaMimeForName(_name),
+            );
       if (opened) return;
     } on Exception {
       // 文件移动、删除或没有关联的应用时保留下载入口。
@@ -265,14 +261,18 @@ class _MediaPageState extends State<ChatMediaViewerPage> {
     if (mounted) _status.value = ('attachmentOpenFailed', null);
   }
 
-  Future<void> _openAudioExternal() async {
+  Future<void> _openFileExternal() async {
     if (_saving) return;
     if (_saved?.path case final savedPath?) {
-      await _openSaved(path: savedPath);
+      await _openSaved(path: savedPath, revealOnly: false);
       return;
     }
     if (_saved?.androidUri case final savedUri?) {
       await _openSaved(uri: savedUri);
+      return;
+    }
+    if (_currentMedia.uri == null) {
+      if (mounted) _status.value = ('attachmentOpenFailed', null);
       return;
     }
     final box = context.findRenderObject()! as RenderBox;
@@ -281,7 +281,7 @@ class _MediaPageState extends State<ChatMediaViewerPage> {
     _status.value = ('attachmentDownloading', null);
     final transfer = _download = ChatMediaTransfer();
     try {
-      final saved = await openChatAudioExternally(
+      final saved = await openChatFileExternally(
         transfer,
         _currentMedia,
         origin,
@@ -417,65 +417,60 @@ class _MediaPageState extends State<ChatMediaViewerPage> {
 
   Widget _file(String label) {
     final s = widget.s;
-    final path = _saved?.path, uri = _saved?.androidUri;
-    if (tgIsDesktopLayout(context)) {
-      if (_isAudioFile) {
-        return DesktopMediaDocument(
+    final path = _saved?.path;
+    final sizeText = _currentMedia.bytes > 0
+        ? chatMediaSize(_currentMedia.bytes)
+        : (_ext.isNotEmpty
+              ? '${_ext.toUpperCase()}  ${s('attachmentTapToOpen')}'
+              : label);
+    final openLabel = _isAudioFile
+        ? s('attachmentOpenExternal')
+        : s('attachmentOpenWithApp');
+    return ValueListenableBuilder<(String, double?)?>(
+      valueListenable: _status,
+      builder: (_, status, _) {
+        final progress = status?.$1 == 'attachmentDownloading'
+            ? status?.$2
+            : null;
+        if (tgIsDesktopLayout(context)) {
+          return DesktopMediaDocument(
+            name: _name,
+            extension: _ext,
+            description: sizeText,
+            busy: _saving,
+            progress: progress,
+            downloadLabel: _currentMedia.uri == null ? null : openLabel,
+            onDownload: _currentMedia.uri == null ? null : _openFileExternal,
+            secondaryLabel: _currentMedia.uri == null
+                ? null
+                : (path != null ? s('attachmentReveal') : s('attachmentSaveAs')),
+            onSecondary: _currentMedia.uri == null
+                ? null
+                : (path != null
+                      ? () => _openSaved(path: path, revealOnly: true)
+                      : _save),
+          );
+        }
+        return MobileMediaDocument(
           name: _name,
           extension: _ext,
-          description: _currentMedia.bytes > 0
-              ? chatMediaSize(_currentMedia.bytes)
-              : label,
-          downloadLabel: _saving ? null : s('attachmentOpenExternal'),
-          onDownload: _openAudioExternal,
+          description: sizeText,
+          busy: _saving,
+          progress: progress,
+          primaryLabel: _currentMedia.uri == null ? null : openLabel,
+          onPrimary: _currentMedia.uri == null ? null : _openFileExternal,
+          secondaryLabel: _currentMedia.uri == null
+              ? null
+              : (path != null
+                    ? s('attachmentReveal')
+                    : s('attachmentSaveToDevice')),
+          onSecondary: _currentMedia.uri == null
+              ? null
+              : (path != null
+                    ? () => _openSaved(path: path, revealOnly: true)
+                    : _save),
         );
-      }
-      return DesktopMediaDocument(
-        name: _name,
-        extension: _ext,
-        description: _currentMedia.bytes > 0
-            ? chatMediaSize(_currentMedia.bytes)
-            : label,
-        downloadLabel: _saving || (_plain && path == null)
-            ? null
-            : s(path == null ? 'attachmentDownload' : 'attachmentReveal'),
-        onDownload: path == null ? _save : () => _openSaved(path: path),
-      );
-    }
-    final open = uri != null && (_systemDocumentTypes.contains(_ext) || _isAudioFile);
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const TgIcon('msg_input_attach2', size: 44, color: _dim),
-            const SizedBox(height: 12),
-            Text(
-              _name,
-              maxLines: 3,
-              overflow: TextOverflow.ellipsis,
-              textAlign: TextAlign.center,
-              style: Tg.text(17, color: _white),
-            ),
-            const SizedBox(height: 6),
-            if (_isAudioFile)
-              TgTextButton(
-                s('attachmentOpenExternal'),
-                textColor: _white,
-                onPressed: _saving ? null : _openAudioExternal,
-              )
-            else if (open)
-              TgTextButton(
-                s('attachmentOpen'),
-                textColor: _white,
-                onPressed: () => _openSaved(uri: uri),
-              )
-            else
-              Text(label, style: Tg.text(14, color: _dim)),
-          ],
-        ),
-      ),
+      },
     );
   }
 

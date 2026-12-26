@@ -418,23 +418,26 @@ class LiveBottomControlsBar extends StatelessWidget {
     );
 
     if (compact) {
-      return DecoratedBox(
-        key: const ValueKey('live_floating_controls_pill'),
-        decoration: BoxDecoration(
-          color: const Color(0xcc1a1f26),
-          borderRadius: BorderRadius.circular(28),
-          border: Border.all(color: const Color(0x24ffffff), width: 0.6),
-          boxShadow: const [
-            BoxShadow(
-              color: Color(0x55000000),
-              blurRadius: 14,
-              offset: Offset(0, 4),
-            ),
-          ],
-        ),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-          child: row,
+      return FittedBox(
+        fit: BoxFit.scaleDown,
+        child: DecoratedBox(
+          key: const ValueKey('live_floating_controls_pill'),
+          decoration: BoxDecoration(
+            color: const Color(0xcc1a1f26),
+            borderRadius: BorderRadius.circular(28),
+            border: Border.all(color: const Color(0x24ffffff), width: 0.6),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x55000000),
+                blurRadius: 14,
+                offset: Offset(0, 4),
+              ),
+            ],
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            child: row,
+          ),
         ),
       );
     }

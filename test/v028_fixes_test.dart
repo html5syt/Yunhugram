@@ -302,6 +302,7 @@ void main() {
       find.byKey(const ValueKey('recording_merge_pip_bubble')),
       findsOneWidget,
     );
+    RecordingMergeManager.instance.resetForTest();
   });
 
   testWidgets('Item 9: A2UI 与 HTML 消息在聊天气泡内直接完整渲染且不添加右上角全屏按钮', (
