@@ -545,11 +545,15 @@ class MessageHistoryState extends State<MessageHistory>
     final saved = _savedReadPosition;
 
     if (unread > 0) {
+      // 若仅完成本地缓存预热（primeLocal），最新未读消息尚未拉取到位，等待首屏远端结果返回后再精确定位。
+      if (!widget.model.loadedLatest && widget.model.error == null) {
+        return;
+      }
       // messages 按从新到旧排序：0..unread-1 为未读消息，index == unread 为上次读到的最后一条消息。
       final lastReadIndex = unread;
       if (lastReadIndex >= messages.length &&
           widget.model.hasMore &&
-          _unreadAutoLoadPages < 5) {
+          _unreadAutoLoadPages < 8) {
         if (!widget.model.loading) {
           _unreadAutoLoadPages++;
           unawaited(widget.model.load(older: true));
@@ -619,9 +623,10 @@ class MessageHistoryState extends State<MessageHistory>
     final messages = widget.model.messages;
     if (index < 0 || index >= messages.length) return;
     final targetId = messages[index].id;
+    final estRowHeight = widget.desktop ? 44.0 : 68.0;
     final maxExtent = _scroll.position.maxScrollExtent;
-    final approx = index <= 12
-        ? math.min(maxExtent, index * 72.0)
+    final approx = index <= 16
+        ? math.min(maxExtent, index * estRowHeight)
         : (maxExtent * (index / math.max(1, messages.length - 1))).clamp(
             0.0,
             maxExtent,
@@ -647,9 +652,21 @@ class MessageHistoryState extends State<MessageHistory>
             alignment: alignment,
             duration: Duration.zero,
           );
+          // 待“未读消息”横幅与懒加载行高稳定后再做一次零动画二次校准，避免横屏单行气泡高度变化导致偏移。
           WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted || !_scroll.hasClients) {
+              _restoringScroll = false;
+              return;
+            }
+            final ctx2 = _itemKeys[targetId]?.currentContext;
+            if (ctx2 != null) {
+              Scrollable.ensureVisible(
+                ctx2,
+                alignment: alignment,
+                duration: Duration.zero,
+              );
+            }
             _restoringScroll = false;
-            if (!mounted || !_scroll.hasClients) return;
             final px = _scroll.position.pixels;
             _showPageDown.value =
                 px > 160 || (_pendingUnread.value > 0 && px > 4);
@@ -657,12 +674,60 @@ class MessageHistoryState extends State<MessageHistory>
           return;
         }
         if (remainingTries > 0) {
-          final curMax = _scroll.position.maxScrollExtent;
-          final nextRatio = (index / math.max(1, messages.length - 1)).clamp(
-            0.0,
-            1.0,
-          );
-          _scroll.jumpTo(curMax * nextRatio);
+          final pos = _scroll.position;
+          final curMax = pos.maxScrollExtent;
+          final curMessages = widget.model.messages;
+          final curIndex = curMessages.indexWhere((m) => m.id == targetId);
+          final targetIdx = curIndex >= 0 ? curIndex : index;
+
+          int? minMounted;
+          int? maxMounted;
+          for (var i = 0; i < curMessages.length; i++) {
+            if (_itemKeys[curMessages[i].id]?.currentContext != null) {
+              minMounted ??= i;
+              maxMounted = i;
+            }
+          }
+
+          double nextOffset;
+          if (minMounted != null && maxMounted != null) {
+            final step = math.max(160.0, pos.viewportDimension * 0.75);
+            if (targetIdx > maxMounted) {
+              final delta = math.max(
+                step,
+                (targetIdx - maxMounted) * estRowHeight,
+              );
+              nextOffset = (pos.pixels + delta).clamp(0.0, curMax);
+            } else if (targetIdx < minMounted) {
+              final delta = math.max(
+                step,
+                (minMounted - targetIdx) * estRowHeight,
+              );
+              nextOffset = (pos.pixels - delta).clamp(0.0, curMax);
+            } else {
+              final frac =
+                  (targetIdx - minMounted) /
+                  math.max(1, maxMounted - minMounted);
+              nextOffset = (pos.pixels + (frac - 0.5) * pos.viewportDimension)
+                  .clamp(0.0, curMax);
+            }
+          } else {
+            final nextRatio =
+                (targetIdx / math.max(1, curMessages.length - 1)).clamp(
+                  0.0,
+                  1.0,
+                );
+            nextOffset = (curMax * nextRatio).clamp(0.0, curMax);
+          }
+
+          if ((nextOffset - pos.pixels).abs() < 1.0) {
+            _restoringScroll = false;
+            final px = _scroll.position.pixels;
+            _showPageDown.value =
+                px > 160 || (_pendingUnread.value > 0 && px > 4);
+            return;
+          }
+          _scroll.jumpTo(nextOffset);
           alignTarget(remainingTries - 1);
           return;
         }
@@ -672,7 +737,7 @@ class MessageHistoryState extends State<MessageHistory>
       });
     }
 
-    alignTarget(2);
+    alignTarget(10);
   }
 
   void _recordCurrentReadPosition() {

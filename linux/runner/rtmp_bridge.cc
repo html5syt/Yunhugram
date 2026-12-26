@@ -1,5 +1,7 @@
 #include "rtmp_bridge.h"
 
+#include "call_video_recorder.h"
+
 #include <arpa/inet.h>
 #include <dlfcn.h>
 #include <netinet/in.h>
@@ -592,6 +594,7 @@ struct LinuxRtmpBridgeSession {
 };
 
 std::mutex g_session_mutex;
+CallVideoRecorderManager g_video_recorder;
 std::unique_ptr<LinuxRtmpBridgeSession> g_session;
 FlMethodChannel* g_channel = nullptr;
 
@@ -764,6 +767,65 @@ void HandleMethodCall(FlMethodChannel* /*channel*/, FlMethodCall* call,
       StopSessionLocked();
     }
     response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+  } else if (std::strcmp(method, "startNativeVideoTrackRecord") == 0) {
+    FlValue* args = fl_method_call_get_args(call);
+    std::string track_key;
+    std::string media_track_id;
+    std::string file_path;
+    uint64_t start_ms = 0;
+    int target_fps = 60;
+    if (args && fl_value_get_type(args) == FL_VALUE_TYPE_MAP) {
+      FlValue* v_key = fl_value_lookup_string(args, "trackKey");
+      if (v_key && fl_value_get_type(v_key) == FL_VALUE_TYPE_STRING) {
+        track_key = fl_value_get_string(v_key);
+      }
+      FlValue* v_tid = fl_value_lookup_string(args, "mediaTrackId");
+      if (v_tid && fl_value_get_type(v_tid) == FL_VALUE_TYPE_STRING) {
+        media_track_id = fl_value_get_string(v_tid);
+      }
+      FlValue* v_fp = fl_value_lookup_string(args, "filePath");
+      if (v_fp && fl_value_get_type(v_fp) == FL_VALUE_TYPE_STRING) {
+        file_path = fl_value_get_string(v_fp);
+      }
+      FlValue* v_ms = fl_value_lookup_string(args, "startMs");
+      if (v_ms && fl_value_get_type(v_ms) == FL_VALUE_TYPE_INT) {
+        int64_t v = fl_value_get_int(v_ms);
+        if (v > 0) start_ms = static_cast<uint64_t>(v);
+      }
+      FlValue* v_fps = fl_value_lookup_string(args, "targetFps");
+      if (v_fps && fl_value_get_type(v_fps) == FL_VALUE_TYPE_INT) {
+        target_fps = static_cast<int>(fl_value_get_int(v_fps));
+      }
+    }
+    const bool ok = g_video_recorder.StartTrack(
+        track_key, media_track_id, file_path, start_ms, target_fps);
+    g_autoptr(FlValue) res = fl_value_new_bool(ok);
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(res));
+  } else if (std::strcmp(method, "stopNativeVideoTrackRecord") == 0) {
+    FlValue* args = fl_method_call_get_args(call);
+    std::string track_key;
+    if (args && fl_value_get_type(args) == FL_VALUE_TYPE_MAP) {
+      FlValue* v_key = fl_value_lookup_string(args, "trackKey");
+      if (v_key && fl_value_get_type(v_key) == FL_VALUE_TYPE_STRING) {
+        track_key = fl_value_get_string(v_key);
+      }
+    }
+    const NativeVideoTrackStats st = g_video_recorder.StopTrack(track_key);
+    g_autoptr(FlValue) res = fl_value_new_map();
+    fl_value_set_string_take(res, "ok", fl_value_new_bool(st.ok));
+    fl_value_set_string_take(
+        res, "frameCount",
+        fl_value_new_int(static_cast<int64_t>(st.frame_count)));
+    fl_value_set_string_take(
+        res, "lastMs", fl_value_new_int(static_cast<int64_t>(st.last_ms)));
+    fl_value_set_string_take(
+        res, "width", fl_value_new_int(static_cast<int64_t>(st.width)));
+    fl_value_set_string_take(
+        res, "height", fl_value_new_int(static_cast<int64_t>(st.height)));
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(res));
+  } else if (std::strcmp(method, "stopAllNativeVideoTrackRecords") == 0) {
+    g_video_recorder.StopAll();
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
   } else {
     response = FL_METHOD_RESPONSE(fl_method_not_implemented_response_new());
   }
@@ -785,6 +847,7 @@ void RegisterLinuxRtmpBridge(FlPluginRegistry* registry) {
 }
 
 void ShutdownLinuxRtmpBridge() {
+  g_video_recorder.StopAll();
   std::lock_guard<std::mutex> lk(g_session_mutex);
   StopSessionLocked();
   g_clear_object(&g_channel);

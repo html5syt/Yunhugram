@@ -18,10 +18,11 @@ use super::{
         TsElementaryStream,
     },
     raw_tracks::{
-        CODEC_H264, RawVideoTrackReader, StreamingWavTrackReader, mix_streaming_audio_window,
+        CODEC_H264, IndexedVideoFrame, RawVideoTrackReader, StreamingWavTrackReader,
+        mix_streaming_audio_window,
     },
     stage_renderer::{
-        DecodedImage, RoomTimelineState, decode_jpeg_to_rgba, encode_rgba_to_jpeg,
+        DecodedImage, RoomTimelineState, decode_image_to_rgba, encode_rgba_to_jpeg,
         load_avatars_map, render_placeholder_frame, render_stage_frame,
     },
 };
@@ -85,7 +86,7 @@ pub fn merge_recording_with_control(
         .ok_or_else(|| "无法定位录制会话目录".to_owned())?;
 
     let fmt = req.normalized_format();
-    let fps = req.fps.clamp(12, 30);
+    let fps = req.fps.clamp(12, 60);
     let duration_ms = resolve_duration_ms(&manifest);
     let total_frames = ((duration_ms.saturating_mul(fps as u64)) / 1000).max(1);
     let output_path = resolve_output_path(req, base_dir, &manifest, fmt)?;
@@ -259,6 +260,288 @@ fn pcm_to_le_bytes(pcm: &[i16]) -> Vec<u8> {
     out
 }
 
+#[derive(Clone, PartialEq, Eq)]
+struct StageFrameKey {
+    state_hash: u64,
+    track_pts: Vec<(String, u64)>,
+}
+
+struct PreparedUniqueFrame {
+    state: RoomTimelineState,
+    reused_decoded: Vec<(String, u64)>,
+}
+
+enum BatchSlot {
+    ReusePrev,
+    Render { unique_idx: usize },
+}
+
+#[derive(Clone, Copy)]
+enum SingleOutputCodec {
+    Jpeg,
+    Mpeg1,
+}
+
+type EncodedBatchFrame = (u64, u64, u64, Vec<u8>);
+
+fn worker_count() -> usize {
+    std::thread::available_parallelism()
+        .map(|n| n.get().clamp(1, 8))
+        .unwrap_or(4)
+}
+
+/// 并行批量渲染与编码单轨画面：
+/// 1. 连续相同源帧 + 相同房间状态的帧直接复用上一帧已编码字节流（零解码、零渲染、零编码）；
+/// 2. 批次内所有不同帧通过 `std::thread::scope` 跨多核并行解码、合成与编码，按原序返回写入封装器。
+#[allow(clippy::too_many_arguments)]
+fn encode_single_stage_batch(
+    manifest: &RecordingManifest,
+    readers: &mut HashMap<String, RawVideoTrackReader>,
+    decode_cache: &mut HashMap<String, (u64, DecodedImage)>,
+    avatars: &HashMap<String, DecodedImage>,
+    width: u32,
+    height: u32,
+    fps: u32,
+    codec: SingleOutputCodec,
+    start_idx: u64,
+    end_idx: u64,
+    last_key: &mut Option<StageFrameKey>,
+    last_encoded: &mut Option<Vec<u8>>,
+) -> Result<Vec<EncodedBatchFrame>, String> {
+    let count = (end_idx - start_idx) as usize;
+    let mut slots: Vec<(u64, u64, u64, BatchSlot)> = Vec::with_capacity(count);
+    let mut unique_jobs: Vec<PreparedUniqueFrame> = Vec::new();
+    let mut batch_raw_needed: HashMap<(String, u64), IndexedVideoFrame> = HashMap::new();
+
+    for idx in start_idx..end_idx {
+        let t_ms = idx.saturating_mul(1000) / fps as u64;
+        let next_ms = (idx + 1).saturating_mul(1000) / fps as u64;
+        let state = RoomTimelineState::at(manifest, t_ms);
+        let mut track_pts: Vec<(String, u64)> = Vec::new();
+        for p in &state.participants {
+            if !p.present {
+                continue;
+            }
+            let Some(tid) = p.active_video_track_id.as_ref() else {
+                continue;
+            };
+            if let Some(reader) = readers.get(tid)
+                && let Some(meta) = reader.find_frame_meta_at(t_ms)
+                && meta.codec != CODEC_H264
+            {
+                track_pts.push((tid.clone(), meta.pts_ms));
+                let in_cache = decode_cache
+                    .get(tid)
+                    .is_some_and(|(pts, _)| *pts == meta.pts_ms);
+                if !in_cache {
+                    batch_raw_needed
+                        .entry((tid.clone(), meta.pts_ms))
+                        .or_insert(meta);
+                }
+            }
+        }
+        let key = StageFrameKey {
+            state_hash: state.visual_fingerprint(),
+            track_pts: track_pts.clone(),
+        };
+        if last_key.as_ref() == Some(&key) && last_encoded.is_some() {
+            slots.push((idx, t_ms, next_ms, BatchSlot::ReusePrev));
+            continue;
+        }
+        *last_key = Some(key);
+        let unique_idx = unique_jobs.len();
+        unique_jobs.push(PreparedUniqueFrame {
+            state,
+            reused_decoded: track_pts,
+        });
+        slots.push((idx, t_ms, next_ms, BatchSlot::Render { unique_idx }));
+    }
+
+    if !batch_raw_needed.is_empty() {
+        let mut to_decode: Vec<(String, u64, Vec<u8>)> = Vec::with_capacity(batch_raw_needed.len());
+        for ((tid, pts_ms), meta) in batch_raw_needed {
+            if let Some(reader) = readers.get_mut(&tid)
+                && let Some(raw) = reader.read_frame_bytes(&meta)
+            {
+                to_decode.push((tid, pts_ms, raw));
+            }
+        }
+        let workers = worker_count().min(to_decode.len().max(1));
+        let mut decoded_pairs: Vec<(String, u64, DecodedImage)> =
+            Vec::with_capacity(to_decode.len());
+        if workers <= 1 || to_decode.len() <= 1 {
+            for (tid, pts_ms, raw) in to_decode {
+                if let Some(img) = decode_image_to_rgba(&raw) {
+                    decoded_pairs.push((tid, pts_ms, img));
+                }
+            }
+        } else {
+            let chunk_size = to_decode.len().div_ceil(workers);
+            let mut results: Vec<Vec<(String, u64, DecodedImage)>> = Vec::new();
+            std::thread::scope(|s| {
+                let mut handles = Vec::new();
+                for chunk in to_decode.chunks(chunk_size) {
+                    handles.push(s.spawn(move || {
+                        let mut local = Vec::with_capacity(chunk.len());
+                        for (tid, pts_ms, raw) in chunk {
+                            if let Some(img) = decode_image_to_rgba(raw) {
+                                local.push((tid.clone(), *pts_ms, img));
+                            }
+                        }
+                        local
+                    }));
+                }
+                for h in handles {
+                    if let Ok(part) = h.join() {
+                        results.push(part);
+                    }
+                }
+            });
+            for part in results {
+                decoded_pairs.extend(part);
+            }
+        }
+        let mut batch_decoded: HashMap<(String, u64), DecodedImage> =
+            HashMap::with_capacity(decoded_pairs.len() + decode_cache.len());
+        for (tid, (pts, img)) in decode_cache.iter() {
+            batch_decoded.insert((tid.clone(), *pts), img.clone());
+        }
+        for (tid, pts_ms, img) in decoded_pairs {
+            batch_decoded.insert((tid.clone(), pts_ms), img.clone());
+            let should_update = decode_cache
+                .get(&tid)
+                .is_none_or(|(old_pts, _)| pts_ms >= *old_pts);
+            if should_update {
+                decode_cache.insert(tid, (pts_ms, img));
+            }
+        }
+
+        let encoded_unique = parallel_render_and_encode(
+            &unique_jobs,
+            &batch_decoded,
+            avatars,
+            width,
+            height,
+            fps,
+            codec,
+        )?;
+        return assemble_batch_outputs(slots, encoded_unique, last_encoded);
+    }
+
+    let mut batch_decoded: HashMap<(String, u64), DecodedImage> =
+        HashMap::with_capacity(decode_cache.len());
+    for (tid, (pts, img)) in decode_cache.iter() {
+        batch_decoded.insert((tid.clone(), *pts), img.clone());
+    }
+    let encoded_unique = parallel_render_and_encode(
+        &unique_jobs,
+        &batch_decoded,
+        avatars,
+        width,
+        height,
+        fps,
+        codec,
+    )?;
+    assemble_batch_outputs(slots, encoded_unique, last_encoded)
+}
+
+fn parallel_render_and_encode(
+    unique_jobs: &[PreparedUniqueFrame],
+    batch_decoded: &HashMap<(String, u64), DecodedImage>,
+    avatars: &HashMap<String, DecodedImage>,
+    width: u32,
+    height: u32,
+    fps: u32,
+    codec: SingleOutputCodec,
+) -> Result<Vec<Vec<u8>>, String> {
+    if unique_jobs.is_empty() {
+        return Ok(Vec::new());
+    }
+    let encode_one = |job: &PreparedUniqueFrame| -> Result<Vec<u8>, String> {
+        let mut active_frames: HashMap<String, DecodedImage> =
+            HashMap::with_capacity(job.reused_decoded.len());
+        for (tid, pts_ms) in &job.reused_decoded {
+            if let Some(img) = batch_decoded.get(&(tid.clone(), *pts_ms)) {
+                active_frames.insert(tid.clone(), img.clone());
+            }
+        }
+        let rgba = render_stage_frame(width, height, &job.state, &active_frames, avatars);
+        match codec {
+            SingleOutputCodec::Jpeg => encode_rgba_to_jpeg(&rgba, width, height, 90),
+            SingleOutputCodec::Mpeg1 => {
+                Ok(encode_rgba_to_mpeg1_iframe(&rgba, width, height, fps, 4))
+            }
+        }
+    };
+
+    let workers = worker_count().min(unique_jobs.len());
+    if workers <= 1 {
+        return unique_jobs.iter().map(encode_one).collect();
+    }
+
+    let chunk_size = unique_jobs.len().div_ceil(workers);
+    let mut out = Vec::with_capacity(unique_jobs.len());
+    let mut first_err: Option<String> = None;
+    std::thread::scope(|s| {
+        let mut handles = Vec::new();
+        for chunk in unique_jobs.chunks(chunk_size) {
+            handles.push(s.spawn(move || {
+                let mut local = Vec::with_capacity(chunk.len());
+                for job in chunk {
+                    local.push(encode_one(job)?);
+                }
+                Ok::<Vec<Vec<u8>>, String>(local)
+            }));
+        }
+        for h in handles {
+            match h.join() {
+                Ok(Ok(part)) => out.extend(part),
+                Ok(Err(e)) => {
+                    if first_err.is_none() {
+                        first_err = Some(e);
+                    }
+                }
+                Err(_) => {
+                    if first_err.is_none() {
+                        first_err = Some("并行渲染线程异常退出".to_owned());
+                    }
+                }
+            }
+        }
+    });
+    if let Some(err) = first_err {
+        return Err(err);
+    }
+    Ok(out)
+}
+
+fn assemble_batch_outputs(
+    slots: Vec<(u64, u64, u64, BatchSlot)>,
+    encoded_unique: Vec<Vec<u8>>,
+    last_encoded: &mut Option<Vec<u8>>,
+) -> Result<Vec<EncodedBatchFrame>, String> {
+    let mut out = Vec::with_capacity(slots.len());
+    for (idx, t_ms, next_ms, slot) in slots {
+        match slot {
+            BatchSlot::ReusePrev => {
+                let bytes = last_encoded
+                    .clone()
+                    .ok_or_else(|| "帧缓存状态异常".to_owned())?;
+                out.push((idx, t_ms, next_ms, bytes));
+            }
+            BatchSlot::Render { unique_idx } => {
+                let bytes = encoded_unique
+                    .get(unique_idx)
+                    .cloned()
+                    .ok_or_else(|| "并行编码结果缺失".to_owned())?;
+                *last_encoded = Some(bytes.clone());
+                out.push((idx, t_ms, next_ms, bytes));
+            }
+        }
+    }
+    Ok(out)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn merge_single_track(
     base_dir: &Path,
@@ -290,6 +573,9 @@ fn merge_single_track(
             .collect();
     let has_audio = !audio_readers.is_empty();
     let mut decode_cache: HashMap<String, (u64, DecodedImage)> = HashMap::new();
+    let mut last_key: Option<StageFrameKey> = None;
+    let mut last_encoded: Option<Vec<u8>> = None;
+    let batch_size = (worker_count() * 3).clamp(4, 24) as u64;
 
     match fmt {
         "mkv" => {
@@ -314,36 +600,46 @@ fn merge_single_track(
                 });
             }
             let mut writer = MkvWriter::create(output_path, duration_ms, &defs)?;
-            for idx in 0..total_frames {
-                let t_ms = idx.saturating_mul(1000) / fps as u64;
-                let next_ms = (idx + 1).saturating_mul(1000) / fps as u64;
-                check_ctrl(control, idx, total_frames, t_ms, duration_ms)?;
-                let jpeg = render_single_stage_jpeg(
+            let mut start = 0u64;
+            while start < total_frames {
+                let end = (start + batch_size).min(total_frames);
+                let first_t = start.saturating_mul(1000) / fps as u64;
+                check_ctrl(control, start, total_frames, first_t, duration_ms)?;
+                let frames = encode_single_stage_batch(
                     manifest,
                     &mut readers,
                     &mut decode_cache,
                     avatars,
                     width,
                     height,
-                    t_ms,
+                    fps,
+                    SingleOutputCodec::Jpeg,
+                    start,
+                    end,
+                    &mut last_key,
+                    &mut last_encoded,
                 )?;
-                writer.push_block(&MkvBlock {
-                    track_number: 1,
-                    pts_ms: t_ms,
-                    keyframe: true,
-                    data: jpeg,
-                })?;
-                if has_audio {
-                    let slice = mix_streaming_audio_window(&mut audio_readers, t_ms, next_ms);
-                    if !slice.is_empty() {
-                        writer.push_block(&MkvBlock {
-                            track_number: 2,
-                            pts_ms: t_ms,
-                            keyframe: true,
-                            data: pcm_to_le_bytes(&slice),
-                        })?;
+                for (idx, t_ms, next_ms, jpeg) in frames {
+                    check_ctrl(control, idx, total_frames, t_ms, duration_ms)?;
+                    writer.push_block(&MkvBlock {
+                        track_number: 1,
+                        pts_ms: t_ms,
+                        keyframe: true,
+                        data: jpeg,
+                    })?;
+                    if has_audio {
+                        let slice = mix_streaming_audio_window(&mut audio_readers, t_ms, next_ms);
+                        if !slice.is_empty() {
+                            writer.push_block(&MkvBlock {
+                                track_number: 2,
+                                pts_ms: t_ms,
+                                keyframe: true,
+                                data: pcm_to_le_bytes(&slice),
+                            })?;
+                        }
                     }
                 }
+                start = end;
             }
             writer.finalize()?;
             Ok(has_audio)
@@ -365,27 +661,36 @@ fn merge_single_track(
                 });
             }
             writer.set_active_streams(streams)?;
-            for idx in 0..total_frames {
-                let t_ms = idx.saturating_mul(1000) / fps as u64;
-                let next_ms = (idx + 1).saturating_mul(1000) / fps as u64;
-                check_ctrl(control, idx, total_frames, t_ms, duration_ms)?;
-                let rgba = render_single_stage_rgba(
+            let mut start = 0u64;
+            while start < total_frames {
+                let end = (start + batch_size).min(total_frames);
+                let first_t = start.saturating_mul(1000) / fps as u64;
+                check_ctrl(control, start, total_frames, first_t, duration_ms)?;
+                let frames = encode_single_stage_batch(
                     manifest,
                     &mut readers,
                     &mut decode_cache,
                     avatars,
                     width,
                     height,
-                    t_ms,
-                );
-                let mpg1 = encode_rgba_to_mpeg1_iframe(&rgba, width, height, fps, 6);
-                writer.push_video_pes(0x0101, 0xe0, t_ms, &mpg1)?;
-                if has_audio {
-                    let slice = mix_streaming_audio_window(&mut audio_readers, t_ms, next_ms);
-                    if !slice.is_empty() {
-                        writer.push_hdmv_lpcm(0x0201, t_ms, &slice)?;
+                    fps,
+                    SingleOutputCodec::Mpeg1,
+                    start,
+                    end,
+                    &mut last_key,
+                    &mut last_encoded,
+                )?;
+                for (idx, t_ms, next_ms, mpg1) in frames {
+                    check_ctrl(control, idx, total_frames, t_ms, duration_ms)?;
+                    writer.push_video_pes(0x0101, 0xe0, t_ms, &mpg1)?;
+                    if has_audio {
+                        let slice = mix_streaming_audio_window(&mut audio_readers, t_ms, next_ms);
+                        if !slice.is_empty() {
+                            writer.push_hdmv_lpcm(0x0201, t_ms, &slice)?;
+                        }
                     }
                 }
+                start = end;
             }
             writer.finalize()?;
             Ok(has_audio)
@@ -398,90 +703,41 @@ fn merge_single_track(
             } else {
                 None
             };
-            for idx in 0..total_frames {
-                let t_ms = idx.saturating_mul(1000) / fps as u64;
-                let next_ms = (idx + 1).saturating_mul(1000) / fps as u64;
-                check_ctrl(control, idx, total_frames, t_ms, duration_ms)?;
-                let jpeg = render_single_stage_jpeg(
+            let mut start = 0u64;
+            while start < total_frames {
+                let end = (start + batch_size).min(total_frames);
+                let first_t = start.saturating_mul(1000) / fps as u64;
+                check_ctrl(control, start, total_frames, first_t, duration_ms)?;
+                let frames = encode_single_stage_batch(
                     manifest,
                     &mut readers,
                     &mut decode_cache,
                     avatars,
                     width,
                     height,
-                    t_ms,
+                    fps,
+                    SingleOutputCodec::Jpeg,
+                    start,
+                    end,
+                    &mut last_key,
+                    &mut last_encoded,
                 )?;
-                writer.push_video_jpeg(v_idx, &jpeg)?;
-                if let Some(ai) = a_idx {
-                    let slice = mix_streaming_audio_window(&mut audio_readers, t_ms, next_ms);
-                    if !slice.is_empty() {
-                        writer.push_audio_pcm(ai, &slice)?;
+                for (idx, t_ms, next_ms, jpeg) in frames {
+                    check_ctrl(control, idx, total_frames, t_ms, duration_ms)?;
+                    writer.push_video_jpeg(v_idx, &jpeg)?;
+                    if let Some(ai) = a_idx {
+                        let slice = mix_streaming_audio_window(&mut audio_readers, t_ms, next_ms);
+                        if !slice.is_empty() {
+                            writer.push_audio_pcm(ai, &slice)?;
+                        }
                     }
                 }
+                start = end;
             }
             writer.finalize()?;
             Ok(has_audio)
         }
     }
-}
-
-fn render_single_stage_rgba(
-    manifest: &RecordingManifest,
-    readers: &mut HashMap<String, RawVideoTrackReader>,
-    decode_cache: &mut HashMap<String, (u64, DecodedImage)>,
-    avatars: &HashMap<String, DecodedImage>,
-    width: u32,
-    height: u32,
-    t_ms: u64,
-) -> Vec<u8> {
-    let state = RoomTimelineState::at(manifest, t_ms);
-    let mut active_frames: HashMap<String, DecodedImage> = HashMap::new();
-    for p in &state.participants {
-        if !p.present {
-            continue;
-        }
-        let Some(tid) = p.active_video_track_id.as_ref() else {
-            continue;
-        };
-        if let Some(reader) = readers.get_mut(tid)
-            && let Some((meta, raw)) = reader.read_frame_at(t_ms)
-        {
-            let cached_same = decode_cache
-                .get(tid)
-                .is_some_and(|(pts, _)| *pts == meta.pts_ms);
-            if !cached_same
-                && meta.codec != CODEC_H264
-                && let Some(img) = decode_jpeg_to_rgba(&raw)
-            {
-                decode_cache.insert(tid.clone(), (meta.pts_ms, img));
-            }
-            if let Some((_, img)) = decode_cache.get(tid) {
-                active_frames.insert(tid.clone(), img.clone());
-            }
-        }
-    }
-    render_stage_frame(width, height, &state, &active_frames, avatars)
-}
-
-fn render_single_stage_jpeg(
-    manifest: &RecordingManifest,
-    readers: &mut HashMap<String, RawVideoTrackReader>,
-    decode_cache: &mut HashMap<String, (u64, DecodedImage)>,
-    avatars: &HashMap<String, DecodedImage>,
-    width: u32,
-    height: u32,
-    t_ms: u64,
-) -> Result<Vec<u8>, String> {
-    let rgba = render_single_stage_rgba(
-        manifest,
-        readers,
-        decode_cache,
-        avatars,
-        width,
-        height,
-        t_ms,
-    );
-    encode_rgba_to_jpeg(&rgba, width, height, 85)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -573,13 +829,13 @@ fn merge_multi_track(
                         let need_encode = mpg1_cache
                             .get(&i)
                             .is_none_or(|(pts, _)| *pts != fmeta.pts_ms);
-                        if need_encode && let Some(img) = decode_jpeg_to_rgba(&raw) {
+                        if need_encode && let Some(img) = decode_image_to_rgba(&raw) {
                             let encoded = encode_rgba_to_mpeg1_iframe(
                                 &img.rgba,
                                 img.width as u32,
                                 img.height as u32,
                                 fps,
-                                6,
+                                4,
                             );
                             mpg1_cache.insert(i, (fmeta.pts_ms, encoded));
                         }
@@ -618,7 +874,7 @@ fn merge_multi_track(
             .max(reader.frames.first().map(|f| f.height).unwrap_or(360))
             .max(180);
         let ph_rgba = render_placeholder_frame(w, h, &meta.user_id, avatars.get(&meta.user_id));
-        let ph_jpeg = encode_rgba_to_jpeg(&ph_rgba, w, h, 80)?;
+        let ph_jpeg = encode_rgba_to_jpeg(&ph_rgba, w, h, 88)?;
         placeholders.push(ph_jpeg);
         track_dims.push((w, h));
     }

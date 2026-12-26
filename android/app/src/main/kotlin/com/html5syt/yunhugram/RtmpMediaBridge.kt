@@ -99,6 +99,24 @@ internal object RtmpMediaBridge {
                         stop()
                         result.success(null)
                     }
+                    "startNativeVideoTrackRecord" -> {
+                        val trackKey = call.argument<String>("trackKey") ?: ""
+                        val mediaTrackId = call.argument<String>("mediaTrackId") ?: ""
+                        val filePath = call.argument<String>("filePath") ?: ""
+                        val startMs = (call.argument<Number>("startMs")?.toLong() ?: 0L).coerceAtLeast(0L)
+                        val targetFps = call.argument<Int>("targetFps") ?: 60
+                        result.success(
+                            CallVideoRecorder.startTrack(trackKey, mediaTrackId, filePath, startMs, targetFps)
+                        )
+                    }
+                    "stopNativeVideoTrackRecord" -> {
+                        val trackKey = call.argument<String>("trackKey") ?: ""
+                        result.success(CallVideoRecorder.stopTrack(trackKey))
+                    }
+                    "stopAllNativeVideoTrackRecords" -> {
+                        CallVideoRecorder.stopAll()
+                        result.success(null)
+                    }
                     else -> result.notImplemented()
                 }
             }

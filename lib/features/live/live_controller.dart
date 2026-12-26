@@ -30,6 +30,7 @@ class LiveCallController extends ChangeNotifier {
     this.initialRoomId = '',
     this.initialPreferredMicId = '',
     this.enableLiveKit = true,
+    this.onAutoMergeRequested,
   }) : _roomId = initialRoomId,
        _title = initialTitle {
     _participants = [
@@ -57,6 +58,7 @@ class LiveCallController extends ChangeNotifier {
   final String initialRoomId;
   final String initialPreferredMicId;
   final bool enableLiveKit;
+  final void Function(LiveAutoMergeRequest req)? onAutoMergeRequested;
 
   StreamSubscription<Map<String, dynamic>>? _updateSub;
   StreamSubscription<List<lk.MediaDevice>>? _deviceChangeSub;
@@ -74,8 +76,12 @@ class LiveCallController extends ChangeNotifier {
   bool _rtmpStarting = false;
   bool _rtmpPublishedVideo = false;
   bool _rtmpPublishedAudio = false;
-  late final LiveCallRecorder _recorder = LiveCallRecorder(client: client);
+  late final LiveCallRecorder _recorder = LiveCallRecorder(
+    client: client,
+    onAutoMergeRequested: onAutoMergeRequested,
+  );
   LiveRecordStopResult? _lastRecordResult;
+  bool _ending = false;
 
   Timer? _meterTimer;
   Timer? _durationTimer;
@@ -525,10 +531,16 @@ class LiveCallController extends ChangeNotifier {
         notifyListeners();
         return;
     }
-    _state = LiveConnectionState.ended;
+    unawaited(_finishRemoteDisconnect());
+  }
+
+  Future<void> _finishRemoteDisconnect() async {
+    if (_ending) return;
+    _ending = true;
     unawaited(TgUiSounds.instance.playCallLeft());
-    unawaited(_cleanupResources());
-    notifyListeners();
+    await _cleanupResources();
+    _state = LiveConnectionState.ended;
+    if (!_disposed) notifyListeners();
   }
 
   /// 被同账号其他设备挤占下线后，用户选择关闭通话窗口。
@@ -1726,10 +1738,11 @@ class LiveCallController extends ChangeNotifier {
   }
 
   Future<void> hangUp() async {
-    if (_state == LiveConnectionState.ended) return;
-    _state = LiveConnectionState.ended;
+    if (_ending || _state == LiveConnectionState.ended) return;
+    _ending = true;
     unawaited(TgUiSounds.instance.playCallLeft());
     await _cleanupResources();
+    _state = LiveConnectionState.ended;
     if (_roomId.isNotEmpty) {
       try {
         await client.request('hangUpLiveRoom', {'roomId': _roomId});
@@ -1739,10 +1752,11 @@ class LiveCallController extends ChangeNotifier {
   }
 
   Future<void> endCallForAll() async {
-    if (_state == LiveConnectionState.ended) return;
-    _state = LiveConnectionState.ended;
+    if (_ending || _state == LiveConnectionState.ended) return;
+    _ending = true;
     unawaited(TgUiSounds.instance.playCallLeft());
     await _cleanupResources();
+    _state = LiveConnectionState.ended;
     if (_roomId.isNotEmpty) {
       try {
         await client.request('closeLiveRoom', {'roomId': _roomId});

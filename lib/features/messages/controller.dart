@@ -69,6 +69,7 @@ class MessageController extends ChangeNotifier {
   final voice = ChatVoicePlayback();
   final _wallpaperUpdates = ValueNotifier(0);
   bool _loadedLatest = false;
+  bool get loadedLatest => _loadedLatest;
 
   /// 只有首次读取之后出现新的本人消息，才通知壁纸换色。
   Listenable get wallpaperUpdates => _wallpaperUpdates;

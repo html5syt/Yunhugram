@@ -73,6 +73,9 @@ class _DetachedLiveWindowAppState extends State<DetachedLiveWindowApp> {
           : ((_app.user?['avatarUrl'] as String?) ?? ''),
       initialRoomId: l.roomId,
       initialPreferredMicId: _app.preferences.preferredMicId,
+      onAutoMergeRequested: (req) {
+        _sendIpc({'type': 'autoMerge', ...req.toJson()});
+      },
     );
     ctrl.addListener(_pushIpcState);
     _live = ctrl;
@@ -131,15 +134,7 @@ class _DetachedLiveWindowAppState extends State<DetachedLiveWindowApp> {
     if (ctrl == null) return;
     if (ctrl.state == LiveConnectionState.ended && !ctrl.kickedDuplicate && !_closing) {
       _closing = true;
-      _sendIpc({
-        'type': 'closed',
-        if (ctrl.exitNoticeKey != null) 'noticeKey': ctrl.exitNoticeKey,
-      });
-      unawaited(
-        Future<void>.delayed(const Duration(milliseconds: 80)).then((_) {
-          closeDesktopWindow();
-        }),
-      );
+      unawaited(_flushAndCloseWindow(noticeKey: ctrl.exitNoticeKey));
       return;
     }
     _sendIpc({
@@ -155,15 +150,25 @@ class _DetachedLiveWindowAppState extends State<DetachedLiveWindowApp> {
     });
   }
 
+  Future<void> _flushAndCloseWindow({String? noticeKey}) async {
+    _sendIpc({
+      'type': 'closed',
+      'noticeKey': ?noticeKey,
+    });
+    try {
+      await _ipc?.flush();
+    } catch (_) {}
+    await Future<void>.delayed(const Duration(milliseconds: 120));
+    closeDesktopWindow();
+  }
+
   Future<void> _hangUpAndExit() async {
     if (_closing) return;
     _closing = true;
     try {
       await _live?.hangUp();
     } catch (_) {}
-    _sendIpc({'type': 'closed'});
-    await Future<void>.delayed(const Duration(milliseconds: 60));
-    closeDesktopWindow();
+    await _flushAndCloseWindow(noticeKey: _live?.exitNoticeKey);
   }
 
   @override

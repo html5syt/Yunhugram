@@ -31,7 +31,7 @@ impl RawWavTrackWriter {
         channels: u16,
     ) -> Result<Self, String> {
         let f = File::create(path).map_err(|e| format!("无法创建音轨文件：{e}"))?;
-        let mut writer = BufWriter::new(f);
+        let mut writer = BufWriter::with_capacity(256 * 1024, f);
         let hdr = build_wav_header(0, sample_rate, channels);
         writer
             .write_all(&hdr)
@@ -137,7 +137,7 @@ pub struct RawVideoTrackWriter {
 impl RawVideoTrackWriter {
     pub fn create(path: &Path, start_ms: u64) -> Result<Self, String> {
         let f = File::create(path).map_err(|e| format!("无法创建视频轨文件：{e}"))?;
-        let mut writer = BufWriter::new(f);
+        let mut writer = BufWriter::with_capacity(256 * 1024, f);
         writer
             .write_all(YHVID_MAGIC)
             .map_err(|e| format!("写入视频轨头失败：{e}"))?;
@@ -194,8 +194,9 @@ impl RawVideoTrackWriter {
         if width == 0 || height == 0 || rgba.len() < (width * height * 4) as usize {
             return Ok(());
         }
-        let mut jpeg = Vec::with_capacity((width * height / 6) as usize);
-        let encoder = JpegEncoder::new(&mut jpeg, 86);
+        let mut jpeg = Vec::with_capacity((width * height / 4) as usize);
+        let mut encoder = JpegEncoder::new(&mut jpeg, 90);
+        encoder.set_sampling_factor(jpeg_encoder::SamplingFactor::R_4_2_2);
         encoder
             .encode(rgba, width as u16, height as u16, ColorType::Rgba)
             .map_err(|e| format!("保存视频帧失败：{e}"))?;
@@ -261,8 +262,8 @@ impl RawVideoTrackReader {
         Ok(Self { file, frames })
     }
 
-    /// 按统一毫秒时间码查找不晚于 `target_ms` 的最近帧，避免时间漂移。
-    pub fn read_frame_at(&mut self, target_ms: u64) -> Option<(IndexedVideoFrame, Vec<u8>)> {
+    /// 仅按时间码做 O(log N) 索引定位，不触发磁盘读取（供合并去重与批量预解码使用）。
+    pub fn find_frame_meta_at(&self, target_ms: u64) -> Option<IndexedVideoFrame> {
         if self.frames.is_empty() {
             return None;
         }
@@ -271,7 +272,11 @@ impl RawVideoTrackReader {
             Err(0) => 0,
             Err(i) => i - 1,
         };
-        let meta = self.frames[idx].clone();
+        Some(self.frames[idx].clone())
+    }
+
+    /// 按已定位的索引项读取原始压缩帧字节流。
+    pub fn read_frame_bytes(&mut self, meta: &IndexedVideoFrame) -> Option<Vec<u8>> {
         if self.file.seek(SeekFrom::Start(meta.file_offset)).is_err() {
             return None;
         }
@@ -279,6 +284,13 @@ impl RawVideoTrackReader {
         if self.file.read_exact(&mut buf).is_err() {
             return None;
         }
+        Some(buf)
+    }
+
+    /// 按统一毫秒时间码查找不晚于 `target_ms` 的最近帧，避免时间漂移。
+    pub fn read_frame_at(&mut self, target_ms: u64) -> Option<(IndexedVideoFrame, Vec<u8>)> {
+        let meta = self.find_frame_meta_at(target_ms)?;
+        let buf = self.read_frame_bytes(&meta)?;
         Some((meta, buf))
     }
 }

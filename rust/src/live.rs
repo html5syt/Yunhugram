@@ -305,6 +305,14 @@ impl Engine {
                 .recorder
                 .push_track_video(args)
                 .map_err(|msg| CoreError::new("recording", msg)),
+            "callRecordOpenNativeVideoTrack" => self
+                .recorder
+                .open_native_video_track(args)
+                .map_err(|msg| CoreError::new("recording", msg)),
+            "callRecordCloseNativeVideoTrack" => self
+                .recorder
+                .close_native_video_track(args)
+                .map_err(|msg| CoreError::new("recording", msg)),
             "callRecordCloseTrack" => {
                 let tid = required(args, "trackId")?;
                 let kind = args["kind"].as_str().unwrap_or("");

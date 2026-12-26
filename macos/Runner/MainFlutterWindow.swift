@@ -1,8 +1,10 @@
 import Cocoa
+import CoreImage
 import CoreMedia
 import CoreVideo
 import Darwin
 import FlutterMacOS
+import ImageIO
 import VideoToolbox
 
 class MainFlutterWindow: NSWindow {
@@ -30,6 +32,7 @@ class MainFlutterWindow: NSWindow {
 
   override func close() {
     rtmpBridge?.stop()
+    rtmpBridge?.stopAllVideoRecordings()
     super.close()
   }
 }
@@ -77,6 +80,12 @@ final class AppleRtmpBridge: NSObject {
   private var cachedSps: Data?
   private var cachedPps: Data?
 
+  private let videoRecorder = AppleCallVideoRecorder()
+
+  func stopAllVideoRecordings() {
+    videoRecorder.stopAll()
+  }
+
   func handle(call: FlutterMethodCall, result: @escaping FlutterResult) {
     switch call.method {
     case "startRtmpBridge":
@@ -94,6 +103,27 @@ final class AppleRtmpBridge: NSObject {
       result(nil)
     case "stopRtmpBridge":
       stop()
+      result(nil)
+    case "startNativeVideoTrackRecord":
+      let args = call.arguments as? [String: Any] ?? [:]
+      let trackKey = args["trackKey"] as? String ?? ""
+      let mediaTrackId = args["mediaTrackId"] as? String ?? ""
+      let filePath = args["filePath"] as? String ?? ""
+      let startMs = max(0, (args["startMs"] as? NSNumber)?.int64Value ?? 0)
+      let targetFps = (args["targetFps"] as? NSNumber)?.intValue ?? 60
+      result(videoRecorder.startTrack(
+        trackKey: trackKey,
+        mediaTrackId: mediaTrackId,
+        filePath: filePath,
+        basePtsMs: UInt64(startMs),
+        targetFps: targetFps
+      ))
+    case "stopNativeVideoTrackRecord":
+      let args = call.arguments as? [String: Any] ?? [:]
+      let trackKey = args["trackKey"] as? String ?? ""
+      result(videoRecorder.stopTrack(trackKey: trackKey))
+    case "stopAllNativeVideoTrackRecords":
+      videoRecorder.stopAll()
       result(nil)
     default:
       result(FlutterMethodNotImplemented)
@@ -853,5 +883,355 @@ final class AppleRtmpBridge: NSObject {
     }
     lastSample = Float(out[outFrames - 1])
     return out
+  }
+}
+
+/// Apple（macOS / iOS）原生高帧率（50–60fps）通话视频分轨录制器：
+/// - 通过 RTCVideoTrack.addRenderer 直接零拷贝挂载 WebRTC 视频帧；
+/// - 4 帧有界丢旧队列 + .utility 低优先级后台队列（CoreImage GPU/硬件 JPEG Q88 + 256KB 缓冲直写 .yhvid），
+///   彻底绕开 Dart captureFrame PNG 软编，不影响屏幕共享与 RTMP 推流效率。
+final class AppleCallVideoRecorder {
+  private static let maxPendingFrames = 4
+  private static let flushThresholdBytes = 256 * 1024
+  private static let yhvidMagic = Data([0x59, 0x48, 0x56, 0x49, 0x44, 0x30, 0x30, 0x31])
+  private static let codecJpeg: UInt8 = 1
+
+  private let mapLock = NSLock()
+  private var sessions: [String: TrackSession] = [:]
+
+  func startTrack(
+    trackKey: String,
+    mediaTrackId: String,
+    filePath: String,
+    basePtsMs: UInt64,
+    targetFps: Int
+  ) -> Bool {
+    guard !trackKey.isEmpty, !mediaTrackId.isEmpty, !filePath.isEmpty else {
+      return false
+    }
+    guard let trackObj = findVideoTrack(mediaTrackId: mediaTrackId) else {
+      return false
+    }
+
+    _ = stopTrack(trackKey: trackKey)
+
+    let clampedFps = max(15, min(60, targetFps))
+    let minIntervalMs = UInt64(max(1, (1000 / clampedFps) - 2))
+    let session = TrackSession(
+      trackObj: trackObj,
+      filePath: filePath,
+      basePtsMs: basePtsMs,
+      minIntervalMs: minIntervalMs
+    )
+    guard session.start() else { return false }
+
+    mapLock.lock()
+    sessions[trackKey] = session
+    mapLock.unlock()
+    return true
+  }
+
+  func stopTrack(trackKey: String) -> [String: Any] {
+    mapLock.lock()
+    let session = sessions.removeValue(forKey: trackKey)
+    mapLock.unlock()
+    guard let s = session else {
+      return ["ok": false, "frameCount": 0, "lastMs": 0, "width": 0, "height": 0]
+    }
+    return s.stop()
+  }
+
+  func stopAll() {
+    mapLock.lock()
+    let all = Array(sessions.values)
+    sessions.removeAll()
+    mapLock.unlock()
+    for s in all {
+      _ = s.stop()
+    }
+  }
+
+  private func findVideoTrack(mediaTrackId: String) -> NSObject? {
+    guard let pluginCls = NSClassFromString("FlutterWebRTCPlugin") as? NSObject.Type else {
+      return nil
+    }
+    let sharedSel = NSSelectorFromString("sharedSingleton")
+    guard pluginCls.responds(to: sharedSel),
+          let pluginObj = pluginCls.perform(sharedSel)?.takeUnretainedValue() as? NSObject
+    else {
+      return nil
+    }
+    let trackSel = NSSelectorFromString("trackForId:peerConnectionId:")
+    guard pluginObj.responds(to: trackSel),
+          let trackObj = pluginObj.perform(trackSel, with: mediaTrackId as NSString, with: nil)?.takeUnretainedValue() as? NSObject
+    else {
+      return nil
+    }
+    let addSel = NSSelectorFromString("addRenderer:")
+    let remSel = NSSelectorFromString("removeRenderer:")
+    guard trackObj.responds(to: addSel), trackObj.responds(to: remSel) else {
+      return nil
+    }
+    return trackObj
+  }
+
+  private final class FrameSink: NSObject {
+    weak var owner: TrackSession?
+
+    @objc func setSize(_ size: CGSize) {}
+
+    @objc func renderFrame(_ frame: AnyObject?) {
+      guard let f = frame else { return }
+      owner?.enqueue(frame: f)
+    }
+  }
+
+  private struct QueuedFrame {
+    let ptsMs: UInt64
+    let frame: AnyObject
+  }
+
+  private final class TrackSession {
+    private let trackObj: NSObject
+    private let filePath: String
+    private let basePtsMs: UInt64
+    private let minIntervalMs: UInt64
+    private let startedNs: UInt64 = DispatchTime.now().uptimeNanoseconds
+
+    private let sink = FrameSink()
+    private let cond = NSCondition()
+    private var running = false
+    private var queue: [QueuedFrame] = []
+    private var hasAccepted = false
+    private var lastAcceptedMs: UInt64 = 0
+
+    private let statsLock = NSLock()
+    private var frameCount: UInt64 = 0
+    private var lastMs: UInt64
+    private var width: UInt32 = 0
+    private var height: UInt32 = 0
+
+    private let workerDone = DispatchGroup()
+
+    init(trackObj: NSObject, filePath: String, basePtsMs: UInt64, minIntervalMs: UInt64) {
+      self.trackObj = trackObj
+      self.filePath = filePath
+      self.basePtsMs = basePtsMs
+      self.minIntervalMs = minIntervalMs
+      self.lastMs = basePtsMs
+    }
+
+    func start() -> Bool {
+      sink.owner = self
+      cond.lock()
+      running = true
+      cond.unlock()
+
+      workerDone.enter()
+      DispatchQueue.global(qos: .utility).async { [weak self] in
+        self?.runWorker()
+        self?.workerDone.leave()
+      }
+
+      let addSel = NSSelectorFromString("addRenderer:")
+      _ = trackObj.perform(addSel, with: sink)
+      return true
+    }
+
+    func enqueue(frame: AnyObject) {
+      let nowNs = DispatchTime.now().uptimeNanoseconds
+      let elapsedMs = nowNs >= startedNs ? (nowNs - startedNs) / 1_000_000 : 0
+      let ptsMs = basePtsMs + elapsedMs
+
+      cond.lock()
+      if !running {
+        cond.unlock()
+        return
+      }
+      if hasAccepted && ptsMs < lastAcceptedMs + minIntervalMs {
+        cond.unlock()
+        return
+      }
+      hasAccepted = true
+      lastAcceptedMs = ptsMs
+      if queue.count >= AppleCallVideoRecorder.maxPendingFrames {
+        queue.removeFirst()
+      }
+      queue.append(QueuedFrame(ptsMs: ptsMs, frame: frame))
+      cond.signal()
+      cond.unlock()
+    }
+
+    func stop() -> [String: Any] {
+      cond.lock()
+      running = false
+      cond.broadcast()
+      cond.unlock()
+
+      let remSel = NSSelectorFromString("removeRenderer:")
+      _ = trackObj.perform(remSel, with: sink)
+      sink.owner = nil
+
+      _ = workerDone.wait(timeout: .now() + 3.0)
+
+      cond.lock()
+      queue.removeAll()
+      cond.unlock()
+
+      statsLock.lock()
+      let fc = frameCount
+      let lm = lastMs
+      let w = width
+      let h = height
+      statsLock.unlock()
+
+      return [
+        "ok": true,
+        "frameCount": Int64(fc),
+        "lastMs": Int64(lm),
+        "width": Int(w),
+        "height": Int(h),
+      ]
+    }
+
+    private func runWorker() {
+      FileManager.default.createFile(atPath: filePath, contents: nil, attributes: nil)
+      guard let fh = FileHandle(forWritingAtPath: filePath) else { return }
+      defer {
+        try? fh.close()
+      }
+
+      var writeBuf = Data(capacity: AppleCallVideoRecorder.flushThresholdBytes + 131072)
+      writeBuf.append(AppleCallVideoRecorder.yhvidMagic)
+
+      let ciContext = CIContext(options: [.useSoftwareRenderer: false])
+      let colorSpace = CGColorSpaceCreateDeviceRGB()
+      let jpegOptions: [CIImageRepresentationOption: Any] = [
+        CIImageRepresentationOption(
+          rawValue: kCGImageDestinationLossyCompressionQuality as String
+        ): 0.88
+      ]
+
+      while true {
+        cond.lock()
+        while queue.isEmpty && running {
+          cond.wait()
+        }
+        if queue.isEmpty {
+          let stillRunning = running
+          cond.unlock()
+          if !stillRunning { break }
+          continue
+        }
+        let item = queue.removeFirst()
+        cond.unlock()
+
+        autoreleasepool {
+          guard let frameObj = item.frame as? NSObject,
+                let pb = Self.extractPixelBuffer(from: frameObj)
+          else {
+            return
+          }
+
+          var ciImage = CIImage(cvPixelBuffer: pb)
+          let rot = (frameObj.value(forKey: "rotation") as? NSNumber)?.intValue ?? 0
+          switch rot {
+          case 90:
+            ciImage = ciImage.oriented(.right)
+          case 180:
+            ciImage = ciImage.oriented(.down)
+          case 270:
+            ciImage = ciImage.oriented(.left)
+          default:
+            break
+          }
+
+          let extent = ciImage.extent
+          let w = Int(extent.width.rounded())
+          let h = Int(extent.height.rounded())
+          if w < 16 || h < 16 || w > 7680 || h > 4320 { return }
+
+          guard let jpegData = ciContext.jpegRepresentation(
+            of: ciImage,
+            colorSpace: colorSpace,
+            options: jpegOptions
+          ), jpegData.count >= 16 else {
+            return
+          }
+
+          var hdr = [UInt8](repeating: 0, count: 21)
+          Self.writeU64LE(&hdr, offset: 0, value: item.ptsMs)
+          Self.writeU32LE(&hdr, offset: 8, value: UInt32(w))
+          Self.writeU32LE(&hdr, offset: 12, value: UInt32(h))
+          hdr[16] = AppleCallVideoRecorder.codecJpeg
+          Self.writeU32LE(&hdr, offset: 17, value: UInt32(jpegData.count))
+
+          writeBuf.append(contentsOf: hdr)
+          writeBuf.append(jpegData)
+
+          if writeBuf.count >= AppleCallVideoRecorder.flushThresholdBytes {
+            fh.write(writeBuf)
+            writeBuf.removeAll(keepingCapacity: true)
+          }
+
+          statsLock.lock()
+          width = UInt32(w)
+          height = UInt32(h)
+          if item.ptsMs > lastMs { lastMs = item.ptsMs }
+          frameCount += 1
+          statsLock.unlock()
+        }
+      }
+
+      if !writeBuf.isEmpty {
+        fh.write(writeBuf)
+        writeBuf.removeAll(keepingCapacity: false)
+      }
+    }
+
+    private static func extractPixelBuffer(from frameObj: NSObject) -> CVPixelBuffer? {
+      if let bufObj = frameObj.value(forKey: "buffer") as? NSObject {
+        let pbSel = NSSelectorFromString("pixelBuffer")
+        if bufObj.responds(to: pbSel),
+           let m = class_getInstanceMethod(type(of: bufObj), pbSel)
+        {
+          typealias PixelBufferFn = @convention(c) (AnyObject, Selector) -> Unmanaged<CVPixelBuffer>?
+          let fn = unsafeBitCast(method_getImplementation(m), to: PixelBufferFn.self)
+          if let pb = fn(bufObj, pbSel)?.takeUnretainedValue() {
+            return pb
+          }
+        }
+      }
+
+      let convSel = NSSelectorFromString("convertToCVPixelBuffer:")
+      if let capCls = NSClassFromString("FlutterRTCFrameCapturer"),
+         let m = class_getClassMethod(capCls, convSel)
+      {
+        typealias ConvertFn = @convention(c) (AnyClass, Selector, AnyObject) -> Unmanaged<CVPixelBuffer>?
+        let fn = unsafeBitCast(method_getImplementation(m), to: ConvertFn.self)
+        if let pb = fn(capCls, convSel, frameObj)?.takeRetainedValue() {
+          return pb
+        }
+      }
+      return nil
+    }
+
+    private static func writeU32LE(_ dst: inout [UInt8], offset: Int, value: UInt32) {
+      dst[offset] = UInt8(value & 0xff)
+      dst[offset + 1] = UInt8((value >> 8) & 0xff)
+      dst[offset + 2] = UInt8((value >> 16) & 0xff)
+      dst[offset + 3] = UInt8((value >> 24) & 0xff)
+    }
+
+    private static func writeU64LE(_ dst: inout [UInt8], offset: Int, value: UInt64) {
+      dst[offset] = UInt8(value & 0xff)
+      dst[offset + 1] = UInt8((value >> 8) & 0xff)
+      dst[offset + 2] = UInt8((value >> 16) & 0xff)
+      dst[offset + 3] = UInt8((value >> 24) & 0xff)
+      dst[offset + 4] = UInt8((value >> 32) & 0xff)
+      dst[offset + 5] = UInt8((value >> 40) & 0xff)
+      dst[offset + 6] = UInt8((value >> 48) & 0xff)
+      dst[offset + 7] = UInt8((value >> 56) & 0xff)
+    }
   }
 }

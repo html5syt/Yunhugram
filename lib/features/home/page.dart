@@ -17,6 +17,7 @@ import '../messages/wallpaper/desktop_wallpaper.dart';
 import '../live/live_active_bars.dart';
 import '../settings/recording_merge_dialog.dart';
 import '../settings/recording_merge_floating.dart';
+import '../settings/recording_merge_manager.dart';
 import '../live/incoming_call_overlay.dart';
 import '../live/live_call_page.dart';
 import '../live/live_session_manager.dart';
@@ -82,6 +83,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _home.conversations.addListener(_syncWindowTitle);
     LiveSessionManager.instance.onFocusMainRequested = _openCallConversation;
     LiveSessionManager.instance.onCallNotice = _showCallNotice;
+    LiveSessionManager.instance.onAutoMergeRequested = _handleDetachedAutoMerge;
     IncomingCallBridge.bindNativeActions(_handleNativeIncomingCallAction);
     _liveInviteSub = _client.updates.listen(_onHomeCoreUpdate);
     unawaited(_checkPendingIncomingCalls());
@@ -175,6 +177,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (LiveSessionManager.instance.onCallNotice == _showCallNotice) {
       LiveSessionManager.instance.onCallNotice = null;
     }
+    if (LiveSessionManager.instance.onAutoMergeRequested ==
+        _handleDetachedAutoMerge) {
+      LiveSessionManager.instance.onAutoMergeRequested = null;
+    }
     YunhuDeepLinkBridge.instance.unbindHost(_handleDeepLink);
     _home.conversations.removeListener(_syncWindowTitle);
     _home.dispose();
@@ -243,6 +249,27 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       setState(() => _selected = null);
       _syncWindowTitle();
     }
+  }
+
+  void _handleDetachedAutoMerge(Map<String, dynamic> req) {
+    if (!mounted) return;
+    final manifestPath = (req['manifestPath'] as String?)?.trim() ?? '';
+    if (manifestPath.isEmpty) return;
+    final format = (req['format'] as String?)?.trim() ?? 'mp4';
+    final singleTrack = req['singleTrack'] != false;
+    final resolution = (req['resolution'] as String?)?.trim() ?? '1080p';
+    final fps = (req['fps'] as num?)?.toInt() ?? 60;
+    unawaited(
+      RecordingMergeManager.instance.startMerge(
+        client: _client,
+        manifestPath: manifestPath,
+        format: format,
+        singleTrack: singleTrack,
+        resolution: resolution,
+        fps: fps,
+        startMinimized: true,
+      ),
+    );
   }
 
   void _openCallConversation(String chatId, int chatType) {

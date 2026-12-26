@@ -20,6 +20,7 @@
 #include <mutex>
 #include <vector>
 
+#include "call_video_recorder.h"
 #include "rtmp_bridge.h"
 #include "window_audio_capture.h"
 #include "windows_audio_capture.h"
@@ -78,6 +79,7 @@ class FlutterWindow : public Win32Window {
   DesktopMediaOverlay media_overlay_;
   WindowsAudioCapture audio_capture_;
   RtmpBridgeManager rtmp_bridge_;
+  CallVideoRecorderManager call_video_recorder_;
   WindowsLoopbackCapture call_loopback_;
   struct PendingAudioChunk {
     std::vector<uint8_t> pcm_bytes;

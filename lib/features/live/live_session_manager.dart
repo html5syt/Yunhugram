@@ -38,6 +38,7 @@ class LiveSessionManager extends ChangeNotifier {
 
   void Function(String chatId, int chatType)? onFocusMainRequested;
   void Function(String noticeKey)? onCallNotice;
+  void Function(Map<String, dynamic> req)? onAutoMergeRequested;
   VoidCallback? onReopenMobileSheet;
 
   bool get hasActiveCall => _active;
@@ -183,6 +184,8 @@ class LiveSessionManager extends ChangeNotifier {
         final targetType = (map['chatType'] as num?)?.toInt() ?? _chatType;
         focusDesktopWindow();
         onFocusMainRequested?.call(targetId, targetType);
+      } else if (type == 'autoMerge') {
+        onAutoMergeRequested?.call(map);
       }
     } catch (_) {}
   }

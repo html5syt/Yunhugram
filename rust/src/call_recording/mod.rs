@@ -11,6 +11,7 @@ pub mod mux_mp4;
 pub mod mux_ts;
 pub mod raw_tracks;
 pub mod stage_renderer;
+pub mod text_render;
 
 #[cfg(test)]
 mod tests;
@@ -33,8 +34,10 @@ use self::{
     },
     merge_job::MergeControl,
     merger::ERR_CANCELLED,
-    raw_tracks::{CODEC_H264, CODEC_JPEG, RawVideoTrackWriter, RawWavTrackWriter},
-    stage_renderer::encode_rgba_to_jpeg,
+    raw_tracks::{
+        CODEC_H264, CODEC_JPEG, RawVideoTrackReader, RawVideoTrackWriter, RawWavTrackWriter,
+    },
+    stage_renderer::{decode_png_to_rgba, encode_rgba_to_jpeg},
 };
 
 struct ActiveVideoTrack {
@@ -53,6 +56,7 @@ struct ActiveSession {
     started_at: Instant,
     manifest: RecordingManifest,
     video_tracks: HashMap<String, ActiveVideoTrack>,
+    native_video_tracks: HashMap<String, (usize, PathBuf)>,
     audio_tracks: HashMap<String, ActiveAudioTrack>,
     next_track_seq: u32,
 }
@@ -319,6 +323,7 @@ impl CallRecordingManager {
             started_at: Instant::now(),
             manifest,
             video_tracks: HashMap::new(),
+            native_video_tracks: HashMap::new(),
             audio_tracks: HashMap::new(),
             next_track_seq: 0,
         });
@@ -581,6 +586,36 @@ impl CallRecordingManager {
             return Ok(json!({ "ok": true, "timeMs": now }));
         }
 
+        if let Some(png_b64) = args["pngBase64"].as_str()
+            && !png_b64.is_empty()
+        {
+            let png_bytes = B64
+                .decode(png_b64.as_bytes())
+                .map_err(|e| format!("解码 PNG 视频帧失败：{e}"))?;
+            if let Some(img) = decode_png_to_rgba(&png_bytes) {
+                let track =
+                    sess.ensure_video_track(track_id, user_id, user_name, source, "yhvid-mjpeg")?;
+                track
+                    .writer
+                    .push_rgba(now, img.width as u32, img.height as u32, &img.rgba)?;
+                let meta_idx = track.meta_index;
+                let (fw, fh, fc) = (
+                    track.writer.width,
+                    track.writer.height,
+                    track.writer.frame_count,
+                );
+                if let Some(meta) = sess.manifest.tracks.get_mut(meta_idx) {
+                    meta.end_ms = meta.end_ms.max(now);
+                    meta.width = meta.width.max(fw);
+                    meta.height = meta.height.max(fh);
+                    meta.frame_count = fc;
+                }
+                sess.manifest.duration_ms = sess.manifest.duration_ms.max(now);
+                return Ok(json!({ "ok": true, "timeMs": now }));
+            }
+            return Ok(json!({ "ok": false }));
+        }
+
         if let Some(rgba_b64) = args["rgbaBase64"].as_str()
             && !rgba_b64.is_empty()
         {
@@ -607,6 +642,142 @@ impl CallRecordingManager {
         }
 
         Ok(json!({ "ok": false }))
+    }
+
+    /// 为 Windows 原生高帧率（50–60fps）直写录制器分配 `.yhvid` 轨道路径并登记时间线事件。
+    pub fn open_native_video_track(&self, args: &Value) -> Result<Value, String> {
+        let mut guard = self
+            .session
+            .lock()
+            .map_err(|_| "录制状态锁异常".to_owned())?;
+        let Some(sess) = guard.as_mut() else {
+            return Ok(json!({ "ok": false }));
+        };
+        if !sess.manifest.record_video {
+            return Ok(json!({ "ok": false }));
+        }
+        let track_id = args["trackId"].as_str().unwrap_or("").trim();
+        if track_id.is_empty() {
+            return Err("缺少 trackId".to_owned());
+        }
+        if let Some((_, existing_path)) = sess.native_video_tracks.get(track_id) {
+            return Ok(json!({
+                "ok": true,
+                "trackId": track_id,
+                "filePath": existing_path.to_string_lossy(),
+                "startMs": sess.elapsed_ms(),
+            }));
+        }
+        let user_id = args["userId"].as_str().unwrap_or("").trim();
+        let user_name = args["userName"].as_str().unwrap_or("").trim();
+        let source = args["source"].as_str().unwrap_or("camera").trim();
+        let now = sess.elapsed_ms();
+        sess.next_track_seq += 1;
+        let file_name = format!(
+            "v_{:03}_{}.yhvid",
+            sess.next_track_seq,
+            sanitize_token(if user_id.is_empty() {
+                track_id
+            } else {
+                user_id
+            })
+        );
+        let rel = format!("tracks/{file_name}");
+        let full = sess.session_dir.join(&rel);
+        let meta_index = sess.manifest.tracks.len();
+        sess.manifest.tracks.push(RecordedTrackMeta {
+            track_id: track_id.to_owned(),
+            user_id: user_id.to_owned(),
+            user_name: user_name.to_owned(),
+            kind: "video".to_owned(),
+            source: if source.is_empty() {
+                "camera".to_owned()
+            } else {
+                source.to_owned()
+            },
+            file: rel,
+            format: "yhvid-mjpeg".to_owned(),
+            start_ms: now,
+            end_ms: now,
+            width: 0,
+            height: 0,
+            sample_rate: 0,
+            channels: 0,
+            frame_count: 0,
+        });
+        sess.manifest.events.push(TimelineEvent {
+            time_ms: now,
+            kind: "video_start".to_owned(),
+            user_id: user_id.to_owned(),
+            user_name: user_name.to_owned(),
+            track_id: track_id.to_owned(),
+            value_bool: Some(true),
+            value_num: None,
+            value_text: source.to_owned(),
+        });
+        sess.native_video_tracks
+            .insert(track_id.to_owned(), (meta_index, full.clone()));
+        sess.persist_manifest()?;
+        Ok(json!({
+            "ok": true,
+            "trackId": track_id,
+            "filePath": full.to_string_lossy(),
+            "startMs": now,
+        }))
+    }
+
+    /// 关闭由原生高帧率直写器录制的视频轨并回填帧数、分辨率与结束时间码。
+    pub fn close_native_video_track(&self, args: &Value) -> Result<Value, String> {
+        let mut guard = self
+            .session
+            .lock()
+            .map_err(|_| "录制状态锁异常".to_owned())?;
+        let Some(sess) = guard.as_mut() else {
+            return Ok(json!({ "ok": false }));
+        };
+        let tid = args["trackId"].as_str().unwrap_or("").trim();
+        let Some((meta_index, full_path)) = sess.native_video_tracks.remove(tid) else {
+            return Ok(json!({ "ok": false }));
+        };
+        let now = sess.elapsed_ms();
+        let mut fc = args["frameCount"].as_u64().unwrap_or(0);
+        let mut last_ms = args["lastMs"].as_u64().unwrap_or(0);
+        let mut w = args["width"].as_u64().unwrap_or(0) as u32;
+        let mut h = args["height"].as_u64().unwrap_or(0) as u32;
+        if fc == 0
+            && let Ok(reader) = RawVideoTrackReader::open(&full_path)
+            && !reader.frames.is_empty()
+        {
+            fc = reader.frames.len() as u64;
+            if let Some(last) = reader.frames.last() {
+                last_ms = last_ms.max(last.pts_ms);
+                w = w.max(last.width);
+                h = h.max(last.height);
+            }
+        }
+        let mut uid = String::new();
+        let mut uname = String::new();
+        if let Some(meta) = sess.manifest.tracks.get_mut(meta_index) {
+            meta.end_ms = meta.end_ms.max(last_ms.max(now));
+            meta.width = meta.width.max(w);
+            meta.height = meta.height.max(h);
+            meta.frame_count = fc;
+            uid = meta.user_id.clone();
+            uname = meta.user_name.clone();
+        }
+        sess.manifest.duration_ms = sess.manifest.duration_ms.max(last_ms.max(now));
+        sess.manifest.events.push(TimelineEvent {
+            time_ms: now,
+            kind: "video_stop".to_owned(),
+            user_id: uid,
+            user_name: uname,
+            track_id: tid.to_owned(),
+            value_bool: Some(false),
+            value_num: None,
+            value_text: String::new(),
+        });
+        sess.persist_manifest()?;
+        Ok(json!({ "ok": true, "timeMs": now, "frameCount": fc }))
     }
 
     pub fn close_track(&self, track_id: &str, kind: &str) -> Result<Value, String> {
@@ -692,6 +863,30 @@ impl CallRecordingManager {
                 meta.frame_count = fc;
             }
         }
+        for (_, (meta_index, full_path)) in sess.native_video_tracks.drain() {
+            let mut fc = 0u64;
+            let mut last_ms = end_ms;
+            let mut w = 0u32;
+            let mut h = 0u32;
+            if let Ok(reader) = RawVideoTrackReader::open(&full_path)
+                && !reader.frames.is_empty()
+            {
+                fc = reader.frames.len() as u64;
+                if let Some(last) = reader.frames.last() {
+                    last_ms = last_ms.max(last.pts_ms);
+                    w = last.width;
+                    h = last.height;
+                }
+            }
+            if let Some(meta) = sess.manifest.tracks.get_mut(meta_index) {
+                meta.end_ms = meta.end_ms.max(last_ms);
+                meta.width = meta.width.max(w);
+                meta.height = meta.height.max(h);
+                if fc > 0 {
+                    meta.frame_count = fc;
+                }
+            }
+        }
         for (_, at) in sess.audio_tracks.drain() {
             if let Ok((_, last_ms)) = at.writer.finalize()
                 && let Some(meta) = sess.manifest.tracks.get_mut(at.meta_index)
@@ -770,6 +965,7 @@ impl CallRecordingManager {
             "ok": true,
             "avatarFile": rel,
             "isJpeg": is_jpeg,
+            "isSupported": is_jpeg || is_png,
         }))
     }
 

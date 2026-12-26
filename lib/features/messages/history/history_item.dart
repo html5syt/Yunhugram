@@ -67,44 +67,49 @@ extension _MessageHistoryItem on MessageHistoryState {
                           }
                           if (!message.recalled && message.call != null) {
                             final call = message.call!;
-                            final callBubble = CallMessageBubble(
-                              key: row.key,
-                              message: message,
-                              call: call,
-                              strings: strings,
-                              desktop: desktop,
-                              group: group,
-                              surface: surface,
-                              onJoin: () => widget.onJoinCall?.call(call),
+                            final callBubble = KeyedSubtree(
+                              key: _keyForMessage(message.id),
+                              child: CallMessageBubble(
+                                key: row.key,
+                                message: message,
+                                call: call,
+                                strings: strings,
+                                desktop: desktop,
+                                group: group,
+                                surface: surface,
+                                onJoin: () => widget.onJoinCall?.call(call),
+                              ),
                             );
                             if (!desktop && group && !message.outgoing) {
-                              return Stack(
-                                key: row.key,
-                                clipBehavior: Clip.none,
-                                children: [
-                                  ConstrainedBox(
-                                    constraints: const BoxConstraints(minHeight: 42),
-                                    child: Align(
-                                      alignment: AlignmentDirectional.bottomStart,
-                                      child: callBubble,
-                                    ),
-                                  ),
-                                  PositionedDirectional(
-                                    start: 6,
-                                    bottom: 4,
-                                    child: GestureDetector(
-                                      onTap: widget.onTapAvatar == null
-                                          ? null
-                                          : () => widget.onTapAvatar!(message),
-                                      child: TgAvatar(
-                                        id: message.senderId,
-                                        name: message.sender,
-                                        url: message.senderAvatar,
-                                        size: 36,
+                              return wrapUnread(
+                                Stack(
+                                  key: row.key,
+                                  clipBehavior: Clip.none,
+                                  children: [
+                                    ConstrainedBox(
+                                      constraints: const BoxConstraints(minHeight: 42),
+                                      child: Align(
+                                        alignment: AlignmentDirectional.bottomStart,
+                                        child: callBubble,
                                       ),
                                     ),
-                                  ),
-                                ],
+                                    PositionedDirectional(
+                                      start: 6,
+                                      bottom: 4,
+                                      child: GestureDetector(
+                                        onTap: widget.onTapAvatar == null
+                                            ? null
+                                            : () => widget.onTapAvatar!(message),
+                                        child: TgAvatar(
+                                          id: message.senderId,
+                                          name: message.sender,
+                                          url: message.senderAvatar,
+                                          size: 36,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               );
                             }
                             return wrapUnread(callBubble);

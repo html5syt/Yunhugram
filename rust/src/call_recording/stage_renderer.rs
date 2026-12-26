@@ -2,9 +2,12 @@
 //! 离线重新渲染 Telegram 风格的视频通话窗口画面：
 //! - 横屏模式（Desktop 样式）：顶部深色栏 + 左侧圆角视频主舞台 + 右侧圆角成员列表侧边栏；
 //! - 竖屏模式（Mobile 样式）：顶部深色栏 + 上方大圆角视频主舞台 + 下方横向圆角成员卡片条。
-use crate::call_recording::manifest::{RecordingManifest, TimelineEvent};
+use crate::call_recording::{
+    manifest::{RecordingManifest, TimelineEvent},
+    text_render,
+};
 use jpeg_encoder::{ColorType, Encoder as JpegEncoder};
-use std::{collections::HashMap, fs, path::Path};
+use std::{collections::HashMap, fs, io::Cursor, path::Path};
 
 #[derive(Clone, Debug)]
 pub struct DecodedImage {
@@ -59,9 +62,71 @@ pub fn decode_jpeg_to_rgba(data: &[u8]) -> Option<DecodedImage> {
     })
 }
 
+/// 解码本地 PNG 像素图（用于 PNG 头像与桌面端捕获的 PNG 视频帧）。
+pub fn decode_png_to_rgba(data: &[u8]) -> Option<DecodedImage> {
+    if data.len() < 8 || data[0..8] != [0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a] {
+        return None;
+    }
+    let mut decoder = png::Decoder::new(Cursor::new(data));
+    decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+    let mut reader = decoder.read_info().ok()?;
+    let mut buf = vec![0u8; reader.output_buffer_size()];
+    let info = reader.next_frame(&mut buf).ok()?;
+    let bytes = &buf[..info.buffer_size()];
+    let w = info.width as usize;
+    let h = info.height as usize;
+    let rgba = match info.color_type {
+        png::ColorType::Rgba => bytes.to_vec(),
+        png::ColorType::Rgb => {
+            let mut out = Vec::with_capacity(w * h * 4);
+            for chunk in bytes.as_chunks::<3>().0 {
+                out.extend_from_slice(&[chunk[0], chunk[1], chunk[2], 255]);
+            }
+            out
+        }
+        png::ColorType::Grayscale => {
+            let mut out = Vec::with_capacity(w * h * 4);
+            for &g in bytes {
+                out.extend_from_slice(&[g, g, g, 255]);
+            }
+            out
+        }
+        png::ColorType::GrayscaleAlpha => {
+            let mut out = Vec::with_capacity(w * h * 4);
+            for chunk in bytes.as_chunks::<2>().0 {
+                out.extend_from_slice(&[chunk[0], chunk[0], chunk[0], chunk[1]]);
+            }
+            out
+        }
+        _ => return None,
+    };
+    if rgba.len() < w * h * 4 {
+        return None;
+    }
+    Some(DecodedImage {
+        width: w,
+        height: h,
+        rgba,
+    })
+}
+
+/// 统一解码 JPEG 或 PNG 图像为 RGBA8。
+pub fn decode_image_to_rgba(data: &[u8]) -> Option<DecodedImage> {
+    if data.len() >= 2 && data[0] == 0xff && data[1] == 0xd8 {
+        decode_jpeg_to_rgba(data)
+    } else if data.len() >= 8 && data[0..8] == [0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a] {
+        decode_png_to_rgba(data)
+    } else {
+        None
+    }
+}
+
 pub fn encode_rgba_to_jpeg(rgba: &[u8], w: u32, h: u32, quality: u8) -> Result<Vec<u8>, String> {
-    let mut jpeg = Vec::with_capacity((w as usize * h as usize) / 6);
-    let encoder = JpegEncoder::new(&mut jpeg, quality);
+    let mut jpeg = Vec::with_capacity((w as usize * h as usize) / 4);
+    let mut encoder = JpegEncoder::new(&mut jpeg, quality);
+    if quality >= 90 {
+        encoder.set_sampling_factor(jpeg_encoder::SamplingFactor::R_4_2_2);
+    }
     encoder
         .encode(rgba, w as u16, h as u16, ColorType::Rgba)
         .map_err(|e| format!("编码画面帧失败：{e}"))?;
@@ -69,7 +134,7 @@ pub fn encode_rgba_to_jpeg(rgba: &[u8], w: u32, h: u32, quality: u8) -> Result<V
 }
 
 /// 某一毫秒时间码下的房间状态快照（由操作记录时间线回放得出）。
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ParticipantState {
     pub user_id: String,
     pub name: String,
@@ -77,15 +142,37 @@ pub struct ParticipantState {
     pub speaking: bool,
     pub muted: bool,
     pub active_video_track_id: Option<String>,
+    pub active_video_source: String,
 }
 
 pub struct RoomTimelineState {
-    pub _title: String,
+    pub title: String,
+    pub time_ms: u64,
     pub focused_user_id: Option<String>,
     pub participants: Vec<ParticipantState>,
 }
 
 impl RoomTimelineState {
+    /// 计算当前画面可见状态的快速指纹（包含秒级时钟、标题、焦点与全部成员可见状态），
+    /// 供合并引擎跳过相邻完全相同的 60fps 重复帧重渲染与重编码。
+    pub fn visual_fingerprint(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        self.title.hash(&mut h);
+        (self.time_ms / 1000).hash(&mut h);
+        self.focused_user_id.hash(&mut h);
+        self.participants.len().hash(&mut h);
+        for p in &self.participants {
+            p.user_id.hash(&mut h);
+            p.name.hash(&mut h);
+            p.present.hash(&mut h);
+            p.speaking.hash(&mut h);
+            p.muted.hash(&mut h);
+            p.active_video_track_id.hash(&mut h);
+            p.active_video_source.hash(&mut h);
+        }
+        h.finish()
+    }
     /// 从操作记录回放到 `time_ms` 时刻的精确房间状态。
     pub fn at(manifest: &RecordingManifest, time_ms: u64) -> Self {
         let mut title = manifest.title.clone();
@@ -104,6 +191,7 @@ impl RoomTimelineState {
                     speaking: false,
                     muted: true,
                     active_video_track_id: None,
+                    active_video_source: String::new(),
                 },
             );
         }
@@ -131,6 +219,7 @@ impl RoomTimelineState {
                         speaking: false,
                         muted: true,
                         active_video_track_id: None,
+                        active_video_source: String::new(),
                     },
                 );
             }
@@ -158,6 +247,7 @@ impl RoomTimelineState {
                         p.present = false;
                         p.speaking = false;
                         p.active_video_track_id = None;
+                        p.active_video_source.clear();
                     }
                 }
                 "speaking" => {
@@ -173,8 +263,12 @@ impl RoomTimelineState {
                 "video_start" | "track_open" => {
                     if let Some(p) = map.get_mut(&ev.user_id)
                         && !ev.track_id.is_empty()
+                        && ev.value_text != "audio"
                     {
                         p.active_video_track_id = Some(ev.track_id.clone());
+                        if !ev.value_text.is_empty() {
+                            p.active_video_source = ev.value_text.clone();
+                        }
                     }
                 }
                 "video_stop" | "track_close" => {
@@ -183,6 +277,7 @@ impl RoomTimelineState {
                             || p.active_video_track_id.as_deref() == Some(ev.track_id.as_str()))
                     {
                         p.active_video_track_id = None;
+                        p.active_video_source.clear();
                     }
                 }
                 _ => {}
@@ -198,6 +293,9 @@ impl RoomTimelineState {
             {
                 p.present = true;
                 p.active_video_track_id = Some(t.track_id.clone());
+                if !t.source.is_empty() {
+                    p.active_video_source = t.source.clone();
+                }
             }
         }
 
@@ -214,11 +312,13 @@ impl RoomTimelineState {
                 speaking: false,
                 muted: false,
                 active_video_track_id: None,
+                active_video_source: String::new(),
             });
         }
 
         Self {
-            _title: title,
+            title,
+            time_ms,
             focused_user_id: focused,
             participants,
         }
@@ -244,6 +344,7 @@ pub fn render_placeholder_frame(
         w / 2,
         h / 2,
         radius,
+        user_id,
         user_id,
         avatar,
         false,
@@ -287,7 +388,7 @@ fn render_landscape_desktop_call(
 
     let pad = (h / 48).clamp(10, 20);
     let gap = (h / 60).clamp(10, 16);
-    let top_bar = (h / 15).clamp(36, 54);
+    let top_bar = (h / 13).clamp(48, 66);
 
     // 顶部标题栏 + 细分割线
     fill_rect(canvas, w, h, 0, 0, w, top_bar, [18, 25, 34, 255]);
@@ -301,31 +402,7 @@ fn render_landscape_desktop_call(
         1,
         [29, 40, 54, 255],
     );
-    // 顶部居中录制红点与柔和标题胶囊指示条
-    let title_bar_w = (w / 7).clamp(90, 200);
-    let title_bar_h = (top_bar / 5).clamp(6, 10);
-    let title_x = (w.saturating_sub(title_bar_w)) / 2;
-    let title_y = (top_bar.saturating_sub(title_bar_h)) / 2;
-    fill_rounded_rect(
-        canvas,
-        w,
-        h,
-        title_x,
-        title_y,
-        title_bar_w,
-        title_bar_h,
-        title_bar_h / 2,
-        [44, 58, 76, 255],
-    );
-    draw_filled_circle(
-        canvas,
-        w,
-        h,
-        title_x + title_bar_w + 14,
-        top_bar / 2,
-        (top_bar / 10).clamp(4, 6),
-        [232, 82, 82, 255],
-    );
+    draw_top_bar_header(canvas, w, h, top_bar, state);
 
     let body_y = top_bar + pad;
     let body_h = h.saturating_sub(body_y + pad).max(64);
@@ -457,34 +534,11 @@ fn render_portrait_mobile_call(
 
     let pad = (w / 32).clamp(10, 20);
     let gap = (w / 42).clamp(8, 14);
-    let top_bar = (h / 18).clamp(40, 64);
+    let top_bar = (h / 16).clamp(52, 72);
     let bottom_safe = (h / 24).clamp(24, 48);
 
-    // 顶部状态栏 + 居中录制指示点
-    let bar_w = (w / 3).clamp(90, 180);
-    let bar_h = (top_bar / 5).clamp(6, 10);
-    let bx = (w.saturating_sub(bar_w)) / 2;
-    let by = (top_bar.saturating_sub(bar_h)) / 2;
-    fill_rounded_rect(
-        canvas,
-        w,
-        h,
-        bx,
-        by,
-        bar_w,
-        bar_h,
-        bar_h / 2,
-        [38, 50, 66, 255],
-    );
-    draw_filled_circle(
-        canvas,
-        w,
-        h,
-        bx + bar_w + 12,
-        top_bar / 2,
-        (top_bar / 11).clamp(4, 6),
-        [232, 82, 82, 255],
-    );
+    // 顶部状态栏（房间标题 + 录制红点 + 参与者人数与时长）
+    draw_top_bar_header(canvas, w, h, top_bar, state);
 
     let usable_h = h.saturating_sub(top_bar + bottom_safe + pad).max(120);
     let stage_w = w.saturating_sub(pad * 2).max(64);
@@ -588,6 +642,180 @@ fn render_portrait_mobile_call(
     }
 }
 
+fn format_elapsed(time_ms: u64) -> String {
+    let total_secs = time_ms / 1000;
+    let h = total_secs / 3600;
+    let m = (total_secs % 3600) / 60;
+    let s = total_secs % 60;
+    if h > 0 {
+        format!("{h:02}:{m:02}:{s:02}")
+    } else {
+        format!("{m:02}:{s:02}")
+    }
+}
+
+fn participant_display_name(p: &ParticipantState) -> &str {
+    let trimmed = p.name.trim();
+    if trimmed.is_empty() {
+        p.user_id.trim()
+    } else {
+        trimmed
+    }
+}
+
+/// 绘制顶部居中标题栏：房间名称 + 录制红点，下方居中显示参与者人数与实时计时。
+fn draw_top_bar_header(
+    canvas: &mut [u8],
+    cw: usize,
+    ch: usize,
+    top_bar: usize,
+    state: &RoomTimelineState,
+) {
+    let title = if state.title.trim().is_empty() {
+        "语音通话"
+    } else {
+        state.title.trim()
+    };
+    let title_px = (top_bar as f32 * 0.34).clamp(15.0, 22.0);
+    let sub_px = (top_bar as f32 * 0.23).clamp(11.0, 15.0);
+    let max_title_w = (cw as f32 * 0.62).max(120.0);
+
+    let title_y = (top_bar as f32 * 0.14).max(4.0);
+    let drawn_w = text_render::draw_text_centered(
+        canvas,
+        cw,
+        ch,
+        cw as f32 * 0.5,
+        title_y,
+        max_title_w,
+        title,
+        title_px,
+        [240, 245, 250, 255],
+    );
+    let dot_r = (top_bar / 13).clamp(3, 5);
+    let dot_cx = ((cw as f32 * 0.5 + drawn_w * 0.5) as usize + dot_r + 8).min(cw.saturating_sub(8));
+    let dot_cy = (title_y + title_px * 0.54) as usize;
+    draw_filled_circle(canvas, cw, ch, dot_cx, dot_cy, dot_r, [232, 82, 82, 255]);
+
+    let sub = format!(
+        "{} 名参与者  {}",
+        state.participants.len(),
+        format_elapsed(state.time_ms)
+    );
+    let sub_y = title_y + title_px + (top_bar as f32 * 0.08).max(2.0);
+    text_render::draw_text_centered(
+        canvas,
+        cw,
+        ch,
+        cw as f32 * 0.5,
+        sub_y,
+        max_title_w,
+        &sub,
+        sub_px,
+        [142, 160, 180, 255],
+    );
+}
+
+/// 绘制 3 格上升信号图标（仿 Telegram 绿色信号条）。
+fn draw_signal_bars(
+    canvas: &mut [u8],
+    cw: usize,
+    ch: usize,
+    x: usize,
+    y: usize,
+    size: usize,
+    rgba: [u8; 4],
+) {
+    let s = size.max(10);
+    let bar_w = (s / 5).max(2);
+    let gap = (s / 8).max(1);
+    let h1 = (s * 40 / 100).max(3);
+    let h2 = (s * 68 / 100).max(5);
+    let h3 = s;
+    let heights = [h1, h2, h3];
+    for (i, &bh) in heights.iter().enumerate() {
+        let bx = x + i * (bar_w + gap);
+        let by = y + s.saturating_sub(bh);
+        fill_rounded_rect(canvas, cw, ch, bx, by, bar_w, bh, 1, rgba);
+    }
+}
+
+/// 绘制麦克风 / 静音斜杠图标（纯矢量像素绘制，不依赖外部图标字体）。
+#[allow(clippy::too_many_arguments)]
+fn draw_mic_icon(
+    canvas: &mut [u8],
+    cw: usize,
+    ch: usize,
+    cx: usize,
+    cy: usize,
+    size: usize,
+    muted: bool,
+    speaking: bool,
+) {
+    let s = size.max(12);
+    let color = if speaking {
+        [72, 209, 122, 255]
+    } else if muted {
+        [142, 156, 174, 255]
+    } else {
+        [224, 232, 240, 255]
+    };
+
+    // 话筒胶囊主体
+    let cap_w = (s * 38 / 100).max(4);
+    let cap_h = (s * 54 / 100).max(6);
+    let cap_x = cx.saturating_sub(cap_w / 2);
+    let cap_y = cy.saturating_sub(s / 2);
+    fill_rounded_rect(canvas, cw, ch, cap_x, cap_y, cap_w, cap_h, cap_w / 2, color);
+
+    // 底部 U 形托架横杠与立柱
+    let bar_w = (s * 62 / 100).max(6);
+    let bar_y = cap_y + cap_h + 1;
+    fill_rect(
+        canvas,
+        cw,
+        ch,
+        cx.saturating_sub(bar_w / 2),
+        bar_y,
+        bar_w,
+        2,
+        color,
+    );
+    let stem_h = (s / 5).max(2);
+    fill_rect(
+        canvas,
+        cw,
+        ch,
+        cx.saturating_sub(1),
+        bar_y + 2,
+        2,
+        stem_h,
+        color,
+    );
+    let base_w = (s * 44 / 100).max(4);
+    fill_rect(
+        canvas,
+        cw,
+        ch,
+        cx.saturating_sub(base_w / 2),
+        bar_y + 2 + stem_h,
+        base_w,
+        2,
+        color,
+    );
+
+    if muted {
+        // 静音斜线（从左上到右下）
+        let half = (s / 2) as isize;
+        let slash_color = [232, 92, 92, 255];
+        for d in -half..=half {
+            let px = (cx as isize + d).clamp(0, cw.saturating_sub(1) as isize) as usize;
+            let py = (cy as isize + d).clamp(0, ch.saturating_sub(1) as isize) as usize;
+            fill_rect(canvas, cw, ch, px, py, 2, 2, slash_color);
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn draw_desktop_sidebar(
     canvas: &mut [u8],
@@ -602,8 +830,8 @@ fn draw_desktop_sidebar(
     avatars: &HashMap<String, DecodedImage>,
 ) {
     let radius = (ch / 56).clamp(10, 16);
-    let row_h = (ch / 11).clamp(48, 68);
-    let header_h = (row_h * 3 / 4).clamp(36, 48);
+    let row_h = (ch / 11).clamp(54, 72);
+    let header_h = (row_h * 3 / 4).clamp(40, 50);
     let visible = ((sh.saturating_sub(header_h + 16)) / row_h)
         .max(1)
         .min(state.participants.len());
@@ -624,18 +852,19 @@ fn draw_desktop_sidebar(
         [38, 51, 68, 255],
     );
 
-    // 侧边栏顶部分割条（对应“成员列表”标题区）
-    let hdr_pill_w = (sw * 42 / 100).clamp(48, 120);
-    fill_rounded_rect(
+    // 侧边栏顶部真实标题（“通话成员 (N)”）
+    let hdr_px = (header_h as f32 * 0.36).clamp(13.0, 17.0);
+    let hdr_text = format!("通话成员 ({})", state.participants.len());
+    text_render::draw_text_ellipsis(
         canvas,
         cw,
         ch,
-        x + 16,
-        y + header_h / 2 - 4,
-        hdr_pill_w,
-        8,
-        4,
-        [60, 78, 98, 255],
+        (x + 16) as f32,
+        y as f32 + (header_h as f32 - hdr_px) * 0.45,
+        sw.saturating_sub(32) as f32,
+        &hdr_text,
+        hdr_px,
+        [195, 208, 224, 255],
     );
     fill_rect(
         canvas,
@@ -648,9 +877,13 @@ fn draw_desktop_sidebar(
         [38, 50, 66, 255],
     );
 
+    let name_px = (row_h as f32 * 0.26).clamp(13.0, 18.0);
+    let sub_px = (row_h as f32 * 0.21).clamp(11.0, 14.0);
+    let icon_sz = (row_h / 4).clamp(12, 16);
+
     for (idx, p) in state.participants.iter().take(visible).enumerate() {
         let ry = y + header_h + 6 + idx * row_h;
-        let av_r = (row_h / 3).clamp(14, 22);
+        let av_r = (row_h / 3).clamp(16, 23);
         let av_cx = x + 16 + av_r;
         let av_cy = ry + row_h / 2;
 
@@ -668,6 +901,7 @@ fn draw_desktop_sidebar(
             );
         }
 
+        let display_name = participant_display_name(p);
         draw_avatar_circle(
             canvas,
             cw,
@@ -676,57 +910,74 @@ fn draw_desktop_sidebar(
             av_cy,
             av_r,
             &p.user_id,
+            display_name,
             avatars.get(&p.user_id),
             p.speaking,
         );
 
-        // 昵称与状态占位胶囊条（按名字长度映射合理视觉宽度）
         let text_x = av_cx + av_r + 12;
-        let max_text_w = sw.saturating_sub((text_x - x) + 34).max(20);
-        let name_w = ((p.name.chars().count() * 9).clamp(32, 120)).min(max_text_w);
-        fill_rounded_rect(
+        let right_reserve = icon_sz * 2 + 30;
+        let max_text_w = sw.saturating_sub((text_x - x) + right_reserve).max(24) as f32;
+
+        let name_y = av_cy as f32 - name_px * 0.98;
+        text_render::draw_text_ellipsis(
             canvas,
             cw,
             ch,
-            text_x,
-            av_cy.saturating_sub(9),
-            name_w,
-            7,
-            3,
-            [212, 222, 234, 255],
+            text_x as f32,
+            name_y,
+            max_text_w,
+            display_name,
+            name_px,
+            [236, 242, 248, 255],
         );
 
         let has_video = p
             .active_video_track_id
             .as_ref()
             .is_some_and(|tid| video_frames.contains_key(tid));
-        let sub_color = if p.speaking {
-            [72, 209, 122, 255]
+        let (status_text, sub_color) = if p.speaking {
+            ("正在说话", [72, 209, 122, 255])
+        } else if has_video && p.active_video_source == "screen" {
+            ("分享屏幕", [77, 166, 255, 255])
         } else if has_video {
-            [77, 166, 255, 255]
-        } else {
-            [115, 134, 154, 255]
-        };
-        let sub_w = (max_text_w * 45 / 100).clamp(24, 68);
-        fill_rounded_rect(canvas, cw, ch, text_x, av_cy + 3, sub_w, 5, 2, sub_color);
-
-        // 右侧状态圆点（发言绿 / 静音灰红 / 在线蓝）
-        let status_color = if p.speaking {
-            [72, 209, 122, 255]
+            ("视频", [77, 166, 255, 255])
         } else if p.muted {
-            [132, 146, 162, 255]
+            ("已静音", [132, 148, 166, 255])
         } else {
-            [77, 166, 255, 255]
+            ("通话中", [142, 160, 180, 255])
         };
-        draw_filled_circle(
+        let sub_y = av_cy as f32 + 2.0;
+        text_render::draw_text_ellipsis(
             canvas,
             cw,
             ch,
-            x + sw.saturating_sub(18),
-            av_cy,
-            4,
-            status_color,
+            text_x as f32,
+            sub_y,
+            max_text_w,
+            status_text,
+            sub_px,
+            sub_color,
         );
+
+        // 右侧信号图标 + 麦克风/静音状态图标
+        let mic_cx = x + sw.saturating_sub(18);
+        let sig_x = mic_cx.saturating_sub(icon_sz + 14);
+        let sig_color = if p.speaking || !p.muted {
+            [72, 209, 122, 255]
+        } else {
+            [110, 126, 144, 255]
+        };
+        draw_signal_bars(
+            canvas,
+            cw,
+            ch,
+            sig_x,
+            av_cy.saturating_sub(icon_sz / 2),
+            icon_sz,
+            sig_color,
+        );
+        draw_mic_icon(canvas, cw, ch, mic_cx, av_cy, icon_sz, p.muted, p.speaking);
     }
 }
 
@@ -848,6 +1099,7 @@ fn draw_tile(
     };
     fill_rounded_rect(canvas, cw, ch, x, y, tw, th, radius, card_bg);
 
+    let display_name = participant_display_name(p);
     let active_img = p
         .active_video_track_id
         .as_ref()
@@ -869,16 +1121,25 @@ fn draw_tile(
             y + th / 2,
             av_r,
             &p.user_id,
+            display_name,
             avatar,
             p.speaking,
         );
     }
 
-    // 左下角半透明成员状态胶囊（仿 Telegram 画面左下角头像+昵称+信号胶囊）
-    let pill_h = (th / 14).clamp(18, 28);
-    let pill_w = (tw / 3).clamp(58, 170).min(tw.saturating_sub(20));
-    let px = x + 10;
-    let py = y + th.saturating_sub(pill_h + 10);
+    // 左下角半透明成员名牌胶囊（头像 + 真实昵称 + 3 格信号图标）
+    let pill_h = (th / 14).clamp(24, 34);
+    let name_px = (pill_h as f32 * 0.54).clamp(12.0, 17.0);
+    let mini_r = (pill_h / 2).saturating_sub(4).max(7);
+    let sig_sz = (pill_h * 45 / 100).clamp(10, 14);
+    let max_pill_w = tw.saturating_sub(pill_h + 28).max(60);
+    let fixed_extra = mini_r * 2 + 12 + sig_sz + 18;
+    let max_name_w = max_pill_w.saturating_sub(fixed_extra).max(20) as f32;
+    let clipped_name = text_render::truncate_to_width(display_name, name_px, max_name_w);
+    let name_w = text_render::measure_text_width(&clipped_name, name_px).ceil() as usize;
+    let pill_w = (fixed_extra + name_w).clamp(64, max_pill_w);
+    let px = x + 12;
+    let py = y + th.saturating_sub(pill_h + 12);
     fill_rounded_rect(
         canvas,
         cw,
@@ -888,37 +1149,75 @@ fn draw_tile(
         pill_w,
         pill_h,
         pill_h / 2,
-        [10, 14, 20, 195],
+        [10, 14, 20, 205],
     );
-    let dot_color = if p.speaking {
-        [72, 209, 122, 255]
-    } else if p.muted {
-        [224, 90, 90, 255]
-    } else {
-        [77, 166, 255, 255]
-    };
-    draw_filled_circle(
+    draw_avatar_circle(
         canvas,
         cw,
         ch,
-        px + pill_h / 2,
+        px + 5 + mini_r,
         py + pill_h / 2,
-        (pill_h / 4).max(3),
-        dot_color,
+        mini_r,
+        &p.user_id,
+        display_name,
+        avatars.get(&p.user_id),
+        false,
     );
-    let bar_x = px + pill_h + 4;
-    let bar_w = pill_w.saturating_sub(pill_h + 14);
-    if bar_w >= 12 {
+    let text_x = px + 5 + mini_r * 2 + 7;
+    let text_y = py as f32 + (pill_h as f32 - name_px) * 0.44;
+    text_render::draw_text(
+        canvas,
+        cw,
+        ch,
+        text_x as f32,
+        text_y,
+        &clipped_name,
+        name_px,
+        [242, 246, 250, 255],
+    );
+    let sig_x = text_x + name_w + 6;
+    let sig_color = if p.speaking || !p.muted {
+        [72, 209, 122, 255]
+    } else {
+        [146, 160, 178, 255]
+    };
+    if sig_x + sig_sz <= px + pill_w {
+        draw_signal_bars(
+            canvas,
+            cw,
+            ch,
+            sig_x,
+            py + (pill_h.saturating_sub(sig_sz)) / 2,
+            sig_sz,
+            sig_color,
+        );
+    }
+
+    // 右下角麦克风/静音圆形角标
+    if tw >= 120 && th >= 80 {
+        let badge_r = (pill_h / 2).clamp(11, 16);
+        let bcx = x + tw.saturating_sub(12 + badge_r);
+        let bcy = py + pill_h / 2;
         fill_rounded_rect(
             canvas,
             cw,
             ch,
-            bar_x,
-            py + pill_h / 2 - 2,
-            bar_w,
-            4,
-            2,
-            [225, 233, 242, 220],
+            bcx.saturating_sub(badge_r),
+            bcy.saturating_sub(badge_r),
+            badge_r * 2,
+            badge_r * 2,
+            badge_r,
+            [10, 14, 20, 205],
+        );
+        draw_mic_icon(
+            canvas,
+            cw,
+            ch,
+            bcx,
+            bcy,
+            (badge_r * 11 / 10).max(12),
+            p.muted,
+            p.speaking,
         );
     }
 
@@ -941,7 +1240,7 @@ pub fn load_avatars_map(
         }
         let full = base_dir.join(&p.avatar_file);
         if let Ok(bytes) = fs::read(&full)
-            && let Some(img) = decode_jpeg_to_rgba(&bytes)
+            && let Some(img) = decode_image_to_rgba(&bytes)
         {
             out.insert(p.user_id.clone(), img);
         }
@@ -1146,6 +1445,7 @@ fn draw_avatar_circle(
     cy: usize,
     r: usize,
     user_id: &str,
+    display_name: &str,
     avatar: Option<&DecodedImage>,
     speaking: bool,
 ) {
@@ -1170,6 +1470,7 @@ fn draw_avatar_circle(
     let x0 = cx.saturating_sub(r);
     let x1 = (cx + r + 1).min(cw);
     let diam = (r * 2).max(1);
+    let has_img = avatar.is_some_and(|img| img.width > 0 && img.height > 0);
     for py in y0..y1 {
         let dy = py as isize - cy as isize;
         for px in x0..x1 {
@@ -1180,16 +1481,81 @@ fn draw_avatar_circle(
                     && img.width > 0
                     && img.height > 0
                 {
-                    let sx = ((px - x0) * img.width / diam).min(img.width - 1);
-                    let sy = ((py - y0) * img.height / diam).min(img.height - 1);
-                    let sp = (sy * img.width + sx) * 4;
-                    buf[p..p + 4].copy_from_slice(&img.rgba[sp..sp + 4]);
+                    let u = ((px - x0) as f32 + 0.5) * (img.width as f32 / diam as f32) - 0.5;
+                    let v = ((py - y0) as f32 + 0.5) * (img.height as f32 / diam as f32) - 0.5;
+                    let px_rgba = sample_bilinear(img, u, v);
+                    buf[p..p + 4].copy_from_slice(&px_rgba);
                 } else {
                     buf[p..p + 4].copy_from_slice(&color);
                 }
             }
         }
     }
+
+    // 无头像图时在彩色圆形内居中绘制首字符
+    if !has_img && r >= 10 {
+        let initial: String = display_name
+            .trim()
+            .chars()
+            .next()
+            .map(|c| c.to_uppercase().to_string())
+            .unwrap_or_else(|| "?".to_owned());
+        let font_px = (r as f32 * 0.95).clamp(10.0, 56.0);
+        text_render::draw_text_centered(
+            buf,
+            cw,
+            ch,
+            cx as f32,
+            cy as f32 - font_px * 0.52,
+            (r * 2) as f32,
+            &initial,
+            font_px,
+            [255, 255, 255, 255],
+        );
+    }
+}
+
+#[inline]
+fn sample_bilinear(img: &DecodedImage, u: f32, v: f32) -> [u8; 4] {
+    let max_x = img.width.saturating_sub(1);
+    let max_y = img.height.saturating_sub(1);
+    let cu = u.clamp(0.0, max_x as f32);
+    let cv = v.clamp(0.0, max_y as f32);
+    let x0 = cu.floor() as usize;
+    let y0 = cv.floor() as usize;
+    let x1 = (x0 + 1).min(max_x);
+    let y1 = (y0 + 1).min(max_y);
+    let fx = ((cu - x0 as f32) * 256.0) as u32;
+    let fy = ((cv - y0 as f32) * 256.0) as u32;
+    let ifx = 256 - fx;
+    let ify = 256 - fy;
+
+    let w00 = ifx * ify;
+    let w10 = fx * ify;
+    let w01 = ifx * fy;
+    let w11 = fx * fy;
+
+    let i00 = (y0 * img.width + x0) * 4;
+    let i10 = (y0 * img.width + x1) * 4;
+    let i01 = (y1 * img.width + x0) * 4;
+    let i11 = (y1 * img.width + x1) * 4;
+
+    let r = (img.rgba[i00] as u32 * w00
+        + img.rgba[i10] as u32 * w10
+        + img.rgba[i01] as u32 * w01
+        + img.rgba[i11] as u32 * w11)
+        >> 16;
+    let g = (img.rgba[i00 + 1] as u32 * w00
+        + img.rgba[i10 + 1] as u32 * w10
+        + img.rgba[i01 + 1] as u32 * w01
+        + img.rgba[i11 + 1] as u32 * w11)
+        >> 16;
+    let b = (img.rgba[i00 + 2] as u32 * w00
+        + img.rgba[i10 + 2] as u32 * w10
+        + img.rgba[i01 + 2] as u32 * w01
+        + img.rgba[i11 + 2] as u32 * w11)
+        >> 16;
+    [r as u8, g as u8, b as u8, 255]
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1211,21 +1577,72 @@ pub fn blit_letterbox(
     let rh = ((src.height as f64 * scale).round() as usize).clamp(1, dh);
     let ox = dx + (dw - rw) / 2;
     let oy = dy + (dh - rh) / 2;
+
+    // 使用 16.16 定点双线性插值，避免屏幕共享文字缩放出现锯齿与模糊块。
+    let max_x = src.width.saturating_sub(1);
+    let max_y = src.height.saturating_sub(1);
+    let step_x = ((src.width as u64) << 16) / (rw as u64);
+    let step_y = ((src.height as u64) << 16) / (rh as u64);
+
+    // 预计算水平采样坐标与权重，避免内层循环重复除法
+    let mut x_lut: Vec<(usize, usize, u32, u32)> = Vec::with_capacity(rw);
+    for x in 0..rw {
+        let fx_fixed = (x as u64) * step_x + (step_x >> 1);
+        let cx = fx_fixed.saturating_sub(32768);
+        let x0 = ((cx >> 16) as usize).min(max_x);
+        let x1 = (x0 + 1).min(max_x);
+        let fx = ((cx & 0xffff) >> 8) as u32;
+        x_lut.push((x0 * 4, x1 * 4, 256 - fx, fx));
+    }
+
     for y in 0..rh {
         let ty = oy + y;
         if ty >= ch {
             break;
         }
-        let sy = (y * src.height / rh).min(src.height - 1);
-        for x in 0..rw {
+        let fy_fixed = (y as u64) * step_y + (step_y >> 1);
+        let cy = fy_fixed.saturating_sub(32768);
+        let y0 = ((cy >> 16) as usize).min(max_y);
+        let y1 = (y0 + 1).min(max_y);
+        let fy = ((cy & 0xffff) >> 8) as u32;
+        let ify = 256 - fy;
+
+        let row0 = y0 * src.width * 4;
+        let row1 = y1 * src.width * 4;
+        let dst_row = ty * cw * 4;
+
+        for (x, &(x0o, x1o, ifx, fx)) in x_lut.iter().enumerate() {
             let tx = ox + x;
             if tx >= cw {
                 break;
             }
-            let sx = (x * src.width / rw).min(src.width - 1);
-            let sp = (sy * src.width + sx) * 4;
-            let dp = (ty * cw + tx) * 4;
-            dst[dp..dp + 4].copy_from_slice(&src.rgba[sp..sp + 4]);
+            let w00 = ifx * ify;
+            let w10 = fx * ify;
+            let w01 = ifx * fy;
+            let w11 = fx * fy;
+
+            let i00 = row0 + x0o;
+            let i10 = row0 + x1o;
+            let i01 = row1 + x0o;
+            let i11 = row1 + x1o;
+
+            let dp = dst_row + tx * 4;
+            dst[dp] = ((src.rgba[i00] as u32 * w00
+                + src.rgba[i10] as u32 * w10
+                + src.rgba[i01] as u32 * w01
+                + src.rgba[i11] as u32 * w11)
+                >> 16) as u8;
+            dst[dp + 1] = ((src.rgba[i00 + 1] as u32 * w00
+                + src.rgba[i10 + 1] as u32 * w10
+                + src.rgba[i01 + 1] as u32 * w01
+                + src.rgba[i11 + 1] as u32 * w11)
+                >> 16) as u8;
+            dst[dp + 2] = ((src.rgba[i00 + 2] as u32 * w00
+                + src.rgba[i10 + 2] as u32 * w10
+                + src.rgba[i01 + 2] as u32 * w01
+                + src.rgba[i11 + 2] as u32 * w11)
+                >> 16) as u8;
+            dst[dp + 3] = 255;
         }
     }
 }

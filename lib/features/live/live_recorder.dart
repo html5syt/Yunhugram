@@ -12,6 +12,34 @@ import 'live_media.dart';
 import 'live_models.dart';
 import 'live_record_dialog.dart';
 
+/// 挂断/结束通话后的自动合并请求参数（支持在独立通话窗口退出前通过 IPC 交由主窗口后台合成并展示悬浮窗）。
+class LiveAutoMergeRequest {
+  const LiveAutoMergeRequest({
+    required this.manifestPath,
+    required this.sessionDir,
+    required this.format,
+    required this.singleTrack,
+    required this.resolution,
+    this.fps = 60,
+  });
+
+  final String manifestPath;
+  final String sessionDir;
+  final String format;
+  final bool singleTrack;
+  final String resolution;
+  final int fps;
+
+  Map<String, dynamic> toJson() => {
+    'manifestPath': manifestPath,
+    'sessionDir': sessionDir,
+    'format': format,
+    'singleTrack': singleTrack,
+    'resolution': resolution,
+    'fps': fps,
+  };
+}
+
 /// 停止录制后的结果摘要（保留原始会话目录与可选自动合并产物路径）。
 class LiveRecordStopResult {
   const LiveRecordStopResult({
@@ -48,14 +76,19 @@ class _ParticipantSnapshot {
 /// - 独立写入音频轨并记录带统一时间码的全部房间状态事件与头像；
 /// - 挂断后按用户配置触发自动合并，且绝不删除原始分轨与操作记录文件。
 class LiveCallRecorder {
-  LiveCallRecorder({required this.client});
+  LiveCallRecorder({
+    required this.client,
+    this.onAutoMergeRequested,
+  });
 
   final CoreClient client;
+  final void Function(LiveAutoMergeRequest req)? onAutoMergeRequested;
 
   bool _recording = false;
   bool _recordingVideo = false;
   bool _pushingAudio = false;
   bool _capturingTracks = false;
+  int _inFlightVideoPushes = 0;
   String _manifestPath = '';
   String _sessionDir = '';
   LiveRecordConfig? _activeConfig;
@@ -72,6 +105,8 @@ class LiveCallRecorder {
   final Map<String, _ParticipantSnapshot> _snapshots = {};
   final Map<String, ({String userId, String userName, String source, lk.VideoTrack track})>
       _activeVideoTracks = {};
+  final Set<String> _nativeVideoTrackIds = {};
+  final Set<String> _nativeVideoStarting = {};
   final Set<String> _cachedAvatarIds = {};
   final Set<String> _avatarInFlight = {};
 
@@ -106,6 +141,8 @@ class LiveCallRecorder {
       _lastFocusedId = focusedUserId ?? '';
       _snapshots.clear();
       _activeVideoTracks.clear();
+      _nativeVideoTrackIds.clear();
+      _nativeVideoStarting.clear();
       _cachedAvatarIds.clear();
       _avatarInFlight.clear();
 
@@ -134,7 +171,7 @@ class LiveCallRecorder {
       if (_recordingVideo) {
         _trackCaptureTimer?.cancel();
         _trackCaptureTimer = Timer.periodic(
-          const Duration(milliseconds: 120),
+          const Duration(milliseconds: 16),
           (_) => unawaited(_captureAllVideoTracks()),
         );
       }
@@ -243,13 +280,84 @@ class LiveCallRecorder {
         _activeVideoTracks.keys.where((k) => !nextTracks.containsKey(k)).toList();
     for (final tid in removedTracks) {
       _activeVideoTracks.remove(tid);
-      unawaited(
-        client.request('callRecordCloseTrack', {'trackId': tid, 'kind': 'video'}).catchError((_) => <String, dynamic>{}),
-      );
+      if (_nativeVideoTrackIds.remove(tid)) {
+        unawaited(_stopNativeVideoTrack(tid));
+      } else {
+        unawaited(
+          client.request('callRecordCloseTrack', {'trackId': tid, 'kind': 'video'}).catchError((_) => <String, dynamic>{}),
+        );
+      }
     }
     _activeVideoTracks
       ..clear()
       ..addAll(nextTracks);
+
+    // 全平台优先将活跃视频轨挂载到原生 50–60fps 零拷贝直写管线，彻底避免 Dart captureFrame PNG 软编拖慢推流
+    if (_recordingVideo) {
+      for (final entry in nextTracks.entries) {
+        final tid = entry.key;
+        if (_nativeVideoTrackIds.contains(tid) ||
+            _nativeVideoStarting.contains(tid)) {
+          continue;
+        }
+        final mediaTrackId = entry.value.track.mediaStreamTrack.id ?? '';
+        if (mediaTrackId.isEmpty) continue;
+        _nativeVideoStarting.add(tid);
+        unawaited(_startNativeVideoTrack(tid, mediaTrackId, entry.value));
+      }
+    }
+  }
+
+  Future<void> _startNativeVideoTrack(
+    String tid,
+    String mediaTrackId,
+    ({String userId, String userName, String source, lk.VideoTrack track}) info,
+  ) async {
+    try {
+      if (!_recording || !_recordingVideo) return;
+      final openRes = await client.request('callRecordOpenNativeVideoTrack', {
+        'trackId': tid,
+        'userId': info.userId,
+        'userName': info.userName,
+        'source': info.source,
+      });
+      if (!_recording || openRes['ok'] != true) return;
+      final filePath = (openRes['filePath'] as String?)?.trim() ?? '';
+      final startMs = (openRes['startMs'] as num?)?.toInt() ?? 0;
+      if (filePath.isEmpty) return;
+      final started = await LiveMediaBridge.startNativeVideoTrackRecord(
+        trackKey: tid,
+        mediaTrackId: mediaTrackId,
+        filePath: filePath,
+        startMs: startMs,
+        targetFps: 60,
+      );
+      if (started && _recording) {
+        _nativeVideoTrackIds.add(tid);
+      } else {
+        await client
+            .request('callRecordCloseNativeVideoTrack', {'trackId': tid})
+            .catchError((_) => <String, dynamic>{});
+      }
+    } catch (_) {
+    } finally {
+      _nativeVideoStarting.remove(tid);
+    }
+  }
+
+  Future<void> _stopNativeVideoTrack(String tid) async {
+    try {
+      final stats = await LiveMediaBridge.stopNativeVideoTrackRecord(tid);
+      await client
+          .request('callRecordCloseNativeVideoTrack', {
+            'trackId': tid,
+            'frameCount': (stats?['frameCount'] as num?)?.toInt() ?? 0,
+            'lastMs': (stats?['lastMs'] as num?)?.toInt() ?? 0,
+            'width': (stats?['width'] as num?)?.toInt() ?? 0,
+            'height': (stats?['height'] as num?)?.toInt() ?? 0,
+          })
+          .catchError((_) => <String, dynamic>{});
+    } catch (_) {}
   }
 
   Future<void> pushAudio(
@@ -285,15 +393,32 @@ class LiveCallRecorder {
     }
   }
 
+  void _dispatchVideoPush(Map<String, dynamic> payload) {
+    _inFlightVideoPushes++;
+    unawaited(
+      client
+          .request('callRecordPushVideo', payload)
+          .catchError((_) => <String, dynamic>{})
+          .whenComplete(() {
+            if (_inFlightVideoPushes > 0) _inFlightVideoPushes--;
+          }),
+    );
+  }
+
   Future<void> _captureAllVideoTracks() async {
     if (!_recording || !_recordingVideo || _capturingTracks) return;
-    if (_activeVideoTracks.isEmpty) return;
+    if (_activeVideoTracks.isEmpty || _inFlightVideoPushes >= 2) return;
     _capturingTracks = true;
     try {
       final entries = _activeVideoTracks.entries.toList(growable: false);
       for (final entry in entries) {
-        if (!_recording) break;
+        if (!_recording || _inFlightVideoPushes >= 2) break;
         final tid = entry.key;
+        // 已挂载 Windows 原生 60fps 直写器的轨道跳过 Dart 轮询采集，避免双重开销与竞争
+        if (_nativeVideoTrackIds.contains(tid) ||
+            _nativeVideoStarting.contains(tid)) {
+          continue;
+        }
         final info = entry.value;
         try {
           final rawBuf = await info.track.mediaStreamTrack.captureFrame();
@@ -301,12 +426,24 @@ class LiveCallRecorder {
           if (bytes.length < 16 || !_recording) continue;
           // 已是 JPEG 直接原样透传写入，避免二次编码损耗
           if (bytes[0] == 0xff && bytes[1] == 0xd8) {
-            await client.request('callRecordPushVideo', {
+            _dispatchVideoPush({
               'trackId': tid,
               'userId': info.userId,
               'userName': info.userName,
               'source': info.source,
               'jpegBase64': base64Encode(bytes),
+            });
+          } else if (bytes[0] == 0x89 &&
+              bytes[1] == 0x50 &&
+              bytes[2] == 0x4e &&
+              bytes[3] == 0x47) {
+            // 桌面端 captureFrame 通常直接返回 PNG：透传给 Rust 原生解码并高质保存，避免 Dart 解出 8MB RGBA 拖慢帧率
+            _dispatchVideoPush({
+              'trackId': tid,
+              'userId': info.userId,
+              'userName': info.userName,
+              'source': info.source,
+              'pngBase64': base64Encode(bytes),
             });
           } else {
             final codec = await ui.instantiateImageCodec(bytes);
@@ -318,7 +455,7 @@ class LiveCallRecorder {
             img.dispose();
             codec.dispose();
             if (rgba != null && _recording) {
-              await client.request('callRecordPushVideo', {
+              _dispatchVideoPush({
                 'trackId': tid,
                 'userId': info.userId,
                 'userName': info.userName,
@@ -351,7 +488,7 @@ class LiveCallRecorder {
           'name': name,
           'avatarUrl': trimmed,
         });
-        if (res['ok'] == true && res['isJpeg'] == true) {
+        if (res['ok'] == true && (res['isJpeg'] == true || res['isSupported'] == true)) {
           _cachedAvatarIds.add(userId);
           return;
         }
@@ -444,8 +581,17 @@ class LiveCallRecorder {
     _trackCaptureTimer = null;
     await LiveMediaBridge.stopCallRecordingLoopback();
 
+    // 先安全停止并刷新所有 Windows 原生高帧率视频轨，确保帧数与结束时间码完整回填
+    final nativeIds = _nativeVideoTrackIds.toList(growable: false);
+    _nativeVideoTrackIds.clear();
+    _nativeVideoStarting.clear();
+    for (final tid in nativeIds) {
+      await _stopNativeVideoTrack(tid);
+    }
+    await LiveMediaBridge.stopAllNativeVideoTrackRecords();
+
     final deadline = DateTime.now().add(const Duration(milliseconds: 600));
-    while ((_pushingAudio || _capturingTracks) &&
+    while ((_pushingAudio || _capturingTracks || _inFlightVideoPushes > 0) &&
         DateTime.now().isBefore(deadline)) {
       await Future<void>.delayed(const Duration(milliseconds: 15));
     }
@@ -494,13 +640,28 @@ class LiveCallRecorder {
     String sessionDir,
     LiveRecordConfig cfg,
   ) async {
+    final req = LiveAutoMergeRequest(
+      manifestPath: manifestPath,
+      sessionDir: sessionDir,
+      format: cfg.mergeFormat,
+      singleTrack: cfg.mergeSingleTrack,
+      resolution: cfg.mergeResolution,
+      fps: 60,
+    );
+    if (onAutoMergeRequested != null) {
+      onAutoMergeRequested!(req);
+      return LiveRecordStopResult(
+        manifestPath: manifestPath,
+        sessionDir: sessionDir,
+      );
+    }
     final ok = await RecordingMergeManager.instance.startMerge(
       client: client,
       manifestPath: manifestPath,
       format: cfg.mergeFormat,
       singleTrack: cfg.mergeSingleTrack,
       resolution: cfg.mergeResolution,
-      fps: 24,
+      fps: 60,
       startMinimized: true,
     );
     return LiveRecordStopResult(

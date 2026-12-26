@@ -262,6 +262,61 @@ class LiveMediaBridge {
       await _liveNativeChannel.invokeMethod<void>('stopCallRecordingLoopback');
     } catch (_) {}
   }
+
+  /// 启动全平台（Windows / Linux / Android / macOS / iOS）原生 50–60fps 视频轨直写录制，
+  /// 直接挂载 WebRTC 底层视频轨渲染器零拷贝采集，不阻塞屏幕共享与 RTMP 推流。
+  static Future<bool> startNativeVideoTrackRecord({
+    required String trackKey,
+    required String mediaTrackId,
+    required String filePath,
+    required int startMs,
+    int targetFps = 60,
+  }) async {
+    if (trackKey.isEmpty || mediaTrackId.isEmpty || filePath.isEmpty) {
+      return false;
+    }
+    try {
+      final ok = await _liveNativeChannel.invokeMethod<bool>(
+        'startNativeVideoTrackRecord',
+        {
+          'trackKey': trackKey,
+          'mediaTrackId': mediaTrackId,
+          'filePath': filePath,
+          'startMs': startMs,
+          'targetFps': targetFps,
+        },
+      );
+      return ok == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// 停止指定视频轨的原生直写录制并返回统计信息（帧数、分辨率与结束时间码）。
+  static Future<Map<String, dynamic>?> stopNativeVideoTrackRecord(
+    String trackKey,
+  ) async {
+    if (trackKey.isEmpty) return null;
+    try {
+      final res = await _liveNativeChannel.invokeMethod<dynamic>(
+        'stopNativeVideoTrackRecord',
+        {'trackKey': trackKey},
+      );
+      if (res is Map) {
+        return res.map((k, v) => MapEntry(k.toString(), v));
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  /// 停止所有活跃的原生视频轨直写录制。
+  static Future<void> stopAllNativeVideoTrackRecords() async {
+    try {
+      await _liveNativeChannel.invokeMethod<void>(
+        'stopAllNativeVideoTrackRecords',
+      );
+    } catch (_) {}
+  }
   static bool get isDesktop =>
       Platform.isWindows || Platform.isLinux || Platform.isMacOS;
 

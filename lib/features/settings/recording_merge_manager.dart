@@ -110,16 +110,21 @@ class RecordingMergeManager extends ChangeNotifier {
     required String format,
     required bool singleTrack,
     required String resolution,
-    int fps = 24,
+    int fps = 60,
     bool startMinimized = false,
   }) async {
     attachClient(client);
+    _manifestPath = manifestPath;
+    _format = format;
+    _singleTrack = singleTrack;
+    _state = 'running';
     _error = '';
     _outputPath = '';
     _progress = 0.0;
     _currentMs = 0;
     _totalMs = 0;
     _minimized = startMinimized;
+    notifyListeners();
     try {
       final res = await client.request('callRecordMergeStart', {
         'manifestPath': manifestPath,

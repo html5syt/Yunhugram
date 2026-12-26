@@ -16,6 +16,7 @@ add_executable(${BINARY_NAME} WIN32
   "main.cpp"
   "utils.cpp"
   "voice_segments.cpp"
+  "call_video_recorder.cpp"
   "rtmp_bridge.cpp"
   "window_audio_capture.cpp"
   "windows_audio_capture.cpp"

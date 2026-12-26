@@ -131,7 +131,7 @@ class _RecordingMergeDialogState extends State<_RecordingMergeDialog> {
       format: _format,
       singleTrack: _singleTrack,
       resolution: _resolution,
-      fps: 24,
+      fps: 60,
     );
     if (!ok && mounted) {
       showTgToast(context, widget.strings('liveRecordMergeFailed'), error: true);

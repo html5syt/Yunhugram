@@ -518,6 +518,52 @@ void FlutterWindow::RegisterLiveNativeChannel() {
           result->Success();
           return;
         }
+        if (method == "startNativeVideoTrackRecord") {
+          std::string track_key;
+          std::string media_track_id;
+          std::wstring file_path;
+          uint64_t base_pts_ms = 0;
+          int target_fps = 60;
+          if (const auto* map =
+                  std::get_if<flutter::EncodableMap>(call.arguments())) {
+            track_key = ReadStringArg(*map, "trackKey", "");
+            media_track_id = ReadStringArg(*map, "mediaTrackId", "");
+            file_path = Utf8ToWide(ReadStringArg(*map, "filePath", ""));
+            base_pts_ms = static_cast<uint64_t>(
+                std::max(0, ReadIntArg(*map, "startMs", 0)));
+            target_fps = ReadIntArg(*map, "targetFps", 60);
+          }
+          const bool ok = call_video_recorder_.StartTrack(
+              track_key, media_track_id, file_path, base_pts_ms, target_fps);
+          result->Success(flutter::EncodableValue(ok));
+          return;
+        }
+        if (method == "stopNativeVideoTrackRecord") {
+          std::string track_key;
+          if (const auto* map =
+                  std::get_if<flutter::EncodableMap>(call.arguments())) {
+            track_key = ReadStringArg(*map, "trackKey", "");
+          }
+          const NativeVideoTrackStats stats =
+              call_video_recorder_.StopTrack(track_key);
+          flutter::EncodableMap res;
+          res[flutter::EncodableValue("ok")] = flutter::EncodableValue(stats.ok);
+          res[flutter::EncodableValue("frameCount")] =
+              flutter::EncodableValue(static_cast<int64_t>(stats.frame_count));
+          res[flutter::EncodableValue("lastMs")] =
+              flutter::EncodableValue(static_cast<int64_t>(stats.last_ms));
+          res[flutter::EncodableValue("width")] =
+              flutter::EncodableValue(static_cast<int64_t>(stats.width));
+          res[flutter::EncodableValue("height")] =
+              flutter::EncodableValue(static_cast<int64_t>(stats.height));
+          result->Success(flutter::EncodableValue(std::move(res)));
+          return;
+        }
+        if (method == "stopAllNativeVideoTrackRecords") {
+          call_video_recorder_.StopAll();
+          result->Success();
+          return;
+        }
         result->NotImplemented();
       });
 }
@@ -1285,6 +1331,9 @@ void FlutterWindow::RevokeFileDropTarget() {
 
 void FlutterWindow::OnDestroy() {
   RevokeFileDropTarget();
+  call_video_recorder_.StopAll();
+  call_loopback_.Stop();
+  rtmp_bridge_.Stop();
   camera_capture_.Stop();
   audio_capture_.Cancel();
   media_overlay_.Close();

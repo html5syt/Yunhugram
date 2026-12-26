@@ -103,7 +103,7 @@ pub struct MergeRequest {
     /// 单轨重渲染时的视频分辨率预设：`"720p"` | `"1080p"` | `"1440p"`。
     #[serde(default = "default_resolution")]
     pub resolution: String,
-    /// 输出帧率（默认 24fps，范围 12..=30）。
+    /// 输出帧率（默认 30fps，范围 12..=60）。
     #[serde(default = "default_fps")]
     pub fps: u32,
 }
@@ -118,7 +118,7 @@ fn default_resolution() -> String {
     "1080p".to_owned()
 }
 fn default_fps() -> u32 {
-    24
+    30
 }
 
 impl MergeRequest {
