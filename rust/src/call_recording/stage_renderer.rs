@@ -708,17 +708,7 @@ fn draw_desktop_sidebar(
             [115, 134, 154, 255]
         };
         let sub_w = (max_text_w * 45 / 100).clamp(24, 68);
-        fill_rounded_rect(
-            canvas,
-            cw,
-            ch,
-            text_x,
-            av_cy + 3,
-            sub_w,
-            5,
-            2,
-            sub_color,
-        );
+        fill_rounded_rect(canvas, cw, ch, text_x, av_cy + 3, sub_w, 5, 2, sub_color);
 
         // 右侧状态圆点（发言绿 / 静音灰红 / 在线蓝）
         let status_color = if p.speaking {
@@ -934,31 +924,9 @@ fn draw_tile(
 
     // 发言中绘制 Telegram 绿色圆角高亮描边
     if p.speaking {
-        draw_rounded_rect_border(
-            canvas,
-            cw,
-            ch,
-            x,
-            y,
-            tw,
-            th,
-            radius,
-            3,
-            [72, 209, 122, 255],
-        );
+        draw_rounded_rect_border(canvas, cw, ch, x, y, tw, th, radius, 3, [72, 209, 122, 255]);
     } else {
-        draw_rounded_rect_border(
-            canvas,
-            cw,
-            ch,
-            x,
-            y,
-            tw,
-            th,
-            radius,
-            1,
-            [38, 52, 68, 255],
-        );
+        draw_rounded_rect_border(canvas, cw, ch, x, y, tw, th, radius, 1, [38, 52, 68, 255]);
     }
 }
 

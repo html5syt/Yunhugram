@@ -573,9 +573,7 @@ fn merge_multi_track(
                         let need_encode = mpg1_cache
                             .get(&i)
                             .is_none_or(|(pts, _)| *pts != fmeta.pts_ms);
-                        if need_encode
-                            && let Some(img) = decode_jpeg_to_rgba(&raw)
-                        {
+                        if need_encode && let Some(img) = decode_jpeg_to_rgba(&raw) {
                             let encoded = encode_rgba_to_mpeg1_iframe(
                                 &img.rgba,
                                 img.width as u32,

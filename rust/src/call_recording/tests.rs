@@ -289,7 +289,8 @@ fn async_merge_job_supports_pause_resume_and_progress_events() {
 
 #[test]
 fn single_track_ts_landscape_and_portrait_decodes_cleanly() {
-    let root = std::env::temp_dir().join(format!("yh_rec_ts_val_{}", uuid::Uuid::new_v4().simple()));
+    let root =
+        std::env::temp_dir().join(format!("yh_rec_ts_val_{}", uuid::Uuid::new_v4().simple()));
     fs::create_dir_all(&root).unwrap();
 
     for landscape in [true, false] {

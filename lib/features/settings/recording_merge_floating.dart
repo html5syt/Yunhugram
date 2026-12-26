@@ -8,8 +8,9 @@ import '../../ui/button.dart';
 import '../../ui/theme/theme.dart';
 import 'recording_merge_manager.dart';
 
-/// 参考视频通话最小化贴边悬浮球实现的录制合并进度悬浮窗：
-/// 支持上下拖动并贴靠左右屏边半透明隐藏，点击展开小控制卡（暂停/继续、取消、展开进度详情）。
+/// 严格对齐竖屏视频通话最小化悬浮窗（MobileCallPipOverlay）样式与交互行为：
+/// 58px 渐变圆球、2.6 秒空闲自动贴边半隐藏（透明度 0.56、露出 50%）、点击先唤醒再展开控制卡片、
+/// 支持全屏拖动并松手吸附到左右屏边。
 class RecordingMergePipOverlay extends StatefulWidget {
   const RecordingMergePipOverlay({
     required this.strings,
@@ -26,7 +27,7 @@ class RecordingMergePipOverlay extends StatefulWidget {
 }
 
 class _RecordingMergePipOverlayState extends State<RecordingMergePipOverlay> {
-  static const double _bubbleSize = 56;
+  static const double _bubbleSize = 58.0;
   static const _idleDelay = Duration(milliseconds: 2600);
   bool _dockedRight = true;
   double _topFraction = 0.62;
@@ -37,17 +38,14 @@ class _RecordingMergePipOverlayState extends State<RecordingMergePipOverlay> {
 
   void _scheduleIdleTuck() {
     _idleTimer?.cancel();
-    if (_popupOpen || _dragPos != null) {
-      _idleTimer = null;
-      return;
-    }
+    if (_popupOpen || _dragPos != null) return;
     _idleTimer = Timer(_idleDelay, () {
       if (!mounted || _popupOpen || _dragPos != null) return;
       setState(() => _idleTucked = true);
     });
   }
 
-  void _wake({bool scheduleAgain = true}) {
+  void _wakeBubble({bool scheduleAgain = true}) {
     _idleTimer?.cancel();
     _idleTimer = null;
     _idleTucked = false;
@@ -60,11 +58,22 @@ class _RecordingMergePipOverlayState extends State<RecordingMergePipOverlay> {
     super.dispose();
   }
 
+  List<Color> _bubbleGradient(RecordingMergeManager mgr) {
+    if (mgr.state == 'completed') {
+      return const [Color(0xff3bc76e), Color(0xff239e56)];
+    }
+    if (mgr.state == 'failed') {
+      return const [Color(0xffe05a5a), Color(0xffb83232)];
+    }
+    if (mgr.isPaused) {
+      return const [Color(0xff5a6f84), Color(0xff3e5062)];
+    }
+    return const [Color(0xff389be8), Color(0xff2279c9)];
+  }
+
   @override
   Widget build(BuildContext context) {
     final mgr = RecordingMergeManager.instance;
-    final palette = TgTheme.of(context);
-    final accent = palette.accentText;
     return ListenableBuilder(
       listenable: mgr,
       builder: (context, _) {
@@ -96,14 +105,15 @@ class _RecordingMergePipOverlayState extends State<RecordingMergePipOverlay> {
             final onRight = pos.dx + _bubbleSize / 2 >= maxW / 2;
 
             final cardWidth = math.min(256.0, maxW - _bubbleSize - 32);
-            final cardLeft = (onRight
-                    ? (pos.dx - cardWidth - 10)
-                        .clamp(12.0, maxW - cardWidth - 12)
-                    : (pos.dx + _bubbleSize + 10)
-                        .clamp(12.0, maxW - cardWidth - 12))
-                .toDouble();
+            final cardLeft =
+                (onRight
+                        ? (pos.dx - cardWidth - 10)
+                            .clamp(12.0, maxW - cardWidth - 12)
+                        : (pos.dx + _bubbleSize + 10)
+                            .clamp(12.0, maxW - cardWidth - 12))
+                    .toDouble();
             final cardTop = (pos.dy - 48)
-                .clamp(72.0, math.max(72.0, maxH - 180))
+                .clamp(72.0, math.max(72.0, maxH - 220))
                 .toDouble();
             final animDuration = _dragPos != null
                 ? Duration.zero
@@ -149,53 +159,52 @@ class _RecordingMergePipOverlayState extends State<RecordingMergePipOverlay> {
                   child: AnimatedOpacity(
                     duration: const Duration(milliseconds: 240),
                     opacity: tucked ? 0.56 : 1.0,
-                    child: AnimatedScale(
-                      duration: const Duration(milliseconds: 220),
-                      curve: Curves.easeOutCubic,
-                      scale: tucked ? 0.92 : 1.0,
-                      child: MouseRegion(
-                        cursor: SystemMouseCursors.click,
-                        onEnter: (_) {
-                          if (_idleTucked && _dragPos == null) {
-                            setState(() => _wake(scheduleAgain: true));
-                          }
-                        },
-                        child: GestureDetector(
+                    child: GestureDetector(
                       key: const ValueKey('recording_merge_pip_bubble'),
                       onTap: () => setState(() {
                         if (_idleTucked) {
-                          _wake(scheduleAgain: true);
+                          _wakeBubble(scheduleAgain: true);
                           return;
                         }
                         _popupOpen = !_popupOpen;
-                        _wake(scheduleAgain: !_popupOpen);
+                        _wakeBubble(scheduleAgain: !_popupOpen);
                       }),
                       onPanStart: (_) => setState(() {
                         _popupOpen = false;
-                        _wake(scheduleAgain: false);
+                        _wakeBubble(scheduleAgain: false);
                         _dragPos = pos;
                       }),
                       onPanUpdate: (d) => setState(() {
                         final cur = _dragPos ?? pos;
                         _dragPos = Offset(
                           (cur.dx + d.delta.dx)
-                              .clamp(-12.0, maxW - _bubbleSize + 12.0),
+                              .clamp(-10.0, maxW - _bubbleSize + 10),
                           (cur.dy + d.delta.dy)
-                              .clamp(76.0, math.max(76.0, maxH - 120.0)),
+                              .clamp(64.0, math.max(64.0, maxH - 110.0)),
                         );
                       }),
-                      onPanEnd: (_) => setState(() {
-                        final cur = _dragPos ?? pos;
-                        _dockedRight = cur.dx + _bubbleSize / 2 >= maxW / 2;
-                        _topFraction =
-                            (cur.dy / math.max(1.0, maxH)).clamp(0.12, 0.85);
-                        _dragPos = null;
+                      onPanEnd: (_) {
+                        setState(() {
+                          final cur = _dragPos ?? pos;
+                          _dockedRight = cur.dx + _bubbleSize / 2 >= maxW / 2;
+                          _topFraction = (cur.dy / math.max(1.0, maxH))
+                              .clamp(0.12, 0.82);
+                          _dragPos = null;
+                        });
                         _scheduleIdleTuck();
-                      }),
+                      },
                       child: DecoratedBox(
                         decoration: BoxDecoration(
-                          color: palette.panel.surface,
                           shape: BoxShape.circle,
+                          gradient: LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: _bubbleGradient(mgr),
+                          ),
+                          border: Border.all(
+                            color: const Color(0x44ffffff),
+                            width: 1.5,
+                          ),
                           boxShadow: const [
                             BoxShadow(
                               color: Color(0x55000000),
@@ -204,37 +213,30 @@ class _RecordingMergePipOverlayState extends State<RecordingMergePipOverlay> {
                             ),
                           ],
                         ),
-                        child: SizedBox(
-                          width: _bubbleSize,
-                          height: _bubbleSize,
+                        child: SizedBox.square(
+                          dimension: _bubbleSize,
                           child: CustomPaint(
                             painter: _ProgressRingPainter(
                               progress: mgr.progress,
-                              trackColor: palette.divider,
-                              ringColor: mgr.state == 'failed'
-                                  ? palette.errorText
-                                  : mgr.isPaused
-                                      ? palette.secondaryText
-                                      : accent,
+                              trackColor: const Color(0x38ffffff),
+                              ringColor: const Color(0xffffffff),
                             ),
                             child: Center(
                               child: Text(
                                 mgr.state == 'completed'
                                     ? '100%'
                                     : mgr.isPaused
-                                        ? '||'
-                                        : '$pct%',
+                                    ? '||'
+                                    : '$pct%',
                                 style: Tg.text(
                                   12,
-                                  color: palette.primaryText,
+                                  color: const Color(0xffffffff),
                                   weight: FontWeight.w700,
                                 ),
                               ),
                             ),
                           ),
                         ),
-                      ),
-                    ),
                       ),
                     ),
                   ),
@@ -272,24 +274,22 @@ class _MergePipCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final palette = TgTheme.of(context);
-    final accent = palette.accentText;
     final pct = (mgr.progress * 100).round().clamp(0, 100);
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: palette.panel.surface,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: palette.divider),
+        color: const Color(0xe8274d6e),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: const Color(0x28ffffff), width: 1),
         boxShadow: const [
           BoxShadow(
-            color: Color(0x55000000),
+            color: Color(0x66000000),
             blurRadius: 18,
-            offset: Offset(0, 6),
+            offset: Offset(0, 8),
           ),
         ],
       ),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -299,20 +299,23 @@ class _MergePipCard extends StatelessWidget {
                 Expanded(
                   child: Text(
                     '${_stateLabel()} $pct%',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: Tg.text(
-                      13.5,
-                      color: palette.primaryText,
+                      14.5,
+                      color: const Color(0xffffffff),
                       weight: FontWeight.w600,
                     ),
                   ),
                 ),
+                const SizedBox(width: 8),
                 Text(
                   mgr.format.toUpperCase(),
-                  style: Tg.text(11.5, color: palette.secondaryText),
+                  style: Tg.text(12, color: const Color(0xffb9d4ec)),
                 ),
               ],
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 10),
             ClipRRect(
               borderRadius: BorderRadius.circular(3),
               child: SizedBox(
@@ -320,21 +323,23 @@ class _MergePipCard extends StatelessWidget {
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
-                    ColoredBox(color: palette.divider),
+                    const ColoredBox(color: Color(0x36ffffff)),
                     FractionallySizedBox(
                       alignment: Alignment.centerLeft,
                       widthFactor: mgr.progress.clamp(0.0, 1.0),
                       child: ColoredBox(
                         color: mgr.state == 'failed'
-                            ? palette.errorText
-                            : accent,
+                            ? const Color(0xffff7a7a)
+                            : mgr.state == 'completed'
+                            ? const Color(0xff3bc76e)
+                            : const Color(0xffffffff),
                       ),
                     ),
                   ],
                 ),
               ),
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 12),
             Row(
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
@@ -343,34 +348,40 @@ class _MergePipCard extends StatelessWidget {
                     label: mgr.isPaused
                         ? strings('mergeResumeAction')
                         : strings('mergePauseAction'),
-                    radius: 6,
+                    radius: 8,
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 5,
+                      horizontal: 10,
+                      vertical: 6,
                     ),
+                    highlightColor: const Color(0x30ffffff),
                     onPressed: () =>
                         unawaited(mgr.isPaused ? mgr.resume() : mgr.pause()),
                     child: Text(
                       mgr.isPaused
                           ? strings('mergeResumeAction')
                           : strings('mergePauseAction'),
-                      style: Tg.text(12.5, color: accent, weight: FontWeight.w600),
+                      style: Tg.text(
+                        12.5,
+                        color: const Color(0xffffffff),
+                        weight: FontWeight.w600,
+                      ),
                     ),
                   ),
                 if (mgr.isActive)
                   TgButton(
                     label: strings('mergeCancelAction'),
-                    radius: 6,
+                    radius: 8,
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 5,
+                      horizontal: 10,
+                      vertical: 6,
                     ),
+                    highlightColor: const Color(0x30ffffff),
                     onPressed: () => unawaited(mgr.cancel()),
                     child: Text(
                       strings('cancel'),
                       style: Tg.text(
                         12.5,
-                        color: palette.errorText,
+                        color: const Color(0xffff8f8f),
                         weight: FontWeight.w600,
                       ),
                     ),
@@ -378,28 +389,34 @@ class _MergePipCard extends StatelessWidget {
                 if (!mgr.isActive)
                   TgButton(
                     label: strings('mergeClose'),
-                    radius: 6,
+                    radius: 8,
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 5,
+                      horizontal: 10,
+                      vertical: 6,
                     ),
+                    highlightColor: const Color(0x30ffffff),
                     onPressed: onDismissFinished,
                     child: Text(
                       strings('mergeClose'),
-                      style: Tg.text(12.5, color: palette.secondaryText),
+                      style: Tg.text(12.5, color: const Color(0xffb9d4ec)),
                     ),
                   ),
                 TgButton(
                   label: strings('mergeExpandWindow'),
-                  radius: 6,
+                  radius: 8,
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 5,
+                    horizontal: 10,
+                    vertical: 6,
                   ),
+                  highlightColor: const Color(0x30ffffff),
                   onPressed: onExpand,
                   child: Text(
                     strings('mergeExpandWindow'),
-                    style: Tg.text(12.5, color: accent, weight: FontWeight.w600),
+                    style: Tg.text(
+                      12.5,
+                      color: const Color(0xffffffff),
+                      weight: FontWeight.w600,
+                    ),
                   ),
                 ),
               ],
@@ -425,11 +442,11 @@ class _ProgressRingPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final center = Offset(size.width / 2, size.height / 2);
-    final radius = math.min(size.width, size.height) / 2 - 4;
+    final radius = math.min(size.width, size.height) / 2 - 4.5;
     final trackPaint = Paint()
       ..color = trackColor
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 3.2;
+      ..strokeWidth = 3.0;
     canvas.drawCircle(center, radius, trackPaint);
 
     final sweep = (progress.clamp(0.0, 1.0)) * math.pi * 2;
@@ -437,7 +454,7 @@ class _ProgressRingPainter extends CustomPainter {
       final ringPaint = Paint()
         ..color = ringColor
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 3.2
+        ..strokeWidth = 3.0
         ..strokeCap = StrokeCap.round;
       canvas.drawArc(
         Rect.fromCircle(center: center, radius: radius),
