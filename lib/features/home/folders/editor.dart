@@ -1,5 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import '../../../ui/controls/editable_text.dart';
 
 import '../../../app/controller.dart';
 import '../../../l10n/strings.dart';
@@ -125,7 +126,7 @@ class _FolderEditorState extends State<FolderEditor> {
             color: p.surface,
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-              child: EditableText(
+              child: TgEditableText(
                 controller: _name,
                 focusNode: _focus,
                 style: Tg.text(16, color: p.primaryText),

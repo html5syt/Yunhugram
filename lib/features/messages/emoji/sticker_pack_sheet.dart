@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../../../ui/controls/editable_text.dart';
 
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
@@ -753,7 +754,7 @@ class _StickerTextPromptState extends State<_StickerTextPrompt> {
                       )
                     : const SizedBox.shrink(),
               ),
-              EditableText(
+              TgEditableText(
                 controller: _controller,
                 focusNode: _focus,
                 autofocus: true,

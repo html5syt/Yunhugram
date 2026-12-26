@@ -1,4 +1,5 @@
 import 'dart:ui' as ui;
+import '../../../ui/controls/editable_text.dart';
 
 import 'package:flutter/widgets.dart';
 
@@ -97,7 +98,7 @@ class AttachBottomBar extends StatelessWidget {
                           style: Tg.text(14, color: p.secondaryText),
                         ),
                       ),
-                    EditableText(
+                    TgEditableText(
                       controller: captionController!,
                       focusNode: captionFocus!,
                       maxLines: 3,

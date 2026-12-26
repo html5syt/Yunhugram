@@ -89,12 +89,25 @@ impl Network {
             .map(|b| b.to_vec())
             .map_err(|_| CoreError::new("network", "响应读取失败，请重试"))
     }
-    /// 使用核心 HTTP 客户端下载远端字节（自动复用系统代理与 TLS 配置，用于录制头像缓存等）。
+    /// 使用核心 HTTP 客户端下载远端字节（自动复用系统代理、TLS 与云湖图床 Referer，用于录制头像缓存等）。
     pub async fn download_bytes(&self, url: &str) -> Result<Vec<u8>> {
-        let resp = self
+        let trimmed = url.trim();
+        let target = if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+            trimmed.to_owned()
+        } else {
+            format!(
+                "https://chat-img.jwznb.com/{}",
+                trimmed.trim_start_matches('/')
+            )
+        };
+        let mut req = self
             .client
-            .get(url)
-            .header("User-Agent", "Mozilla/5.0 Yunhugram")
+            .get(&target)
+            .header("User-Agent", "Mozilla/5.0 Yunhugram");
+        if target.contains("jwznb.com") || target.contains("jwzhd.com") {
+            req = req.header("Referer", "http://myapp.jwznb.com");
+        }
+        let resp = req
             .send()
             .await
             .map_err(|e| CoreError::new("network", format!("下载资源失败：{e}")))?;

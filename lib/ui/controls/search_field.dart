@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:vector_graphics/vector_graphics.dart';
+import 'editable_text.dart';
 
 import '../button.dart';
 import '../motion.dart';
@@ -90,7 +91,7 @@ class TgSearchField extends StatelessWidget {
                         child: Semantics(
                           textField: true,
                           label: label,
-                          child: EditableText(
+                          child: TgEditableText(
                             controller: controller,
                             focusNode: focusNode,
                             autofocus: true,

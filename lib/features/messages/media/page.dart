@@ -10,6 +10,7 @@ import '../../../ui/platform.dart';
 import '../../../ui/progress.dart';
 import '../../../ui/theme/theme.dart';
 import '../attachment_kind.dart';
+import '../video/viewer.dart';
 import 'desktop_media_window.dart';
 import 'document_card.dart';
 import 'export.dart';
@@ -32,6 +33,9 @@ Future<void> openChatMedia(
   List<ChatMediaItem>? gallery,
   int initialIndex = 0,
 }) async {
+  if (media.kind == ChatAttachmentKind.video) {
+    return openChatVideo(context, s, media, details: details);
+  }
   if (!MediaViewerGuard.tryAcquire()) return;
   var openedNative = false;
   try {

@@ -329,14 +329,19 @@ impl Engine {
                 let url = required(args, "avatarUrl")?;
                 let name = args["name"].as_str().unwrap_or("");
                 if self.recorder.has_cached_jpeg_avatar(uid) {
-                    return Ok(json!({ "ok": true, "alreadyCached": true, "isJpeg": true }));
+                    return Ok(json!({
+                        "ok": true,
+                        "alreadyCached": true,
+                        "isJpeg": true,
+                        "isSupported": true,
+                    }));
                 }
                 let bytes = self.net.download_bytes(url).await?;
                 let mut saved = self
                     .recorder
                     .save_avatar_bytes(uid, name, url, &bytes)
                     .map_err(|msg| CoreError::new("recording", msg))?;
-                if saved["isJpeg"] != true {
+                if saved["isSupported"] != true {
                     use base64::{Engine, engine::general_purpose::STANDARD as B64};
                     saved["rawBase64"] = json!(B64.encode(&bytes));
                 }

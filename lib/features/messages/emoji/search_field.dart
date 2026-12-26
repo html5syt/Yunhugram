@@ -1,5 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import '../../../ui/controls/editable_text.dart';
 
 import '../../../l10n/strings.dart';
 import '../../../ui/button.dart';
@@ -88,7 +89,7 @@ class ChatEmojiSearchField extends StatelessWidget {
                     ),
                     Semantics(
                       label: label,
-                      child: EditableText(
+                      child: TgEditableText(
                         controller: controller,
                         focusNode: focus,
                         style: text,

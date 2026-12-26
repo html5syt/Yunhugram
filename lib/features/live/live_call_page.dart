@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import '../../ui/controls/editable_text.dart';
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -474,7 +475,7 @@ class _LiveCallPageState extends State<LiveCallPage> {
                     horizontal: 12,
                     vertical: 10,
                   ),
-                  child: EditableText(
+                  child: TgEditableText(
                     controller: edit,
                     focusNode: focus,
                     autofocus: true,

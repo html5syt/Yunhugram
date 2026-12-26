@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../../../ui/controls/editable_text.dart';
 
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter/widgets.dart';
@@ -312,7 +313,7 @@ class ChatStickerPacksViewState extends State<ChatStickerPacksView> {
                       s('searchStickers'),
                       style: Tg.text(13.5, color: p.secondaryText),
                     ),
-                  EditableText(
+                  TgEditableText(
                     controller: _searchInput,
                     focusNode: _searchFocus,
                     style: Tg.text(13.5, color: p.primaryText),

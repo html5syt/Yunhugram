@@ -1,4 +1,5 @@
 import 'dart:io';
+import '../../ui/controls/editable_text.dart';
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -87,7 +88,7 @@ Future<({bool confirmed, String caption})> showPasteImageDialog(
                             style: Tg.text(14, color: palette.secondaryText),
                           ),
                         ),
-                      EditableText(
+                      TgEditableText(
                         controller: captionCtrl,
                         focusNode: captionFocus,
                         autofocus: true,

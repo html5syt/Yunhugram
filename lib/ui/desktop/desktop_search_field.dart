@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import '../controls/editable_text.dart';
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -150,7 +151,7 @@ class _TgDesktopSearchFieldState extends State<TgDesktopSearchField>
                     container: true,
                     textField: true,
                     label: widget.label,
-                    child: EditableText(
+                    child: TgEditableText(
                       controller: widget.controller,
                       focusNode: widget.focusNode,
                       style: tgDesktopText(_fontSize, colors.ink),

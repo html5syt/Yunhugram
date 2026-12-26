@@ -23,8 +23,8 @@ class MediaViewerGuard {
   static bool _launching = false;
   static DateTime? _lockedAt;
   static DateTime? _lastLaunchAt;
-  static const _cooldown = Duration(milliseconds: 260);
-  static const _maxLaunchHold = Duration(seconds: 4);
+  static const _cooldown = Duration(milliseconds: 450);
+  static const _maxLaunchHold = Duration(seconds: 6);
 
   /// 若当前正处于启动防抖窗口内则返回 false。
   static bool tryAcquire() {
@@ -62,6 +62,7 @@ class DesktopMediaWindowPayload {
     this.gallery = const [],
     this.initialIndex = 0,
     this.isVideo = false,
+    this.readySignalPath = '',
   });
 
   final ChatMedia media;
@@ -71,6 +72,7 @@ class DesktopMediaWindowPayload {
   final List<ChatMediaItem> gallery;
   final int initialIndex;
   final bool isVideo;
+  final String readySignalPath;
 
   static Map<String, dynamic> _encodeMedia(ChatMedia m) => {
     'kind': m.kind.name,
@@ -105,6 +107,7 @@ class DesktopMediaWindowPayload {
     'sentAtMs': sentAtMs,
     'initialIndex': initialIndex,
     'isVideo': isVideo,
+    'readySignalPath': readySignalPath,
     'gallery': [
       for (final item in gallery)
         {
@@ -138,6 +141,7 @@ class DesktopMediaWindowPayload {
       gallery: gallery,
       initialIndex: (map['initialIndex'] as num?)?.toInt() ?? 0,
       isVideo: map['isVideo'] as bool? ?? false,
+      readySignalPath: map['readySignalPath'] as String? ?? '',
     );
   }
 }
@@ -189,15 +193,50 @@ Future<String?> _cacheImageFile(Uri uri) async {
   }
 }
 
+Future<void> _waitForStandaloneViewerReady(
+  String readyPath, {
+  Duration timeout = const Duration(milliseconds: 3200),
+}) async {
+  if (readyPath.isEmpty) return;
+  final readyFile = File(readyPath);
+  final deadline = DateTime.now().add(timeout);
+  while (DateTime.now().isBefore(deadline)) {
+    try {
+      if (readyFile.existsSync()) {
+        try {
+          readyFile.deleteSync();
+        } catch (_) {}
+        return;
+      }
+    } catch (_) {}
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+  }
+  try {
+    if (readyFile.existsSync()) readyFile.deleteSync();
+  } catch (_) {}
+}
+
 Future<bool> _launchStandaloneMediaViewer(
   DesktopMediaWindowPayload payload,
 ) async {
   final root = await getTemporaryDirectory();
+  final stamp = DateTime.now().microsecondsSinceEpoch;
   final file = File(
-    '${root.path}${Platform.pathSeparator}'
-    'yh_media_${DateTime.now().microsecondsSinceEpoch}.json',
+    '${root.path}${Platform.pathSeparator}yh_media_$stamp.json',
   );
-  await file.writeAsString(jsonEncode(payload.toJson()), encoding: utf8);
+  final readyPath =
+      '${root.path}${Platform.pathSeparator}yh_media_$stamp.ready';
+  final withSignal = DesktopMediaWindowPayload(
+    media: payload.media,
+    localeCode: payload.localeCode,
+    sender: payload.sender,
+    sentAtMs: payload.sentAtMs,
+    gallery: payload.gallery,
+    initialIndex: payload.initialIndex,
+    isVideo: payload.isVideo,
+    readySignalPath: readyPath,
+  );
+  await file.writeAsString(jsonEncode(withSignal.toJson()), encoding: utf8);
   final ok =
       await _windowChannel.invokeMethod<bool>('openMediaViewer', file.path) ??
       false;
@@ -205,8 +244,10 @@ Future<bool> _launchStandaloneMediaViewer(
     try {
       if (await file.exists()) await file.delete();
     } catch (_) {}
+    return false;
   }
-  return ok;
+  await _waitForStandaloneViewerReady(readyPath);
+  return true;
 }
 
 bool _isAnimatedWebpOrApng(String path) {
@@ -414,10 +455,28 @@ Future<bool> openDesktopVideoOverlay({
   }
 }
 
-class DesktopMediaViewerApp extends StatelessWidget {
+class DesktopMediaViewerApp extends StatefulWidget {
   const DesktopMediaViewerApp({required this.payload, super.key});
 
   final DesktopMediaWindowPayload payload;
+
+  @override
+  State<DesktopMediaViewerApp> createState() => _DesktopMediaViewerAppState();
+}
+
+class _DesktopMediaViewerAppState extends State<DesktopMediaViewerApp> {
+  @override
+  void initState() {
+    super.initState();
+    final signalPath = widget.payload.readySignalPath;
+    if (signalPath.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        try {
+          File(signalPath).writeAsStringSync('1', flush: true);
+        } catch (_) {}
+      });
+    }
+  }
 
   Future<void> _closeWindow() async {
     try {
@@ -429,6 +488,7 @@ class DesktopMediaViewerApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final payload = widget.payload;
     final locale = Locale(payload.localeCode == 'en' ? 'en' : 'zh');
     final s = Strings(locale);
     final palette = tgAccentPalette(

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import '../../ui/controls/editable_text.dart';
 
 import 'package:flutter/widgets.dart';
 
@@ -173,7 +174,7 @@ class _RtmpConfigSubDialogState extends State<_RtmpConfigSubDialog> {
           ),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-            child: EditableText(
+            child: TgEditableText(
               controller: ctrl,
               focusNode: focus,
               style: Tg.text(14, color: palette.primaryText),

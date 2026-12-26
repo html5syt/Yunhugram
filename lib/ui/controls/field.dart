@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import '../theme/theme.dart';
+import 'editable_text.dart';
 
 /// 弹层内带标签与底线的输入框，保留系统输入和朗读。
 class TgField extends StatefulWidget {
@@ -67,7 +68,7 @@ class _TgFieldState extends State<TgField> {
           Semantics(
             textField: true,
             label: widget.label,
-            child: EditableText(
+            child: TgEditableText(
               controller: widget.controller,
               focusNode: _focus,
               readOnly: !widget.enabled,

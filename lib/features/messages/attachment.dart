@@ -1,4 +1,5 @@
 import 'dart:io';
+import '../../ui/controls/editable_text.dart';
 
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/widgets.dart';
@@ -157,7 +158,7 @@ Future<ChatAttachmentSelection> _pickFile(
                         style: Tg.text(14, color: palette.secondaryText),
                       ),
                     ),
-                  EditableText(
+                  TgEditableText(
                     controller: captionCtrl,
                     focusNode: captionFocus,
                     maxLines: 3,

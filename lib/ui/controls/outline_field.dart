@@ -1,6 +1,7 @@
 import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'editable_text.dart';
 
 import 'outline_field_painter.dart';
 import '../painting/text_layout.dart';
@@ -137,8 +138,8 @@ class _TgOutlineFieldState extends State<TgOutlineField>
               child: Semantics(
                 label: widget.label,
                 child: RepaintBoundary(
-                  child: EditableText(
-                    key: _editor,
+                  child: TgEditableText(
+                    editableTextKey: _editor,
                     controller: widget.controller,
                     focusNode: _focus,
                     keyboardType: widget.keyboardType,

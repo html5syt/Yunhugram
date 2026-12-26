@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import '../../ui/controls/editable_text.dart';
 
 import 'package:flutter/widgets.dart';
 
@@ -211,7 +212,7 @@ class _LiveInviteDialogState extends State<_LiveInviteDialog> {
                                 s('liveRoomTitleHint'),
                                 style: Tg.text(13.5, color: muted),
                               ),
-                            EditableText(
+                            TgEditableText(
                               controller: _title,
                               focusNode: _titleFocus,
                               style: Tg.text(13.5, color: primary),
@@ -238,7 +239,7 @@ class _LiveInviteDialogState extends State<_LiveInviteDialog> {
                                 s('search'),
                                 style: Tg.text(14, color: muted),
                               ),
-                            EditableText(
+                            TgEditableText(
                               controller: _search,
                               focusNode: _searchFocus,
                               style: Tg.text(14, color: primary),

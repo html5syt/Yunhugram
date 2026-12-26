@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import '../controls/editable_text.dart';
 
 import '../bar.dart';
 import '../motion.dart';
@@ -251,7 +252,7 @@ class _TgComposerState extends State<TgComposer>
             canRequestFocus: false,
             skipTraversal: true,
             onKeyEvent: _onKey,
-            child: EditableText(
+            child: TgEditableText(
               controller: widget.controller,
               focusNode: _focus,
               style: style,

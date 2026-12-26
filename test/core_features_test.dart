@@ -1,0 +1,144 @@
+import 'dart:async';
+
+import 'package:flutter/gestures.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:yunhugram/features/messages/attachment_kind.dart';
+import 'package:yunhugram/features/messages/media/desktop_media_window.dart';
+import 'package:yunhugram/features/messages/video/viewer.dart';
+import 'package:yunhugram/l10n/strings.dart';
+import 'package:yunhugram/ui/controls/editable_text.dart';
+import 'package:yunhugram/ui/theme/theme.dart';
+
+Widget _testApp(Widget home) => WidgetsApp(
+  color: const Color(0xFFFFFFFF),
+  builder: (context, child) => TgTheme(
+    palette: tgAccentPalette(Brightness.light, TgAccent.classic, desktop: true),
+    child: child ?? const SizedBox.shrink(),
+  ),
+  onGenerateRoute: (_) => PageRouteBuilder<void>(
+    pageBuilder: (_, _, _) => home,
+  ),
+);
+
+void main() {
+  testWidgets('桌面端点击视频立即居中显示转圈遮罩并屏蔽连点，打开后自动恢复', (tester) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    MediaViewerGuard.release(clearCooldown: true);
+    var launchCount = 0;
+    final completer = Completer<bool>();
+    final s = Strings(const Locale('zh'));
+    final media = (
+      kind: ChatAttachmentKind.video,
+      uri: Uri.parse('https://example.com/demo.mp4'),
+      name: 'demo.mp4',
+      seconds: 12,
+      bytes: 1024,
+      aspect: 16 / 9,
+    );
+
+    await tester.pumpWidget(
+      _testApp(
+        Builder(
+          builder: (context) => Center(
+            child: GestureDetector(
+              key: const ValueKey('open-video-btn'),
+              behavior: HitTestBehavior.opaque,
+              onTap: () => openChatVideo(
+                context,
+                s,
+                media,
+                launchNativeOverride: () {
+                  launchCount++;
+                  return completer.future;
+                },
+              ),
+              child: const SizedBox(width: 120, height: 48),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    // 首次点击后立即显示居中加载转圈，并拦截连续多次点击
+    await tester.tap(find.byKey(const ValueKey('open-video-btn')));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('desktop-video-launch-spinner')), findsOneWidget);
+    expect(launchCount, 1);
+
+    // 在视频查看器打开前再次快速连点不应重复触发
+    await tester.tap(find.byKey(const ValueKey('open-video-btn')), warnIfMissed: false);
+    await tester.tap(find.byKey(const ValueKey('open-video-btn')), warnIfMissed: false);
+    await tester.pump();
+    expect(launchCount, 1);
+
+    // 视频查看器打开完成后，遮罩自动移除恢复交互
+    completer.complete(true);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('desktop-video-launch-spinner')), findsNothing);
+    MediaViewerGuard.release(clearCooldown: true);
+  });
+
+  test('DesktopMediaWindowPayload 序列化保留 readySignalPath', () {
+    final payload = DesktopMediaWindowPayload(
+      media: (
+        kind: ChatAttachmentKind.video,
+        uri: Uri.parse('https://example.com/v.mp4'),
+        name: 'v.mp4',
+        seconds: 5,
+        bytes: 2048,
+        aspect: 1.5,
+      ),
+      localeCode: 'zh',
+      isVideo: true,
+      readySignalPath: '/tmp/yh_media_1.ready',
+    );
+    final decoded = DesktopMediaWindowPayload.fromJson(payload.toJson());
+    expect(decoded, isNotNull);
+    expect(decoded!.isVideo, isTrue);
+    expect(decoded.readySignalPath, '/tmp/yh_media_1.ready');
+  });
+
+  testWidgets('TgEditableText 支持鼠标拖动选择文字', (tester) async {
+    final controller = TextEditingController(text: 'Hello Yunhugram');
+    final focusNode = FocusNode();
+    addTearDown(() {
+      controller.dispose();
+      focusNode.dispose();
+    });
+
+    await tester.pumpWidget(
+      _testApp(
+        Center(
+          child: SizedBox(
+            width: 300,
+            child: TgEditableText(
+              controller: controller,
+              focusNode: focusNode,
+              style: const TextStyle(fontSize: 16, color: Color(0xFF000000)),
+              cursorColor: const Color(0xFF3390EC),
+              backgroundCursorColor: const Color(0xFFCCCCCC),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final box = tester.getRect(find.byType(TgEditableText));
+    final gesture = await tester.startGesture(
+      Offset(box.left + 2, box.center.dy),
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pump();
+    await gesture.moveTo(Offset(box.left + 120, box.center.dy));
+    await tester.pump();
+    await gesture.up();
+    await tester.pump();
+
+    expect(controller.selection.isCollapsed, isFalse);
+    expect(controller.selection.textInside(controller.text).isNotEmpty, isTrue);
+  });
+}

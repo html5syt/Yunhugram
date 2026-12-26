@@ -481,25 +481,56 @@ class LiveCallRecorder {
     }
     try {
       Uint8List? rawBytes;
-      if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
-        // 优先走 Rust 核心 HTTP 客户端下载（自动复用代理与 TLS），确保头像及时保存到 avatars/。
-        final res = await client.request('callRecordFetchAvatar', {
-          'userId': userId,
-          'name': name,
-          'avatarUrl': trimmed,
-        });
-        if (res['ok'] == true && (res['isJpeg'] == true || res['isSupported'] == true)) {
-          _cachedAvatarIds.add(userId);
-          return;
-        }
-        final rawB64 = (res['rawBase64'] as String?) ?? '';
-        if (rawB64.isNotEmpty) {
-          rawBytes = base64Decode(rawB64);
-        }
+      final isHttp =
+          trimmed.startsWith('http://') || trimmed.startsWith('https://');
+      final localFile = !isHttp ? File(trimmed) : null;
+      if (localFile != null && await localFile.exists()) {
+        rawBytes = await localFile.readAsBytes();
       } else {
-        final f = File(trimmed);
-        if (await f.exists()) {
-          rawBytes = await f.readAsBytes();
+        final resolvedUrl = isHttp
+            ? trimmed
+            : 'https://chat-img.jwznb.com/${trimmed.startsWith('/') ? trimmed.substring(1) : trimmed}';
+        // 优先走 Rust 核心 HTTP 客户端下载（自动复用代理、TLS 与云湖图床 Referer），确保头像及时保存到 avatars/。
+        try {
+          final res = await client.request('callRecordFetchAvatar', {
+            'userId': userId,
+            'name': name,
+            'avatarUrl': resolvedUrl,
+          });
+          if (res['ok'] == true &&
+              (res['isJpeg'] == true || res['isSupported'] == true)) {
+            _cachedAvatarIds.add(userId);
+            return;
+          }
+          final rawB64 = (res['rawBase64'] as String?) ?? '';
+          if (rawB64.isNotEmpty) {
+            rawBytes = base64Decode(rawB64);
+          }
+        } catch (_) {}
+
+        // 若核心下载失败（如特殊网络环境），使用带云湖 Referer 的 Dart HttpClient 兜底下载。
+        if (rawBytes == null && _recording) {
+          final http = HttpClient()
+            ..connectionTimeout = const Duration(seconds: 12);
+          try {
+            final req = await http.getUrl(Uri.parse(resolvedUrl));
+            req.headers.set('User-Agent', 'Mozilla/5.0 Yunhugram');
+            if (resolvedUrl.contains('jwznb.com') ||
+                resolvedUrl.contains('jwzhd.com')) {
+              req.headers.set('Referer', 'http://myapp.jwznb.com');
+            }
+            final resp = await req.close();
+            if (resp.statusCode >= 200 && resp.statusCode < 300) {
+              final builder = BytesBuilder(copy: false);
+              await for (final chunk in resp) {
+                builder.add(chunk);
+              }
+              rawBytes = builder.takeBytes();
+            }
+          } catch (_) {
+          } finally {
+            http.close(force: true);
+          }
         }
       }
       if (rawBytes == null || rawBytes.length < 16 || !_recording) return;

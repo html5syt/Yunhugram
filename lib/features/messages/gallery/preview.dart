@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../../../ui/controls/editable_text.dart';
 
 import 'package:flutter/widgets.dart';
 import 'package:photo_manager/photo_manager.dart';
@@ -176,7 +177,7 @@ class _GalleryPreviewState extends State<_GalleryPreview> {
                                 style: Tg.text(14.5, color: const Color(0x99ffffff)),
                               ),
                             ),
-                          EditableText(
+                          TgEditableText(
                             controller: cap,
                             focusNode: _captionFocus,
                             maxLines: 3,

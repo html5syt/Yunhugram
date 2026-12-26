@@ -976,10 +976,11 @@ impl CallRecordingManager {
         let Some(sess) = guard.as_ref() else {
             return false;
         };
-        sess.manifest
-            .participants
-            .iter()
-            .any(|p| p.user_id == user_id && p.avatar_file.ends_with(".jpg"))
+        sess.manifest.participants.iter().any(|p| {
+            p.user_id == user_id
+                && (p.avatar_file.ends_with(".jpg") || p.avatar_file.ends_with(".png"))
+                && sess.session_dir.join(&p.avatar_file).exists()
+        })
     }
 
     pub fn inspect_manifest(&self, manifest_path: &str) -> Result<Value, String> {

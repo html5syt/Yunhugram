@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import '../../ui/controls/editable_text.dart';
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -278,7 +279,7 @@ class _DesktopContactsModalBodyState extends State<_DesktopContactsModalBody> {
                                         ),
                                       ),
                                     ),
-                                  EditableText(
+                                  TgEditableText(
                                     key: const ValueKey(
                                       'desktop_contacts_search',
                                     ),

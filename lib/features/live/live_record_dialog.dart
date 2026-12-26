@@ -1,4 +1,5 @@
 import 'dart:io';
+import '../../ui/controls/editable_text.dart';
 
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/widgets.dart';
@@ -775,7 +776,7 @@ class _RecordTitleDialogState extends State<_RecordTitleDialog> {
                                 )
                               : const SizedBox.shrink(),
                         ),
-                        EditableText(
+                        TgEditableText(
                           key: const ValueKey('live_record_title_input'),
                           controller: _edit,
                           focusNode: _focus,

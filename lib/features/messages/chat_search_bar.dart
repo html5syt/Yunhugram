@@ -1,5 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import '../../ui/controls/editable_text.dart';
 
 import '../../l10n/strings.dart';
 import '../../ui/button.dart';
@@ -195,7 +196,7 @@ class _SearchBarContent extends StatelessWidget {
                           style: style.copyWith(color: muted),
                         ),
                       ),
-                    EditableText(
+                    TgEditableText(
                       controller: controller,
                       focusNode: focusNode,
                       style: style,

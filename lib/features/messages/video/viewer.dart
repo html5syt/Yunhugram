@@ -21,32 +21,82 @@ import '../media/transfer.dart';
 import '../media/viewer_chrome.dart';
 import 'controls.dart';
 
+/// 桌面端点击视频时在主窗口居中显示转圈加载遮罩并屏蔽后续点击，
+/// 待独立视频查看器或内置播放器实际打开后自动移除，防止快速连点拉起多个视频窗口。
+@visibleForTesting
+VoidCallback showDesktopVideoLaunchOverlay(BuildContext context) {
+  final overlay = Overlay.maybeOf(context, rootOverlay: true);
+  if (overlay == null) return () {};
+  late final OverlayEntry entry;
+  var removed = false;
+  entry = OverlayEntry(
+    builder: (_) => Positioned.fill(
+      child: AbsorbPointer(
+        absorbing: true,
+        child: Listener(
+          behavior: HitTestBehavior.opaque,
+          onPointerDown: (_) {},
+          child: Center(
+            child: Container(
+              key: const ValueKey('desktop-video-launch-spinner'),
+              width: 68,
+              height: 68,
+              decoration: BoxDecoration(
+                color: const Color(0xBF000000),
+                borderRadius: BorderRadius.circular(18),
+              ),
+              alignment: Alignment.center,
+              child: const TgProgress(size: 30, color: Color(0xFFFFFFFF)),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+  overlay.insert(entry);
+  return () {
+    if (removed) return;
+    removed = true;
+    try {
+      entry.remove();
+    } catch (_) {}
+  };
+}
+
 /// 与图片查看器共用同一套 Telegram 风格全屏半透明预览（全平台统一硬件加速解码渲染）。
 Future<void> openChatVideo(
   BuildContext context,
   Strings s,
   ChatMedia media, {
   ({String sender, DateTime sentAt})? details,
+  Future<bool> Function()? launchNativeOverride,
 }) async {
   final uri = media.uri;
   if (uri == null) return;
   if (!MediaViewerGuard.tryAcquire()) return;
   var openedNative = false;
+  final desktop = tgIsDesktopLayout(context);
+  final dismissSpinner = desktop
+      ? showDesktopVideoLaunchOverlay(context)
+      : () {};
   try {
-    final desktop = tgIsDesktopLayout(context);
     final reduced = MediaQuery.disableAnimationsOf(context);
     final duration = Duration(milliseconds: reduced ? 0 : 140);
     final navigator = Navigator.of(context, rootNavigator: true);
     final theme = InheritedTheme.capture(from: context, to: navigator.context);
     if (desktop) {
-      openedNative = await openNativeMediaViewer(
-        media: media,
-        strings: s,
-        details: details,
-        isVideo: true,
-      );
+      openedNative = launchNativeOverride != null
+          ? await launchNativeOverride()
+          : await openNativeMediaViewer(
+              media: media,
+              strings: s,
+              details: details,
+              isVideo: true,
+            );
+      dismissSpinner();
       if (openedNative || !context.mounted) return;
     }
+    dismissSpinner();
     await navigator.push<void>(
       PageRouteBuilder(
         opaque: !desktop,
@@ -59,6 +109,7 @@ Future<void> openChatVideo(
       ),
     );
   } finally {
+    dismissSpinner();
     MediaViewerGuard.release(clearCooldown: !openedNative);
   }
 }
