@@ -272,7 +272,6 @@ class _SingleColumnState extends State<_SingleColumn>
       mounted &&
       widget.detail != null &&
       _displayed != null &&
-      !_dragging &&
       _predictivePhase == TgPredictivePhase.idle &&
       !tgIsDesktopLayout(context) &&
       (ModalRoute.of(context)?.isCurrent ?? true);
@@ -280,6 +279,7 @@ class _SingleColumnState extends State<_SingleColumn>
   @override
   bool handleStartBackGesture(PredictiveBackEvent backEvent) {
     if (backEvent.isButtonEvent || !_canPredictiveBack) return false;
+    _dragging = false;
     _predictiveSwipeLeft = backEvent.swipeEdge == SwipeEdge.left;
     _predictiveTouchY = backEvent.touchOffset?.dy;
     _predictiveCommittedDragT = 0.0;
@@ -309,7 +309,7 @@ class _SingleColumnState extends State<_SingleColumn>
     _predictiveCommitStartValue = currentValue;
     _predictiveCommittedDragT = math.max(
       0.25,
-      TgPredictiveBackVisual.dragFactor(rawProgress),
+      TgPredictiveMetrics.dragFactor(rawProgress),
     );
     final reduced = MediaQuery.disableAnimationsOf(context);
     if (reduced) {
@@ -424,6 +424,9 @@ class _SingleColumnState extends State<_SingleColumn>
     final rtl = Directionality.of(context) == TextDirection.rtl;
     final sign = rtl ? -1.0 : 1.0;
     final topInset = MediaQuery.paddingOf(context).top + Tg.barHeight;
+    final gestureInsets = MediaQuery.systemGestureInsetsOf(context);
+    final edgeInset = rtl ? gestureInsets.right : gestureInsets.left;
+    final disableEdgeSwipe = edgeInset > 0;
     return LayoutBuilder(
       builder: (context, constraints) {
         final width = constraints.maxWidth;
@@ -442,37 +445,70 @@ class _SingleColumnState extends State<_SingleColumn>
                 p >= 0.999 &&
                 !_dragging &&
                 !predictive;
-            final t = _dragging
-                ? p
-                : (_progress.status == AnimationStatus.reverse
-                      ? Curves.easeInCubic.transform(p)
-                      : tgPageCurve.transform(p));
-            final backShift = predictive
-                ? 0.0
-                : -sign * (_dragging ? width * 0.25 : 18.0) * t;
-            final scrimAlpha = predictive
-                ? 0.0
-                : _dragging
-                ? (t.clamp(0.0, 0.8) * (120.0 / 255.0))
-                : (t * 0.14);
-            final frontShift = _dragging
-                ? sign * width * (1.0 - p)
-                : sign * 48.0 * (1.0 - t);
-            final frontOpacity = _dragging ? 1.0 : t.clamp(0.0, 1.0);
-            final shadowAlpha = _dragging
-                ? ((width * (1.0 - p)) / 20.0).clamp(0.0, 1.0)
-                : 0.0;
 
-            final detailContent = IgnorePointer(
-              ignoring: widget.detail == null || predictive,
-              child: ExcludeSemantics(
-                excluding: widget.detail == null,
-                child: ExcludeFocus(
-                  excluding: widget.detail == null,
-                  child: RepaintBoundary(child: _displayed ?? const SizedBox()),
-                ),
-              ),
-            );
+            final double backShift;
+            final double scrimAlpha;
+            final double frontShift;
+            final double frontScale;
+            final Alignment frontAlignment;
+            final double frontOpacity;
+            final double frontRadius;
+            final double frontShadowStrength;
+            final double edgeShadowAlpha;
+
+            if (predictive) {
+              final rawProgress = (1.0 - p).clamp(0.0, 1.0);
+              final commitProgress =
+                  _predictivePhase == TgPredictivePhase.committing
+                  ? (1.0 - (p / _predictiveCommitStartValue)).clamp(0.0, 1.0)
+                  : 0.0;
+              final m = TgPredictiveMetrics.compute(
+                width: width,
+                height: height,
+                committing: _predictivePhase == TgPredictivePhase.committing,
+                rawProgress: rawProgress,
+                commitProgress: commitProgress,
+                committedDragT: _predictiveCommittedDragT,
+                swipeLeft: _predictiveSwipeLeft,
+                touchY: _predictiveTouchY,
+              );
+              backShift = 0.0;
+              scrimAlpha = m.scrimAlpha;
+              frontShift = m.slideX;
+              frontScale = m.scale;
+              frontAlignment = m.alignment;
+              frontOpacity = 1.0;
+              frontRadius = m.radius;
+              frontShadowStrength = m.shadowStrength;
+              edgeShadowAlpha = 0.0;
+            } else {
+              final t = _dragging
+                  ? p
+                  : (_progress.status == AnimationStatus.reverse
+                        ? Curves.easeInCubic.transform(p)
+                        : tgPageCurve.transform(p));
+              backShift = -sign * (_dragging ? width * 0.25 : 18.0) * t;
+              scrimAlpha = _dragging
+                  ? (t.clamp(0.0, 0.8) * (120.0 / 255.0))
+                  : (t * 0.14);
+              frontShift = _dragging
+                  ? sign * width * (1.0 - p)
+                  : sign * 48.0 * (1.0 - t);
+              frontScale = 1.0;
+              frontAlignment = Alignment.center;
+              frontOpacity = _dragging ? 1.0 : t.clamp(0.0, 1.0);
+              frontRadius = 0.0;
+              frontShadowStrength = 0.0;
+              edgeShadowAlpha = _dragging
+                  ? ((width * (1.0 - p)) / 20.0).clamp(0.0, 1.0)
+                  : 0.0;
+            }
+
+            final borderRadius = frontRadius > 0.01
+                ? BorderRadius.circular(frontRadius)
+                : BorderRadius.zero;
+            final showEdgeDetector =
+                widget.detail != null && !predictive && !disableEdgeSwipe;
 
             return Stack(
               fit: StackFit.expand,
@@ -493,91 +529,113 @@ class _SingleColumnState extends State<_SingleColumn>
                     ),
                   ),
                 ),
-                if (scrimAlpha > 0.002)
-                  IgnorePointer(
-                    child: ColoredBox(
-                      color: Color.fromRGBO(0, 0, 0, scrimAlpha),
-                    ),
+                IgnorePointer(
+                  child: ColoredBox(
+                    color: scrimAlpha > 0.002
+                        ? Color.fromRGBO(0, 0, 0, scrimAlpha)
+                        : const Color(0x00000000),
                   ),
-                if (active && predictive)
-                  TgPredictiveBackVisual(
-                    width: width,
-                    height: height,
-                    committing: _predictivePhase == TgPredictivePhase.committing,
-                    rawProgress: (1.0 - p).clamp(0.0, 1.0),
-                    commitProgress:
-                        _predictivePhase == TgPredictivePhase.committing
-                        ? (1.0 - (p / _predictiveCommitStartValue)).clamp(
-                            0.0,
-                            1.0,
-                          )
-                        : 0.0,
-                    committedDragT: _predictiveCommittedDragT,
-                    swipeLeft: _predictiveSwipeLeft,
-                    touchY: _predictiveTouchY,
-                    child: detailContent,
-                  )
-                else if (active)
-                  ClipRect(
-                    child: Transform.translate(
-                      offset: Offset(frontShift, 0),
+                ),
+                if (active)
+                  Transform.translate(
+                    offset: Offset(frontShift, 0),
+                    child: Transform.scale(
+                      scale: frontScale,
+                      alignment: frontAlignment,
                       child: Opacity(
                         opacity: frontOpacity,
-                        child: Stack(
-                          clipBehavior: Clip.none,
-                          fit: StackFit.expand,
-                          children: [
-                            detailContent,
-                            PositionedDirectional(
-                              start: -20,
-                              top: 0,
-                              bottom: 0,
-                              width: 20,
-                              child: IgnorePointer(
-                                child: shadowAlpha <= 0.005
-                                    ? const SizedBox.shrink()
-                                    : DecoratedBox(
-                                        decoration: BoxDecoration(
-                                          gradient: LinearGradient(
-                                            begin: rtl
-                                                ? Alignment.centerLeft
-                                                : Alignment.centerRight,
-                                            end: rtl
-                                                ? Alignment.centerRight
-                                                : Alignment.centerLeft,
-                                            colors: [
-                                              Color.fromRGBO(
-                                                0,
-                                                0,
-                                                0,
-                                                0.20 * shadowAlpha,
-                                              ),
-                                              const Color(0x00000000),
-                                            ],
-                                          ),
-                                        ),
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            borderRadius: borderRadius,
+                            boxShadow: frontShadowStrength > 0.01
+                                ? [
+                                    BoxShadow(
+                                      color: Color.fromRGBO(
+                                        0,
+                                        0,
+                                        0,
+                                        0.24 * frontShadowStrength,
                                       ),
-                              ),
-                            ),
-                            if (widget.detail != null)
-                              PositionedDirectional(
-                                start: 0,
-                                top: topInset,
-                                bottom: 0,
-                                width: 24,
-                                child: GestureDetector(
-                                  behavior: HitTestBehavior.translucent,
-                                  dragStartBehavior: DragStartBehavior.down,
-                                  onHorizontalDragStart: _onDragStart,
-                                  onHorizontalDragUpdate: (d) =>
-                                      _onDragUpdate(d, width, rtl),
-                                  onHorizontalDragEnd: (d) =>
-                                      _onDragEnd(d, width, rtl),
-                                  onHorizontalDragCancel: _onDragCancel,
-                                  child: const SizedBox.expand(),
+                                      blurRadius: 24 * frontShadowStrength,
+                                    ),
+                                  ]
+                                : null,
+                          ),
+                          child: ClipRRect(
+                            clipBehavior: frontRadius > 0.01
+                                ? Clip.antiAlias
+                                : Clip.none,
+                            borderRadius: borderRadius,
+                            child: Stack(
+                              clipBehavior: Clip.none,
+                              fit: StackFit.expand,
+                              children: [
+                                IgnorePointer(
+                                  ignoring: widget.detail == null || predictive,
+                                  child: ExcludeSemantics(
+                                    excluding: widget.detail == null,
+                                    child: ExcludeFocus(
+                                      excluding: widget.detail == null,
+                                      child: RepaintBoundary(
+                                        child: _displayed!,
+                                      ),
+                                    ),
+                                  ),
                                 ),
-                              ),
-                          ],
+                                PositionedDirectional(
+                                  start: -20,
+                                  top: 0,
+                                  bottom: 0,
+                                  width: 20,
+                                  child: IgnorePointer(
+                                    child: edgeShadowAlpha <= 0.005
+                                        ? const SizedBox.shrink()
+                                        : DecoratedBox(
+                                            decoration: BoxDecoration(
+                                              gradient: LinearGradient(
+                                                begin: rtl
+                                                    ? Alignment.centerLeft
+                                                    : Alignment.centerRight,
+                                                end: rtl
+                                                    ? Alignment.centerRight
+                                                    : Alignment.centerLeft,
+                                                colors: [
+                                                  Color.fromRGBO(
+                                                    0,
+                                                    0,
+                                                    0,
+                                                    0.20 * edgeShadowAlpha,
+                                                  ),
+                                                  const Color(0x00000000),
+                                                ],
+                                              ),
+                                            ),
+                                          ),
+                                  ),
+                                ),
+                                PositionedDirectional(
+                                  start: 0,
+                                  top: topInset,
+                                  bottom: 0,
+                                  width: showEdgeDetector ? 24 : 0,
+                                  child: IgnorePointer(
+                                    ignoring: !showEdgeDetector,
+                                    child: GestureDetector(
+                                      behavior: HitTestBehavior.translucent,
+                                      dragStartBehavior: DragStartBehavior.down,
+                                      onHorizontalDragStart: _onDragStart,
+                                      onHorizontalDragUpdate: (d) =>
+                                          _onDragUpdate(d, width, rtl),
+                                      onHorizontalDragEnd: (d) =>
+                                          _onDragEnd(d, width, rtl),
+                                      onHorizontalDragCancel: _onDragCancel,
+                                      child: const SizedBox.expand(),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                         ),
                       ),
                     ),

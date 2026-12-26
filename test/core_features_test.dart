@@ -13,6 +13,31 @@ import 'package:yunhugram/ui/controls/editable_text.dart';
 import 'package:yunhugram/ui/page_route.dart';
 import 'package:yunhugram/ui/theme/theme.dart';
 
+class _InitCountProbe extends StatefulWidget {
+  const _InitCountProbe({
+    required this.label,
+    required this.onInit,
+    super.key,
+  });
+
+  final String label;
+  final VoidCallback onInit;
+
+  @override
+  State<_InitCountProbe> createState() => _InitCountProbeState();
+}
+
+class _InitCountProbeState extends State<_InitCountProbe> {
+  @override
+  void initState() {
+    super.initState();
+    widget.onInit();
+  }
+
+  @override
+  Widget build(BuildContext context) => Text(widget.label);
+}
+
 Widget _testApp(Widget home) => WidgetsApp(
   color: const Color(0xFFFFFFFF),
   builder: (context, child) => TgTheme(
@@ -183,11 +208,21 @@ void main() {
       ),
     );
 
-    unawaited(pushTgPage<void>(rootCtx, (_) => const Text('detail-page')));
+    var detailInitCount = 0;
+    unawaited(
+      pushTgPage<void>(
+        rootCtx,
+        (_) => _InitCountProbe(
+          label: 'detail-page',
+          onInit: () => detailInitCount++,
+        ),
+      ),
+    );
     await tester.pumpAndSettle();
     expect(find.text('detail-page'), findsOneWidget);
+    expect(detailInitCount, 1);
 
-    // 模拟预见性返回起手 -> 拖拽 -> 取消回弹
+    // 模拟预见性返回起手 -> 拖拽 -> 取消回弹（页面状态不得重建）
     final messenger = tester.binding.defaultBinaryMessenger;
     const codec = StandardMethodCodec();
     await messenger.handlePlatformMessage(
@@ -214,6 +249,7 @@ void main() {
       (_) {},
     );
     await tester.pump();
+    expect(detailInitCount, 1);
     await messenger.handlePlatformMessage(
       'flutter/backgesture',
       codec.encodeMethodCall(const MethodCall('cancelBackGesture')),
@@ -221,6 +257,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('detail-page'), findsOneWidget);
+    expect(detailInitCount, 1);
 
     // 模拟预见性返回起手 -> 拖拽 -> 提交返回
     await messenger.handlePlatformMessage(
@@ -247,6 +284,7 @@ void main() {
       (_) {},
     );
     await tester.pump();
+    expect(detailInitCount, 1);
     await messenger.handlePlatformMessage(
       'flutter/backgesture',
       codec.encodeMethodCall(const MethodCall('commitBackGesture')),
@@ -255,14 +293,16 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('detail-page'), findsNothing);
     expect(find.text('root-page'), findsOneWidget);
+    expect(detailInitCount, 1);
   });
 
-  testWidgets('移动端单栏会话页支持 Android 预见性返回手势（取消、提交与子页优先）', (tester) async {
+  testWidgets('移动端单栏会话页支持 Android 预见性返回手势（取消、提交、子页优先且不重载会话）', (tester) async {
     tester.view.physicalSize = const Size(400, 800);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
     var selected = true;
+    var chatInitCount = 0;
     late StateSetter rebuild;
     late BuildContext detailCtx;
 
@@ -280,7 +320,11 @@ void main() {
               details: (_) => Builder(
                 builder: (dCtx) {
                   detailCtx = dCtx;
-                  return const Text('chat-detail');
+                  return _InitCountProbe(
+                    key: const ValueKey('chat_probe'),
+                    label: 'chat-detail',
+                    onInit: () => chatInitCount++,
+                  );
                 },
               ),
             );
@@ -290,6 +334,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('chat-detail'), findsOneWidget);
+    expect(chatInitCount, 1);
 
     final messenger = tester.binding.defaultBinaryMessenger;
     const codec = StandardMethodCodec();
@@ -321,8 +366,9 @@ void main() {
     expect(find.text('chat-info'), findsNothing);
     expect(find.text('chat-detail'), findsOneWidget);
     expect(selected, isTrue);
+    expect(chatInitCount, 1);
 
-    // 2. 会话页起手 -> 拖拽 -> 取消，保留在聊天页
+    // 2. 会话页起手 -> 拖拽 -> 取消，保留在聊天页且绝不重载聊天界面
     await sendGesture('startBackGesture', <String, Object?>{
       'touchOffset': <double>[12.0, 400.0],
       'progress': 0.0,
@@ -335,13 +381,18 @@ void main() {
       'swipeEdge': 0,
     });
     await tester.pump();
-    expect(find.byType(TgPredictiveBackVisual), findsOneWidget);
+    expect(chatInitCount, 1);
+    final scaledTransform = tester.widgetList<Transform>(find.byType(Transform)).any(
+      (t) => t.transform.storage[0] < 0.95,
+    );
+    expect(scaledTransform, isTrue);
     await sendGesture('cancelBackGesture');
     await tester.pumpAndSettle();
     expect(find.text('chat-detail'), findsOneWidget);
     expect(selected, isTrue);
+    expect(chatInitCount, 1);
 
-    // 3. 会话页起手 -> 拖拽 -> 提交，返回会话列表
+    // 3. 会话页起手 -> 拖拽 -> 提交，返回会话列表且过程中不重载
     await sendGesture('startBackGesture', <String, Object?>{
       'touchOffset': <double>[12.0, 400.0],
       'progress': 0.0,
@@ -354,11 +405,13 @@ void main() {
       'swipeEdge': 0,
     });
     await tester.pump();
+    expect(chatInitCount, 1);
     await sendGesture('commitBackGesture');
     await tester.pumpAndSettle();
     expect(selected, isFalse);
     expect(find.text('chat-detail'), findsNothing);
     expect(find.text('chat-list'), findsOneWidget);
+    expect(chatInitCount, 1);
 
     // 防止 rebuild 未使用告警
     rebuild(() {});

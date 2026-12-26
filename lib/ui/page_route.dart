@@ -342,6 +342,9 @@ class _TgEdgeSwipeBackState<T> extends State<_TgEdgeSwipeBack<T>> {
   Widget build(BuildContext context) {
     final rtl = Directionality.of(context) == TextDirection.rtl;
     final topInset = MediaQuery.paddingOf(context).top + Tg.barHeight;
+    final gestureInsets = MediaQuery.systemGestureInsetsOf(context);
+    final edgeInset = rtl ? gestureInsets.right : gestureInsets.left;
+    final disableEdgeSwipe = edgeInset > 0;
     return LayoutBuilder(
       builder: (context, constraints) {
         final width = constraints.maxWidth;
@@ -353,15 +356,18 @@ class _TgEdgeSwipeBackState<T> extends State<_TgEdgeSwipeBack<T>> {
               start: 0,
               top: topInset,
               bottom: 0,
-              width: 24,
-              child: GestureDetector(
-                behavior: HitTestBehavior.translucent,
-                dragStartBehavior: DragStartBehavior.down,
-                onHorizontalDragStart: _start,
-                onHorizontalDragUpdate: (d) => _update(d, width, rtl),
-                onHorizontalDragEnd: (d) => _end(d, width, rtl),
-                onHorizontalDragCancel: _cancel,
-                child: const SizedBox.expand(),
+              width: disableEdgeSwipe ? 0 : 24,
+              child: IgnorePointer(
+                ignoring: disableEdgeSwipe,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.translucent,
+                  dragStartBehavior: DragStartBehavior.down,
+                  onHorizontalDragStart: _start,
+                  onHorizontalDragUpdate: (d) => _update(d, width, rtl),
+                  onHorizontalDragEnd: (d) => _end(d, width, rtl),
+                  onHorizontalDragCancel: _cancel,
+                  child: const SizedBox.expand(),
+                ),
               ),
             ),
           ],
@@ -375,23 +381,24 @@ enum TgPredictivePhase { idle, dragging, committing, cancelling }
 
 final ValueNotifier<bool> _predictiveBackActive = ValueNotifier<bool>(false);
 
-/// 复刻 Telegram Android `LaunchActivity` + `ActionBarLayout` 的预见性返回视觉变换：
-/// - 跟手阶段：以对侧 82 dp 处为缩放枢轴，前景页从 `1.00 -> 0.90` 缩放并渐显屏幕圆角，底页带最大 `120/255 * 0.8` 压暗；
-/// - 提交返回：380ms `EASE_OUT_QUINT` 将缩放后的圆角卡片沿滑动方向滑出屏幕，缩放由 `0.90 -> 0.85`，底页压暗归零；
-/// - 取消返回：320ms `EASE_OUT_QUINT` 平滑回弹至 `1.00` 并恢复直角。
-class TgPredictiveBackVisual extends StatelessWidget {
-  const TgPredictiveBackVisual({
-    required this.width,
-    required this.height,
-    required this.committing,
-    required this.rawProgress,
-    required this.commitProgress,
-    required this.committedDragT,
-    required this.swipeLeft,
-    required this.touchY,
-    required this.child,
-    super.key,
+/// Telegram Android `LaunchActivity` + `ActionBarLayout` 预见性返回视觉参数。
+/// 纯数值计算，供固定深度的共享包装树直接消费，避免手势起止时子树拓扑变化导致页面重载。
+class TgPredictiveMetrics {
+  const TgPredictiveMetrics({
+    required this.scale,
+    required this.slideX,
+    required this.scrimAlpha,
+    required this.radius,
+    required this.shadowStrength,
+    required this.alignment,
   });
+
+  final double scale;
+  final double slideX;
+  final double scrimAlpha;
+  final double radius;
+  final double shadowStrength;
+  final Alignment alignment;
 
   static const _lazyStart = 0.015;
   static const _maxDragDx = 56.0;
@@ -406,18 +413,16 @@ class TgPredictiveBackVisual extends StatelessWidget {
     return TgMotion.standardDecelerate.transform(fixed);
   }
 
-  final double width;
-  final double height;
-  final bool committing;
-  final double rawProgress;
-  final double commitProgress;
-  final double committedDragT;
-  final bool swipeLeft;
-  final double? touchY;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
+  static TgPredictiveMetrics compute({
+    required double width,
+    required double height,
+    required bool committing,
+    required double rawProgress,
+    required double commitProgress,
+    required double committedDragT,
+    required bool swipeLeft,
+    required double? touchY,
+  }) {
     final double t56;
     final double scale;
     final double slideX;
@@ -434,13 +439,9 @@ class TgPredictiveBackVisual extends StatelessWidget {
       scrimAlpha = (120.0 / 255.0) * 0.8 * (1.0 - commitT);
     } else {
       t56 = dragFactor(rawProgress);
-      final dx = _maxDragDx * t56;
       scale = lerpDouble(1.0, 0.90, t56)!;
       slideX = 0.0;
-      final widthOffset = (width - dx).clamp(0.0, width);
-      scrimAlpha = width > 0
-          ? (120.0 / 255.0) * (widthOffset / width).clamp(0.0, 0.8)
-          : 0.0;
+      scrimAlpha = (120.0 / 255.0) * 0.8 * t56;
     }
 
     final radius = _cornerRadius * t56;
@@ -451,44 +452,19 @@ class TgPredictiveBackVisual extends StatelessWidget {
     final alignX = width > 0 ? (pivotX / width) * 2.0 - 1.0 : 0.0;
     final alignY = height > 0 ? (pivotY / height) * 2.0 - 1.0 : 0.0;
 
-    return Stack(
-      fit: StackFit.expand,
-      clipBehavior: Clip.none,
-      children: [
-        if (scrimAlpha > 0.002)
-          IgnorePointer(
-            child: ColoredBox(color: Color.fromRGBO(0, 0, 0, scrimAlpha)),
-          ),
-        Transform.translate(
-          offset: Offset(slideX, 0),
-          child: Transform.scale(
-            scale: scale,
-            alignment: Alignment(alignX, alignY),
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(radius),
-                boxShadow: t56 > 0.01
-                    ? [
-                        BoxShadow(
-                          color: Color.fromRGBO(0, 0, 0, 0.24 * t56),
-                          blurRadius: 24 * t56,
-                        ),
-                      ]
-                    : null,
-              ),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(radius),
-                child: child,
-              ),
-            ),
-          ),
-        ),
-      ],
+    return TgPredictiveMetrics(
+      scale: scale,
+      slideX: slideX,
+      scrimAlpha: scrimAlpha,
+      radius: radius,
+      shadowStrength: t56,
+      alignment: Alignment(alignX, alignY),
     );
   }
 }
 
 /// Android 14+ 预见性返回手势宿主，用于独立推入的 `_TgPageRoute` 页面。
+/// 始终保持固定深度的渲染树，手势起手/拖拽/取消/提交全程仅变更变换参数，绝不重建子页面状态。
 class _TgPredictiveBackScope<T> extends StatefulWidget {
   const _TgPredictiveBackScope({
     required this.route,
@@ -603,7 +579,7 @@ class _TgPredictiveBackScopeState<T> extends State<_TgPredictiveBackScope<T>>
     _commitStartValue = currentValue;
     _committedDragT = math.max(
       0.25,
-      TgPredictiveBackVisual.dragFactor(rawProgress),
+      TgPredictiveMetrics.dragFactor(rawProgress),
     );
     widget.route._setPredictiveCommitting(true);
     setState(() => _phase = TgPredictivePhase.committing);
@@ -626,15 +602,16 @@ class _TgPredictiveBackScopeState<T> extends State<_TgPredictiveBackScope<T>>
 
   @override
   Widget build(BuildContext context) {
-    if (_phase == TgPredictivePhase.idle) {
-      return TgPageMotion(
-        animation: widget.animation,
-        secondaryAnimation: widget.secondaryAnimation,
-        interactiveListenable:
-            widget.route.navigator?.userGestureInProgressNotifier,
-        child: widget.child,
-      );
-    }
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    final sign = rtl ? -1.0 : 1.0;
+    final interactiveListenable =
+        widget.route.navigator?.userGestureInProgressNotifier;
+    final listenable = Listenable.merge([
+      widget.animation,
+      widget.secondaryAnimation,
+      ?interactiveListenable,
+      _predictiveBackActive,
+    ]);
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -646,24 +623,177 @@ class _TgPredictiveBackScopeState<T> extends State<_TgPredictiveBackScope<T>>
             ? constraints.maxHeight
             : MediaQuery.sizeOf(context).height;
         return AnimatedBuilder(
-          animation: widget.animation,
+          animation: listenable,
           child: widget.child,
           builder: (context, child) {
-            final animValue = widget.animation.value.clamp(0.0, 1.0);
-            final rawProgress = (1.0 - animValue).clamp(0.0, 1.0);
-            final commitProgress = _phase == TgPredictivePhase.committing
-                ? (1.0 - (animValue / _commitStartValue)).clamp(0.0, 1.0)
-                : 0.0;
-            return TgPredictiveBackVisual(
-              width: width,
-              height: height,
-              committing: _phase == TgPredictivePhase.committing,
-              rawProgress: rawProgress,
-              commitProgress: commitProgress,
-              committedDragT: _committedDragT,
-              swipeLeft: _swipeLeft,
-              touchY: _touchY,
-              child: child!,
+            final predictive = _phase != TgPredictivePhase.idle;
+            final double shiftX;
+            final double scale;
+            final Alignment alignment;
+            final double opacity;
+            final double radius;
+            final double shadowStrength;
+            final double backScrimAlpha;
+            final double frontScrimAlpha;
+            final double edgeShadowAlpha;
+
+            if (predictive) {
+              final animValue = widget.animation.value.clamp(0.0, 1.0);
+              final rawProgress = (1.0 - animValue).clamp(0.0, 1.0);
+              final commitProgress = _phase == TgPredictivePhase.committing
+                  ? (1.0 - (animValue / _commitStartValue)).clamp(0.0, 1.0)
+                  : 0.0;
+              final m = TgPredictiveMetrics.compute(
+                width: width,
+                height: height,
+                committing: _phase == TgPredictivePhase.committing,
+                rawProgress: rawProgress,
+                commitProgress: commitProgress,
+                committedDragT: _committedDragT,
+                swipeLeft: _swipeLeft,
+                touchY: _touchY,
+              );
+              shiftX = m.slideX;
+              scale = m.scale;
+              alignment = m.alignment;
+              opacity = 1.0;
+              radius = m.radius;
+              shadowStrength = m.shadowStrength;
+              backScrimAlpha = m.scrimAlpha;
+              frontScrimAlpha = 0.0;
+              edgeShadowAlpha = 0.0;
+            } else {
+              final p = widget.animation.value;
+              final sec = widget.secondaryAnimation.value;
+              final predictiveBelow = _predictiveBackActive.value;
+              final isInteractive = interactiveListenable?.value == true;
+
+              final double enterShift;
+              if (isInteractive) {
+                enterShift = sign * width * (1.0 - p);
+                opacity = 1.0;
+                edgeShadowAlpha = ((width * (1.0 - p)) / 20.0).clamp(0.0, 1.0);
+              } else {
+                final t = widget.animation.status == AnimationStatus.reverse
+                    ? Curves.easeInCubic.transform(p)
+                    : tgPageCurve.transform(p);
+                enterShift = sign * 48.0 * (1.0 - t);
+                opacity = t.clamp(0.0, 1.0);
+                edgeShadowAlpha = 0.0;
+              }
+
+              final secT = isInteractive ? sec : tgPageCurve.transform(sec);
+              final outShift = predictiveBelow
+                  ? 0.0
+                  : -sign * (isInteractive ? width * 0.25 : 16.0) * secT;
+              shiftX = enterShift + outShift;
+              scale = 1.0;
+              alignment = Alignment.center;
+              radius = 0.0;
+              shadowStrength = 0.0;
+              backScrimAlpha = 0.0;
+              frontScrimAlpha = predictiveBelow
+                  ? 0.0
+                  : isInteractive
+                  ? (secT.clamp(0.0, 0.8) * (120.0 / 255.0))
+                  : (secT * 0.12);
+            }
+
+            final borderRadius = radius > 0.01
+                ? BorderRadius.circular(radius)
+                : BorderRadius.zero;
+
+            return Stack(
+              fit: StackFit.expand,
+              clipBehavior: Clip.none,
+              children: [
+                IgnorePointer(
+                  child: ColoredBox(
+                    color: backScrimAlpha > 0.002
+                        ? Color.fromRGBO(0, 0, 0, backScrimAlpha)
+                        : const Color(0x00000000),
+                  ),
+                ),
+                Opacity(
+                  opacity: opacity,
+                  child: Transform.translate(
+                    offset: Offset(shiftX, 0),
+                    child: Transform.scale(
+                      scale: scale,
+                      alignment: alignment,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          borderRadius: borderRadius,
+                          boxShadow: shadowStrength > 0.01
+                              ? [
+                                  BoxShadow(
+                                    color: Color.fromRGBO(
+                                      0,
+                                      0,
+                                      0,
+                                      0.24 * shadowStrength,
+                                    ),
+                                    blurRadius: 24 * shadowStrength,
+                                  ),
+                                ]
+                              : null,
+                        ),
+                        child: ClipRRect(
+                          clipBehavior: radius > 0.01
+                              ? Clip.antiAlias
+                              : Clip.none,
+                          borderRadius: borderRadius,
+                          child: Stack(
+                            clipBehavior: Clip.none,
+                            fit: StackFit.expand,
+                            children: [
+                              child!,
+                              IgnorePointer(
+                                child: ColoredBox(
+                                  color: frontScrimAlpha > 0.002
+                                      ? Color.fromRGBO(0, 0, 0, frontScrimAlpha)
+                                      : const Color(0x00000000),
+                                ),
+                              ),
+                              PositionedDirectional(
+                                start: -20,
+                                top: 0,
+                                bottom: 0,
+                                width: 20,
+                                child: IgnorePointer(
+                                  child: edgeShadowAlpha <= 0.005
+                                      ? const SizedBox.shrink()
+                                      : DecoratedBox(
+                                          decoration: BoxDecoration(
+                                            gradient: LinearGradient(
+                                              begin: rtl
+                                                  ? Alignment.centerLeft
+                                                  : Alignment.centerRight,
+                                              end: rtl
+                                                  ? Alignment.centerRight
+                                                  : Alignment.centerLeft,
+                                              colors: [
+                                                Color.fromRGBO(
+                                                  0,
+                                                  0,
+                                                  0,
+                                                  0.20 * edgeShadowAlpha,
+                                                ),
+                                                const Color(0x00000000),
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             );
           },
         );
