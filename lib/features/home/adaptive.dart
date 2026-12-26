@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 import 'package:flutter/gestures.dart' show DragStartBehavior;
+import 'package:flutter/services.dart' show PredictiveBackEvent, SwipeEdge;
 import 'package:flutter/widgets.dart';
+import '../../ui/motion.dart';
 import '../../ui/page_route.dart';
 import '../../ui/platform.dart';
 import 'desktop_sidebar.dart';
@@ -199,7 +201,7 @@ class _SingleColumn extends StatefulWidget {
 }
 
 class _SingleColumnState extends State<_SingleColumn>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   late final AnimationController _progress = AnimationController(
     vsync: this,
     value: widget.detail == null ? 0.0 : 1.0,
@@ -211,10 +213,17 @@ class _SingleColumnState extends State<_SingleColumn>
   bool _dragging = false;
   double _lastGlobalX = 0;
 
+  TgPredictivePhase _predictivePhase = TgPredictivePhase.idle;
+  bool _predictiveSwipeLeft = true;
+  double? _predictiveTouchY;
+  double _predictiveCommittedDragT = 0.0;
+  double _predictiveCommitStartValue = 1.0;
+
   @override
   void initState() {
     super.initState();
     _displayed = widget.detail;
+    WidgetsBinding.instance.addObserver(this);
   }
 
   @override
@@ -223,7 +232,7 @@ class _SingleColumnState extends State<_SingleColumn>
     final reduced = MediaQuery.disableAnimationsOf(context);
     if (widget.detail != null) {
       _displayed = widget.detail;
-      if (!_dragging) {
+      if (!_dragging && _predictivePhase == TgPredictivePhase.idle) {
         if (reduced) {
           _progress.value = 1.0;
         } else if (oldWidget.detail == null) {
@@ -234,6 +243,7 @@ class _SingleColumnState extends State<_SingleColumn>
       }
     } else if (oldWidget.detail != null) {
       _dragging = false;
+      _predictivePhase = TgPredictivePhase.idle;
       if (reduced || _progress.value <= 0.001) {
         _progress.value = 0.0;
         _displayed = null;
@@ -253,12 +263,112 @@ class _SingleColumnState extends State<_SingleColumn>
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _progress.dispose();
     super.dispose();
   }
 
+  bool get _canPredictiveBack =>
+      mounted &&
+      widget.detail != null &&
+      _displayed != null &&
+      !_dragging &&
+      _predictivePhase == TgPredictivePhase.idle &&
+      !tgIsDesktopLayout(context) &&
+      (ModalRoute.of(context)?.isCurrent ?? true);
+
+  @override
+  bool handleStartBackGesture(PredictiveBackEvent backEvent) {
+    if (backEvent.isButtonEvent || !_canPredictiveBack) return false;
+    _predictiveSwipeLeft = backEvent.swipeEdge == SwipeEdge.left;
+    _predictiveTouchY = backEvent.touchOffset?.dy;
+    _predictiveCommittedDragT = 0.0;
+    _predictiveCommitStartValue = 1.0;
+    _progress.stop();
+    _progress.value = (1.0 - backEvent.progress).clamp(0.0, 1.0);
+    setState(() => _predictivePhase = TgPredictivePhase.dragging);
+    return true;
+  }
+
+  @override
+  void handleUpdateBackGestureProgress(PredictiveBackEvent backEvent) {
+    if (_predictivePhase != TgPredictivePhase.dragging || !mounted) return;
+    _predictiveSwipeLeft = backEvent.swipeEdge == SwipeEdge.left;
+    if (backEvent.touchOffset != null) {
+      _predictiveTouchY = backEvent.touchOffset!.dy;
+    }
+    _progress.value = (1.0 - backEvent.progress).clamp(0.0, 1.0);
+    setState(() {});
+  }
+
+  @override
+  void handleCommitBackGesture() {
+    if (_predictivePhase != TgPredictivePhase.dragging || !mounted) return;
+    final currentValue = _progress.value.clamp(0.001, 1.0);
+    final rawProgress = (1.0 - currentValue).clamp(0.0, 1.0);
+    _predictiveCommitStartValue = currentValue;
+    _predictiveCommittedDragT = math.max(
+      0.25,
+      TgPredictiveBackVisual.dragFactor(rawProgress),
+    );
+    final reduced = MediaQuery.disableAnimationsOf(context);
+    if (reduced) {
+      _progress.value = 0.0;
+      setState(() => _predictivePhase = TgPredictivePhase.idle);
+      if (widget.detail != null) widget.onBack();
+      return;
+    }
+    setState(() => _predictivePhase = TgPredictivePhase.committing);
+    _progress
+        .animateTo(
+          0.0,
+          duration: TgMotion.predictiveBackCommit,
+          curve: Curves.linear,
+        )
+        .whenComplete(() {
+          if (!mounted || _predictivePhase != TgPredictivePhase.committing) {
+            return;
+          }
+          setState(() => _predictivePhase = TgPredictivePhase.idle);
+          if (widget.detail != null) {
+            widget.onBack();
+            // 若详情页内部消费了返回事件（如关闭表情面板）而未退出聊天，则恢复详情页展示。
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted && widget.detail != null && _progress.value < 0.999) {
+                _progress.value = 1.0;
+              }
+            });
+          }
+        });
+  }
+
+  @override
+  void handleCancelBackGesture() {
+    if (_predictivePhase != TgPredictivePhase.dragging || !mounted) return;
+    final reduced = MediaQuery.disableAnimationsOf(context);
+    if (reduced || _progress.value >= 0.999) {
+      _progress.value = 1.0;
+      setState(() => _predictivePhase = TgPredictivePhase.idle);
+      return;
+    }
+    setState(() => _predictivePhase = TgPredictivePhase.cancelling);
+    _progress
+        .animateTo(
+          1.0,
+          duration: TgMotion.predictiveBackCancel,
+          curve: TgMotion.easeOutQuint,
+        )
+        .whenComplete(() {
+          if (mounted && _predictivePhase == TgPredictivePhase.cancelling) {
+            setState(() => _predictivePhase = TgPredictivePhase.idle);
+          }
+        });
+  }
+
   void _onDragStart(DragStartDetails details) {
-    if (widget.detail == null) return;
+    if (widget.detail == null || _predictivePhase != TgPredictivePhase.idle) {
+      return;
+    }
     _dragging = true;
     _lastGlobalX = details.globalPosition.dx;
     _progress.stop();
@@ -317,19 +427,32 @@ class _SingleColumnState extends State<_SingleColumn>
     return LayoutBuilder(
       builder: (context, constraints) {
         final width = constraints.maxWidth;
+        final height =
+            constraints.maxHeight.isFinite && constraints.maxHeight > 0
+            ? constraints.maxHeight
+            : MediaQuery.sizeOf(context).height;
         return AnimatedBuilder(
           animation: _progress,
           builder: (context, _) {
             final p = _progress.value;
-            final active = _displayed != null && p > 0.001;
-            final covered = widget.detail != null && p >= 0.999 && !_dragging;
+            final predictive = _predictivePhase != TgPredictivePhase.idle;
+            final active = _displayed != null && (predictive || p > 0.001);
+            final covered =
+                widget.detail != null &&
+                p >= 0.999 &&
+                !_dragging &&
+                !predictive;
             final t = _dragging
                 ? p
                 : (_progress.status == AnimationStatus.reverse
                       ? Curves.easeInCubic.transform(p)
                       : tgPageCurve.transform(p));
-            final backShift = -sign * (_dragging ? width * 0.25 : 18.0) * t;
-            final scrimAlpha = _dragging
+            final backShift = predictive
+                ? 0.0
+                : -sign * (_dragging ? width * 0.25 : 18.0) * t;
+            final scrimAlpha = predictive
+                ? 0.0
+                : _dragging
                 ? (t.clamp(0.0, 0.8) * (120.0 / 255.0))
                 : (t * 0.14);
             final frontShift = _dragging
@@ -339,6 +462,17 @@ class _SingleColumnState extends State<_SingleColumn>
             final shadowAlpha = _dragging
                 ? ((width * (1.0 - p)) / 20.0).clamp(0.0, 1.0)
                 : 0.0;
+
+            final detailContent = IgnorePointer(
+              ignoring: widget.detail == null || predictive,
+              child: ExcludeSemantics(
+                excluding: widget.detail == null,
+                child: ExcludeFocus(
+                  excluding: widget.detail == null,
+                  child: RepaintBoundary(child: _displayed ?? const SizedBox()),
+                ),
+              ),
+            );
 
             return Stack(
               fit: StackFit.expand,
@@ -359,12 +493,31 @@ class _SingleColumnState extends State<_SingleColumn>
                     ),
                   ),
                 ),
-                IgnorePointer(
-                  child: ColoredBox(
-                    color: Color.fromRGBO(0, 0, 0, scrimAlpha),
+                if (scrimAlpha > 0.002)
+                  IgnorePointer(
+                    child: ColoredBox(
+                      color: Color.fromRGBO(0, 0, 0, scrimAlpha),
+                    ),
                   ),
-                ),
-                if (active)
+                if (active && predictive)
+                  TgPredictiveBackVisual(
+                    width: width,
+                    height: height,
+                    committing: _predictivePhase == TgPredictivePhase.committing,
+                    rawProgress: (1.0 - p).clamp(0.0, 1.0),
+                    commitProgress:
+                        _predictivePhase == TgPredictivePhase.committing
+                        ? (1.0 - (p / _predictiveCommitStartValue)).clamp(
+                            0.0,
+                            1.0,
+                          )
+                        : 0.0,
+                    committedDragT: _predictiveCommittedDragT,
+                    swipeLeft: _predictiveSwipeLeft,
+                    touchY: _predictiveTouchY,
+                    child: detailContent,
+                  )
+                else if (active)
                   ClipRect(
                     child: Transform.translate(
                       offset: Offset(frontShift, 0),
@@ -374,16 +527,7 @@ class _SingleColumnState extends State<_SingleColumn>
                           clipBehavior: Clip.none,
                           fit: StackFit.expand,
                           children: [
-                            IgnorePointer(
-                              ignoring: widget.detail == null,
-                              child: ExcludeSemantics(
-                                excluding: widget.detail == null,
-                                child: ExcludeFocus(
-                                  excluding: widget.detail == null,
-                                  child: RepaintBoundary(child: _displayed!),
-                                ),
-                              ),
-                            ),
+                            detailContent,
                             PositionedDirectional(
                               start: -20,
                               top: 0,

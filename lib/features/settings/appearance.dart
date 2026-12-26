@@ -142,32 +142,6 @@ class _AppearancePageState extends State<AppearancePage> {
           ),
           const SizedBox(height: 12),
           SettingsSectionCard(
-            header: s('interfaceScaleSection'),
-            dividerIndent: 18,
-            children: [
-              _SliderRow(
-                label: s('interfaceScaleSubtitle'),
-                valueText:
-                    '${(widget.app.preferences.interfaceScale * 100).round()}%',
-                value: widget.app.preferences.interfaceScale.clamp(0.75, 1.50),
-                min: 0.75,
-                max: 1.50,
-                divisions: 15,
-                onChanged: (v) {
-                  final snapped = (v * 20).round() / 20.0;
-                  widget.app.updatePreferences(interfaceScale: snapped);
-                },
-              ),
-              if ((widget.app.preferences.interfaceScale - 1.0).abs() > 0.005)
-                SettingsRow(
-                  title: s('interfaceScaleReset'),
-                  onTap: () =>
-                      widget.app.updatePreferences(interfaceScale: 1.0),
-                ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          SettingsSectionCard(
             header: s('autoNightMode'),
             dividerIndent: 18,
             children: [

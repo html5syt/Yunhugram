@@ -51,6 +51,17 @@ class _TgPageRoute<T> extends PageRoute<T> {
   final TgPageTransition? motion;
   bool _predictiveCommitting = false;
 
+  void _setPredictiveCommitting(bool value) {
+    _predictiveCommitting = value;
+    controller?.reverseDuration = reverseTransitionDuration;
+  }
+
+  void _setPredictiveCancelling(bool value) {
+    controller?.duration = value
+        ? (enter == Duration.zero ? Duration.zero : TgMotion.predictiveBackCancel)
+        : enter;
+  }
+
   @override
   final bool maintainState = true;
 
@@ -133,6 +144,7 @@ class TgPageMotion extends StatelessWidget {
       animation,
       ?secondary,
       ?interactiveListenable,
+      _predictiveBackActive,
     ]);
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -145,6 +157,8 @@ class TgPageMotion extends StatelessWidget {
           builder: (context, child) {
             final p = animation.value;
             final sec = secondary?.value ?? 0.0;
+            final predictiveBelow =
+                secondary != null && _predictiveBackActive.value;
 
             final isInteractive =
                 interactive || (interactiveListenable?.value == true);
@@ -165,10 +179,10 @@ class TgPageMotion extends StatelessWidget {
             }
 
             final secT = isInteractive ? sec : tgPageCurve.transform(sec);
-            final outShift = secondary == null
+            final outShift = secondary == null || predictiveBelow
                 ? 0.0
                 : -sign * (isInteractive ? width * 0.25 : 16.0) * secT;
-            final scrimAlpha = secondary == null
+            final scrimAlpha = secondary == null || predictiveBelow
                 ? 0.0
                 : isInteractive
                 ? (secT.clamp(0.0, 0.8) * (120.0 / 255.0))
@@ -357,13 +371,124 @@ class _TgEdgeSwipeBackState<T> extends State<_TgEdgeSwipeBack<T>> {
   }
 }
 
-enum _TgPredictivePhase { idle, dragging, committing, cancelling }
+enum TgPredictivePhase { idle, dragging, committing, cancelling }
 
-/// Android 14+ 预见性返回手势宿主，严格复刻 Telegram `LaunchActivity` + `ActionBarLayout`：
-/// - 起手阈值 `LAZY_START = 0.015`，使用 `StandardDecelerate` 映射至 56 dp；
+final ValueNotifier<bool> _predictiveBackActive = ValueNotifier<bool>(false);
+
+/// 复刻 Telegram Android `LaunchActivity` + `ActionBarLayout` 的预见性返回视觉变换：
 /// - 跟手阶段：以对侧 82 dp 处为缩放枢轴，前景页从 `1.00 -> 0.90` 缩放并渐显屏幕圆角，底页带最大 `120/255 * 0.8` 压暗；
 /// - 提交返回：380ms `EASE_OUT_QUINT` 将缩放后的圆角卡片沿滑动方向滑出屏幕，缩放由 `0.90 -> 0.85`，底页压暗归零；
-/// - 取消返回：平滑回弹至 `1.00` 并恢复直角。
+/// - 取消返回：320ms `EASE_OUT_QUINT` 平滑回弹至 `1.00` 并恢复直角。
+class TgPredictiveBackVisual extends StatelessWidget {
+  const TgPredictiveBackVisual({
+    required this.width,
+    required this.height,
+    required this.committing,
+    required this.rawProgress,
+    required this.commitProgress,
+    required this.committedDragT,
+    required this.swipeLeft,
+    required this.touchY,
+    required this.child,
+    super.key,
+  });
+
+  static const _lazyStart = 0.015;
+  static const _maxDragDx = 56.0;
+  static const _pivotInset = 82.0;
+  static const _cornerRadius = 28.0;
+
+  static double dragFactor(double rawProgress) {
+    final fixed = ((rawProgress - _lazyStart) / (1.0 - _lazyStart)).clamp(
+      0.0,
+      1.0,
+    );
+    return TgMotion.standardDecelerate.transform(fixed);
+  }
+
+  final double width;
+  final double height;
+  final bool committing;
+  final double rawProgress;
+  final double commitProgress;
+  final double committedDragT;
+  final bool swipeLeft;
+  final double? touchY;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final double t56;
+    final double scale;
+    final double slideX;
+    final double scrimAlpha;
+
+    if (committing) {
+      final commitT = TgMotion.easeOutQuint.transform(
+        commitProgress.clamp(0.0, 1.0),
+      );
+      t56 = committedDragT;
+      scale = lerpDouble(1.0, lerpDouble(0.90, 0.85, commitT)!, t56)!;
+      final slideDir = swipeLeft ? 1.0 : -1.0;
+      slideX = slideDir * (width + _maxDragDx) * commitT;
+      scrimAlpha = (120.0 / 255.0) * 0.8 * (1.0 - commitT);
+    } else {
+      t56 = dragFactor(rawProgress);
+      final dx = _maxDragDx * t56;
+      scale = lerpDouble(1.0, 0.90, t56)!;
+      slideX = 0.0;
+      final widthOffset = (width - dx).clamp(0.0, width);
+      scrimAlpha = width > 0
+          ? (120.0 / 255.0) * (widthOffset / width).clamp(0.0, 0.8)
+          : 0.0;
+    }
+
+    final radius = _cornerRadius * t56;
+    final pivotX = swipeLeft
+        ? math.max(0.0, width - _pivotInset)
+        : math.min(width, _pivotInset);
+    final pivotY = (touchY ?? (height * 0.5)).clamp(0.0, height);
+    final alignX = width > 0 ? (pivotX / width) * 2.0 - 1.0 : 0.0;
+    final alignY = height > 0 ? (pivotY / height) * 2.0 - 1.0 : 0.0;
+
+    return Stack(
+      fit: StackFit.expand,
+      clipBehavior: Clip.none,
+      children: [
+        if (scrimAlpha > 0.002)
+          IgnorePointer(
+            child: ColoredBox(color: Color.fromRGBO(0, 0, 0, scrimAlpha)),
+          ),
+        Transform.translate(
+          offset: Offset(slideX, 0),
+          child: Transform.scale(
+            scale: scale,
+            alignment: Alignment(alignX, alignY),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(radius),
+                boxShadow: t56 > 0.01
+                    ? [
+                        BoxShadow(
+                          color: Color.fromRGBO(0, 0, 0, 0.24 * t56),
+                          blurRadius: 24 * t56,
+                        ),
+                      ]
+                    : null,
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(radius),
+                child: child,
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Android 14+ 预见性返回手势宿主，用于独立推入的 `_TgPageRoute` 页面。
 class _TgPredictiveBackScope<T> extends StatefulWidget {
   const _TgPredictiveBackScope({
     required this.route,
@@ -384,15 +509,18 @@ class _TgPredictiveBackScope<T> extends StatefulWidget {
 
 class _TgPredictiveBackScopeState<T> extends State<_TgPredictiveBackScope<T>>
     with WidgetsBindingObserver {
-  static const _lazyStart = 0.015;
-  static const _maxDragDx = 56.0;
-  static const _pivotInset = 82.0;
-  static const _cornerRadius = 28.0;
-
-  _TgPredictivePhase _phase = _TgPredictivePhase.idle;
+  TgPredictivePhase _phase = TgPredictivePhase.idle;
   bool _swipeLeft = true;
   double? _touchY;
   double _committedDragT = 0.0;
+  double _commitStartValue = 1.0;
+  bool _ownsPredictiveFlag = false;
+
+  void _setPredictiveFlag(bool active) {
+    if (_ownsPredictiveFlag == active) return;
+    _ownsPredictiveFlag = active;
+    _predictiveBackActive.value = active;
+  }
 
   @override
   void initState() {
@@ -412,19 +540,24 @@ class _TgPredictiveBackScopeState<T> extends State<_TgPredictiveBackScope<T>>
 
   @override
   void dispose() {
+    _setPredictiveFlag(false);
     widget.animation.removeStatusListener(_onStatusChanged);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
   void _onStatusChanged(AnimationStatus status) {
-    if (_phase == _TgPredictivePhase.cancelling &&
-        status == AnimationStatus.completed &&
-        mounted) {
-      setState(() => _phase = _TgPredictivePhase.idle);
-    } else if (_phase == _TgPredictivePhase.committing &&
+    if (_phase == TgPredictivePhase.cancelling &&
+        status == AnimationStatus.completed) {
+      widget.route._setPredictiveCancelling(false);
+      _setPredictiveFlag(false);
+      if (mounted) {
+        setState(() => _phase = TgPredictivePhase.idle);
+      }
+    } else if (_phase == TgPredictivePhase.committing &&
         status == AnimationStatus.dismissed) {
-      widget.route._predictiveCommitting = false;
+      widget.route._setPredictiveCommitting(false);
+      _setPredictiveFlag(false);
     }
   }
 
@@ -434,29 +567,24 @@ class _TgPredictiveBackScopeState<T> extends State<_TgPredictiveBackScope<T>>
       widget.route.popGestureEnabled &&
       !tgIsDesktopLayout(context);
 
-  static double _dragFactor(double rawProgress) {
-    final fixed = ((rawProgress - _lazyStart) / (1.0 - _lazyStart)).clamp(
-      0.0,
-      1.0,
-    );
-    return TgMotion.standardDecelerate.transform(fixed);
-  }
-
   @override
   bool handleStartBackGesture(PredictiveBackEvent backEvent) {
     if (backEvent.isButtonEvent || !_enabled) return false;
-    widget.route._predictiveCommitting = false;
+    widget.route._setPredictiveCommitting(false);
+    widget.route._setPredictiveCancelling(false);
     _swipeLeft = backEvent.swipeEdge == SwipeEdge.left;
     _touchY = backEvent.touchOffset?.dy;
     _committedDragT = 0.0;
+    _commitStartValue = 1.0;
+    _setPredictiveFlag(true);
     widget.route.handleStartBackGesture(progress: 1.0 - backEvent.progress);
-    setState(() => _phase = _TgPredictivePhase.dragging);
+    setState(() => _phase = TgPredictivePhase.dragging);
     return true;
   }
 
   @override
   void handleUpdateBackGestureProgress(PredictiveBackEvent backEvent) {
-    if (_phase != _TgPredictivePhase.dragging || !mounted) return;
+    if (_phase != TgPredictivePhase.dragging || !mounted) return;
     _swipeLeft = backEvent.swipeEdge == SwipeEdge.left;
     if (backEvent.touchOffset != null) {
       _touchY = backEvent.touchOffset!.dy;
@@ -469,28 +597,36 @@ class _TgPredictiveBackScopeState<T> extends State<_TgPredictiveBackScope<T>>
 
   @override
   void handleCommitBackGesture() {
-    if (_phase != _TgPredictivePhase.dragging || !mounted) return;
-    final rawProgress = (1.0 - widget.animation.value).clamp(0.0, 1.0);
-    _committedDragT = math.max(0.25, _dragFactor(rawProgress));
-    widget.route._predictiveCommitting = true;
-    setState(() => _phase = _TgPredictivePhase.committing);
+    if (_phase != TgPredictivePhase.dragging || !mounted) return;
+    final currentValue = widget.animation.value.clamp(0.001, 1.0);
+    final rawProgress = (1.0 - currentValue).clamp(0.0, 1.0);
+    _commitStartValue = currentValue;
+    _committedDragT = math.max(
+      0.25,
+      TgPredictiveBackVisual.dragFactor(rawProgress),
+    );
+    widget.route._setPredictiveCommitting(true);
+    setState(() => _phase = TgPredictivePhase.committing);
     widget.route.handleCommitBackGesture();
   }
 
   @override
   void handleCancelBackGesture() {
-    if (_phase != _TgPredictivePhase.dragging || !mounted) return;
-    widget.route._predictiveCommitting = false;
-    setState(() => _phase = _TgPredictivePhase.cancelling);
+    if (_phase != TgPredictivePhase.dragging || !mounted) return;
+    widget.route._setPredictiveCommitting(false);
+    widget.route._setPredictiveCancelling(true);
+    setState(() => _phase = TgPredictivePhase.cancelling);
     widget.route.handleCancelBackGesture();
     if (widget.animation.status == AnimationStatus.completed) {
-      setState(() => _phase = _TgPredictivePhase.idle);
+      widget.route._setPredictiveCancelling(false);
+      _setPredictiveFlag(false);
+      setState(() => _phase = TgPredictivePhase.idle);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    if (_phase == _TgPredictivePhase.idle) {
+    if (_phase == TgPredictivePhase.idle) {
       return TgPageMotion(
         animation: widget.animation,
         secondaryAnimation: widget.secondaryAnimation,
@@ -513,77 +649,21 @@ class _TgPredictiveBackScopeState<T> extends State<_TgPredictiveBackScope<T>>
           animation: widget.animation,
           child: widget.child,
           builder: (context, child) {
-            final rawProgress = (1.0 - widget.animation.value).clamp(0.0, 1.0);
-            final double t56;
-            final double scale;
-            final double slideX;
-            final double scrimAlpha;
-
-            if (_phase == _TgPredictivePhase.committing) {
-              final commitT = TgMotion.easeOutQuint.transform(rawProgress);
-              t56 = _committedDragT;
-              scale = lerpDouble(1.0, lerpDouble(0.90, 0.85, commitT)!, t56)!;
-              final slideDir = _swipeLeft ? 1.0 : -1.0;
-              slideX = slideDir * (width + _maxDragDx) * commitT;
-              scrimAlpha = (120.0 / 255.0) * 0.8 * (1.0 - commitT);
-            } else {
-              t56 = _dragFactor(rawProgress);
-              final dx = _maxDragDx * t56;
-              scale = lerpDouble(1.0, 0.90, t56)!;
-              slideX = 0.0;
-              final widthOffset = (width - dx).clamp(0.0, width);
-              scrimAlpha =
-                  (120.0 / 255.0) * (widthOffset / width).clamp(0.0, 0.8);
-            }
-
-            final radius = _cornerRadius * t56;
-            final pivotX = _swipeLeft
-                ? math.max(0.0, width - _pivotInset)
-                : math.min(width, _pivotInset);
-            final pivotY = (_touchY ?? (height * 0.5)).clamp(0.0, height);
-            final alignX = width > 0 ? (pivotX / width) * 2.0 - 1.0 : 0.0;
-            final alignY = height > 0 ? (pivotY / height) * 2.0 - 1.0 : 0.0;
-
-            return Stack(
-              fit: StackFit.expand,
-              clipBehavior: Clip.none,
-              children: [
-                if (scrimAlpha > 0.002)
-                  IgnorePointer(
-                    child: ColoredBox(
-                      color: Color.fromRGBO(0, 0, 0, scrimAlpha),
-                    ),
-                  ),
-                Transform.translate(
-                  offset: Offset(slideX, 0),
-                  child: Transform.scale(
-                    scale: scale,
-                    alignment: Alignment(alignX, alignY),
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(radius),
-                        boxShadow: t56 > 0.01
-                            ? [
-                                BoxShadow(
-                                  color: Color.fromRGBO(
-                                    0,
-                                    0,
-                                    0,
-                                    0.24 * t56,
-                                  ),
-                                  blurRadius: 24 * t56,
-                                ),
-                              ]
-                            : null,
-                      ),
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(radius),
-                        child: child,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
+            final animValue = widget.animation.value.clamp(0.0, 1.0);
+            final rawProgress = (1.0 - animValue).clamp(0.0, 1.0);
+            final commitProgress = _phase == TgPredictivePhase.committing
+                ? (1.0 - (animValue / _commitStartValue)).clamp(0.0, 1.0)
+                : 0.0;
+            return TgPredictiveBackVisual(
+              width: width,
+              height: height,
+              committing: _phase == TgPredictivePhase.committing,
+              rawProgress: rawProgress,
+              commitProgress: commitProgress,
+              committedDragT: _committedDragT,
+              swipeLeft: _swipeLeft,
+              touchY: _touchY,
+              child: child!,
             );
           },
         );

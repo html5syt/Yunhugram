@@ -4,6 +4,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:yunhugram/features/home/adaptive.dart';
 import 'package:yunhugram/features/messages/attachment_kind.dart';
 import 'package:yunhugram/features/messages/media/desktop_media_window.dart';
 import 'package:yunhugram/features/messages/video/viewer.dart';
@@ -254,5 +255,112 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('detail-page'), findsNothing);
     expect(find.text('root-page'), findsOneWidget);
+  });
+
+  testWidgets('移动端单栏会话页支持 Android 预见性返回手势（取消、提交与子页优先）', (tester) async {
+    tester.view.physicalSize = const Size(400, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    var selected = true;
+    late StateSetter rebuild;
+    late BuildContext detailCtx;
+
+    await tester.pumpWidget(
+      _testApp(
+        StatefulBuilder(
+          builder: (ctx, setState) {
+            rebuild = setState;
+            return HomeAdaptive(
+              left: const Text('chat-list'),
+              placeholder: const SizedBox.shrink(),
+              selected: selected,
+              searching: false,
+              onBack: () => setState(() => selected = false),
+              details: (_) => Builder(
+                builder: (dCtx) {
+                  detailCtx = dCtx;
+                  return const Text('chat-detail');
+                },
+              ),
+            );
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('chat-detail'), findsOneWidget);
+
+    final messenger = tester.binding.defaultBinaryMessenger;
+    const codec = StandardMethodCodec();
+    Future<void> sendGesture(String method, [Map<String, Object?>? args]) =>
+        messenger.handlePlatformMessage(
+          'flutter/backgesture',
+          codec.encodeMethodCall(MethodCall(method, args)),
+          (_) {},
+        );
+
+    // 1. 子页压栈时由顶层 pushTgPage 处理，不误触单栏退出聊天
+    unawaited(pushTgPage<void>(detailCtx, (_) => const Text('chat-info')));
+    await tester.pumpAndSettle();
+    expect(find.text('chat-info'), findsOneWidget);
+    await sendGesture('startBackGesture', <String, Object?>{
+      'touchOffset': <double>[12.0, 400.0],
+      'progress': 0.0,
+      'swipeEdge': 0,
+    });
+    await tester.pump();
+    await sendGesture('updateBackGestureProgress', <String, Object?>{
+      'touchOffset': <double>[120.0, 400.0],
+      'progress': 0.6,
+      'swipeEdge': 0,
+    });
+    await tester.pump();
+    await sendGesture('commitBackGesture');
+    await tester.pumpAndSettle();
+    expect(find.text('chat-info'), findsNothing);
+    expect(find.text('chat-detail'), findsOneWidget);
+    expect(selected, isTrue);
+
+    // 2. 会话页起手 -> 拖拽 -> 取消，保留在聊天页
+    await sendGesture('startBackGesture', <String, Object?>{
+      'touchOffset': <double>[12.0, 400.0],
+      'progress': 0.0,
+      'swipeEdge': 0,
+    });
+    await tester.pump();
+    await sendGesture('updateBackGestureProgress', <String, Object?>{
+      'touchOffset': <double>[90.0, 400.0],
+      'progress': 0.45,
+      'swipeEdge': 0,
+    });
+    await tester.pump();
+    expect(find.byType(TgPredictiveBackVisual), findsOneWidget);
+    await sendGesture('cancelBackGesture');
+    await tester.pumpAndSettle();
+    expect(find.text('chat-detail'), findsOneWidget);
+    expect(selected, isTrue);
+
+    // 3. 会话页起手 -> 拖拽 -> 提交，返回会话列表
+    await sendGesture('startBackGesture', <String, Object?>{
+      'touchOffset': <double>[12.0, 400.0],
+      'progress': 0.0,
+      'swipeEdge': 0,
+    });
+    await tester.pump();
+    await sendGesture('updateBackGestureProgress', <String, Object?>{
+      'touchOffset': <double>[140.0, 400.0],
+      'progress': 0.7,
+      'swipeEdge': 0,
+    });
+    await tester.pump();
+    await sendGesture('commitBackGesture');
+    await tester.pumpAndSettle();
+    expect(selected, isFalse);
+    expect(find.text('chat-detail'), findsNothing);
+    expect(find.text('chat-list'), findsOneWidget);
+
+    // 防止 rebuild 未使用告警
+    rebuild(() {});
   });
 }
