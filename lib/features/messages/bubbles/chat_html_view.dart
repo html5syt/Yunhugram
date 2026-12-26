@@ -23,12 +23,16 @@ class ChatHtmlRichView extends StatefulWidget {
     this.author = '',
     this.subtitle = '',
     this.inline = false,
+    this.baseFontSize,
+    this.baseTextColor,
     super.key,
   });
 
   final String source, author, subtitle;
   final Strings strings;
   final bool inline;
+  final double? baseFontSize;
+  final Color? baseTextColor;
 
   @override
   State<ChatHtmlRichView> createState() => _ChatHtmlRichViewState();
@@ -125,8 +129,8 @@ class _ChatHtmlRichViewState extends State<ChatHtmlRichView> {
             rules,
             palette,
             _CssStyle(
-              color: palette.primaryText,
-              fontSize: widget.inline ? 14.5 : 15,
+              color: widget.baseTextColor ?? palette.primaryText,
+              fontSize: widget.baseFontSize ?? (widget.inline ? 14.5 : 15),
             ),
             0,
           );

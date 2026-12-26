@@ -565,6 +565,7 @@ extension _MessageHistoryItem on MessageHistoryState {
                                   group: group,
                                   desktop: desktop,
                                   desktopTime: calendar?.time(message.sentAt),
+                                  tail: desktop ? _tail : null,
                                   senderRole: roleBadge?.text ?? '',
                                   senderRoleKind:
                                       roleBadge?.kind ?? GroupRoleKind.none,
@@ -575,6 +576,22 @@ extension _MessageHistoryItem on MessageHistoryState {
                                     group: group,
                                     desktop: desktop,
                                   ),
+                                  joinBelow: rows.joinsNeighbor(
+                                    row,
+                                    -1,
+                                    group: group,
+                                    desktop: desktop,
+                                  ),
+                                  onQuoteTap:
+                                      (message.recalled &&
+                                              !TgPreferences.readOf(
+                                                context,
+                                              ).antiRecall) ||
+                                          (message.quoteId.isEmpty &&
+                                              message.quoteText.isEmpty) ||
+                                          widget.onQuoteJump == null
+                                      ? null
+                                      : () => widget.onQuoteJump!(message),
                                   selectionMode: widget.selectedIds.isNotEmpty,
                                   selected: widget.selectedIds.contains(
                                     message.id,

@@ -10,6 +10,7 @@ import 'package:yunhugram/features/live/live_controller.dart';
 import 'package:yunhugram/features/live/live_models.dart';
 import 'package:yunhugram/features/messages/a2ui/inline_cache.dart';
 import 'package:yunhugram/features/messages/bubbles/inline_rich_bubble.dart';
+import 'package:yunhugram/features/messages/bubbles/inline_rich_chrome.dart';
 import 'package:yunhugram/features/messages/controller.dart';
 import 'package:yunhugram/features/messages/gallery/swipe_select.dart';
 import 'package:yunhugram/features/messages/history/history.dart';
@@ -341,6 +342,38 @@ void main() {
     expect(find.text('直接在聊天气泡完整渲染'), findsOneWidget);
     expect(find.text('全屏查看 HTML'), findsNothing);
     expect(find.text('全屏查看 A2UI'), findsNothing);
+
+    // 桌面端群聊接收气泡须预留 56px 头像区（messageLeft 16 + avatarSkip 40）且宽度不超过 430px
+    final desktopBubblePaint = tester.widgetList<CustomPaint>(
+      find.byType(CustomPaint),
+    ).firstWhere((w) => w.painter is InlineBubbleBackgroundPainter);
+    final desktopRect = tester.getRect(find.byWidget(desktopBubblePaint));
+    expect(desktopRect.left, closeTo(56.0, 0.5));
+    expect(desktopRect.width, lessThanOrEqualTo(430.0));
+
+    // 移动端群聊接收气泡须预留 50px 头像区（8 + 42），并与后续同发送者气泡正确衔接 joinBelow
+    await tester.pumpWidget(
+      _wrap(
+        InlineRichMessageBubble(
+          message: htmlMsg,
+          model: controller,
+          strings: const Strings(Locale('zh')),
+          group: true,
+          desktop: false,
+          joinBelow: true,
+        ),
+        size: const Size(390, 400),
+      ),
+    );
+    await tester.pump();
+    final mobileBubblePaint = tester.widgetList<CustomPaint>(
+      find.byType(CustomPaint),
+    ).firstWhere((w) => w.painter is InlineBubbleBackgroundPainter);
+    final mobilePainter =
+        mobileBubblePaint.painter! as InlineBubbleBackgroundPainter;
+    final mobileRect = tester.getRect(find.byWidget(mobileBubblePaint));
+    expect(mobileRect.left, closeTo(50.0, 0.5));
+    expect(mobilePainter.joinBelow, isTrue);
   });
 
   test('Item 11: computeGalleryRangeSelection 支持正反滑动多选、回拉撤销与上限约束', () {
