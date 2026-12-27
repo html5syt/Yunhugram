@@ -256,16 +256,13 @@ void main() {
       codec.encodeMethodCall(const MethodCall('cancelBackGesture')),
       (_) {},
     );
-    await tester.pumpAndSettle();
-    expect(find.text('detail-page'), findsOneWidget);
-    expect(detailInitCount, 1);
-
-    // 模拟预见性返回起手 -> 拖拽 -> 提交返回
+    // 取消回弹尚未结束时再次起手拖拽（含 NaN 触摸坐标保护），应能打断回弹并直接提交返回。
+    await tester.pump(const Duration(milliseconds: 50));
     await messenger.handlePlatformMessage(
       'flutter/backgesture',
       codec.encodeMethodCall(
         const MethodCall('startBackGesture', <String, Object?>{
-          'touchOffset': <double>[12.0, 400.0],
+          'touchOffset': <double>[double.nan, double.nan],
           'progress': 0.0,
           'swipeEdge': 0,
         }),
@@ -286,6 +283,12 @@ void main() {
     );
     await tester.pump();
     expect(detailInitCount, 1);
+    expect(
+      tester
+          .widgetList<Transform>(find.byType(Transform))
+          .any((t) => t.transform.storage[0] < 0.95),
+      isTrue,
+    );
     await messenger.handlePlatformMessage(
       'flutter/backgesture',
       codec.encodeMethodCall(const MethodCall('commitBackGesture')),

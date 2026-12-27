@@ -406,16 +406,18 @@ class TgPredictiveMetrics {
   static const _cornerRadius = 28.0;
 
   /// Android `BackEvent.getTouchY()` 上报的是物理像素，需除以设备像素比换算为逻辑 dp。
+  /// 同时过滤 NaN / 非有限值，避免污染缩放枢轴 Alignment 导致渲染异常。
   static double? logicalTouchY(
-    BuildContext context,
+    double devicePixelRatio,
     PredictiveBackEvent event,
   ) {
     final offset = event.touchOffset;
-    if (offset == null || (offset == Offset.zero && event.progress <= 0.0)) {
+    if (offset == null ||
+        !offset.dy.isFinite ||
+        (offset == Offset.zero && event.progress <= 0.0)) {
       return null;
     }
-    final dpr = MediaQuery.devicePixelRatioOf(context);
-    return dpr > 0 ? offset.dy / dpr : offset.dy;
+    return devicePixelRatio > 0 ? offset.dy / devicePixelRatio : offset.dy;
   }
 
   static double dragFactor(double rawProgress) {
@@ -503,6 +505,8 @@ class _TgPredictiveBackScopeState<T> extends State<_TgPredictiveBackScope<T>>
   double? _touchY;
   double _committedDragT = 0.0;
   bool _ownsPredictiveFlag = false;
+  bool _desktopLayout = false;
+  double _devicePixelRatio = 1.0;
 
   void _setPredictiveFlag(bool active) {
     if (_ownsPredictiveFlag == active) return;
@@ -515,6 +519,13 @@ class _TgPredictiveBackScopeState<T> extends State<_TgPredictiveBackScope<T>>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     widget.animation.addStatusListener(_onStatusChanged);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _desktopLayout = tgIsDesktopLayout(context);
+    _devicePixelRatio = MediaQuery.devicePixelRatioOf(context);
   }
 
   @override
@@ -549,13 +560,24 @@ class _TgPredictiveBackScopeState<T> extends State<_TgPredictiveBackScope<T>>
     }
   }
 
+  bool get _routeAllowsPopGesture {
+    final route = widget.route;
+    if (route.isFirst ||
+        route.willHandlePopInternally ||
+        route.popDisposition == RoutePopDisposition.doNotPop) {
+      return false;
+    }
+    return _phase == TgPredictivePhase.cancelling ||
+        (route.animation?.isCompleted ?? false);
+  }
+
   bool get _enabled =>
       mounted &&
       widget.route.isCurrent &&
-      widget.route.popGestureEnabled &&
+      _routeAllowsPopGesture &&
       (_phase == TgPredictivePhase.idle ||
           _phase == TgPredictivePhase.cancelling) &&
-      !tgIsDesktopLayout(context);
+      !_desktopLayout;
 
   @override
   bool handleStartBackGesture(PredictiveBackEvent backEvent) {
@@ -565,7 +587,7 @@ class _TgPredictiveBackScopeState<T> extends State<_TgPredictiveBackScope<T>>
     widget.route._setPredictiveCommitting(false);
     widget.route._setPredictiveCancelling(false);
     _swipeLeft = backEvent.swipeEdge == SwipeEdge.left;
-    _touchY = TgPredictiveMetrics.logicalTouchY(context, backEvent);
+    _touchY = TgPredictiveMetrics.logicalTouchY(_devicePixelRatio, backEvent);
     _committedDragT = 0.0;
     if (backEvent.progress > TgPredictiveMetrics.lazyStart) {
       FocusManager.instance.primaryFocus?.unfocus();
@@ -586,7 +608,7 @@ class _TgPredictiveBackScopeState<T> extends State<_TgPredictiveBackScope<T>>
       return;
     }
     _swipeLeft = backEvent.swipeEdge == SwipeEdge.left;
-    final y = TgPredictiveMetrics.logicalTouchY(context, backEvent);
+    final y = TgPredictiveMetrics.logicalTouchY(_devicePixelRatio, backEvent);
     if (y != null) _touchY = y;
     final progress = (1.0 - backEvent.progress).clamp(0.0, 1.0);
     if (_phase == TgPredictivePhase.started) {

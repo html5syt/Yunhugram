@@ -218,12 +218,23 @@ class _SingleColumnState extends State<_SingleColumn>
   double? _predictiveTouchY;
   double _predictiveCommittedDragT = 0.0;
   double _predictiveCommitStartValue = 1.0;
+  bool _desktopLayout = false;
+  double _devicePixelRatio = 1.0;
+  bool _isCurrentRoute = true;
 
   @override
   void initState() {
     super.initState();
     _displayed = widget.detail;
     WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _desktopLayout = tgIsDesktopLayout(context);
+    _devicePixelRatio = MediaQuery.devicePixelRatioOf(context);
+    _isCurrentRoute = ModalRoute.of(context)?.isCurrent ?? true;
   }
 
   @override
@@ -274,8 +285,8 @@ class _SingleColumnState extends State<_SingleColumn>
       _displayed != null &&
       (_predictivePhase == TgPredictivePhase.idle ||
           _predictivePhase == TgPredictivePhase.cancelling) &&
-      !tgIsDesktopLayout(context) &&
-      (ModalRoute.of(context)?.isCurrent ?? true);
+      !_desktopLayout &&
+      _isCurrentRoute;
 
   @override
   bool handleStartBackGesture(PredictiveBackEvent backEvent) {
@@ -284,7 +295,10 @@ class _SingleColumnState extends State<_SingleColumn>
     // 避免部分 Android 15/16 系统在起手事件中上报 Offset.zero 时误判为实体返回键而丢弃整段手势。
     _dragging = false;
     _predictiveSwipeLeft = backEvent.swipeEdge == SwipeEdge.left;
-    _predictiveTouchY = TgPredictiveMetrics.logicalTouchY(context, backEvent);
+    _predictiveTouchY = TgPredictiveMetrics.logicalTouchY(
+      _devicePixelRatio,
+      backEvent,
+    );
     _predictiveCommittedDragT = 0.0;
     _predictiveCommitStartValue = 1.0;
     _progress.stop();
@@ -306,7 +320,7 @@ class _SingleColumnState extends State<_SingleColumn>
       return;
     }
     _predictiveSwipeLeft = backEvent.swipeEdge == SwipeEdge.left;
-    final y = TgPredictiveMetrics.logicalTouchY(context, backEvent);
+    final y = TgPredictiveMetrics.logicalTouchY(_devicePixelRatio, backEvent);
     if (y != null) _predictiveTouchY = y;
     if (_predictivePhase == TgPredictivePhase.started) {
       if (backEvent.progress <= TgPredictiveMetrics.lazyStart) return;
