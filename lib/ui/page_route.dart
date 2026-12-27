@@ -377,7 +377,7 @@ class _TgEdgeSwipeBackState<T> extends State<_TgEdgeSwipeBack<T>> {
   }
 }
 
-enum TgPredictivePhase { idle, dragging, committing, cancelling }
+enum TgPredictivePhase { idle, started, dragging, committing, cancelling }
 
 final ValueNotifier<bool> _predictiveBackActive = ValueNotifier<bool>(false);
 
@@ -400,13 +400,26 @@ class TgPredictiveMetrics {
   final double shadowStrength;
   final Alignment alignment;
 
-  static const _lazyStart = 0.015;
+  static const lazyStart = 0.015;
   static const _maxDragDx = 56.0;
   static const _pivotInset = 82.0;
   static const _cornerRadius = 28.0;
 
+  /// Android `BackEvent.getTouchY()` 上报的是物理像素，需除以设备像素比换算为逻辑 dp。
+  static double? logicalTouchY(
+    BuildContext context,
+    PredictiveBackEvent event,
+  ) {
+    final offset = event.touchOffset;
+    if (offset == null || (offset == Offset.zero && event.progress <= 0.0)) {
+      return null;
+    }
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    return dpr > 0 ? offset.dy / dpr : offset.dy;
+  }
+
   static double dragFactor(double rawProgress) {
-    final fixed = ((rawProgress - _lazyStart) / (1.0 - _lazyStart)).clamp(
+    final fixed = ((rawProgress - lazyStart) / (1.0 - lazyStart)).clamp(
       0.0,
       1.0,
     );
@@ -436,7 +449,7 @@ class TgPredictiveMetrics {
       scale = lerpDouble(1.0, lerpDouble(0.90, 0.85, commitT)!, t56)!;
       final slideDir = swipeLeft ? 1.0 : -1.0;
       slideX = slideDir * (width + _maxDragDx) * commitT;
-      scrimAlpha = (120.0 / 255.0) * 0.8 * (1.0 - commitT);
+      scrimAlpha = (120.0 / 255.0) * 0.8 * t56 * (1.0 - commitT);
     } else {
       t56 = dragFactor(rawProgress);
       scale = lerpDouble(1.0, 0.90, t56)!;
@@ -489,7 +502,6 @@ class _TgPredictiveBackScopeState<T> extends State<_TgPredictiveBackScope<T>>
   bool _swipeLeft = true;
   double? _touchY;
   double _committedDragT = 0.0;
-  double _commitStartValue = 1.0;
   bool _ownsPredictiveFlag = false;
 
   void _setPredictiveFlag(bool active) {
@@ -541,42 +553,65 @@ class _TgPredictiveBackScopeState<T> extends State<_TgPredictiveBackScope<T>>
       mounted &&
       widget.route.isCurrent &&
       widget.route.popGestureEnabled &&
+      (_phase == TgPredictivePhase.idle ||
+          _phase == TgPredictivePhase.cancelling) &&
       !tgIsDesktopLayout(context);
 
   @override
   bool handleStartBackGesture(PredictiveBackEvent backEvent) {
-    if (backEvent.isButtonEvent || !_enabled) return false;
+    if (!_enabled) return false;
+    // 复刻 Telegram `LaunchActivity.onBackStarted`：先进入待激活态，
+    // 不在起手阶段因部分 Android 15/16 ROM 上报 Offset.zero 而拒收后续进度事件。
     widget.route._setPredictiveCommitting(false);
     widget.route._setPredictiveCancelling(false);
     _swipeLeft = backEvent.swipeEdge == SwipeEdge.left;
-    _touchY = backEvent.touchOffset?.dy;
+    _touchY = TgPredictiveMetrics.logicalTouchY(context, backEvent);
     _committedDragT = 0.0;
-    _commitStartValue = 1.0;
-    _setPredictiveFlag(true);
-    widget.route.handleStartBackGesture(progress: 1.0 - backEvent.progress);
-    setState(() => _phase = TgPredictivePhase.dragging);
+    if (backEvent.progress > TgPredictiveMetrics.lazyStart) {
+      FocusManager.instance.primaryFocus?.unfocus();
+      _setPredictiveFlag(true);
+      widget.route.handleStartBackGesture(progress: 1.0 - backEvent.progress);
+      setState(() => _phase = TgPredictivePhase.dragging);
+    } else {
+      _phase = TgPredictivePhase.started;
+    }
     return true;
   }
 
   @override
   void handleUpdateBackGestureProgress(PredictiveBackEvent backEvent) {
-    if (_phase != TgPredictivePhase.dragging || !mounted) return;
-    _swipeLeft = backEvent.swipeEdge == SwipeEdge.left;
-    if (backEvent.touchOffset != null) {
-      _touchY = backEvent.touchOffset!.dy;
+    if (!mounted) return;
+    if (_phase != TgPredictivePhase.started &&
+        _phase != TgPredictivePhase.dragging) {
+      return;
     }
-    widget.route.handleUpdateBackGestureProgress(
-      progress: 1.0 - backEvent.progress,
-    );
+    _swipeLeft = backEvent.swipeEdge == SwipeEdge.left;
+    final y = TgPredictiveMetrics.logicalTouchY(context, backEvent);
+    if (y != null) _touchY = y;
+    final progress = (1.0 - backEvent.progress).clamp(0.0, 1.0);
+    if (_phase == TgPredictivePhase.started) {
+      if (backEvent.progress <= TgPredictiveMetrics.lazyStart) return;
+      FocusManager.instance.primaryFocus?.unfocus();
+      _setPredictiveFlag(true);
+      widget.route.handleStartBackGesture(progress: progress);
+      setState(() => _phase = TgPredictivePhase.dragging);
+      return;
+    }
+    widget.route.handleUpdateBackGestureProgress(progress: progress);
     setState(() {});
   }
 
   @override
   void handleCommitBackGesture() {
-    if (_phase != TgPredictivePhase.dragging || !mounted) return;
+    if (!mounted) return;
+    if (_phase == TgPredictivePhase.started) {
+      _phase = TgPredictivePhase.idle;
+      widget.route.navigator?.maybePop();
+      return;
+    }
+    if (_phase != TgPredictivePhase.dragging) return;
     final currentValue = widget.animation.value.clamp(0.001, 1.0);
     final rawProgress = (1.0 - currentValue).clamp(0.0, 1.0);
-    _commitStartValue = currentValue;
     _committedDragT = math.max(
       0.25,
       TgPredictiveMetrics.dragFactor(rawProgress),
@@ -588,7 +623,12 @@ class _TgPredictiveBackScopeState<T> extends State<_TgPredictiveBackScope<T>>
 
   @override
   void handleCancelBackGesture() {
-    if (_phase != TgPredictivePhase.dragging || !mounted) return;
+    if (!mounted) return;
+    if (_phase == TgPredictivePhase.started) {
+      _phase = TgPredictivePhase.idle;
+      return;
+    }
+    if (_phase != TgPredictivePhase.dragging) return;
     widget.route._setPredictiveCommitting(false);
     widget.route._setPredictiveCancelling(true);
     setState(() => _phase = TgPredictivePhase.cancelling);
@@ -626,7 +666,10 @@ class _TgPredictiveBackScopeState<T> extends State<_TgPredictiveBackScope<T>>
           animation: listenable,
           child: widget.child,
           builder: (context, child) {
-            final predictive = _phase != TgPredictivePhase.idle;
+            final predictive =
+                _phase == TgPredictivePhase.dragging ||
+                _phase == TgPredictivePhase.committing ||
+                _phase == TgPredictivePhase.cancelling;
             final double shiftX;
             final double scale;
             final Alignment alignment;
@@ -640,8 +683,10 @@ class _TgPredictiveBackScopeState<T> extends State<_TgPredictiveBackScope<T>>
             if (predictive) {
               final animValue = widget.animation.value.clamp(0.0, 1.0);
               final rawProgress = (1.0 - animValue).clamp(0.0, 1.0);
+              // `TransitionRoute.handleCommitBackGesture` 内部以 `reverse(from: 1.0)` 驱动退场，
+              // 因此提交阶段进度直接为 `1.0 - animValue`，不会卡死在起手位置。
               final commitProgress = _phase == TgPredictivePhase.committing
-                  ? (1.0 - (animValue / _commitStartValue)).clamp(0.0, 1.0)
+                  ? (1.0 - animValue).clamp(0.0, 1.0)
                   : 0.0;
               final m = TgPredictiveMetrics.compute(
                 width: width,

@@ -19,6 +19,7 @@ import '../media/export.dart';
 import '../media/photo.dart';
 import '../media/transfer.dart';
 import '../media/viewer_chrome.dart';
+import '../media/viewer_transition.dart';
 import 'controls.dart';
 
 /// 桌面端点击视频时在主窗口居中显示转圈加载遮罩并屏蔽后续点击，
@@ -82,8 +83,6 @@ Future<void> openChatVideo(
   try {
     final reduced = MediaQuery.disableAnimationsOf(context);
     final duration = Duration(milliseconds: reduced ? 0 : 140);
-    final navigator = Navigator.of(context, rootNavigator: true);
-    final theme = InheritedTheme.capture(from: context, to: navigator.context);
     if (desktop) {
       openedNative = launchNativeOverride != null
           ? await launchNativeOverride()
@@ -97,16 +96,10 @@ Future<void> openChatVideo(
       if (openedNative || !context.mounted) return;
     }
     dismissSpinner();
-    await navigator.push<void>(
-      PageRouteBuilder(
-        opaque: !desktop,
-        transitionDuration: duration,
-        reverseTransitionDuration: Duration(milliseconds: reduced ? 0 : 140),
-        pageBuilder: (_, _, _) =>
-            theme.wrap(_VideoPage(media, uri, s, details: details)),
-        transitionsBuilder: (_, animation, _, child) =>
-            FadeTransition(opacity: animation, child: child),
-      ),
+    await pushMediaViewer<void>(
+      context,
+      transitionDuration: duration,
+      builder: (_) => _VideoPage(media, uri, s, details: details),
     );
   } finally {
     dismissSpinner();

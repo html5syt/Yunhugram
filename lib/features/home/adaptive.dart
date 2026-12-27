@@ -272,30 +272,48 @@ class _SingleColumnState extends State<_SingleColumn>
       mounted &&
       widget.detail != null &&
       _displayed != null &&
-      _predictivePhase == TgPredictivePhase.idle &&
+      (_predictivePhase == TgPredictivePhase.idle ||
+          _predictivePhase == TgPredictivePhase.cancelling) &&
       !tgIsDesktopLayout(context) &&
       (ModalRoute.of(context)?.isCurrent ?? true);
 
   @override
   bool handleStartBackGesture(PredictiveBackEvent backEvent) {
-    if (backEvent.isButtonEvent || !_canPredictiveBack) return false;
+    if (!_canPredictiveBack) return false;
+    // 复刻 Telegram `LaunchActivity.onBackStarted`：先进入待激活态，
+    // 避免部分 Android 15/16 系统在起手事件中上报 Offset.zero 时误判为实体返回键而丢弃整段手势。
     _dragging = false;
     _predictiveSwipeLeft = backEvent.swipeEdge == SwipeEdge.left;
-    _predictiveTouchY = backEvent.touchOffset?.dy;
+    _predictiveTouchY = TgPredictiveMetrics.logicalTouchY(context, backEvent);
     _predictiveCommittedDragT = 0.0;
     _predictiveCommitStartValue = 1.0;
     _progress.stop();
-    _progress.value = (1.0 - backEvent.progress).clamp(0.0, 1.0);
-    setState(() => _predictivePhase = TgPredictivePhase.dragging);
+    if (backEvent.progress > TgPredictiveMetrics.lazyStart) {
+      FocusManager.instance.primaryFocus?.unfocus();
+      _progress.value = (1.0 - backEvent.progress).clamp(0.0, 1.0);
+      setState(() => _predictivePhase = TgPredictivePhase.dragging);
+    } else {
+      _predictivePhase = TgPredictivePhase.started;
+    }
     return true;
   }
 
   @override
   void handleUpdateBackGestureProgress(PredictiveBackEvent backEvent) {
-    if (_predictivePhase != TgPredictivePhase.dragging || !mounted) return;
+    if (!mounted) return;
+    if (_predictivePhase != TgPredictivePhase.started &&
+        _predictivePhase != TgPredictivePhase.dragging) {
+      return;
+    }
     _predictiveSwipeLeft = backEvent.swipeEdge == SwipeEdge.left;
-    if (backEvent.touchOffset != null) {
-      _predictiveTouchY = backEvent.touchOffset!.dy;
+    final y = TgPredictiveMetrics.logicalTouchY(context, backEvent);
+    if (y != null) _predictiveTouchY = y;
+    if (_predictivePhase == TgPredictivePhase.started) {
+      if (backEvent.progress <= TgPredictiveMetrics.lazyStart) return;
+      FocusManager.instance.primaryFocus?.unfocus();
+      _progress.value = (1.0 - backEvent.progress).clamp(0.0, 1.0);
+      setState(() => _predictivePhase = TgPredictivePhase.dragging);
+      return;
     }
     _progress.value = (1.0 - backEvent.progress).clamp(0.0, 1.0);
     setState(() {});
@@ -303,7 +321,13 @@ class _SingleColumnState extends State<_SingleColumn>
 
   @override
   void handleCommitBackGesture() {
-    if (_predictivePhase != TgPredictivePhase.dragging || !mounted) return;
+    if (!mounted) return;
+    if (_predictivePhase == TgPredictivePhase.started) {
+      _predictivePhase = TgPredictivePhase.idle;
+      if (widget.detail != null) widget.onBack();
+      return;
+    }
+    if (_predictivePhase != TgPredictivePhase.dragging) return;
     final currentValue = _progress.value.clamp(0.001, 1.0);
     final rawProgress = (1.0 - currentValue).clamp(0.0, 1.0);
     _predictiveCommitStartValue = currentValue;
@@ -344,7 +368,12 @@ class _SingleColumnState extends State<_SingleColumn>
 
   @override
   void handleCancelBackGesture() {
-    if (_predictivePhase != TgPredictivePhase.dragging || !mounted) return;
+    if (!mounted) return;
+    if (_predictivePhase == TgPredictivePhase.started) {
+      _predictivePhase = TgPredictivePhase.idle;
+      return;
+    }
+    if (_predictivePhase != TgPredictivePhase.dragging) return;
     final reduced = MediaQuery.disableAnimationsOf(context);
     if (reduced || _progress.value >= 0.999) {
       _progress.value = 1.0;
@@ -438,7 +467,10 @@ class _SingleColumnState extends State<_SingleColumn>
           animation: _progress,
           builder: (context, _) {
             final p = _progress.value;
-            final predictive = _predictivePhase != TgPredictivePhase.idle;
+            final predictive =
+                _predictivePhase == TgPredictivePhase.dragging ||
+                _predictivePhase == TgPredictivePhase.committing ||
+                _predictivePhase == TgPredictivePhase.cancelling;
             final active = _displayed != null && (predictive || p > 0.001);
             final covered =
                 widget.detail != null &&

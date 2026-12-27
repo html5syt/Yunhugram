@@ -1,5 +1,7 @@
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
@@ -50,17 +52,34 @@ MediaTransitionOrigin? mediaTransitionOrigin(
 }
 
 /// Android 媒体查看器从可见缩略图展开，源图不在屏幕上时淡入淡出。
+/// 移动端推入前记录软键盘是否实际可见：收起时先清焦避免退出误弹键盘，打开时退出后再恢复焦点弹出。
 Future<T?> pushMediaViewer<T>(
   BuildContext context, {
   required WidgetBuilder builder,
   MediaOriginReader? origin,
+  Duration? transitionDuration,
 }) async {
   final navigator = Navigator.of(context, rootNavigator: true);
   final theme = InheritedTheme.capture(from: context, to: navigator.context);
   final reduced = MediaQuery.disableAnimationsOf(context);
-  final duration = Duration(milliseconds: reduced ? 0 : 200);
+  final duration = reduced
+      ? Duration.zero
+      : (transitionDuration ?? const Duration(milliseconds: 200));
   final desktop = tgIsDesktopLayout(context);
   final source = reduced || desktop ? null : origin;
+  final isTouchPlatform =
+      defaultTargetPlatform == TargetPlatform.android ||
+      defaultTargetPlatform == TargetPlatform.iOS;
+  final previousFocus = isTouchPlatform
+      ? FocusManager.instance.primaryFocus
+      : null;
+  final rootInset =
+      MediaQuery.maybeViewInsetsOf(navigator.context)?.bottom ?? 0.0;
+  final viewInset = View.maybeOf(context)?.viewInsets.bottom ?? 0.0;
+  final keyboardWasOpen = isTouchPlatform && (rootInset > 0.0 || viewInset > 0.0);
+  if (previousFocus != null) {
+    previousFocus.unfocus();
+  }
   final route = PageRouteBuilder<T>(
     opaque: !desktop,
     transitionDuration: duration,
@@ -70,10 +89,20 @@ Future<T?> pushMediaViewer<T>(
         ? FadeTransition(opacity: animation, child: child)
         : _MediaTransition(animation, source, child),
   );
-  final result = await navigator.push(route);
-  // 选择发送时，等缩略图收回再关闭下一层相册。
-  await route.completed;
-  return result;
+  try {
+    final result = await navigator.push(route);
+    // 选择发送时，等缩略图收回再关闭下一层相册。
+    await route.completed;
+    return result;
+  } finally {
+    if (keyboardWasOpen &&
+        previousFocus != null &&
+        context.mounted &&
+        previousFocus.context != null &&
+        previousFocus.canRequestFocus) {
+      previousFocus.requestFocus();
+    }
+  }
 }
 
 class _MediaTransition extends StatefulWidget {
