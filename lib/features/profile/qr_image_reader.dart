@@ -30,7 +30,7 @@ Future<String?> readShareQr(XFile file) async {
             format: ui.ImageByteFormat.rawRgba,
           );
           if (pixels == null) return null;
-          return compute(_decode, (
+          return await compute(_decode, (
             frame.image.width,
             frame.image.height,
             pixels,

@@ -283,65 +283,38 @@ class _SingleColumnState extends State<_SingleColumn>
       mounted &&
       widget.detail != null &&
       _displayed != null &&
-      (_predictivePhase == TgPredictivePhase.idle ||
-          _predictivePhase == TgPredictivePhase.cancelling) &&
+      _predictivePhase == TgPredictivePhase.idle &&
       !_desktopLayout &&
       _isCurrentRoute;
 
   @override
   bool handleStartBackGesture(PredictiveBackEvent backEvent) {
-    if (!_canPredictiveBack) return false;
-    // 复刻 Telegram `LaunchActivity.onBackStarted`：先进入待激活态，
-    // 避免部分 Android 15/16 系统在起手事件中上报 Offset.zero 时误判为实体返回键而丢弃整段手势。
+    if (backEvent.isButtonEvent || !_canPredictiveBack) return false;
     _dragging = false;
+    FocusManager.instance.primaryFocus?.unfocus();
     _predictiveSwipeLeft = backEvent.swipeEdge == SwipeEdge.left;
-    _predictiveTouchY = TgPredictiveMetrics.logicalTouchY(
-      _devicePixelRatio,
-      backEvent,
-    );
+    _predictiveTouchY = backEvent.touchOffset!.dy / _devicePixelRatio;
     _predictiveCommittedDragT = 0.0;
     _predictiveCommitStartValue = 1.0;
     _progress.stop();
-    if (backEvent.progress > TgPredictiveMetrics.lazyStart) {
-      FocusManager.instance.primaryFocus?.unfocus();
-      _progress.value = (1.0 - backEvent.progress).clamp(0.0, 1.0);
-      setState(() => _predictivePhase = TgPredictivePhase.dragging);
-    } else {
-      _predictivePhase = TgPredictivePhase.started;
-    }
+    _progress.value = (1.0 - backEvent.progress).clamp(0.0, 1.0);
+    setState(() => _predictivePhase = TgPredictivePhase.dragging);
     return true;
   }
 
   @override
   void handleUpdateBackGestureProgress(PredictiveBackEvent backEvent) {
-    if (!mounted) return;
-    if (_predictivePhase != TgPredictivePhase.started &&
-        _predictivePhase != TgPredictivePhase.dragging) {
-      return;
-    }
+    if (!mounted || _predictivePhase != TgPredictivePhase.dragging) return;
     _predictiveSwipeLeft = backEvent.swipeEdge == SwipeEdge.left;
-    final y = TgPredictiveMetrics.logicalTouchY(_devicePixelRatio, backEvent);
-    if (y != null) _predictiveTouchY = y;
-    if (_predictivePhase == TgPredictivePhase.started) {
-      if (backEvent.progress <= TgPredictiveMetrics.lazyStart) return;
-      FocusManager.instance.primaryFocus?.unfocus();
-      _progress.value = (1.0 - backEvent.progress).clamp(0.0, 1.0);
-      setState(() => _predictivePhase = TgPredictivePhase.dragging);
-      return;
+    if (backEvent.touchOffset != null) {
+      _predictiveTouchY = backEvent.touchOffset!.dy / _devicePixelRatio;
     }
     _progress.value = (1.0 - backEvent.progress).clamp(0.0, 1.0);
-    setState(() {});
   }
 
   @override
   void handleCommitBackGesture() {
-    if (!mounted) return;
-    if (_predictivePhase == TgPredictivePhase.started) {
-      _predictivePhase = TgPredictivePhase.idle;
-      if (widget.detail != null) widget.onBack();
-      return;
-    }
-    if (_predictivePhase != TgPredictivePhase.dragging) return;
+    if (!mounted || _predictivePhase != TgPredictivePhase.dragging) return;
     final currentValue = _progress.value.clamp(0.001, 1.0);
     final rawProgress = (1.0 - currentValue).clamp(0.0, 1.0);
     _predictiveCommitStartValue = currentValue;
@@ -349,8 +322,7 @@ class _SingleColumnState extends State<_SingleColumn>
       0.25,
       TgPredictiveMetrics.dragFactor(rawProgress),
     );
-    final reduced = MediaQuery.disableAnimationsOf(context);
-    if (reduced) {
+    if (MediaQuery.disableAnimationsOf(context)) {
       _progress.value = 0.0;
       setState(() => _predictivePhase = TgPredictivePhase.idle);
       if (widget.detail != null) widget.onBack();
@@ -368,28 +340,14 @@ class _SingleColumnState extends State<_SingleColumn>
             return;
           }
           setState(() => _predictivePhase = TgPredictivePhase.idle);
-          if (widget.detail != null) {
-            widget.onBack();
-            // 若详情页内部消费了返回事件（如关闭表情面板）而未退出聊天，则恢复详情页展示。
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (mounted && widget.detail != null && _progress.value < 0.999) {
-                _progress.value = 1.0;
-              }
-            });
-          }
+          if (widget.detail != null) widget.onBack();
         });
   }
 
   @override
   void handleCancelBackGesture() {
-    if (!mounted) return;
-    if (_predictivePhase == TgPredictivePhase.started) {
-      _predictivePhase = TgPredictivePhase.idle;
-      return;
-    }
-    if (_predictivePhase != TgPredictivePhase.dragging) return;
-    final reduced = MediaQuery.disableAnimationsOf(context);
-    if (reduced || _progress.value >= 0.999) {
+    if (!mounted || _predictivePhase != TgPredictivePhase.dragging) return;
+    if (MediaQuery.disableAnimationsOf(context) || _progress.value >= 0.999) {
       _progress.value = 1.0;
       setState(() => _predictivePhase = TgPredictivePhase.idle);
       return;

@@ -3,7 +3,6 @@ import '../../../ui/controls/editable_text.dart';
 
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter/widgets.dart';
 
 import '../../../core/client.dart';

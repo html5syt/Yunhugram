@@ -22,7 +22,7 @@ permissions:
   contents: read
 
 env:
-  FLUTTER_VERSION: "3.44.1"
+  FLUTTER_VERSION: "3.50.4"
   RUST_VERSION: "1.100.0"
   APP_NAME: Yunhugram
   CARGO_BUILD_JOBS: "4"

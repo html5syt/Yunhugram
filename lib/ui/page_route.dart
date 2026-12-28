@@ -49,18 +49,6 @@ class _TgPageRoute<T> extends PageRoute<T> {
   final WidgetBuilder builder;
   final Duration enter, exit;
   final TgPageTransition? motion;
-  bool _predictiveCommitting = false;
-
-  void _setPredictiveCommitting(bool value) {
-    _predictiveCommitting = value;
-    controller?.reverseDuration = reverseTransitionDuration;
-  }
-
-  void _setPredictiveCancelling(bool value) {
-    controller?.duration = value
-        ? (enter == Duration.zero ? Duration.zero : TgMotion.predictiveBackCancel)
-        : enter;
-  }
 
   @override
   final bool maintainState = true;
@@ -75,9 +63,7 @@ class _TgPageRoute<T> extends PageRoute<T> {
   Duration get transitionDuration => enter;
 
   @override
-  Duration get reverseTransitionDuration => _predictiveCommitting
-      ? (exit == Duration.zero ? Duration.zero : TgMotion.predictiveBackCommit)
-      : exit;
+  Duration get reverseTransitionDuration => exit;
 
   AnimationController? get _anim => controller;
 
@@ -377,12 +363,11 @@ class _TgEdgeSwipeBackState<T> extends State<_TgEdgeSwipeBack<T>> {
   }
 }
 
-enum TgPredictivePhase { idle, started, dragging, committing, cancelling }
+enum TgPredictivePhase { idle, dragging, committing, cancelling }
 
 final ValueNotifier<bool> _predictiveBackActive = ValueNotifier<bool>(false);
 
 /// Telegram Android `LaunchActivity` + `ActionBarLayout` 预见性返回视觉参数。
-/// 纯数值计算，供固定深度的共享包装树直接消费，避免手势起止时子树拓扑变化导致页面重载。
 class TgPredictiveMetrics {
   const TgPredictiveMetrics({
     required this.scale,
@@ -400,33 +385,12 @@ class TgPredictiveMetrics {
   final double shadowStrength;
   final Alignment alignment;
 
-  static const lazyStart = 0.015;
   static const _maxDragDx = 56.0;
   static const _pivotInset = 82.0;
   static const _cornerRadius = 28.0;
 
-  /// Android `BackEvent.getTouchY()` 上报的是物理像素，需除以设备像素比换算为逻辑 dp。
-  /// 同时过滤 NaN / 非有限值，避免污染缩放枢轴 Alignment 导致渲染异常。
-  static double? logicalTouchY(
-    double devicePixelRatio,
-    PredictiveBackEvent event,
-  ) {
-    final offset = event.touchOffset;
-    if (offset == null ||
-        !offset.dy.isFinite ||
-        (offset == Offset.zero && event.progress <= 0.0)) {
-      return null;
-    }
-    return devicePixelRatio > 0 ? offset.dy / devicePixelRatio : offset.dy;
-  }
-
-  static double dragFactor(double rawProgress) {
-    final fixed = ((rawProgress - lazyStart) / (1.0 - lazyStart)).clamp(
-      0.0,
-      1.0,
-    );
-    return TgMotion.standardDecelerate.transform(fixed);
-  }
+  static double dragFactor(double rawProgress) =>
+      TgMotion.standardDecelerate.transform(rawProgress.clamp(0.0, 1.0));
 
   static TgPredictiveMetrics compute({
     required double width,
@@ -504,15 +468,8 @@ class _TgPredictiveBackScopeState<T> extends State<_TgPredictiveBackScope<T>>
   bool _swipeLeft = true;
   double? _touchY;
   double _committedDragT = 0.0;
-  bool _ownsPredictiveFlag = false;
   bool _desktopLayout = false;
   double _devicePixelRatio = 1.0;
-
-  void _setPredictiveFlag(bool active) {
-    if (_ownsPredictiveFlag == active) return;
-    _ownsPredictiveFlag = active;
-    _predictiveBackActive.value = active;
-  }
 
   @override
   void initState() {
@@ -539,127 +496,72 @@ class _TgPredictiveBackScopeState<T> extends State<_TgPredictiveBackScope<T>>
 
   @override
   void dispose() {
-    _setPredictiveFlag(false);
+    if (_phase != TgPredictivePhase.idle) {
+      _predictiveBackActive.value = false;
+    }
     widget.animation.removeStatusListener(_onStatusChanged);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
   void _onStatusChanged(AnimationStatus status) {
-    if (_phase == TgPredictivePhase.cancelling &&
-        status == AnimationStatus.completed) {
-      widget.route._setPredictiveCancelling(false);
-      _setPredictiveFlag(false);
-      if (mounted) {
-        setState(() => _phase = TgPredictivePhase.idle);
-      }
-    } else if (_phase == TgPredictivePhase.committing &&
+    if (_phase == TgPredictivePhase.idle) return;
+    if (status == AnimationStatus.completed ||
         status == AnimationStatus.dismissed) {
-      widget.route._setPredictiveCommitting(false);
-      _setPredictiveFlag(false);
+      _predictiveBackActive.value = false;
+      if (mounted) setState(() => _phase = TgPredictivePhase.idle);
     }
   }
-
-  bool get _routeAllowsPopGesture {
-    final route = widget.route;
-    if (route.isFirst ||
-        route.willHandlePopInternally ||
-        route.popDisposition == RoutePopDisposition.doNotPop) {
-      return false;
-    }
-    return _phase == TgPredictivePhase.cancelling ||
-        (route.animation?.isCompleted ?? false);
-  }
-
-  bool get _enabled =>
-      mounted &&
-      widget.route.isCurrent &&
-      _routeAllowsPopGesture &&
-      (_phase == TgPredictivePhase.idle ||
-          _phase == TgPredictivePhase.cancelling) &&
-      !_desktopLayout;
 
   @override
   bool handleStartBackGesture(PredictiveBackEvent backEvent) {
-    if (!_enabled) return false;
-    // 复刻 Telegram `LaunchActivity.onBackStarted`：先进入待激活态，
-    // 不在起手阶段因部分 Android 15/16 ROM 上报 Offset.zero 而拒收后续进度事件。
-    widget.route._setPredictiveCommitting(false);
-    widget.route._setPredictiveCancelling(false);
-    _swipeLeft = backEvent.swipeEdge == SwipeEdge.left;
-    _touchY = TgPredictiveMetrics.logicalTouchY(_devicePixelRatio, backEvent);
-    _committedDragT = 0.0;
-    if (backEvent.progress > TgPredictiveMetrics.lazyStart) {
-      FocusManager.instance.primaryFocus?.unfocus();
-      _setPredictiveFlag(true);
-      widget.route.handleStartBackGesture(progress: 1.0 - backEvent.progress);
-      setState(() => _phase = TgPredictivePhase.dragging);
-    } else {
-      _phase = TgPredictivePhase.started;
+    if (backEvent.isButtonEvent ||
+        _desktopLayout ||
+        !widget.route.isCurrent ||
+        !widget.route.popGestureEnabled) {
+      return false;
     }
+    FocusManager.instance.primaryFocus?.unfocus();
+    _swipeLeft = backEvent.swipeEdge == SwipeEdge.left;
+    _touchY = backEvent.touchOffset!.dy / _devicePixelRatio;
+    _committedDragT = 0.0;
+    _predictiveBackActive.value = true;
+    widget.route.handleStartBackGesture(
+      progress: (1.0 - backEvent.progress).clamp(0.0, 1.0),
+    );
+    setState(() => _phase = TgPredictivePhase.dragging);
     return true;
   }
 
   @override
   void handleUpdateBackGestureProgress(PredictiveBackEvent backEvent) {
-    if (!mounted) return;
-    if (_phase != TgPredictivePhase.started &&
-        _phase != TgPredictivePhase.dragging) {
-      return;
-    }
+    if (!mounted || _phase != TgPredictivePhase.dragging) return;
     _swipeLeft = backEvent.swipeEdge == SwipeEdge.left;
-    final y = TgPredictiveMetrics.logicalTouchY(_devicePixelRatio, backEvent);
-    if (y != null) _touchY = y;
-    final progress = (1.0 - backEvent.progress).clamp(0.0, 1.0);
-    if (_phase == TgPredictivePhase.started) {
-      if (backEvent.progress <= TgPredictiveMetrics.lazyStart) return;
-      FocusManager.instance.primaryFocus?.unfocus();
-      _setPredictiveFlag(true);
-      widget.route.handleStartBackGesture(progress: progress);
-      setState(() => _phase = TgPredictivePhase.dragging);
-      return;
+    if (backEvent.touchOffset != null) {
+      _touchY = backEvent.touchOffset!.dy / _devicePixelRatio;
     }
-    widget.route.handleUpdateBackGestureProgress(progress: progress);
-    setState(() {});
+    widget.route.handleUpdateBackGestureProgress(
+      progress: (1.0 - backEvent.progress).clamp(0.0, 1.0),
+    );
   }
 
   @override
   void handleCommitBackGesture() {
-    if (!mounted) return;
-    if (_phase == TgPredictivePhase.started) {
-      _phase = TgPredictivePhase.idle;
-      widget.route.navigator?.maybePop();
-      return;
-    }
-    if (_phase != TgPredictivePhase.dragging) return;
-    final currentValue = widget.animation.value.clamp(0.001, 1.0);
-    final rawProgress = (1.0 - currentValue).clamp(0.0, 1.0);
+    if (!mounted || _phase != TgPredictivePhase.dragging) return;
+    final rawProgress = (1.0 - widget.animation.value).clamp(0.0, 1.0);
     _committedDragT = math.max(
       0.25,
       TgPredictiveMetrics.dragFactor(rawProgress),
     );
-    widget.route._setPredictiveCommitting(true);
     setState(() => _phase = TgPredictivePhase.committing);
     widget.route.handleCommitBackGesture();
   }
 
   @override
   void handleCancelBackGesture() {
-    if (!mounted) return;
-    if (_phase == TgPredictivePhase.started) {
-      _phase = TgPredictivePhase.idle;
-      return;
-    }
-    if (_phase != TgPredictivePhase.dragging) return;
-    widget.route._setPredictiveCommitting(false);
-    widget.route._setPredictiveCancelling(true);
+    if (!mounted || _phase != TgPredictivePhase.dragging) return;
     setState(() => _phase = TgPredictivePhase.cancelling);
     widget.route.handleCancelBackGesture();
-    if (widget.animation.status == AnimationStatus.completed) {
-      widget.route._setPredictiveCancelling(false);
-      _setPredictiveFlag(false);
-      setState(() => _phase = TgPredictivePhase.idle);
-    }
   }
 
   @override
@@ -688,10 +590,10 @@ class _TgPredictiveBackScopeState<T> extends State<_TgPredictiveBackScope<T>>
           animation: listenable,
           child: widget.child,
           builder: (context, child) {
-            final predictive =
-                _phase == TgPredictivePhase.dragging ||
-                _phase == TgPredictivePhase.committing ||
-                _phase == TgPredictivePhase.cancelling;
+            final activePhase = widget.route.popGestureInProgress
+                ? _phase
+                : TgPredictivePhase.idle;
+            final predictive = activePhase != TgPredictivePhase.idle;
             final double shiftX;
             final double scale;
             final Alignment alignment;

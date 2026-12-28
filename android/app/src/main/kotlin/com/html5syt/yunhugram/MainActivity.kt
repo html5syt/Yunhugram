@@ -12,13 +12,13 @@ import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
-import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.common.StandardMethodCodec
 
 /** 负责系统分享、保存附件、系统通知及运行时权限等平台操作。 */
-class MainActivity : FlutterActivity() {
+class MainActivity : FlutterFragmentActivity() {
     private val notifications by lazy { NotificationBridge(this) }
     private val incomingCall by lazy { IncomingCallBridge(this) }
     private val cameraBridge by lazy { CameraPreviewBridge(this) }
@@ -38,6 +38,11 @@ class MainActivity : FlutterActivity() {
     override fun onResume() {
         super.onResume()
         applySystemBarsVisibility(fullscreen = mediaFullscreen)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        flutterEngine?.backGestureChannel?.cancelBackGesture()
     }
 
     override fun onDestroy() {

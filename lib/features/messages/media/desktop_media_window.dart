@@ -509,11 +509,7 @@ class _DesktopMediaViewerAppState extends State<DesktopMediaViewerApp> {
       color: const Color(0x00000000),
       locale: locale,
       supportedLocales: const [Locale('zh'), Locale('en')],
-      localizationsDelegates: const [
-        GlobalWidgetsLocalizations.delegate,
-        GlobalMaterialLocalizations.delegate,
-        GlobalCupertinoLocalizations.delegate,
-      ],
+      localizationsDelegates: const [GlobalWidgetsLocalizations.delegate],
       builder: (context, child) => TgTheme(
         palette: palette,
         child: DefaultTextStyle(

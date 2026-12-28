@@ -256,13 +256,13 @@ void main() {
       codec.encodeMethodCall(const MethodCall('cancelBackGesture')),
       (_) {},
     );
-    // 取消回弹尚未结束时再次起手拖拽（含 NaN 触摸坐标保护），应能打断回弹并直接提交返回。
-    await tester.pump(const Duration(milliseconds: 50));
+    // 取消回弹结束后再次起手拖拽并提交返回，全程不重建页面状态。
+    await tester.pumpAndSettle();
     await messenger.handlePlatformMessage(
       'flutter/backgesture',
       codec.encodeMethodCall(
         const MethodCall('startBackGesture', <String, Object?>{
-          'touchOffset': <double>[double.nan, double.nan],
+          'touchOffset': <double>[12.0, 400.0],
           'progress': 0.0,
           'swipeEdge': 0,
         }),
@@ -301,7 +301,7 @@ void main() {
   });
 
   testWidgets(
-    '移动端单栏会话页完整支持 Android 预见性返回（lazyStart、DPR 换算、收起键盘、子页优先与不重载）',
+    '移动端单栏会话页完整支持 Android 预见性返回（标准 API、DPR 换算、收起键盘、子页优先与不重载）',
     (tester) async {
       tester.view.physicalSize = const Size(1080, 2400);
       tester.view.devicePixelRatio = 3.0;
@@ -384,7 +384,7 @@ void main() {
       unawaited(pushTgPage<void>(detailCtx, (_) => const Text('chat-info')));
       await tester.pumpAndSettle();
       await sendGesture('startBackGesture', <String, Object?>{
-        'touchOffset': <double>[0.0, 0.0],
+        'touchOffset': <double>[12.0, 1200.0],
         'progress': 0.0,
         'swipeEdge': 0,
       });
@@ -403,32 +403,17 @@ void main() {
       expect(chatInitCount, 1);
       expect(frameworkBackStates.last, isTrue);
 
-      // 3. 兼容 Offset.zero 起手与 0.015 lazyStart 阈值；越过阈值后自动失焦收起键盘、正确换算 DPR 并支持取消。
+      // 3. 标准手势起手后自动失焦收起键盘、正确换算 DPR 并支持取消。
       inputFocus.requestFocus();
       await tester.pump();
       expect(inputFocus.hasFocus, isTrue);
 
       await sendGesture('startBackGesture', <String, Object?>{
-        'touchOffset': <double>[0.0, 0.0],
+        'touchOffset': <double>[12.0, 1200.0],
         'progress': 0.0,
         'swipeEdge': 0,
       });
       await tester.pump();
-      await sendGesture('updateBackGestureProgress', <String, Object?>{
-        'touchOffset': <double>[20.0, 1200.0],
-        'progress': 0.01,
-        'swipeEdge': 0,
-      });
-      await tester.pump();
-      // 未超过 lazyStart (0.015) 时尚未进入拖拽态，不提前缩放也不失焦。
-      expect(inputFocus.hasFocus, isTrue);
-      expect(
-        tester
-            .widgetList<Transform>(find.byType(Transform))
-            .any((t) => t.transform.storage[0] < 0.99),
-        isFalse,
-      );
-
       await sendGesture('updateBackGestureProgress', <String, Object?>{
         'touchOffset': <double>[180.0, 1200.0],
         'progress': 0.5,
