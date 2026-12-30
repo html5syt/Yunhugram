@@ -414,6 +414,13 @@ void main() {
         'swipeEdge': 0,
       });
       await tester.pump();
+      // 模拟部分机型同一次按压内重复派发 startBackGesture（不补发 cancel）仍可延续拖动。
+      await sendGesture('startBackGesture', <String, Object?>{
+        'touchOffset': <double>[24.0, 1200.0],
+        'progress': 0.1,
+        'swipeEdge': 0,
+      });
+      await tester.pump();
       await sendGesture('updateBackGestureProgress', <String, Object?>{
         'touchOffset': <double>[180.0, 1200.0],
         'progress': 0.5,

@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import '../core/system_ui.dart';
 import '../features/auth/account_conflict_page.dart';
 import '../features/auth/page.dart';
 import '../features/home/models.dart';
@@ -141,14 +144,55 @@ class YunhugramApp extends StatelessWidget {
         },
         onGenerateRoute: (settings) => PageRouteBuilder<void>(
           settings: settings,
-          pageBuilder: (context, animation, secondary) => ListenableBuilder(
-            listenable: controller,
-            builder: (context, _) => _Root(controller, detachedPeer),
-          ),
+          pageBuilder: (context, animation, secondary) =>
+              _PredictiveBackBootstrapper(
+                child: ListenableBuilder(
+                  listenable: controller,
+                  builder: (context, _) => _Root(controller, detachedPeer),
+                ),
+              ),
         ),
       ),
     );
   }
+}
+
+/// 启动首帧预热 `PopScope` 与 Android 窗口刷新率/圆角参数，确保国产 ROM 正常派发预见性返回进度，
+/// 首帧完成后即释放根拦截以保留系统返回桌面预览。
+class _PredictiveBackBootstrapper extends StatefulWidget {
+  const _PredictiveBackBootstrapper({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_PredictiveBackBootstrapper> createState() =>
+      _PredictiveBackBootstrapperState();
+}
+
+class _PredictiveBackBootstrapperState
+    extends State<_PredictiveBackBootstrapper> {
+  bool _warmingUp = true;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(TgSystemUi.applyDisplayModeAuto());
+      unawaited(TgSystemUi.refreshScreenCornerRadius());
+      if (!mounted) return;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _warmingUp) {
+          setState(() => _warmingUp = false);
+        }
+      });
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+    canPop: !_warmingUp,
+    child: widget.child,
+  );
 }
 
 class _Root extends StatelessWidget {

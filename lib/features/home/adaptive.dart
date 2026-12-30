@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/services.dart' show PredictiveBackEvent, SwipeEdge;
 import 'package:flutter/widgets.dart';
+import '../../core/system_ui.dart';
 import '../../ui/motion.dart';
 import '../../ui/page_route.dart';
 import '../../ui/platform.dart';
@@ -201,7 +202,7 @@ class _SingleColumn extends StatefulWidget {
 }
 
 class _SingleColumnState extends State<_SingleColumn>
-    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+    with SingleTickerProviderStateMixin {
   late final AnimationController _progress = AnimationController(
     vsync: this,
     value: widget.detail == null ? 0.0 : 1.0,
@@ -222,11 +223,23 @@ class _SingleColumnState extends State<_SingleColumn>
   double _devicePixelRatio = 1.0;
   bool _isCurrentRoute = true;
 
+  late final TgPredictiveBackParticipant _participant =
+      TgPredictiveBackParticipant(
+        priority: TgPredictiveBackPriority.paneProjection,
+        canResume: _canResumePredictiveBack,
+        canClaim: _canClaimPredictiveBack,
+        onStart: _handleStartBackGesture,
+        onUpdate: _handleUpdateBackGestureProgress,
+        onCommit: _handleCommitBackGesture,
+        onCancel: _handleCancelBackGesture,
+        onForceCancel: _handleCancelBackGesture,
+      );
+
   @override
   void initState() {
     super.initState();
     _displayed = widget.detail;
-    WidgetsBinding.instance.addObserver(this);
+    TgPredictiveBackCoordinator.instance.register(_participant);
   }
 
   @override
@@ -274,22 +287,51 @@ class _SingleColumnState extends State<_SingleColumn>
 
   @override
   void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
+    TgPredictiveBackCoordinator.instance.unregister(_participant);
     _progress.dispose();
     super.dispose();
   }
 
-  bool get _canPredictiveBack =>
+  bool get _hasActiveDetail =>
       mounted &&
       widget.detail != null &&
       _displayed != null &&
-      _predictivePhase == TgPredictivePhase.idle &&
       !_desktopLayout &&
       _isCurrentRoute;
 
-  @override
-  bool handleStartBackGesture(PredictiveBackEvent backEvent) {
-    if (backEvent.isButtonEvent || !_canPredictiveBack) return false;
+  bool _canResumePredictiveBack(PredictiveBackEvent backEvent) =>
+      !backEvent.isButtonEvent &&
+      _hasActiveDetail &&
+      (_predictivePhase == TgPredictivePhase.dragging ||
+          _predictivePhase == TgPredictivePhase.cancelling);
+
+  bool _canClaimPredictiveBack(PredictiveBackEvent backEvent) =>
+      !backEvent.isButtonEvent &&
+      _hasActiveDetail &&
+      _predictivePhase == TgPredictivePhase.idle;
+
+  bool _handleStartBackGesture(PredictiveBackEvent backEvent) {
+    if (backEvent.isButtonEvent || !_hasActiveDetail) return false;
+    final progress = (1.0 - backEvent.progress).clamp(0.0, 1.0);
+    if (_predictivePhase == TgPredictivePhase.dragging) {
+      _predictiveSwipeLeft = backEvent.swipeEdge == SwipeEdge.left;
+      if (backEvent.touchOffset != null) {
+        _predictiveTouchY = backEvent.touchOffset!.dy / _devicePixelRatio;
+      }
+      _progress.value = progress;
+      return true;
+    }
+    if (_predictivePhase == TgPredictivePhase.cancelling) {
+      _progress.stop();
+      _predictiveSwipeLeft = backEvent.swipeEdge == SwipeEdge.left;
+      if (backEvent.touchOffset != null) {
+        _predictiveTouchY = backEvent.touchOffset!.dy / _devicePixelRatio;
+      }
+      _progress.value = progress;
+      setState(() => _predictivePhase = TgPredictivePhase.dragging);
+      return true;
+    }
+    if (_predictivePhase != TgPredictivePhase.idle) return false;
     _dragging = false;
     FocusManager.instance.primaryFocus?.unfocus();
     _predictiveSwipeLeft = backEvent.swipeEdge == SwipeEdge.left;
@@ -297,13 +339,12 @@ class _SingleColumnState extends State<_SingleColumn>
     _predictiveCommittedDragT = 0.0;
     _predictiveCommitStartValue = 1.0;
     _progress.stop();
-    _progress.value = (1.0 - backEvent.progress).clamp(0.0, 1.0);
+    _progress.value = progress;
     setState(() => _predictivePhase = TgPredictivePhase.dragging);
     return true;
   }
 
-  @override
-  void handleUpdateBackGestureProgress(PredictiveBackEvent backEvent) {
+  void _handleUpdateBackGestureProgress(PredictiveBackEvent backEvent) {
     if (!mounted || _predictivePhase != TgPredictivePhase.dragging) return;
     _predictiveSwipeLeft = backEvent.swipeEdge == SwipeEdge.left;
     if (backEvent.touchOffset != null) {
@@ -312,16 +353,12 @@ class _SingleColumnState extends State<_SingleColumn>
     _progress.value = (1.0 - backEvent.progress).clamp(0.0, 1.0);
   }
 
-  @override
-  void handleCommitBackGesture() {
+  void _handleCommitBackGesture() {
     if (!mounted || _predictivePhase != TgPredictivePhase.dragging) return;
     final currentValue = _progress.value.clamp(0.001, 1.0);
     final rawProgress = (1.0 - currentValue).clamp(0.0, 1.0);
     _predictiveCommitStartValue = currentValue;
-    _predictiveCommittedDragT = math.max(
-      0.25,
-      TgPredictiveMetrics.dragFactor(rawProgress),
-    );
+    _predictiveCommittedDragT = TgPredictiveMetrics.dragFactor(rawProgress);
     if (MediaQuery.disableAnimationsOf(context)) {
       _progress.value = 0.0;
       setState(() => _predictivePhase = TgPredictivePhase.idle);
@@ -344,8 +381,7 @@ class _SingleColumnState extends State<_SingleColumn>
         });
   }
 
-  @override
-  void handleCancelBackGesture() {
+  void _handleCancelBackGesture() {
     if (!mounted || _predictivePhase != TgPredictivePhase.dragging) return;
     if (MediaQuery.disableAnimationsOf(context) || _progress.value >= 0.999) {
       _progress.value = 1.0;
@@ -475,6 +511,7 @@ class _SingleColumnState extends State<_SingleColumn>
                 committedDragT: _predictiveCommittedDragT,
                 swipeLeft: _predictiveSwipeLeft,
                 touchY: _predictiveTouchY,
+                cornerRadius: TgSystemUi.screenCornerRadius,
               );
               backShift = 0.0;
               scrimAlpha = m.scrimAlpha;

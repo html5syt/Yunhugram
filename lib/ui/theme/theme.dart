@@ -184,16 +184,18 @@ class TgTheme extends InheritedTheme {
   static TgPalette readOf(BuildContext context) =>
       context.getInheritedWidgetOfExactType<TgTheme>()?.palette ?? day;
 
-  /// 系统栏与页面同色，图标使用对比更明显的深色或浅色。
+  /// 边到边透明系统栏，图标按背景明暗自动切换高对比度颜色。
   static SystemUiOverlayStyle barsOn(Color surface) {
     final light = surface.computeLuminance() > .179;
     final icons = light ? Brightness.dark : Brightness.light;
     return SystemUiOverlayStyle(
-      statusBarColor: surface,
+      statusBarColor: const Color(0x00000000),
       statusBarIconBrightness: icons,
       statusBarBrightness: light ? Brightness.light : Brightness.dark,
-      systemNavigationBarColor: surface,
+      systemNavigationBarColor: const Color(0x00000000),
+      systemNavigationBarDividerColor: const Color(0x01000000),
       systemNavigationBarIconBrightness: icons,
+      systemNavigationBarContrastEnforced: false,
     );
   }
 

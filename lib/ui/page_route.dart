@@ -6,6 +6,7 @@ import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/services.dart' show PredictiveBackEvent, SwipeEdge;
 import 'package:flutter/widgets.dart';
 
+import '../core/system_ui.dart';
 import 'motion.dart';
 import 'platform.dart';
 import 'theme/theme.dart';
@@ -365,6 +366,150 @@ class _TgEdgeSwipeBackState<T> extends State<_TgEdgeSwipeBack<T>> {
 
 enum TgPredictivePhase { idle, dragging, committing, cancelling }
 
+enum TgPredictiveBackPriority { paneProjection, route }
+
+/// 单一返回参与方，由 [TgPredictiveBackCoordinator] 统一仲裁。
+class TgPredictiveBackParticipant {
+  TgPredictiveBackParticipant({
+    required this.priority,
+    required this.canResume,
+    required this.canClaim,
+    required this.onStart,
+    required this.onUpdate,
+    required this.onCommit,
+    required this.onCancel,
+    required this.onForceCancel,
+  });
+
+  final TgPredictiveBackPriority priority;
+  final bool Function(PredictiveBackEvent event) canResume;
+  final bool Function(PredictiveBackEvent event) canClaim;
+  final bool Function(PredictiveBackEvent event) onStart;
+  final void Function(PredictiveBackEvent event) onUpdate;
+  final VoidCallback onCommit;
+  final VoidCallback onCancel;
+  final VoidCallback onForceCancel;
+}
+
+/// 全局唯一的 Android 预见性返回仲裁器（全应用仅注册 1 份 [WidgetsBindingObserver]）。
+///
+/// 对齐 FluxDO：按优先级与注册倒序（LIFO）单认领并短路；支持部分机型（如 OriginOS）
+/// 在同一次按压内重复派发 `startBackGesture` 而不补发 `cancel` 的重入场景，并在
+/// App 退后台/锁屏时自动强制复位。
+class TgPredictiveBackCoordinator with WidgetsBindingObserver {
+  TgPredictiveBackCoordinator._();
+
+  static final TgPredictiveBackCoordinator instance =
+      TgPredictiveBackCoordinator._();
+
+  final List<TgPredictiveBackParticipant> _participants = [];
+  TgPredictiveBackParticipant? _active;
+  bool _attached = false;
+
+  void register(TgPredictiveBackParticipant participant) {
+    if (_participants.contains(participant)) return;
+    _participants.add(participant);
+    if (!_attached) {
+      WidgetsBinding.instance.addObserver(this);
+      _attached = true;
+    }
+  }
+
+  void unregister(TgPredictiveBackParticipant participant) {
+    if (identical(_active, participant)) {
+      _active = null;
+    }
+    _participants.remove(participant);
+    if (_participants.isEmpty && _attached) {
+      WidgetsBinding.instance.removeObserver(this);
+      _attached = false;
+    }
+  }
+
+  @override
+  bool handleStartBackGesture(PredictiveBackEvent backEvent) {
+    if (backEvent.isButtonEvent) {
+      _forceCancelActive();
+      return false;
+    }
+
+    // 1. 同一次按压重发 startBackGesture 时延续当前认领者，防止引擎清空 observer。
+    final current = _active;
+    if (current != null) {
+      if (_participants.contains(current) &&
+          current.canResume(backEvent) &&
+          current.onStart(backEvent)) {
+        return true;
+      }
+      _forceCancelActive();
+    }
+
+    // 2. 按 priority 高 -> 注册倒序（LIFO）择优认领。
+    final ordered = [
+      for (var i = 0; i < _participants.length; i++) (i, _participants[i]),
+    ]..sort((a, b) {
+        final byPriority = b.$2.priority.index.compareTo(a.$2.priority.index);
+        return byPriority != 0 ? byPriority : b.$1.compareTo(a.$1);
+      });
+
+    for (final (_, candidate) in ordered) {
+      if (!_participants.contains(candidate)) continue;
+      if (!candidate.canResume(backEvent) && !candidate.canClaim(backEvent)) {
+        continue;
+      }
+      if (candidate.onStart(backEvent)) {
+        _active = candidate;
+        return true;
+      }
+    }
+    return false;
+  }
+
+  @override
+  void handleUpdateBackGestureProgress(PredictiveBackEvent backEvent) {
+    final active = _active;
+    if (active == null || !_participants.contains(active)) return;
+    active.onUpdate(backEvent);
+  }
+
+  @override
+  void handleCommitBackGesture() {
+    final active = _active;
+    if (active == null) return;
+    _active = null;
+    if (_participants.contains(active)) {
+      active.onCommit();
+    }
+  }
+
+  @override
+  void handleCancelBackGesture() {
+    final active = _active;
+    if (active == null) return;
+    _active = null;
+    if (_participants.contains(active)) {
+      active.onCancel();
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.paused) {
+      _forceCancelActive();
+    }
+  }
+
+  void _forceCancelActive() {
+    final active = _active;
+    if (active == null) return;
+    _active = null;
+    if (_participants.contains(active)) {
+      active.onForceCancel();
+    }
+  }
+}
+
 final ValueNotifier<bool> _predictiveBackActive = ValueNotifier<bool>(false);
 
 /// Telegram Android `LaunchActivity` + `ActionBarLayout` 预见性返回视觉参数。
@@ -385,12 +530,18 @@ class TgPredictiveMetrics {
   final double shadowStrength;
   final Alignment alignment;
 
+  static const _lazyStartThreshold = 0.015;
   static const _maxDragDx = 56.0;
   static const _pivotInset = 82.0;
-  static const _cornerRadius = 28.0;
+  static const _defaultCornerRadius = 28.0;
 
-  static double dragFactor(double rawProgress) =>
-      TgMotion.standardDecelerate.transform(rawProgress.clamp(0.0, 1.0));
+  /// 对照 Telegram `LaunchActivity.LAZY_START` (1.5%) 与 `StandardDecelerate(0, 0, 0, 1)`。
+  static double dragFactor(double rawProgress) {
+    final normalized =
+        ((rawProgress - _lazyStartThreshold) / (1.0 - _lazyStartThreshold))
+            .clamp(0.0, 1.0);
+    return TgMotion.standardDecelerate.transform(normalized);
+  }
 
   static TgPredictiveMetrics compute({
     required double width,
@@ -401,29 +552,37 @@ class TgPredictiveMetrics {
     required double committedDragT,
     required bool swipeLeft,
     required double? touchY,
+    double? cornerRadius,
   }) {
-    final double t56;
-    final double scale;
-    final double slideX;
-    final double scrimAlpha;
+    final double translation;
+    final double inner;
+    final double shadowStrength;
 
     if (committing) {
       final commitT = TgMotion.easeOutQuint.transform(
         commitProgress.clamp(0.0, 1.0),
       );
-      t56 = committedDragT;
-      scale = lerpDouble(1.0, lerpDouble(0.90, 0.85, commitT)!, t56)!;
-      final slideDir = swipeLeft ? 1.0 : -1.0;
-      slideX = slideDir * (width + _maxDragDx) * commitT;
-      scrimAlpha = (120.0 / 255.0) * 0.8 * t56 * (1.0 - commitT);
+      final from = _maxDragDx * committedDragT.clamp(0.0, 1.0);
+      translation = lerpDouble(from, width + _maxDragDx, commitT)!;
+      inner = lerpDouble(from, width, commitT)!;
+      shadowStrength = ((inner / _maxDragDx).clamp(0.0, 1.0)) * (1.0 - commitT);
     } else {
-      t56 = dragFactor(rawProgress);
-      scale = lerpDouble(1.0, 0.90, t56)!;
-      slideX = 0.0;
-      scrimAlpha = (120.0 / 255.0) * 0.8 * t56;
+      final t56 = dragFactor(rawProgress);
+      translation = _maxDragDx * t56;
+      inner = translation;
+      shadowStrength = t56;
     }
 
-    final radius = _cornerRadius * t56;
+    final innerRatio = (inner / _maxDragDx).clamp(0.0, 1.0);
+    final scale = 1.0 - 0.1 * innerRatio;
+    final slideDir = swipeLeft ? 1.0 : -1.0;
+    final slideX =
+        slideDir * math.max(0.0, translation - inner.clamp(0.0, _maxDragDx));
+    final scrimAlpha = (committing || inner > 0.001) && width > 0
+        ? (120.0 / 255.0) * ((width - inner) / width).clamp(0.0, 0.8)
+        : 0.0;
+    final baseCorner = cornerRadius ?? _defaultCornerRadius;
+    final radius = (committing || inner > 0.001) ? baseCorner : 0.0;
     final pivotX = swipeLeft
         ? math.max(0.0, width - _pivotInset)
         : math.min(width, _pivotInset);
@@ -436,7 +595,7 @@ class TgPredictiveMetrics {
       slideX: slideX,
       scrimAlpha: scrimAlpha,
       radius: radius,
-      shadowStrength: t56,
+      shadowStrength: shadowStrength,
       alignment: Alignment(alignX, alignY),
     );
   }
@@ -462,19 +621,54 @@ class _TgPredictiveBackScope<T> extends StatefulWidget {
       _TgPredictiveBackScopeState<T>();
 }
 
-class _TgPredictiveBackScopeState<T> extends State<_TgPredictiveBackScope<T>>
-    with WidgetsBindingObserver {
+class _TgPredictiveBackScopeState<T>
+    extends State<_TgPredictiveBackScope<T>> {
   TgPredictivePhase _phase = TgPredictivePhase.idle;
   bool _swipeLeft = true;
   double? _touchY;
   double _committedDragT = 0.0;
+  double _commitStartValue = 1.0;
   bool _desktopLayout = false;
   double _devicePixelRatio = 1.0;
+  NavigatorState? _gestureNavigator;
+
+  late final TgPredictiveBackParticipant _participant =
+      TgPredictiveBackParticipant(
+        priority: TgPredictiveBackPriority.route,
+        canResume: _canResume,
+        canClaim: _canClaim,
+        onStart: _handleStartBackGesture,
+        onUpdate: _handleUpdateBackGestureProgress,
+        onCommit: _handleCommitBackGesture,
+        onCancel: _handleCancelBackGesture,
+        onForceCancel: _handleCancelBackGesture,
+      );
+
+  bool get _isDragging => _phase == TgPredictivePhase.dragging;
+
+  bool _canResume(PredictiveBackEvent backEvent) {
+    if (backEvent.isButtonEvent || _desktopLayout) return false;
+    final route = widget.route;
+    if (_isDragging) return route.isCurrent;
+    if (_phase == TgPredictivePhase.cancelling && _gestureNavigator != null) {
+      return route.isCurrent &&
+          !route.isFirst &&
+          !route.willHandlePopInternally &&
+          route.popDisposition != RoutePopDisposition.doNotPop;
+    }
+    return false;
+  }
+
+  bool _canClaim(PredictiveBackEvent backEvent) =>
+      !backEvent.isButtonEvent &&
+      !_desktopLayout &&
+      widget.route.isCurrent &&
+      widget.route.popGestureEnabled;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
+    TgPredictiveBackCoordinator.instance.register(_participant);
     widget.animation.addStatusListener(_onStatusChanged);
   }
 
@@ -496,11 +690,12 @@ class _TgPredictiveBackScopeState<T> extends State<_TgPredictiveBackScope<T>>
 
   @override
   void dispose() {
+    TgPredictiveBackCoordinator.instance.unregister(_participant);
     if (_phase != TgPredictivePhase.idle) {
       _predictiveBackActive.value = false;
     }
+    _finishUserGesture(deferred: true);
     widget.animation.removeStatusListener(_onStatusChanged);
-    WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
@@ -509,59 +704,121 @@ class _TgPredictiveBackScopeState<T> extends State<_TgPredictiveBackScope<T>>
     if (status == AnimationStatus.completed ||
         status == AnimationStatus.dismissed) {
       _predictiveBackActive.value = false;
+      _finishUserGesture();
       if (mounted) setState(() => _phase = TgPredictivePhase.idle);
     }
   }
 
-  @override
-  bool handleStartBackGesture(PredictiveBackEvent backEvent) {
-    if (backEvent.isButtonEvent ||
-        _desktopLayout ||
-        !widget.route.isCurrent ||
-        !widget.route.popGestureEnabled) {
-      return false;
+  void _finishUserGesture({bool deferred = false}) {
+    final nav = _gestureNavigator;
+    if (nav == null) return;
+    _gestureNavigator = null;
+    void stop() {
+      if (nav.mounted) nav.didStopUserGesture();
     }
+
+    if (deferred) {
+      Future.microtask(stop);
+    } else {
+      stop();
+    }
+  }
+
+  bool _handleStartBackGesture(PredictiveBackEvent backEvent) {
+    if (backEvent.isButtonEvent || _desktopLayout) return false;
+    final route = widget.route;
+    final progress = (1.0 - backEvent.progress).clamp(0.001, 0.9999);
+
+    if (_isDragging) {
+      if (!route.isCurrent) return false;
+      _swipeLeft = backEvent.swipeEdge == SwipeEdge.left;
+      if (backEvent.touchOffset != null) {
+        _touchY = backEvent.touchOffset!.dy / _devicePixelRatio;
+      }
+      route.handleUpdateBackGestureProgress(progress: progress);
+      return true;
+    }
+
+    if (_phase == TgPredictivePhase.cancelling && _gestureNavigator != null) {
+      route._anim?.stop();
+      _swipeLeft = backEvent.swipeEdge == SwipeEdge.left;
+      if (backEvent.touchOffset != null) {
+        _touchY = backEvent.touchOffset!.dy / _devicePixelRatio;
+      }
+      route.handleUpdateBackGestureProgress(progress: progress);
+      setState(() => _phase = TgPredictivePhase.dragging);
+      return true;
+    }
+
+    if (!route.isCurrent || !route.popGestureEnabled) return false;
+    final nav = route.navigator;
+    if (nav == null) return false;
+
     FocusManager.instance.primaryFocus?.unfocus();
     _swipeLeft = backEvent.swipeEdge == SwipeEdge.left;
     _touchY = backEvent.touchOffset!.dy / _devicePixelRatio;
     _committedDragT = 0.0;
+    _commitStartValue = 1.0;
+    _gestureNavigator = nav;
     _predictiveBackActive.value = true;
-    widget.route.handleStartBackGesture(
-      progress: (1.0 - backEvent.progress).clamp(0.0, 1.0),
-    );
+    route.handleStartBackGesture(progress: progress);
     setState(() => _phase = TgPredictivePhase.dragging);
     return true;
   }
 
-  @override
-  void handleUpdateBackGestureProgress(PredictiveBackEvent backEvent) {
-    if (!mounted || _phase != TgPredictivePhase.dragging) return;
+  void _handleUpdateBackGestureProgress(PredictiveBackEvent backEvent) {
+    if (!mounted || !_isDragging) return;
     _swipeLeft = backEvent.swipeEdge == SwipeEdge.left;
     if (backEvent.touchOffset != null) {
       _touchY = backEvent.touchOffset!.dy / _devicePixelRatio;
     }
     widget.route.handleUpdateBackGestureProgress(
-      progress: (1.0 - backEvent.progress).clamp(0.0, 1.0),
+      progress: (1.0 - backEvent.progress).clamp(0.001, 0.9999),
     );
   }
 
-  @override
-  void handleCommitBackGesture() {
-    if (!mounted || _phase != TgPredictivePhase.dragging) return;
-    final rawProgress = (1.0 - widget.animation.value).clamp(0.0, 1.0);
-    _committedDragT = math.max(
-      0.25,
-      TgPredictiveMetrics.dragFactor(rawProgress),
-    );
+  void _handleCommitBackGesture() {
+    if (!mounted || !_isDragging) return;
+    final currentValue = widget.animation.value.clamp(0.001, 1.0);
+    final rawProgress = (1.0 - currentValue).clamp(0.0, 1.0);
+    _commitStartValue = currentValue;
+    _committedDragT = TgPredictiveMetrics.dragFactor(rawProgress);
     setState(() => _phase = TgPredictivePhase.committing);
-    widget.route.handleCommitBackGesture();
+
+    final route = widget.route;
+    final nav = _gestureNavigator;
+    if (nav != null && route.isCurrent) {
+      nav.pop();
+      final ctrl = route._anim;
+      if (ctrl != null && ctrl.isAnimating) {
+        ctrl.animateBack(
+          0.0,
+          duration: TgMotion.predictiveBackCommit,
+          curve: Curves.linear,
+        );
+      } else {
+        _predictiveBackActive.value = false;
+        _finishUserGesture();
+        setState(() => _phase = TgPredictivePhase.idle);
+      }
+    }
   }
 
-  @override
-  void handleCancelBackGesture() {
-    if (!mounted || _phase != TgPredictivePhase.dragging) return;
+  void _handleCancelBackGesture() {
+    if (!mounted || !_isDragging) return;
     setState(() => _phase = TgPredictivePhase.cancelling);
-    widget.route.handleCancelBackGesture();
+    final ctrl = widget.route._anim;
+    if (ctrl != null && !ctrl.isCompleted) {
+      ctrl.animateTo(
+        1.0,
+        duration: TgMotion.predictiveBackCancel,
+        curve: TgMotion.easeOutQuint,
+      );
+    } else {
+      _predictiveBackActive.value = false;
+      _finishUserGesture();
+      setState(() => _phase = TgPredictivePhase.idle);
+    }
   }
 
   @override
@@ -607,10 +864,8 @@ class _TgPredictiveBackScopeState<T> extends State<_TgPredictiveBackScope<T>>
             if (predictive) {
               final animValue = widget.animation.value.clamp(0.0, 1.0);
               final rawProgress = (1.0 - animValue).clamp(0.0, 1.0);
-              // `TransitionRoute.handleCommitBackGesture` 内部以 `reverse(from: 1.0)` 驱动退场，
-              // 因此提交阶段进度直接为 `1.0 - animValue`，不会卡死在起手位置。
               final commitProgress = _phase == TgPredictivePhase.committing
-                  ? (1.0 - animValue).clamp(0.0, 1.0)
+                  ? (1.0 - (animValue / _commitStartValue)).clamp(0.0, 1.0)
                   : 0.0;
               final m = TgPredictiveMetrics.compute(
                 width: width,
@@ -621,6 +876,7 @@ class _TgPredictiveBackScopeState<T> extends State<_TgPredictiveBackScope<T>>
                 committedDragT: _committedDragT,
                 swipeLeft: _swipeLeft,
                 touchY: _touchY,
+                cornerRadius: TgSystemUi.screenCornerRadius,
               );
               shiftX = m.slideX;
               scale = m.scale;

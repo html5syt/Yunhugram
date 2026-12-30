@@ -61,7 +61,6 @@ android {
     }
     buildTypes {
         release {
-            // 开启代码与资源精简以大幅降低正式包体积。
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
@@ -75,5 +74,10 @@ android {
 }
 kotlin {
     compilerOptions { jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17 }
+}
+dependencies {
+    implementation("androidx.appcompat:appcompat:1.7.1")
+    implementation("androidx.activity:activity:1.13.0")
+    implementation("androidx.fragment:fragment:1.8.9")
 }
 flutter { source = "../.." }

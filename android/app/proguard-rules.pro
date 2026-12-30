@@ -3,6 +3,8 @@
 -keep class io.flutter.** { *; }
 -keep class * implements android.window.OnBackAnimationCallback { *; }
 -keep class * implements android.window.OnBackInvokedCallback { *; }
+-keep class androidx.activity.OnBackPressedCallback { *; }
+-keep class androidx.activity.OnBackPressedDispatcher** { *; }
 -keep class org.webrtc.** { *; }
 -keep class com.cloudwebrtc.webrtc.** { *; }
 

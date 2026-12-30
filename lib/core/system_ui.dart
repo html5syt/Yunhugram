@@ -8,6 +8,28 @@ class TgSystemUi {
 
   static const _channel = MethodChannel('yunhugram/system_ui');
 
+  /// 屏幕物理圆角半径（逻辑 dp），用于预见性返回卡片裁剪对齐屏幕圆角；不可读时回退 Telegram 默认 28dp。
+  static double screenCornerRadius = 28.0;
+
+  /// 首帧后触发一次自动刷新率窗口参数同步，修复部分国产 ROM 预见性返回进度回调缺失。
+  static Future<void> applyDisplayModeAuto() async {
+    if (!Platform.isAndroid) return;
+    try {
+      await _channel.invokeMethod<void>('applyDisplayModeAuto');
+    } catch (_) {}
+  }
+
+  /// 读取 Android 12+ 屏幕物理圆角半径，供预见性返回动画对齐 Telegram 13.4 视觉参数。
+  static Future<void> refreshScreenCornerRadius() async {
+    if (!Platform.isAndroid) return;
+    try {
+      final radius = await _channel.invokeMethod<double>('getCornerRadius');
+      if (radius != null && radius.isFinite && radius > 0) {
+        screenCornerRadius = radius.clamp(8.0, 64.0);
+      }
+    } catch (_) {}
+  }
+
   /// 确保普通页面始终展示系统状态栏并恢复默认屏幕方向。
   static Future<void> restoreNormalBars() async {
     if (!Platform.isAndroid && !Platform.isIOS) return;
